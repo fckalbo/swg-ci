@@ -282,8 +282,17 @@ jobs:
           bash -n scripts/goblin/vendor.sh scripts/goblin/verify-pin.sh
           scripts/goblin/verify-pin.sh
 
+      # The runner's system Python has no pytest (and pip install into it is refused, PEP 668).
+      - name: Set up Python for the pytest steps
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install pytest
+        run: python -m pip install -q 'pytest>=8'
+
       - name: Goblin session cap unit tests
-        run: python3 -m pytest tests/scripts/test_goblin_max_sessions.py -q
+        run: python -m pytest tests/scripts/test_goblin_max_sessions.py -q
 
       - name: Goblin compose lock tests (Docker)
         run: |
