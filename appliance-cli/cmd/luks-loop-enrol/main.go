@@ -14,10 +14,15 @@ func main() {
 		os.Exit(2)
 	}
 	_ = os.Setenv("AMASTAN_PRIV_INVOKED", "1")
+	// Same script resolution as the Setup wizard (internal/setup/disk_encrypt.go): the test-gated
+	// AMASTAN_DISK_ENROL_SCRIPT only on a valid disposable host, else the packaged path.
+	// DefaultScriptPath() looked under the cwd (appliance-cli/ under `go run`) and fell back to
+	// /opt/amastan, which a CI runner does not have.
+	disposable := os.Getenv("AMASTAN_I_AM_A_DISPOSABLE_VM") == "1"
 	r := diskencrypt.Runner{
-		ScriptPath:   diskencrypt.DefaultScriptPath(),
+		ScriptPath:   diskencrypt.ResolveScriptPath(disposable, diskencrypt.HostIsLabAppliance()),
 		Device:       os.Getenv("AMASTAN_DISK_DEVICE"),
-		DisposableVM: os.Getenv("AMASTAN_I_AM_A_DISPOSABLE_VM") == "1",
+		DisposableVM: disposable,
 	}
 	code, err := diskencrypt.PrepareRecoveryPending("")
 	if err != nil {

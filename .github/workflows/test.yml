@@ -288,8 +288,8 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install pytest
-        run: python -m pip install -q 'pytest>=8'
+      - name: Install pytest and PyYAML
+        run: python -m pip install -q 'pytest>=8' pyyaml  # resolve_modules.py needs PyYAML (system Python had it)
 
       - name: Goblin session cap unit tests
         run: python -m pytest tests/scripts/test_goblin_max_sessions.py -q -p no:cacheprovider -o addopts=
