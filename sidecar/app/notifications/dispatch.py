@@ -542,6 +542,7 @@ async def run_once(holder: str, now: datetime | None = None) -> dict[str, int]:
         try:
             channels = (await mail_client.call("GET", "/v1/chat")).get("channels") or []
         except Exception:
+            logger.warning("chat channel list unreadable; chat alerts skipped this round", exc_info=True)
             channels = []
         if channels:
             cstate = await db[_STATE].find_one({"_id": CHAT_STATE_ID})
@@ -569,6 +570,7 @@ async def run_once(holder: str, now: datetime | None = None) -> dict[str, int]:
         try:
             snmp_cfg = await mail_client.call("GET", "/v1/snmp")
         except Exception:
+            logger.warning("SNMP settings unreadable; traps skipped this round", exc_info=True)
             snmp_cfg = {}
         if snmp_cfg.get("enabled"):
             sstate = await db[_STATE].find_one({"_id": SNMP_STATE_ID})

@@ -1174,10 +1174,12 @@ async def audit_export_csv(
     )
 
     buf = io.StringIO()
+    from .csv_safe import csv_safe_row
+
     writer = csv.writer(buf)
     writer.writerow(AUDIT_CSV_HEADER)
     for row in docs:
-        writer.writerow(audit_entry_csv_row(row))
+        writer.writerow(csv_safe_row(audit_entry_csv_row(row)))
 
     return Response(
         content=buf.getvalue(),
@@ -1740,12 +1742,22 @@ async def reissue_console_security_pending_recovery(
     max_attempts = reissue_recovery_max_attempts()
     window_s = reissue_recovery_window_seconds()
     fail_key = f"swg:reissue_recovery_fail:{principal.user_id}"
-    # Refuse before verifying when the window is already exhausted (C4 P4).
+    # Refuse before verifying when the window is already exhausted (C4 P4). The attempt limit is
+    # the only brake on guessing a 6-digit code here: when the counter cannot be read or written
+    # the request is refused (503), like sign-in during a Redis outage, never counted as zero
+    # (CTO Wave 3 self-audit).
+    unavailable = HTTPException(
+        status_code=503,
+        detail="Attempt counter temporarily unavailable; try again shortly",
+    )
+    if database.redis_client is None:
+        raise unavailable
     try:
-        prior_raw = await database.redis_client.get(fail_key) if database.redis_client else None
+        prior_raw = await database.redis_client.get(fail_key)
         prior = int(prior_raw or 0)
     except Exception:
-        prior = 0
+        logger.warning("reissue-recovery fail counter unreadable", exc_info=True)
+        raise unavailable from None
     if prior >= max_attempts:
         raise HTTPException(
             status_code=429,
@@ -1759,6 +1771,7 @@ async def reissue_console_security_pending_recovery(
             await redis_rate_limit_count(fail_key, window_s)
         except Exception:
             logger.warning("reissue-recovery fail counter unavailable", exc_info=True)
+            raise unavailable from None
         raise HTTPException(
             status_code=400,
             detail="Creating new recovery codes requires your current one-time code",

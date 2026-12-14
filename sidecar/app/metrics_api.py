@@ -877,10 +877,7 @@ async def dashboard_traffic_requests_export(
     )
 
 
-_CSV_LEADING_JUNK = re.compile(
-    r"^[\s\u00a0\u1680\u2000-\u200f\u2028\u2029\u202f\u205f\u3000\ufeff]+",
-    re.UNICODE,
-)
+from .csv_safe import CSV_LEADING_JUNK as _CSV_LEADING_JUNK  # noqa: E402  (one rule for every export)
 
 
 def _csv_escape(value: str) -> str:

@@ -1,0 +1,30 @@
+# Security headers for every response (Cloudflare Pages already adds nosniff and
+# Referrer-Policy). Scripts are same-origin only: keep inline <script> out of the pages
+# (tests/scripts/test_website_static.py checks this). Google Fonts stays allowed until
+# the fonts are self-hosted.
+/*
+  Strict-Transport-Security: max-age=31536000
+  X-Frame-Options: DENY
+  Cross-Origin-Opener-Policy: same-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; media-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'; upgrade-insecure-requests
+
+/i18n/*
+  Cache-Control: public, max-age=0, must-revalidate
+
+/robots.txt
+  Content-Type: text/plain; charset=utf-8
+  Cache-Control: public, max-age=3600
+
+/sitemap.xml
+  Content-Type: application/xml; charset=utf-8
+  Cache-Control: public, max-age=3600
+
+/*.html
+  Cache-Control: public, max-age=0, must-revalidate
+
+/styles.css*
+  Cache-Control: public, max-age=0, must-revalidate
+
+/app.js*
+  Cache-Control: public, max-age=0, must-revalidate

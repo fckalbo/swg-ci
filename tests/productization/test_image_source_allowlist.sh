@@ -10,7 +10,9 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 TREE="$(mktemp -d)"
 trap 'rm -rf "$TREE"' EXIT
 
-REPO_ROOT="$REPO_ROOT" DEFAULT_MANIFEST="$REPO_ROOT/packaging/image/amastan-source-paths.txt" \
+# The child shell reads REPO_ROOT and DEFAULT_MANIFEST (SC2097/SC2098: no self-referencing prefix).
+export REPO_ROOT
+DEFAULT_MANIFEST="$REPO_ROOT/packaging/image/amastan-source-paths.txt" \
   bash -c 'source "$REPO_ROOT/scripts/productization/image/lib-amastan-source-archive.sh"; amastan_source_archive_paths' |
   while IFS= read -r p; do
     [[ -e "$REPO_ROOT/$p" ]] || { echo "FAIL: allowlisted path missing in repo: $p" >&2; exit 1; }

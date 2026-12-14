@@ -7,25 +7,28 @@
 #   docker exec --env-file "${envf}" …
 #   amastan_docker_redis_cli [-i] CONTAINER [redis-cli args…]
 #   amastan_secret_env_cleanup   # or rely on EXIT trap
+#
+# Files live in the per-process private directory of amastan-secret-root.sh, which the EXIT trap
+# removes even when the file was created inside `$( )` (CTO Wave 3 self-audit, P2).
 
-# shellcheck disable=SC2034
-declare -a AMASTAN_SECRET_DIRS=()
+# shellcheck source=scripts/lib/amastan-secret-root.sh
+source "${BASH_SOURCE[0]%/*}/amastan-secret-root.sh" || return 1
 
+# A private 0700 directory inside the per-process root; print its path.
 amastan_secret_dir() {
   local d
-  d="$(mktemp -d "${TMPDIR:-/tmp}/amastan-secret.XXXXXX")"
+  amastan_secret_root_init || return 1
+  d="$(umask 077; mktemp -d "${AMASTAN_SECRET_ROOT}/d.XXXXXX")" || return 1
   chmod 700 "${d}"
-  AMASTAN_SECRET_DIRS+=("${d}")
   printf '%s' "${d}"
 }
 
 # Write KEY=value args into a 0600 env file; print the path.
 amastan_env_file() {
   local d f kv
-  d="$(amastan_secret_dir)"
+  d="$(amastan_secret_dir)" || return 1
   f="${d}/env"
-  umask 077
-  : >"${f}"
+  (umask 077; : >"${f}")
   chmod 600 "${f}"
   for kv in "$@"; do
     printf '%s\n' "${kv}" >>"${f}"
@@ -33,16 +36,14 @@ amastan_env_file() {
   printf '%s' "${f}"
 }
 
+# Removes every secret file this process created (the whole private directory).
 amastan_secret_env_cleanup() {
-  local d
-  for d in "${AMASTAN_SECRET_DIRS[@]+"${AMASTAN_SECRET_DIRS[@]}"}"; do
-    rm -rf "${d}"
-  done
-  AMASTAN_SECRET_DIRS=()
+  amastan_secret_root_cleanup
 }
 
 # Usage: amastan_docker_redis_cli [-i] CONTAINER [redis-cli args…]
-# Password from REDISCLI_AUTH / REDIS_PASSWORD / REDIS_PASS / RPW / RP (never -a).
+# Password from REDISCLI_AUTH / REDIS_PASSWORD / REDIS_PASS / RPW / RP (never -a). The password
+# file is removed as soon as redis-cli returns; the command's exit status is kept.
 amastan_docker_redis_cli() {
   local -a docker_opts=()
   while [[ "${1-}" == -i ]]; do
@@ -57,25 +58,13 @@ amastan_docker_redis_cli() {
   shift
   local pass="${REDISCLI_AUTH:-${REDIS_PASSWORD:-${REDIS_PASS:-${RPW:-${RP:-}}}}}"
   if [[ -n "${pass}" ]]; then
-    local envf
-    envf="$(amastan_env_file "REDISCLI_AUTH=${pass}")"
+    local envf rc
+    envf="$(amastan_env_file "REDISCLI_AUTH=${pass}")" || return 1
     docker exec "${docker_opts[@]}" --env-file "${envf}" "${container}" redis-cli --no-auth-warning "$@"
+    rc=$?
+    rm -rf -- "${envf%/env}"
+    return "${rc}"
   else
     docker exec "${docker_opts[@]}" "${container}" redis-cli "$@"
   fi
 }
-
-if [[ -z "${AMASTAN_SECRET_ENV_TRAP_SET:-}" ]]; then
-  AMASTAN_SECRET_ENV_TRAP_SET=1
-  _amastan_secret_existing_exit="$(trap -p EXIT 2>/dev/null || true)"
-  if [[ "${_amastan_secret_existing_exit}" =~ trap\ --\ \'([^\']*)\'\ EXIT ]]; then
-    # shellcheck disable=SC2064
-    trap "amastan_secret_env_cleanup; ${BASH_REMATCH[1]}" EXIT
-  elif [[ "${_amastan_secret_existing_exit}" =~ trap\ --\ \"([^\"]*)\"\ EXIT ]]; then
-    # shellcheck disable=SC2064
-    trap "amastan_secret_env_cleanup; ${BASH_REMATCH[1]}" EXIT
-  else
-    trap 'amastan_secret_env_cleanup' EXIT
-  fi
-  unset _amastan_secret_existing_exit
-fi

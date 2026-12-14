@@ -239,7 +239,7 @@ func ValidatePlaneAddressCIDR(cidr string) error {
 		return fmt.Errorf("loopback is not a plane address")
 	}
 	var bits int
-	if _, err := fmt.Sscanf(rest, "%d", &bits); err != nil || bits < 0 || bits > 32 {
+	if _, err := fmt.Sscanf(rest, "%d", &bits); err != nil || bits < 1 || bits > 32 {
 		return fmt.Errorf("address must look like 192.168.1.10/24")
 	}
 	return nil

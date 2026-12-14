@@ -447,6 +447,10 @@ def _entry_matches_filters(
     return True
 
 
+# Rows read per Mongo round trip while paging / searching the trail (bounded memory).
+AUDIT_SCAN_BATCH = 500
+
+
 async def list_audit_entries(
     coll,
     *,
@@ -467,23 +471,44 @@ async def list_audit_entries(
         raise ValueError("limit must be between 1 and 1000")
     if coll is None:
         return []
+    # Exact filters go to Mongo (``action``, ``user_id``); the free-text ``target`` is matched in
+    # Python on rows read in bounded ``seq`` batches until ``limit`` matches are found or the
+    # trail ends. Never the whole collection in memory, and an older match is still found
+    # (CTO Wave 3 self-audit: the old code loaded every row on ``after_seq`` and searched only
+    # the newest ``limit * 8`` rows for a filter).
     filt: dict[str, Any] = {}
     if tenant_id_filter:
         filt["tenant_id"] = tenant_id_filter
+    if action:
+        filt["action"] = action
+    if admin:
+        filt["user_id"] = admin
 
-    if after_seq is not None:
-        cur = coll.find(filt).sort("seq", 1)
-        rows = await cur.to_list(length=None)
-        rows = [r for r in rows if int(r.get("seq") or 0) > int(after_seq)]
-    else:
-        # Over-fetch when filters apply so a page of ``limit`` matching rows is possible.
-        fetch = limit * 8 if (action or admin or target) else limit
-        cur = coll.find(filt).sort("seq", -1).limit(fetch)
-        rows = await cur.to_list(length=fetch)
+    if after_seq is None and not target:
+        cur = coll.find(filt).sort("seq", -1).limit(limit)
+        return await cur.to_list(length=limit)
 
-    out = [
-        r for r in rows if _entry_matches_filters(r, action=action, admin=admin, target=target)
-    ]
+    ascending = after_seq is not None
+    bound: int | None = int(after_seq) if ascending else None
+    out: list[dict[str, Any]] = []
+    while len(out) < limit:
+        q = dict(filt)
+        if bound is not None:
+            q["seq"] = {"$gt": bound} if ascending else {"$lt": bound}
+        batch = await coll.find(q).sort("seq", 1 if ascending else -1).limit(AUDIT_SCAN_BATCH).to_list(
+            length=AUDIT_SCAN_BATCH
+        )
+        if not batch:
+            break
+        for r in batch:
+            if _entry_matches_filters(r, action=None, admin=None, target=target):
+                out.append(r)
+                if len(out) >= limit:
+                    break
+        last = batch[-1].get("seq")
+        if len(batch) < AUDIT_SCAN_BATCH or last is None:
+            break
+        bound = int(last)
     return out[:limit]
 
 

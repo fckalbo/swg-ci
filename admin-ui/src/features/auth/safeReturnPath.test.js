@@ -15,6 +15,13 @@ describe('safeReturnPath (F-193 return-to)', () => {
     expect(safeReturnPath('\\evil.example')).toBe('/')
   })
 
+  it('rejects control characters a browser would strip into //host', () => {
+    expect(safeReturnPath('/\t/evil.example')).toBe('/')
+    expect(safeReturnPath('/\n/evil.example')).toBe('/')
+    expect(safeReturnPath('/admins\u0000')).toBe('/')
+    expect(safeReturnPath('/admins?x=1')).toBe('/admins?x=1')
+  })
+
   it('rejects non-path values and auth routes', () => {
     expect(safeReturnPath('')).toBe('/')
     expect(safeReturnPath(null)).toBe('/')

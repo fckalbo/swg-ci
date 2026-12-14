@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from .. import config, database
+from ..csv_safe import csv_safe_row
 from ..ai_pack import without_preview_or_exception
 from ..classifier_utils import canonical_scan_path
 from .catalog import HONESTY_SPINE
@@ -42,9 +43,9 @@ def _csv_rows(headers: list[str], rows: list[list[Any]]) -> str:
     buf = io.StringIO()
     w = csv.writer(buf)
     w.writerow(["csv_schema_version", "1"])
-    w.writerow(headers)
+    w.writerow(csv_safe_row(headers))
     for row in rows:
-        w.writerow(row)
+        w.writerow(csv_safe_row(row))
     return buf.getvalue()
 
 
@@ -115,12 +116,12 @@ def _render(
         w = csv.writer(buf)
         w.writerow(["csv_schema_version", "1"])
         if banner:
-            w.writerow(["banner", banner])
+            w.writerow(csv_safe_row(["banner", banner]))
         for st, hh, rr in sections:
-            w.writerow(["section", st])
-            w.writerow(hh)
+            w.writerow(csv_safe_row(["section", st]))
+            w.writerow(csv_safe_row(hh))
             for r in rr:
-                w.writerow(r)
+                w.writerow(csv_safe_row(r))
             w.writerow([])
         return buf.getvalue().encode("utf-8"), "text/csv"
     return _csv_rows(headers, rows).encode("utf-8"), "text/csv"

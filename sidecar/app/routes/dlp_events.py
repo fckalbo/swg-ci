@@ -16,6 +16,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
+from ..csv_safe import csv_safe_row
 from .. import config, database
 from ..admin_audit_chain import guarded_admin_change
 from ..classifier_utils import canonical_scan_path
@@ -255,8 +256,9 @@ async def export_dlp_events_csv(
     )
 
     async for doc in cursor:
+        # File names and destinations are user-controlled: neutralise formulas (CTO Wave 3 self-audit).
         writer.writerow(
-            [
+            csv_safe_row([
                 _serialize_timestamp(doc.get("timestamp")) or "",
                 doc.get("tenant_id") or "",
                 doc.get("user_id") or "",
@@ -272,7 +274,7 @@ async def export_dlp_events_csv(
                 doc.get("sensitivity_class") or "",
                 doc.get("device_id") or "",
                 doc.get("severity") or "",
-            ]
+            ])
         )
 
     buf.seek(0)

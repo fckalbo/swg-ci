@@ -1,0 +1,54 @@
+version: 1
+lang: en
+pack: community-standard
+layout: standard
+eula:
+  accepted_at: "2026-11-17T10:00:00Z"
+  sha256: "doc-only"
+network:
+  mode: linked
+  management:
+    nic: enp1s0
+    address: 192.168.122.39/24
+    gateway: 192.168.122.1
+  data:
+    nic: enp1s0
+    address: 192.168.122.40/24
+  dns:
+    - 192.168.122.1
+  internet:
+    via: direct
+identity:
+  hostname: amastan-d11-applied
+  admin_fqdn: swg.example.test
+  timezone: Africa/Algiers
+  ntp:
+    - 192.168.122.1
+accounts:
+  admin_user: it.security
+  alert_email: soc@example.test
+  console_user: amastan
+certificates:
+  inspection: generate
+  admin_ui: self-signed
+storage:
+  data_disk: /dev/sdb
+  retention_days: 90
+  disk_encryption_acknowledged: true
+  backup:
+    type: local
+    path: /var/lib/amastan/backup
+    schedule: "0 2 * * *"
+    keep: 14
+directory:
+  skipped: true
+alerts:
+  skipped: true
+traffic:
+  agent: true
+  explicit_proxy: true
+  inspection: true
+  fail_mode: closed
+  start_policy: recommended
+  ssh_mgmt_only: true
+  updates: offline

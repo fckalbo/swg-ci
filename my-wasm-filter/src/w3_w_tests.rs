@@ -215,44 +215,27 @@ fn sample_block(ip: &str, identity: &str, n: u64) -> EdgeDecisionRecord {
     }
 }
 
-/// F-166 + F-122: local replies link to the configured appeal base and carry the full CSP header.
+/// F-122 + CTO Wave 3 self-audit (founder: "remove the dead link"): the filter's own pages carry no
+/// appeal link (the form is the sidecar's; `GET /appeal` cannot start an appeal) and the full CSP with
+/// no form action.
 #[test]
-fn f166_f122_local_page_links_to_appeal_base_and_carries_csp() {
+fn f122_local_page_has_no_appeal_link_and_carries_csp() {
     let texts = BlockTexts::builtin();
-    let base = "https://192.0.2.79:8443";
     for kind in [LocalPage::Blocked, LocalPage::Unavailable] {
-        let page = local_page(texts.pick("en"), kind, Some(base));
-        assert!(
-            page.contains(&format!("href=\"{base}/appeal\"")),
-            "{kind:?}: missing absolute appeal link: {page}"
-        );
-        assert!(
-            !page.contains("href=\"/appeal\""),
-            "{kind:?}: must never link relative /appeal on the blocked origin"
-        );
-        let (status, headers) = local_response(kind, Some(base));
+        let page = local_page(texts.pick("en"), kind);
+        assert!(!page.contains("href"), "{kind:?}: local page must not link anywhere: {page}");
+        assert!(!page.contains("Request access"), "{kind:?}: dead appeal link is back: {page}");
+        let (status, headers) = local_response(kind);
         assert!(status == 403 || status == 503, "{status}");
         let csp = headers
             .iter()
             .find(|(k, _)| k == "content-security-policy")
             .map(|(_, v)| v.as_str())
             .expect("CSP header required");
-        assert!(
-            csp.contains("default-src 'none'"),
-            "CSP must match the W2-P policy shape: {csp}"
-        );
-        assert!(
-            csp.contains("frame-ancestors 'none'"),
-            "CSP must keep frame-ancestors: {csp}"
-        );
-        assert!(
-            csp.contains("sandbox allow-forms"),
-            "CSP must add sandbox allow-forms: {csp}"
-        );
-        assert!(
-            csp.contains(base) || csp.contains("form-action"),
-            "CSP form-action must name the appeal base when configured: {csp}"
-        );
+        assert!(csp.contains("default-src 'none'"), "CSP must match the W2-P policy shape: {csp}");
+        assert!(csp.contains("frame-ancestors 'none'"), "CSP must keep frame-ancestors: {csp}");
+        assert!(csp.contains("sandbox allow-forms"), "CSP must add sandbox allow-forms: {csp}");
+        assert!(csp.contains("form-action 'none'"), "a page with no form allows no form action: {csp}");
     }
 }
 

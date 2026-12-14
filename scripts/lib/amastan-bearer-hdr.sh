@@ -7,43 +7,27 @@
 #   hdr="$(amastan_bearer_hdr "$GITHUB_TOKEN" token)"
 #   curl -H @"$hdr" ...
 #   amastan_bearer_hdr_cleanup                    # or rely on EXIT trap
+#
+# Files live in the per-process private directory of amastan-secret-root.sh, which the EXIT trap
+# removes even when the file was created inside `$( )` (CTO Wave 3 self-audit, P2).
 
-# shellcheck disable=SC2034
-declare -a AMASTAN_BEARER_HDR_FILES=()
+# shellcheck source=scripts/lib/amastan-secret-root.sh
+source "${BASH_SOURCE[0]%/*}/amastan-secret-root.sh" || return 1
 
 amastan_bearer_hdr() {
   local token="${1-}" scheme="${2:-Bearer}" f
-  f="$(mktemp)"
+  amastan_secret_root_init || return 1
+  f="$(umask 077; mktemp "${AMASTAN_SECRET_ROOT}/hdr.XXXXXX")" || return 1
   chmod 600 "${f}"
   if [[ -n "${token}" ]]; then
     printf 'Authorization: %s %s\n' "${scheme}" "${token}" >"${f}"
   else
     : >"${f}"
   fi
-  AMASTAN_BEARER_HDR_FILES+=("${f}")
   printf '%s' "${f}"
 }
 
+# Removes every secret file this process created (the whole private directory).
 amastan_bearer_hdr_cleanup() {
-  local f
-  for f in "${AMASTAN_BEARER_HDR_FILES[@]+"${AMASTAN_BEARER_HDR_FILES[@]}"}"; do
-    rm -f "${f}"
-  done
-  AMASTAN_BEARER_HDR_FILES=()
+  amastan_secret_root_cleanup
 }
-
-# Idempotent EXIT hook: chain with an existing EXIT trap when present.
-if [[ -z "${AMASTAN_BEARER_HDR_TRAP_SET:-}" ]]; then
-  AMASTAN_BEARER_HDR_TRAP_SET=1
-  _amastan_existing_exit_trap="$(trap -p EXIT 2>/dev/null || true)"
-  if [[ "${_amastan_existing_exit_trap}" =~ trap\ --\ \'([^\']*)\'\ EXIT ]]; then
-    # shellcheck disable=SC2064
-    trap "amastan_bearer_hdr_cleanup; ${BASH_REMATCH[1]}" EXIT
-  elif [[ "${_amastan_existing_exit_trap}" =~ trap\ --\ \"([^\"]*)\"\ EXIT ]]; then
-    # shellcheck disable=SC2064
-    trap "amastan_bearer_hdr_cleanup; ${BASH_REMATCH[1]}" EXIT
-  else
-    trap 'amastan_bearer_hdr_cleanup' EXIT
-  fi
-  unset _amastan_existing_exit_trap
-fi

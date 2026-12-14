@@ -97,15 +97,13 @@ base-uri 'none'; frame-ancestors 'none'; sandbox allow-forms"
 }
 
 /// Status and headers of the filter's own page: 403 for a block, 503 (retry in 5 s) when the check could not
-/// run. Owned strings so the CSP can name the appeal base (F-122).
-pub fn local_response(
-    kind: LocalPage,
-    appeal_base: Option<&str>,
-) -> (u32, Vec<(String, String)>) {
+/// run. The page has no form and no link (CTO Wave 3 self-audit: a "Request access" link here led to a page
+/// that only says "use the block page form"), so the CSP allows no form action (F-122).
+pub fn local_response(kind: LocalPage) -> (u32, Vec<(String, String)>) {
     let mut headers = vec![
         ("content-type".into(), "text/html; charset=utf-8".into()),
         ("cache-control".into(), "no-store".into()),
-        ("content-security-policy".into(), local_html_csp(appeal_base)),
+        ("content-security-policy".into(), local_html_csp(None)),
     ];
     match kind {
         LocalPage::Blocked => (403, headers),
@@ -326,25 +324,19 @@ fn escape(text: &str) -> String {
     out
 }
 
-/// The filter's own page: valid HTML, one language, no form, no script.
-/// F-166: when `appeal_base` is set, link to `{base}/appeal` (absolute), never relative `/appeal`.
-pub fn local_page(t: &Text, kind: LocalPage, appeal_base: Option<&str>) -> String {
+/// The filter's own page: valid HTML, one language, no form, no script, no link. The appeal form is the
+/// sidecar's; a page the filter builds alone cannot offer one (`GET /appeal` only says "use the block page
+/// form"), so it must not link or claim one (CTO Wave 3 self-audit; founder: "remove the dead link").
+pub fn local_page(t: &Text, kind: LocalPage) -> String {
     let (title, message) = match kind {
         LocalPage::Blocked => (&t.title, &t.blocked),
         LocalPage::Unavailable => (&t.unavailable_title, &t.unavailable),
     };
     let title = escape(title);
-    let appeal = match appeal_base.map(str::trim).filter(|s| !s.is_empty()) {
-        Some(base) => {
-            let href = escape(&format!("{}/appeal", base.trim_end_matches('/')));
-            format!("<p><a href=\"{href}\">Request access</a></p>")
-        }
-        None => String::new(),
-    };
     format!(
         "<!DOCTYPE html><html lang=\"{lang}\" dir=\"{dir}\"><head><meta charset=\"utf-8\"/>\
 <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"/><title>{title}</title></head>\
-<body><h1>{title}</h1><p>{message}</p><p>{contact}</p>{appeal}</body></html>",
+<body><h1>{title}</h1><p>{message}</p><p>{contact}</p></body></html>",
         lang = escape(&t.lang),
         dir = escape(&t.dir),
         message = escape(message),

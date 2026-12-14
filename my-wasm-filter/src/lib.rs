@@ -1301,10 +1301,8 @@ impl MyFilter {
     /// The filter's own page (W2-PF4): only when the sidecar cannot give this request its page, or for
     /// a CONNECT the browser never shows. Small valid HTML in the browser's language, no form.
     fn send_local_block(&mut self, kind: LocalPage) {
-        let base = self.appeal_base_url.trim();
-        let base_opt = (!base.is_empty()).then_some(base);
-        let page = local_page(self.block_texts.pick(&self.browser_language()), kind, base_opt);
-        let (status, headers_owned) = local_response(kind, base_opt);
+        let page = local_page(self.block_texts.pick(&self.browser_language()), kind);
+        let (status, headers_owned) = local_response(kind);
         let headers: Vec<(&str, &str)> = headers_owned
             .iter()
             .map(|(k, v)| (k.as_str(), v.as_str()))

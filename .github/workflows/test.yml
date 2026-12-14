@@ -238,6 +238,11 @@ jobs:
       - uses: actions/checkout@v4
 
       # Newer compose treats a missing env_file:.env as fatal (ubuntu-latest runners).
+      # secrets/*.env are env_file: of several services; compose fails when one is missing. Local CI
+      # creates empty stubs (only when absent) through the same script (test-compose-yaml.sh, test-packs.sh).
+      - name: Stub secrets/*.env for compose
+        run: bash scripts/ci/ensure-compose-secret-stubs.sh
+
       - name: Stub .env for compose interpolation
         run: |
           cat > .env <<'EOF'
@@ -387,6 +392,11 @@ jobs:
       GF_SECURITY_ADMIN_PASSWORD: ci-placeholder
     steps:
       - uses: actions/checkout@v4
+
+      # secrets/*.env are env_file: of several services; compose fails when one is missing. Local CI
+      # creates empty stubs (only when absent) through the same script (test-compose-yaml.sh, test-packs.sh).
+      - name: Stub secrets/*.env for compose
+        run: bash scripts/ci/ensure-compose-secret-stubs.sh
 
       - name: Stub .env for compose validate inside production-gate
         run: |

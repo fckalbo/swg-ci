@@ -135,7 +135,7 @@ prep_dirs() {
     "$ROOT/config/dynamic" "$ROOT/config/jwt" "$ROOT/config/goblin" "$ROOT/secrets" "$ROOT/data"
   chmod 755 "$ROOT/$PREP_SECRETS"
   # P4: secrets/ lists filenames; keep the directory owner-only (writers also use 0700).
-  chmod 700 "$ROOT/secrets" 2>/dev/null || true
+  chmod 700 "$ROOT/secrets" 2>/dev/null || log "WARNING: could not set $ROOT/secrets to mode 0700; check its owner (CTO Wave 3 self-audit)"
   install -d -m 700 "$ROOT/config/generated"
   prep_fix_nonroot_ownership
 }

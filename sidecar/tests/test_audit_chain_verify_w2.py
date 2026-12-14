@@ -40,6 +40,15 @@ def _matches(doc: dict[str, Any], query: dict[str, Any]) -> bool:
         if isinstance(want, dict) and "$exists" in want:
             if (key in doc) != bool(want["$exists"]):
                 return False
+        elif isinstance(want, dict) and ("$gt" in want or "$lt" in want):
+            # Mongo range on seq (audit paging batches; CTO Wave 3 self-audit).
+            v = doc.get(key)
+            if v is None:
+                return False
+            if "$gt" in want and not v > want["$gt"]:
+                return False
+            if "$lt" in want and not v < want["$lt"]:
+                return False
         elif doc.get(key) != want:
             return False
     return True

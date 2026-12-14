@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Amastan AI-SWG — System Specifications</title>
+  <style>
+:root {
+  --navy: #00008a; --royal: #0075fd; --ink: #0b1440; --muted: #5b6b98;
+  --line: #d7e0f5; --soft: #f5f8ff; --win: #005fd1;
+}
+* { box-sizing: border-box; }
+body {
+  font-family: "Segoe UI", system-ui, sans-serif;
+  color: var(--ink);
+  max-width: 900px;
+  margin: 24px auto;
+  padding: 0 16px 40px;
+  line-height: 1.5;
+  font-size: 0.95rem;
+  background: #fff;
+}
+.tag { color: var(--royal); font-size: 0.72rem; letter-spacing: 0.1em; text-transform: uppercase; font-weight: 750; margin: 0 0 0.4rem; }
+h1 { font-size: 1.55rem; color: var(--navy); margin: 0 0 0.4rem; letter-spacing: -0.02em; line-height: 1.15; }
+.edge { font-weight: 650; margin: 0 0 1rem; max-width: 46rem; }
+h2 { font-size: 1.05rem; color: var(--navy); border-bottom: 1px solid var(--line); padding-bottom: 0.25rem; margin: 1.35rem 0 0.55rem; }
+h3 { font-size: 0.95rem; color: var(--navy); margin: 1rem 0 0.4rem; }
+p, li { margin: 0.35rem 0; }
+.muted { color: var(--muted); font-size: 0.85rem; }
+ul, ol { padding-inline-start: 1.2rem; }
+table { width: 100%; border-collapse: collapse; margin: 0.5rem 0 0.85rem; font-size: 0.86rem; }
+th, td { border: 1px solid var(--line); padding: 0.5rem 0.65rem; text-align: start; vertical-align: top; }
+th { background: linear-gradient(135deg, rgba(0,117,253,.10), rgba(68,244,180,.10)); color: var(--navy); font-weight: 750; }
+td:first-child { font-weight: 650; }
+code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.88em; background: var(--soft); border: 1px solid var(--line); border-radius: 5px; padding: 0.05rem 0.35rem; }
+.note { background: var(--soft); border: 1px solid var(--line); border-left: 4px solid var(--royal); border-radius: 0 10px 10px 0; padding: 0.7rem 0.9rem; margin: 0.7rem 0; }
+.cta { margin-top: 1.2rem; padding: 0.8rem 0.95rem; background: linear-gradient(135deg, #eef4ff, #e8fff6); border: 1px solid rgba(0,117,253,.25); border-radius: 10px; }
+.cta a { color: var(--royal); font-weight: 650; }
+@media print { body { margin: 0; } a { color: inherit; text-decoration: none; } }
+</style>
+</head>
+<body>
+  <p class="tag">Amastan · System Specifications</p>
+  <h1>Amastan AI-SWG — System Specifications</h1>
+  <p class="edge">Hardware, network, pack sizing, ports, and honesty locks for architects and procurement.</p>
+  <p><strong>Product:</strong> Amastan AI Secure Web Gateway<br/>
+  <strong>Audience:</strong> IT architects, security engineers, procurement<br/>
+  <strong>Updated:</strong> 2026-12-11</p>
+
+  <h2>1. Product summary</h2>
+  <p>Amastan is a <strong>self-hosted AI Secure Web Gateway</strong>. It inspects outbound web traffic, applies allow / block / optional remote-browser isolation decisions, and keeps verdicts and logs on infrastructure you control.</p>
+  <p><strong>Verdicts:</strong> Allow · Block · Isolate (remote browser)</p>
+
+  <h2>2. Editions (what is on by default)</h2>
+  <table>
+    <thead><tr><th>Module</th><th>Lite</th><th>Community</th><th>Business / Company</th></tr></thead>
+    <tbody>
+      <tr><td>Core filter + admin</td><td>on</td><td>on</td><td>on</td></tr>
+      <tr><td>Remote browser (Firefox)</td><td>on</td><td>on</td><td>on</td></tr>
+      <tr><td>AI for unknown sites</td><td>off</td><td>on</td><td>on (pack / layout)</td></tr>
+      <tr><td>File scan (ClamAV)</td><td>off</td><td>on</td><td>pack / layout</td></tr>
+      <tr><td>DLP detect/flag</td><td>off</td><td>on (included)</td><td>licensed add-on</td></tr>
+      <tr><td>Shadow IT / cloud apps</td><td>off</td><td>on (included)</td><td>licensed add-on</td></tr>
+      <tr><td>Mail-link controls</td><td>off</td><td>on (included)</td><td>licensed</td></tr>
+      <tr><td>Investigation cases (scaffolding)</td><td>off</td><td>on (preview)</td><td>pack / layout</td></tr>
+      <tr><td>Service HA on one appliance</td><td>off</td><td>off</td><td>Business light / Company HA</td></tr>
+    </tbody>
+  </table>
+
+  <h2>3. Capacity (published packs)</h2>
+  <table>
+    <thead>
+      <tr><th>Pack</th><th>People</th><th>vCPU</th><th>RAM</th><th>Disk</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>Community (free)</td><td>up to 25</td><td>6</td><td>16 GB</td><td>120 GB</td></tr>
+      <tr><td>Business 50</td><td>50</td><td>6</td><td>24 GB</td><td>150 GB</td></tr>
+      <tr><td>Business 100</td><td>100</td><td>8</td><td>32 GB</td><td>200 GB</td></tr>
+      <tr><td>Company 300</td><td>300</td><td>12</td><td>48 GB</td><td>300 GB</td></tr>
+      <tr><td>Company 500</td><td>500</td><td>16</td><td>64 GB</td><td>500 GB</td></tr>
+    </tbody>
+  </table>
+  <div class="note">Company 1000+ is sized with Amastan after a scoped load test. Multi-node tables for thousands of users are not published until that work is done.</div>
+
+  <h2>4. System requirements</h2>
+  <table>
+    <thead><tr><th>Topic</th><th>Requirement</th></tr></thead>
+    <tbody>
+      <tr><td>CPU — Lite</td><td>At least 4 cores</td></tr>
+      <tr><td>CPU — Community</td><td>At least 6 cores</td></tr>
+      <tr><td>CPU — Business / Company</td><td>See pack table (6–16 vCPU)</td></tr>
+      <tr><td>RAM — Lite</td><td>Minimum 12 GiB (1 secure-browser session)</td></tr>
+      <tr><td>RAM — Community</td><td>Minimum 16 GiB (1 secure-browser session); more RAM adds seats</td></tr>
+      <tr><td>Session math</td><td>~2.5 GiB reserved per Firefox session; never above 10</td></tr>
+      <tr><td>Disk — Lite / Community</td><td>≥80 GB / ≥120 GB</td></tr>
+      <tr><td>Network cards</td><td>One enough (Linked); Isolated needs two</td></tr>
+      <tr><td>Host / hypervisor</td><td>KVM / QEMU (Proxmox, virt-manager, QEMU), UEFI boot, secure boot off, TPM 2.0</td></tr>
+      <tr><td>Other platforms</td><td>VMware, Hyper-V, bare metal: ask us</td></tr>
+      <tr><td>Console</td><td>HTTPS Admin UI on management :8443 in a current desktop browser</td></tr>
+      <tr><td>Windows agent</td><td>Windows 11. Windows 10 and Windows Server: ask us</td></tr>
+    </tbody>
+  </table>
+
+  <h3>Ports the customer network must allow</h3>
+  <table>
+    <thead><tr><th>Plane</th><th>Port</th><th>Purpose</th></tr></thead>
+    <tbody>
+      <tr><td>Management</td><td>TCP 8443</td><td>Admin UI (HTTPS)</td></tr>
+      <tr><td>Management</td><td>TCP 8080</td><td>Redirect only to :8443</td></tr>
+      <tr><td>Data</td><td>TCP 80 / 443</td><td>Staff web proxy</td></tr>
+      <tr><td>Data</td><td>TCP 8010</td><td>Windows enrolment (HTTP)</td></tr>
+      <tr><td>Data</td><td>TCP 8443</td><td>Windows control plane (HTTPS)</td></tr>
+      <tr><td>Data</td><td>TCP 4443</td><td>Secure browser</td></tr>
+      <tr><td>Data</td><td>UDP/TCP 3478 (+ relay UDP as deployed)</td><td>TURN for secure browser</td></tr>
+    </tbody>
+  </table>
+  <p>Harden exposure before production. Do not publish management ports to the internet. Do not “open everything.”</p>
+
+  <h2>5. Honesty locks (public)</h2>
+  <ul>
+    <li>DLP is detect-and-flag, not prevent.</li>
+    <li>Not laptop antivirus / EDR.</li>
+    <li>One Story / cases are scaffolding today.</li>
+    <li>No PAC; agent uses a direct proxy path.</li>
+    <li>Directory attribution is not an SSO / MFA replacement.</li>
+    <li>HA is not part of Lite or Community; not a two-site claim unless sold as a project.</li>
+    <li>Roadmap items (including Amastan Access) are planned only until they ship.</li>
+  </ul>
+
+  <h2>6. Documentation set</h2>
+  <table>
+    <thead><tr><th>Document</th><th>Contents</th></tr></thead>
+    <tbody>
+      <tr><td>User / Client Guide</td><td>Day-1 operator flows</td></tr>
+      <tr><td>Admin Guide</td><td>Deploy, identity, policies, capacity</td></tr>
+      <tr><td>System Specifications</td><td>This document</td></tr>
+      <tr><td>CISO One-Pager</td><td>Executive brief (EN / FR / AR)</td></tr>
+    </tbody>
+  </table>
+
+  <div class="cta">
+    <strong>Next step:</strong>
+    <a href="https://amastansolution.com/pilot.html">Request a pilot</a>
+    · email <a href="mailto:founder@amastansolution.com?subject=Amastan%20pilot%20request">founder@amastansolution.com</a>
+  </div>
+  <p class="muted">© Amastan — System specifications. Verify before production procurement. Print → Save as PDF if needed.</p>
+</body>
+</html>

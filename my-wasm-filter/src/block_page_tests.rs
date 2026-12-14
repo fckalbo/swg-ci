@@ -57,7 +57,7 @@ fn the_local_page_is_a_small_valid_html_page_in_the_browsers_language() {
         ("ja", "ja-JP", "ja", "ltr"),
         ("zh-CN", "zh-Hans", "zh-Hans", "ltr"),
     ] {
-        let page = local_page(texts.pick(header), LocalPage::Blocked, None);
+        let page = local_page(texts.pick(header), LocalPage::Blocked);
         let open = format!("<!DOCTYPE html><html lang=\"{lang}\" dir=\"{dir}\">");
         assert!(page.starts_with(&open), "{header}: {page}");
         assert!(page.contains("<meta charset=\"utf-8\"/>"), "{header}");
@@ -77,7 +77,7 @@ fn the_local_page_is_a_small_valid_html_page_in_the_browsers_language() {
 #[test]
 fn the_unavailable_page_is_in_the_browsers_language_too() {
     let texts = shipped();
-    let page = local_page(texts.pick("ar,en;q=0.5"), LocalPage::Unavailable, None);
+    let page = local_page(texts.pick("ar,en;q=0.5"), LocalPage::Unavailable);
     assert!(page.starts_with("<!DOCTYPE html><html lang=\"ar\" dir=\"rtl\">"), "{page}");
     assert!(page.contains(&escaped(&fixture_text("ar-SA", "unavailable_title"))));
     assert!(page.contains(&escaped(&fixture_text("ar-SA", "unavailable"))));
@@ -87,29 +87,22 @@ fn the_unavailable_page_is_in_the_browsers_language_too() {
 /// The form is the sidecar's; a page the filter builds alone has none, so it must not say or link
 /// one (`GET /appeal` through the proxy answers 403 by design: only the form's POST is passed).
 #[test]
-fn without_appeal_base_local_page_has_no_appeal_link() {
+fn no_local_page_claims_an_appeal_or_links_to_one() {
     let texts = shipped();
     for header in ["en", "fr", "ar", "de", "es", "pt", "ja", "zh", ""] {
         for kind in [LocalPage::Blocked, LocalPage::Unavailable] {
-            let page = local_page(texts.pick(header), kind, None);
+            let page = local_page(texts.pick(header), kind);
             let lower = page.to_lowercase();
             for bad in ["/appeal", "<a ", "href", "<form", "<script"] {
                 assert!(!lower.contains(bad), "{header} {kind:?}: {bad} in {page}");
             }
         }
     }
-}
-
-#[test]
-fn with_appeal_base_local_page_links_only_to_that_base() {
-    let texts = shipped();
-    let base = "https://192.0.2.79:8443";
     for kind in [LocalPage::Blocked, LocalPage::Unavailable] {
-        let page = local_page(texts.pick("en"), kind, Some(base));
-        assert!(page.contains(&format!("href=\"{base}/appeal\"")), "{page}");
-        assert!(!page.contains("href=\"/appeal\""), "{page}");
-        assert!(!page.contains("<form"), "{page}");
-        assert!(!page.contains("<script"), "{page}");
+        for texts in [shipped(), BlockTexts::builtin()] {
+            let english = local_page(texts.pick("en"), kind).to_lowercase();
+            assert!(!english.contains("appeal"), "{kind:?}: {english}");
+        }
     }
 }
 
@@ -132,7 +125,7 @@ fn without_texts_in_the_config_the_page_is_english_and_still_a_page() {
         BlockTexts::from_config(Some(&serde_json::json!("oops"))),
         BlockTexts::from_config(Some(&serde_json::json!([{"locale": "fr-FR", "lang": "fr"}, 7, null]))),
     ] {
-        let page = local_page(texts.pick("fr,ar;q=0.9"), LocalPage::Blocked, None);
+        let page = local_page(texts.pick("fr,ar;q=0.9"), LocalPage::Blocked);
         assert!(page.starts_with("<!DOCTYPE html><html lang=\"en\" dir=\"ltr\">"), "{page}");
         assert!(page.contains("<title>Access blocked</title>"), "{page}");
     }
@@ -153,7 +146,7 @@ fn texts_from_the_config_are_escaped_and_bounded() {
         "title": "<script>alert(1)</script>", "blocked": "a & b \"c\" 'd'", "contact": "<b>x</b>",
         "unavailable_title": "t", "unavailable": "u"
     }]);
-    let page = local_page(BlockTexts::from_config(Some(&odd)).pick("fr"), LocalPage::Blocked, None);
+    let page = local_page(BlockTexts::from_config(Some(&odd)).pick("fr"), LocalPage::Blocked);
     assert!(!page.contains("<script>") && !page.contains("<b>"), "{page}");
     assert!(page.contains("&lt;script&gt;alert(1)&lt;/script&gt;"), "{page}");
     assert!(page.contains("a &amp; b &quot;c&quot; &#x27;d&#x27;"), "{page}");
@@ -299,7 +292,7 @@ fn both_answers_carry_frame_ancestors_and_no_store() {
             && relayed.contains(&("cache-control", "no-store")),
         "{relayed:?}"
     );
-    let (status, blocked) = local_response(LocalPage::Blocked, None);
+    let (status, blocked) = local_response(LocalPage::Blocked);
     assert_eq!(status, 403);
     let blocked_csp = blocked
         .iter()
@@ -313,7 +306,7 @@ fn both_answers_carry_frame_ancestors_and_no_store() {
         blocked.iter().any(|(k, v)| k == "cache-control" && v == "no-store"),
         "{blocked:?}"
     );
-    let (status, unavailable) = local_response(LocalPage::Unavailable, None);
+    let (status, unavailable) = local_response(LocalPage::Unavailable);
     assert_eq!(status, 503);
     let unavailable_csp = unavailable
         .iter()

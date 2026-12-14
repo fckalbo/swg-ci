@@ -403,11 +403,13 @@ async def logs_export(
     truncated = len(lines) > _EXPORT_MAX
     lines = enrich_log_rows(lines[:_EXPORT_MAX])
 
+    from .csv_safe import csv_safe_row
+
     buf = io.StringIO()
     w = csv.writer(buf)
     w.writerow(["ts", "container", "line", "ams_code"])
     for row in lines:
-        w.writerow([row["ts"], row.get("container", ""), row.get("line", ""), row.get("ams_code") or ""])
+        w.writerow(csv_safe_row([row["ts"], row.get("container", ""), row.get("line", ""), row.get("ams_code") or ""]))
 
     ts_part = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     safe_svc = re.sub(r"[^a-zA-Z0-9_.-]+", "_", svc)[:80]

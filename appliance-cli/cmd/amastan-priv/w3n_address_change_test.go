@@ -23,6 +23,10 @@ func TestValidatePlaneAddressCIDR(t *testing.T) {
 	if err := validatePlaneAddressCIDR("10.0.0.5"); err == nil {
 		t.Fatal("address without /prefix must be refused")
 	}
+	// CTO Wave 3 self-audit: a /0 prefix puts every address on-link; never a plane.
+	if err := validatePlaneAddressCIDR("192.0.2.20/0"); err == nil {
+		t.Fatal("a /0 prefix must be refused")
+	}
 }
 
 func TestChangeAddressVerbsParse(t *testing.T) {
