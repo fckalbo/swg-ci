@@ -192,7 +192,9 @@ def _browse(url: str, tmp_path: Path, budget_ms: int = 60000, extra: tuple[str, 
 def test_the_button_posts_303_and_the_preparing_page_opens_the_session(box, tmp_path) -> None:
     dom, log = _browse(f"http://127.0.0.1:{box['site'].port}/account/x", tmp_path)
     assert "HOP-REACHED" in dom, dom[:600]
-    assert box["hop"].seen == ["/s/live/?t=ticket-live"], box["hop"].seen
+    # Chromium may also ask the session host for /favicon.ico on its own; that request is the
+    # browser's, not the launch flow's (founder 2026-12-14 "Yes, allow it"). Anything else fails.
+    assert [p for p in box["hop"].seen if p != "/favicon.ico"] == ["/s/live/?t=ticket-live"], box["hop"].seen
     assert [line for line in log.splitlines() if "Refused to" in line] == []
     assert box["store"].docs and box["store"].docs[0]["purpose"] == "user_block"
     page = box["pages"]["/account/x"]
