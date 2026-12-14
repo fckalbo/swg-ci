@@ -299,21 +299,38 @@ jobs:
           chmod +x scripts/goblin/test-compose-locks.sh scripts/goblin/render-appliance-env.sh
           bash scripts/goblin/test-compose-locks.sh
 
+      # Goblin's compose needs its rendered fixture env for every later render in this job: the same
+      # flow as the compose-lock tests (scripts/goblin/compose_config_test.py build_compose_test_env).
+      # Only what compose requires goes to GITHUB_ENV (paths + IP range, instance id, docker gid, image
+      # tag, seats); the fixture tokens stay in the file compose reads, never in step logs.
+      - name: Render Goblin fixture env for compose
+        run: |
+          set -euo pipefail
+          chmod +x scripts/goblin/render-appliance-env.sh
+          gob="$RUNNER_TEMP/goblin-fixture"
+          mkdir -p "$gob"
+          scripts/goblin/render-appliance-env.sh --fixture --out "$gob" >/dev/null
+          v() { grep -E "^$1=" "$gob/appliance.env" | tail -1 | cut -d= -f2- | sed -e "s/^[\"']//" -e "s/[\"']\$//"; }
+          for k in GOBLIN_SESSION_IP_RANGE GOBLIN_INSTANCE_ID GOBLIN_DOCKER_GID; do
+            [ -n "$(v "$k")" ] || { echo "missing $k in the rendered fixture env" >&2; exit 1; }
+          done
+          {
+            echo "GOBLIN_ENV_FILE=$gob/appliance.env"
+            echo "GOBLIN_TLS_CERT_HOST=$gob/tls.crt"
+            echo "GOBLIN_TLS_KEY_HOST=$gob/tls.key"
+            echo "GOBLIN_TURN_SECRET_FILE_HOST=$gob/turn.secret"
+            echo "GOBLIN_FIREWALL_HOST_DIR_HOST=$gob/fw"
+            echo "GOBLIN_SESSION_IP_RANGE=$(v GOBLIN_SESSION_IP_RANGE)"
+            echo "GOBLIN_INSTANCE_ID=$(v GOBLIN_INSTANCE_ID)"
+            echo "GOBLIN_DOCKER_GID=$(v GOBLIN_DOCKER_GID)"
+            # Image tag and seat count the fixture renders with (config/fixtures/compose-locks.env).
+            grep -E '^(AMASTAN_PRODUCT_IMAGE_TAG|RBI_MAX_SESSIONS)=' config/fixtures/compose-locks.env
+          } >>"$GITHUB_ENV"
+
       - name: Validate layout overlays via deploy-appliance --print-compose
         run: |
           set -euo pipefail
-          chmod +x scripts/appliance/deploy-appliance.sh scripts/appliance/lib-runtime-env.sh scripts/goblin/render-appliance-env.sh
-          # Goblin's compose needs its rendered env (GOBLIN_SESSION_IP_RANGE, hop TLS/TURN files): same
-          # fixture flow as the compose-lock tests (scripts/goblin/compose_config_test.py build_compose_test_env).
-          gob="$(mktemp -d)"
-          scripts/goblin/render-appliance-env.sh --fixture --out "$gob" >/dev/null
-          set -a
-          . config/fixtures/compose-locks.env
-          . "$gob/appliance.env"
-          set +a
-          export GOBLIN_ENV_FILE="$gob/appliance.env" GOBLIN_TLS_CERT_HOST="$gob/tls.crt" \
-            GOBLIN_TLS_KEY_HOST="$gob/tls.key" GOBLIN_TURN_SECRET_FILE_HOST="$gob/turn.secret" \
-            GOBLIN_FIREWALL_HOST_DIR_HOST="$gob/fw"
+          chmod +x scripts/appliance/deploy-appliance.sh scripts/appliance/lib-runtime-env.sh
           export SWG_MGMT_IP=192.0.2.10 SWG_DATA_IP=192.0.2.11
           for layout in standard lite ha; do
             echo "Validating layout=${layout}"
