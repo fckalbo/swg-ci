@@ -4294,6 +4294,11 @@ def r37(ctx):
         raise NeedsBox()
     host = ctx.probe_host("rbi-block")
     ctx.add_block(host)
+    # pf37 (CTO, proof 29): wait until the gateway enforces the new entry, as R23/R25/R28/R41 do
+    # before they probe. Proof 29 Community probed while the entry was still propagating (R41 measured
+    # 20 s that run) and got a 5 s timeout. If the block never holds, wait_blocked raises SetupError
+    # (cannot decide); the session is not created.
+    ctx.wait_blocked(f"http://{host}/")
     sup = ctx.super_session()
     r = ctx.admin("POST", "/admin/rbi/sessions", {"url": f"https://{host}/", "duration_minutes": 10}, auth=sup)
     if r.status in (404, 501, 503):
