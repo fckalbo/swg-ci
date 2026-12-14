@@ -57,6 +57,18 @@ open(path, "w").write(json.dumps(st))
 PY
 
 if [[ $EUID -eq 0 ]]; then
+  # The production invocation (systemd, no --root) reads the real state path; put the
+  # loop999 state there for this run so the device is known without a LUKS root disk
+  # (CI runners have none), and restore whatever was there afterwards.
+  REAL_STATE=/var/lib/amastan/disk-encryption.json
+  if [[ -e $REAL_STATE ]]; then cp -a "$REAL_STATE" "$WORKDIR/state.backup"; fi
+  restore_real_state() {
+    if [[ -e $WORKDIR/state.backup ]]; then cp -a "$WORKDIR/state.backup" "$REAL_STATE"; else rm -f "$REAL_STATE"; fi
+    rm -rf "$WORKDIR"
+  }
+  trap restore_real_state EXIT
+  mkdir -p /var/lib/amastan
+  cp "$WORKDIR/var/lib/amastan/disk-encryption.json" "$REAL_STATE"
   expect_exact 1 "$MSG_REFUSE" "$ENROL" --resume-reencrypt
 
   if command -v systemd-run >/dev/null 2>&1; then

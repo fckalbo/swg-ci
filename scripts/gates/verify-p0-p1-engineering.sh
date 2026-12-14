@@ -88,11 +88,10 @@ LAZY_MILVUS_INIT=true "$PY" -m pytest \
 section "Bandit (high severity only, CI parity)"
 "$PY" -m bandit -r sidecar/app -lll -q
 
-section "docsV2 HTML drift (Markdown canonical)"
-python3 scripts/archive/delivery-audit/check-docsv2-html-drift.py
-
-section "docs-portal ledger sync"
-python3 scripts/archive/delivery-audit/sync-docs-portal-ledger.py
+# PUBLIC CI COPY ONLY (fckalbo/swg-ci): docs/ is deliberately not published (internal audits,
+# lab material). The two docs-only checks below run in the real repository (Kabdi-Kalboddine).
+section "docsV2 HTML drift + docs-portal ledger sync"
+echo "SKIPPED IN THE PUBLIC CI COPY: docs/ is not published; checked in the real repository"
 
 section "P0/P1 engineering verification complete"
 echo "Live stack: run 'make p0-gate' when HA services are healthy."
