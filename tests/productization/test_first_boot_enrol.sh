@@ -31,6 +31,19 @@ reject_flag() {
   done
 }
 reject_flag "$@"
+# Key slots as real cryptsetup keeps them (F-068 finalize compares them with the enrolment record):
+# one id per line in AMASTAN_STUB_SLOTS; slot 0 is the factory bootstrap key.
+slots_file="${AMASTAN_STUB_SLOTS:?}"
+add_slot() { local n=0; while grep -qx "$n" "$slots_file"; do n=$((n + 1)); done; echo "$n" >>"$slots_file"; }
+slots_json() {
+  local first=1 id out=""
+  while read -r id; do
+    [[ -n $id ]] || continue
+    [[ $first -eq 1 ]] || out+=","
+    out+="\"$id\":{\"type\":\"luks2\"}"; first=0
+  done <"$slots_file"
+  printf '{%s}' "$out"
+}
 case "$1" in
   open)
     [[ "$*" == *--test-passphrase* ]] || { echo "cryptsetup: expected --test-passphrase" >&2; exit 1; }
@@ -63,11 +76,13 @@ case "$1" in
       [[ "$a" == --new-keyfile=* ]] && got_new=1
     done
     [[ $got_old -eq 1 && $got_new -eq 1 ]] || { echo "cryptsetup: luksAddKey needs --key-file and --new-keyfile" >&2; exit 1; }
+    add_slot
     exit 0 ;;
   luksRemoveKey)
     has=0
     for a in "$@"; do [[ "$a" == --key-file=* ]] && has=1; done
     [[ $has -eq 1 ]] || { echo "cryptsetup: luksRemoveKey needs --key-file" >&2; exit 1; }
+    sed -i '/^0$/d' "$slots_file"   # the bootstrap key (slot 0) is the one removed
     touch "${AMASTAN_STUB_BOOTSTRAP_KILLED:-/tmp/bootstrap-killed}"
     exit 0 ;;
   reencrypt)
@@ -93,11 +108,11 @@ case "$1" in
       if [[ -f "${AMASTAN_DISK_REENC_STAMP:-/tmp/amastan-reenc.stamp}" ]]; then
         echo '{"keyslots":{"2":{"type":"reencrypt"}},"digests":{"0":{"digest":"before"}},"tokens":{}}'
       elif [[ -f "${AMASTAN_STUB_CLEVIS_TOKEN:-}" ]]; then
-        echo '{"keyslots":{"0":{"type":"luks2"}},"digests":{"0":{"digest":"after"}},"tokens":{"0":{"type":"clevis"}}}'
+        echo "{\"keyslots\":$(slots_json),\"digests\":{\"0\":{\"digest\":\"after\"}},\"tokens\":{\"0\":{\"type\":\"clevis\"}}}"
       elif [[ -f "${AMASTAN_DISK_AFTER_REENC:-/tmp/amastan-after-reenc.stamp}" ]]; then
-        echo '{"keyslots":{"0":{"type":"luks2"}},"digests":{"0":{"digest":"after"}},"tokens":{}}'
+        echo "{\"keyslots\":$(slots_json),\"digests\":{\"0\":{\"digest\":\"after\"}},\"tokens\":{}}"
       else
-        echo '{"keyslots":{"0":{"type":"luks2"}},"digests":{"0":{"digest":"before"}},"tokens":{}}'
+        echo "{\"keyslots\":$(slots_json),\"digests\":{\"0\":{\"digest\":\"before\"}},\"tokens\":{}}"
       fi
       exit 0
     fi
@@ -115,6 +130,8 @@ export AMASTAN_STUB_DEVICE="/dev/sda3"
 export AMASTAN_STUB_BOOTSTRAP_KILLED="$ROOT/bootstrap-killed"
 chmod +x "$STUB_BIN/cryptsetup"
 export AMASTAN_STUB_CLEVIS_TOKEN="$ROOT/clevis-token"
+export AMASTAN_STUB_SLOTS="$ROOT/luks-slots"
+printf '0\n' >"$AMASTAN_STUB_SLOTS"   # a fresh install: only the factory bootstrap slot
 for c in tpm2_getcap update-initramfs findmnt; do
   printf '#!/usr/bin/env bash\necho "%s $*" >>"%s"\nif [[ "$1" == bind ]] && [[ "$*" != *"-k"* ]]; then echo "clevis: missing -k" >&2; exit 1; fi\nif [[ "$1" == bind ]] || [[ "$1" == luks ]] && [[ "$2" == bind ]]; then touch "${AMASTAN_STUB_CLEVIS_TOKEN:?}"; fi\nexit 0\n' "$c" "$CALL_LOG" >"$STUB_BIN/$c"
   chmod +x "$STUB_BIN/$c"
@@ -139,6 +156,7 @@ if [[ "${1:-}" == luks && "${2:-}" == bind ]]; then
   done
   [[ "${1:-}" == tpm2 && -n "${2:-}" ]] || { echo "clevis: missing PIN/CFG" >&2; exit 2; }
   [[ -n $key && -r $key ]] || exit 1
+  n=0; while grep -qx "$n" "${AMASTAN_STUB_SLOTS:?}"; do n=$((n + 1)); done; echo "$n" >>"$AMASTAN_STUB_SLOTS"
   touch "${AMASTAN_STUB_CLEVIS_TOKEN:?}"
   exit 0
 fi
@@ -186,6 +204,20 @@ OPTS=(--i-am-a-disposable-vm --root "$ROOT" --device /dev/sda3)
 # recovery file removed by script; recreate for tpm if needed
 "$ENROL" "${OPTS[@]}" --step tpm-bind
 "$ENROL" "${OPTS[@]}" --step remove-bootstrap
+# F-068: finalize compares the live key slots with the enrolment record. Prove it refuses a
+# disk that lost the TPM slot, and one that still holds an extra slot, before the real finalize.
+cp "$AMASTAN_STUB_SLOTS" "$ROOT/slots.ok"
+printf '1\n' >"$AMASTAN_STUB_SLOTS"
+if out=$("$ENROL" "${OPTS[@]}" --step finalize 2>&1); then
+  echo "FAIL: finalize accepted a disk without the TPM key slot" >&2; exit 1
+fi
+grep -q 'fewer key slots (1) than enrolment recorded (2)' <<<"$out" || { echo "FAIL: wrong refusal: $out" >&2; exit 1; }
+printf '0\n1\n2\n' >"$AMASTAN_STUB_SLOTS"
+if out=$("$ENROL" "${OPTS[@]}" --step finalize 2>&1); then
+  echo "FAIL: finalize accepted a disk with an extra key slot" >&2; exit 1
+fi
+grep -q 'unexpected key slot is present' <<<"$out" || { echo "FAIL: wrong refusal: $out" >&2; exit 1; }
+cp "$ROOT/slots.ok" "$AMASTAN_STUB_SLOTS"
 "$ENROL" "${OPTS[@]}" --step finalize
 
 if rg -n '2345-ABCD|disk-recovery-pending.*[A-Z]{4}|--key-file=-[^ ]' "$CALL_LOG" >/dev/null 2>&1; then
@@ -202,6 +234,8 @@ if grep -q 'clevis luks unlock' "$CALL_LOG"; then
   exit 1
 fi
 grep -q -- '--new-keyfile=' "$CALL_LOG"
+# The fake disk ends as a real one does: bootstrap slot gone, recovery + TPM slots (F-068).
+[[ "$(sort -n "$AMASTAN_STUB_SLOTS" | paste -sd,)" == "1,2" ]] || { echo "FAIL: key slots $(paste -sd, "$AMASTAN_STUB_SLOTS"), want 1,2" >&2; exit 1; }
 
 # Reboot path: after the bootstrap slot is removed, crypttab must not name the factory
 # key file (else the initramfs never prompts, so clevis and the recovery code never run).

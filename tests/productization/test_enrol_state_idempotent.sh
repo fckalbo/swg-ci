@@ -23,6 +23,19 @@ export AMASTAN_BOOTSTRAP_KEY_FILE="$ROOT/run/amastan/bootstrap.key"
 cat >"$STUB_BIN/cryptsetup" <<'STUB'
 #!/usr/bin/env bash
 echo "cryptsetup $*" >>"${AMASTAN_DISK_CALL_LOG:?}"
+# Key slots as real cryptsetup keeps them (F-068 finalize compares them with the enrolment
+# record): one id per line in AMASTAN_STUB_SLOTS; slot 0 is the factory bootstrap key.
+slots_file="${AMASTAN_STUB_SLOTS:?}"
+add_slot() { local n=0; while grep -qx "$n" "$slots_file"; do n=$((n + 1)); done; echo "$n" >>"$slots_file"; }
+slots_json() {
+  local first=1 id out=""
+  while read -r id; do
+    [[ -n $id ]] || continue
+    [[ $first -eq 1 ]] || out+=","
+    out+="\"$id\":{\"type\":\"luks2\"}"; first=0
+  done <"$slots_file"
+  printf '{%s}' "$out"
+}
 case "$1" in
   open)
     if [[ "$*" == *--test-passphrase* ]]; then
@@ -33,8 +46,8 @@ case "$1" in
       fi
     fi
     exit 0 ;;
-  luksAddKey) exit 0 ;;
-  luksRemoveKey) touch "${AMASTAN_STUB_BOOTSTRAP_KILLED:-/tmp/bootstrap-killed}"; exit 0 ;;
+  luksAddKey) add_slot; exit 0 ;;
+  luksRemoveKey) sed -i '/^0$/d' "$slots_file"; touch "${AMASTAN_STUB_BOOTSTRAP_KILLED:-/tmp/bootstrap-killed}"; exit 0 ;;
   reencrypt)
     if [[ "$*" != *--resume-only* ]]; then
       touch "${AMASTAN_DISK_AFTER_REENC:-}"
@@ -53,11 +66,9 @@ case "$1" in
       if [[ -f "${AMASTAN_DISK_REENC_STAMP:-}" ]]; then
         echo '{"keyslots":{"2":{"type":"reencrypt"}},"digests":{},"tokens":{}}'
       elif [[ -f "${AMASTAN_STUB_CLEVIS_TOKEN:-}" ]]; then
-        echo '{"keyslots":{"0":{"type":"luks2"}},"digests":{},"tokens":{"0":{"type":"clevis"}}}'
-      elif [[ -f "${AMASTAN_DISK_AFTER_REENC:-}" ]]; then
-        echo '{"keyslots":{"0":{"type":"luks2"}},"digests":{},"tokens":{}}'
+        echo "{\"keyslots\":$(slots_json),\"digests\":{},\"tokens\":{\"0\":{\"type\":\"clevis\"}}}"
       else
-        echo '{"keyslots":{"0":{"type":"luks2"}},"digests":{},"tokens":{}}'
+        echo "{\"keyslots\":$(slots_json),\"digests\":{},\"tokens\":{}}"
       fi
       exit 0
     fi
@@ -72,11 +83,21 @@ export AMASTAN_DISK_AFTER_REENC="$ROOT/after-reenc"
 export AMASTAN_STUB_DEVICE="/dev/sda3"
 export AMASTAN_STUB_BOOTSTRAP_KILLED="$ROOT/bootstrap-killed"
 export AMASTAN_STUB_CLEVIS_TOKEN="$ROOT/clevis-token"
+export AMASTAN_STUB_SLOTS="$ROOT/luks-slots"
+printf '0\n' >"$AMASTAN_STUB_SLOTS"   # a fresh install: only the factory bootstrap slot
 for c in tpm2_getcap update-initramfs findmnt; do
   printf '#!/usr/bin/env bash\nexit 0\n' >"$STUB_BIN/$c"
   chmod +x "$STUB_BIN/$c"
 done
-printf '#!/usr/bin/env bash\nif [[ "$1" == bind ]] || [[ "$1" == luks && "$2" == bind ]]; then touch "${AMASTAN_STUB_CLEVIS_TOKEN:?}"; fi\nexit 0\n' >"$STUB_BIN/clevis"
+# clevis luks bind adds a key slot and its token, as the real clevis does.
+cat >"$STUB_BIN/clevis" <<'STUB'
+#!/usr/bin/env bash
+if [[ "$1" == bind ]] || [[ "$1" == luks && "$2" == bind ]]; then
+  n=0; while grep -qx "$n" "${AMASTAN_STUB_SLOTS:?}"; do n=$((n + 1)); done; echo "$n" >>"$AMASTAN_STUB_SLOTS"
+  touch "${AMASTAN_STUB_CLEVIS_TOKEN:?}"
+fi
+exit 0
+STUB
 chmod +x "$STUB_BIN/clevis"
 mkdir -p "$ROOT/dev" "$ROOT/run/amastan"
 touch "$ROOT/dev/tpm0"
