@@ -58,6 +58,10 @@ class FakeRbiCtx:
     def add_block(self, host: str) -> None:
         return None
 
+    def wait_blocked(self, url: str, wait: float | None = None) -> int:
+        # pf37: r37 waits for the block to hold before it creates the session; the fake block holds at once.
+        return 1
+
     def login(self, user: str, pw: str, totp_key_name: str | None = None):
         return self._login
 
