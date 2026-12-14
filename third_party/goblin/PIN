@@ -1,6 +1,6 @@
 # Vendored from the goblin repo (Kabdi-Kalboddine/goblin).
 # Do not edit here. Change goblin, then re-vendor with scripts/goblin/vendor.sh (A2 round 3).
-commit=482c5303091b299f5c1fd80bcab6e666b0c076f9
+commit=f14aa0cd0ef6196c85fb141df79073538a63f54d
 files:
 51e7a9a7c5dd5f4d6dd0f65c5db5b1e96cd89b0d84ecfb6bbf78f28b8ea37152  ./LICENSE
 7b8205d4fbad81af24635784d6c74c659667d0338fbffcd6824ac3efad410bfa  ./NOTICE
@@ -27,7 +27,7 @@ fabe66af806a1835a8f883105f4b3ddc4f4f5a52d6574425b08e37d7f271bac1  ./control/cont
 3a422a828beb9ef66eaf0fddda645d2b9dc233fd54d6bdc332ce3e81f5401c6c  ./control/db.py
 2a3de6709783dcf4d664b79362949de828f0427f0417797cffb1d438b6efe30f  ./control/docker_runner.py
 6cbf0f1296ec8d8bb7c4234d3ad2ce376d7c14e9fff0b9d51c63bdca2e0de186  ./control/farm_snapshot.py
-48866f6eb4961629af1b2f064c5404fe46168b299e5548bba426635e5a929896  ./control/firewall.py
+12a316e0aa3c8cbf8eb9960f166c811c0428a5182ac37fd4993ccc65088f8f39  ./control/firewall.py
 9ba83e4b0a54a4d09c91d5f8f62558e300511d923dcf89678e30a5c104af6517  ./control/hop_bind.py
 35e8fc4db44af785f65d1a651b2c1cd0b0c8af31691c55d6d7be511d28ff3734  ./control/infrastructure.py
 8436e9aec42ba932250e7d5f03fe85684f12e78b29d7b7eeefa65f5f9b85de24  ./control/instance_id.py
@@ -55,7 +55,8 @@ bc800ddc7c52a1045031d2f48dfe0bc56ca2cc42f5a6b380f3b390094bcb2c34  ./control/spec
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  ./control/tests/__init__.py
 1fafdc9c1877f1f1622fa3d8ae5d5e7f0b860802602639842af8b6b0f0140f57  ./control/tests/test_goblin_session_r3.py
 a0943074aa24a010dbe425159a1d7ab71859e7cc7a956884ac1f2f6a93580e16  ./control/tests/test_pf18_firewall_seccomp.py
-bcb6c5b88d43eda51d483fa40929a0e8878f08f975fd05e7e9b29b1116d7070b  ./control/tests/test_w3_r2_gateway_policy.py
+352519121f9f708e0b8edf1c935b50dcf728bf8e2aa410ce10c627236781864d  ./control/tests/test_pf26_goblin_fwd.py
+9735ed5a9a5313660881f9e7cd588cca460db8342e686f3da120bc18a15fd289  ./control/tests/test_w3_r2_gateway_policy.py
 a08ba16884395d9879fd28f137c1ddcbd2a10d762dfdc60e2da2524554ff4bc3  ./control/tickets.py
 98d44d0b46f0a883dc635edbf5259dec78e3d9684bfe15bb7c9f893f1293bb94  ./control/turn.py
 b4bcad1c137804d73a1eb4457632b3d35d9b549b7596c24117f682874901cb3d  ./control/turn_server_conf.py

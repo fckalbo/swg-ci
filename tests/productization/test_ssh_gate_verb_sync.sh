@@ -5,7 +5,9 @@
 set -euo pipefail
 
 # host-firewall-apply, grub-password-install: only Setup on tty1 runs them (W1-D).
-CONSOLE_ONLY=(stack-restart host-firewall-apply grub-password-install)
+# change-*-address: support menu only (F-110 / W3-N); stack-dotenv-merge-missing: stack prepare
+# only, as root (W3-K). Same list as appliance-cli/internal/priv/verbs_gate_test.go.
+CONSOLE_ONLY=(stack-restart host-firewall-apply grub-password-install change-mgmt-address change-data-address stack-dotenv-merge-missing)
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 VERBS_GO="$REPO_ROOT/appliance-cli/internal/priv/verbs.go"

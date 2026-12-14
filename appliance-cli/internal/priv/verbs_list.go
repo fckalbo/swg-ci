@@ -28,5 +28,7 @@ func AllVerbNames() []string {
 		// Support-menu only (F-110): amastan-breakglass → amastan-priv; not on ssh-gate.
 		VerbChangeMgmtAddress,
 		VerbChangeDataAddress,
+		// Stack prepare only (W3-K): lib-stack-prepare.sh runs it as root; not on ssh-gate.
+		VerbStackDotenvMergeMissing,
 	}
 }

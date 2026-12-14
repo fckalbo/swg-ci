@@ -36,9 +36,10 @@ func TestSSHGateVerbListMatchesPriv(t *testing.T) {
 	// support menu, never through the amastan SSH gate.
 	// host-firewall-apply, grub-password-install: only Setup on tty1 runs them (W1-D).
 	// change-*-address: support menu only (F-110 / W3-N).
+	// stack-dotenv-merge-missing: stack prepare only, as root (W3-K); never over SSH.
 	consoleOnly := map[string]bool{
 		VerbStackRestart: true, VerbHostFirewallApply: true, VerbGrubPasswordInstall: true,
-		VerbChangeMgmtAddress: true, VerbChangeDataAddress: true,
+		VerbChangeMgmtAddress: true, VerbChangeDataAddress: true, VerbStackDotenvMergeMissing: true,
 	}
 	var want []string
 	for _, v := range AllVerbNames() {
@@ -56,4 +57,15 @@ func TestSSHGateVerbListMatchesPriv(t *testing.T) {
 	if strings.Join(fromGate, ",") != strings.Join(want, ",") {
 		t.Fatalf("ssh-gate verbs:\n%v\npriv verbs:\n%v", fromGate, want)
 	}
+}
+
+// Every Verb* constant Parse accepts is in AllVerbNames, so the parity tests above cannot miss a
+// verb (W3-K added stack-dotenv-merge-missing to Parse but not to the list; CTO 2026-12-14).
+func TestAllVerbNamesListsStackDotenvMergeMissing(t *testing.T) {
+	for _, v := range AllVerbNames() {
+		if v == VerbStackDotenvMergeMissing {
+			return
+		}
+	}
+	t.Fatal("stack-dotenv-merge-missing missing from AllVerbNames")
 }
