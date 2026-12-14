@@ -302,7 +302,18 @@ jobs:
       - name: Validate layout overlays via deploy-appliance --print-compose
         run: |
           set -euo pipefail
-          chmod +x scripts/appliance/deploy-appliance.sh scripts/appliance/lib-runtime-env.sh
+          chmod +x scripts/appliance/deploy-appliance.sh scripts/appliance/lib-runtime-env.sh scripts/goblin/render-appliance-env.sh
+          # Goblin's compose needs its rendered env (GOBLIN_SESSION_IP_RANGE, hop TLS/TURN files): same
+          # fixture flow as the compose-lock tests (scripts/goblin/compose_config_test.py build_compose_test_env).
+          gob="$(mktemp -d)"
+          scripts/goblin/render-appliance-env.sh --fixture --out "$gob" >/dev/null
+          set -a
+          . config/fixtures/compose-locks.env
+          . "$gob/appliance.env"
+          set +a
+          export GOBLIN_ENV_FILE="$gob/appliance.env" GOBLIN_TLS_CERT_HOST="$gob/tls.crt" \
+            GOBLIN_TLS_KEY_HOST="$gob/tls.key" GOBLIN_TURN_SECRET_FILE_HOST="$gob/turn.secret" \
+            GOBLIN_FIREWALL_HOST_DIR_HOST="$gob/fw"
           export SWG_MGMT_IP=192.0.2.10 SWG_DATA_IP=192.0.2.11
           for layout in standard lite ha; do
             echo "Validating layout=${layout}"
