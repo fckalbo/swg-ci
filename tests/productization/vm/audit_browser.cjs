@@ -22,6 +22,9 @@
  *   goto {path}          open base + path, wait for the page and its first requests; adds "status"
  *   click {name}         click the first button (else link) whose accessible name matches the regular
  *                        expression NAME, case-insensitive
+ *   ready                "ok" once the page heading (<h1>) or the role-denied notice is visible;
+ *                        value "heading" | "role_denied"
+ *   find {name}          "value": count of visible+enabled buttons/links matching NAME (no click)
  *   count {selector}     "value": elements matching the CSS selector (waits up to 2 s for the first one)
  *   text                 "text": the visible text of the page
  *   wait_text {text}     wait until TEXT is visible; "text": the visible text of the page at that moment
@@ -66,7 +69,7 @@ const path = require('node:path');
 const tls = require('node:tls');
 
 const REPO = path.resolve(__dirname, '..', '..', '..');
-const OPS = ['goto', 'click', 'count', 'text', 'wait_text', 'rows_with', 'download', 'screenshot'];
+const OPS = ['goto', 'click', 'ready', 'find', 'count', 'text', 'wait_text', 'rows_with', 'download', 'screenshot'];
 const SCREENSHOT_PATHS = ['/rules', '/activity'];
 const SYSTEM_BROWSERS = ['chromium', 'chromium-browser', 'google-chrome', 'google-chrome-stable'];
 const MAX_JOB_BYTES = 1024 * 1024;
@@ -180,7 +183,7 @@ function parseJob(raw) {
       const target = new URL(st.path, base);
       if (target.origin !== base.origin) throw bad(`${at}: goto must stay on the console's own address`);
       out.url = target.href;
-    } else if (st.op === 'click' || st.op === 'download') {
+    } else if (st.op === 'click' || st.op === 'download' || st.op === 'find') {
       if (!str(st.name)) throw bad(`${at}: ${st.op} needs a name (a regular expression for the accessible name)`);
       try {
         out.name = new RegExp(st.name, 'i');
@@ -379,17 +382,25 @@ function findChromium(pw) {
 
 // ----------------------------------------------------------------------------- steps
 
-/** Buttons first, then links, by accessible name. */
+/** Buttons first, then links, by accessible name (regex). */
 function byName(page, name) {
   return page.getByRole('button', { name }).or(page.getByRole('link', { name })).first();
+}
+
+/** Prefer testid when provided, else role/name — a rename of the visible label must still find the control. */
+function byControl(page, st) {
+  if (st.testid) {
+    return page.getByTestId(st.testid).or(byName(page, st.name || /./));
+  }
+  return byName(page, st.name);
 }
 
 async function visibleText(page) {
   try {
     const text = await page.evaluate(() => (document.body ? document.body.innerText : ''));
     return String(text || '').slice(0, MAX_TEXT);
-  } catch {
-    return '';
+  } catch (e) {
+    return { error: `page text failed: ${why(e)}`, text: '' };
   }
 }
 
@@ -432,12 +443,48 @@ async function runStep(st, job, state) {
     }
     case 'click': {
       try {
-        await byName(page, st.name).click({ timeout });
+        await byControl(page, st).first().click({ timeout });
       } catch (e) {
-        return { ok: false, error: `no button or link named ${st.name} could be clicked: ${why(e)}` };
+        const who = st.testid ? `testid ${st.testid} / name ${st.name}` : `named ${st.name}`;
+        return { ok: false, error: `no button or link ${who} could be clicked: ${why(e)}` };
       }
       await settle(page);
       return { ok: true };
+    }
+    case 'ready': {
+      // R33 (CTO pf34 round 4): the console page has rendered its heading (PageHeader <h1>). Until then a
+      // count of 0 controls means "not rendered yet", never "absent".
+      // CTO pf35: a page the role may not open renders RequireRole's notice instead (admin-ui/src/app/
+      // RequireRole.jsx: role="alert" holding this exact title, the same in every console locale), which
+      // has no <h1>. Only that title counts; any other alert is not "rendered".
+      const heading = page.locator('h1').first();
+      const denied = page.locator('[role="alert"]').filter({ hasText: 'This page is not allowed for your role' }).first();
+      try {
+        await heading.or(denied).first().waitFor({ state: 'visible', timeout });
+      } catch (e) {
+        return { ok: false, error: `the page heading never became visible: ${why(e)}` };
+      }
+      if (await heading.isVisible().catch(() => false)) return { ok: true, value: 'heading' };
+      if (await denied.isVisible().catch(() => false)) return { ok: true, value: 'role_denied' };
+      return { ok: false, error: 'the page heading never became visible: it rendered and went away' };
+    }
+    case 'find': {
+      // Non-clicking locator control (R33): count of visible+enabled buttons/links matching name.
+      try {
+        const loc = byName(page, st.name);
+        await loc.first().waitFor({ state: 'attached', timeout: Math.min(timeout, COUNT_SETTLE_MS) }).catch(() => {});
+        const n = await loc.count();
+        let visibleEnabled = 0;
+        for (let i = 0; i < n; i += 1) {
+          const el = loc.nth(i);
+          if (await el.isVisible().catch(() => false) && await el.isEnabled().catch(() => false)) {
+            visibleEnabled += 1;
+          }
+        }
+        return { ok: true, value: visibleEnabled };
+      } catch (e) {
+        return { ok: false, error: `find failed: ${why(e)}`, value: 0 };
+      }
     }
     case 'count': {
       const found = page.locator(st.selector);
@@ -452,8 +499,17 @@ async function runStep(st, job, state) {
         return { ok: false, error: `count failed: ${why(e)}` };
       }
     }
-    case 'text':
-      return { ok: true, text: await visibleText(page) };
+    case 'text': {
+      const got = await visibleText(page);
+      if (got && typeof got === 'object' && got.error) {
+        return { ok: false, error: got.error, text: '' };
+      }
+      const text = typeof got === 'string' ? got : '';
+      if (!String(text).trim()) {
+        return { ok: false, error: 'page text is empty (still loading or error page)', text: '' };
+      }
+      return { ok: true, text };
+    }
     case 'wait_text': {
       let error = '';
       try {
@@ -461,7 +517,14 @@ async function runStep(st, job, state) {
       } catch (e) {
         error = `the text never became visible: ${why(e)}`;
       }
-      out.text = await visibleText(page);
+      const got = await visibleText(page);
+      if (got && typeof got === 'object' && got.error) {
+        return { ok: false, error: got.error, text: '' };
+      }
+      out.text = typeof got === 'string' ? got : '';
+      if (!error && !String(out.text).trim()) {
+        error = 'page text is empty (still loading or error page)';
+      }
       return error ? { ok: false, error, ...out } : { ok: true, ...out };
     }
     case 'rows_with': {

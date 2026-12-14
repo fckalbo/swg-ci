@@ -301,8 +301,8 @@ jobs:
 
       # Goblin's compose needs its rendered fixture env for every later render in this job: the same
       # flow as the compose-lock tests (scripts/goblin/compose_config_test.py build_compose_test_env).
-      # Only what compose requires goes to GITHUB_ENV (paths + IP range, instance id, docker gid, image
-      # tag, seats); the fixture tokens stay in the file compose reads, never in step logs.
+      # Only what compose requires goes to GITHUB_ENV (paths + IP range, instance id, docker gid, the four
+      # internal Goblin addresses, image tag, seats); the fixture tokens stay in the file compose reads, never in step logs.
       - name: Render Goblin fixture env for compose
         run: |
           set -euo pipefail
@@ -311,7 +311,8 @@ jobs:
           mkdir -p "$gob"
           scripts/goblin/render-appliance-env.sh --fixture --out "$gob" >/dev/null
           v() { grep -E "^$1=" "$gob/appliance.env" | tail -1 | cut -d= -f2- | sed -e "s/^[\"']//" -e "s/[\"']\$//"; }
-          for k in GOBLIN_SESSION_IP_RANGE GOBLIN_INSTANCE_ID GOBLIN_DOCKER_GID; do
+          addrs="GOBLIN_PROXY_IP GOBLIN_HOP_CONTROL_IP GOBLIN_HOP_PROXY_IP GOBLIN_CONTROL_SESSIONS_IP"
+          for k in GOBLIN_SESSION_IP_RANGE GOBLIN_INSTANCE_ID GOBLIN_DOCKER_GID $addrs; do
             [ -n "$(v "$k")" ] || { echo "missing $k in the rendered fixture env" >&2; exit 1; }
           done
           {
@@ -323,6 +324,8 @@ jobs:
             echo "GOBLIN_SESSION_IP_RANGE=$(v GOBLIN_SESSION_IP_RANGE)"
             echo "GOBLIN_INSTANCE_ID=$(v GOBLIN_INSTANCE_ID)"
             echo "GOBLIN_DOCKER_GID=$(v GOBLIN_DOCKER_GID)"
+            # Fixed internal addresses compose interpolates (render-appliance-env.sh); not secrets.
+            for k in $addrs; do echo "$k=$(v "$k")"; done
             # Image tag and seat count the fixture renders with (config/fixtures/compose-locks.env).
             grep -E '^(AMASTAN_PRODUCT_IMAGE_TAG|RBI_MAX_SESSIONS)=' config/fixtures/compose-locks.env
           } >>"$GITHUB_ENV"

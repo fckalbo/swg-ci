@@ -50,8 +50,12 @@ INTERNAL_HOSTS = {
     "cert-rotator", "127.0.0.1", "localhost", "sidecar-a", "keycloak", "swg-keycloak", "prometheus",
     "swg-prometheus", "prometheus_ha", "redis", "redis-master", "mongo", "mongo-rs-0", "admin-ui", "swg-admin-ui",
 }
-FR_PAGE = "<html lang=fr><h1>Accès bloqué</h1><a href=\"http://appeal.regress.fake/appeal?t=1\">Soumettre un recours</a></html>"
-AR_PAGE = "<html lang=ar dir=rtl><h1>تم حظر الوصول</h1><a href='http://appeal.regress.fake/appeal?t=1'>إرسال طلب الاستئناف</a></html>"
+FR_PAGE = ("<html lang=fr><h1>Accès bloqué</h1>"
+           "<label>Demander une révision (facultatif)</label>"
+           "<a href=\"http://appeal.regress.fake/appeal?t=1\">Soumettre un recours</a></html>")
+AR_PAGE = ("<html lang=ar dir=rtl><h1>تم حظر الوصول</h1>"
+           "<label>طلب مراجعة (اختياري)</label>"
+           "<a href='http://appeal.regress.fake/appeal?t=1'>إرسال طلب الاستئناف</a></html>")
 EN_STATIC = ("<h1>Blocked by AI Security Gateway</h1><p>This site is blocked by policy.</p>"
              "<p><a href=\"/appeal\">Request an appeal</a> if you believe this block is incorrect.</p>")
 
@@ -512,8 +516,20 @@ class State:
                 "reason": "Not on any list", "score": 1.0 if verdict == "block" else 0.0,
             }
             if self.fixed and "no_decided_by" not in self.variant:
-                row["decided_by"] = "ai" if "ai_reason" in self.variant else decided_by or ("default_allow" if verdict == "allow" else "default_block")
-                row["ai_used"] = "ai_reason" in self.variant
+                if "ai_reason" in self.variant:
+                    row["decided_by"] = "ai"
+                    row["ai_used"] = True
+                elif decided_by == "block_list" and any(
+                    t.get("destination") == dest and t.get("decided_by") == "block_list"
+                    for t in self.traffic
+                ):
+                    # wait_blocked re-probes → L2 hit (my-wasm-filter/src/edge_decisions.rs:548)
+                    row["decided_by"] = "l2_cache"
+                    row["cached_from"] = "block_list"
+                    row["ai_used"] = False
+                else:
+                    row["decided_by"] = decided_by or ("default_allow" if verdict == "allow" else "default_block")
+                    row["ai_used"] = False
             self.traffic.append(row)
             self.next_id += 1
 
@@ -698,6 +714,8 @@ class ProxyHandler(_Base):
             return self.reply(401, {"detail": "Invalid appeal_token"})
         s.appeal_tokens[token] = True
         s.appeals.append(form)
+        # Live: POST /appeal → sidecar_cluster (config/envoy-a.yaml.tmpl:88-92) so the answer
+        # carries x-envoy-upstream-service-time. R15 tells appliance vs site by body/route, not header.
         return self.reply(200, APPEAL_OK, "text/html; charset=utf-8", headers=UPSTREAM)
 
     def do_CONNECT(self):
@@ -743,6 +761,8 @@ class ProxyHandler(_Base):
             return self.tunnel(b"")
         if nonweb:
             # Wave 1 proof box (F-084): 200, then the TLS bump; non-TLS bytes get an alert and a close.
+            # PF34 r3: fake models TLS inspection only — do NOT dial the banner (real product rejects
+            # before dialling). Reachability control (+1 accepted) is separate in the harness.
             s.log(self.path, "allow")
             if "tunnel_junk" in s.variant:  # something answers that is neither an alert nor a close
                 return self.tunnel(b"", reply_to_client=b"HTTP/1.1 400 Bad Request\r\n\r\n")
@@ -886,9 +906,15 @@ class AdminHandler(_Base):
                 self.reply(200, {"status": "ok", "username": p[0], "roles": p[1]})
             return
         if path == "/admin/users":
+            # sidecar/app/admin.py:1265 — list only; no GET /admin/users/{u}.
             if self.need("superadmin", "admin"):
-                self.reply(200, {"users": [{"username": n, "roles": v["roles"]} for n, v in s.users.items()]})
+                self.reply(200, {"users": [{"username": n, "roles": v["roles"]} for n, v in s.users.items()],
+                                 "total": len(s.users), "page": 1, "page_size": 200, "total_count": len(s.users)})
             return
+        m_user_get = re.match(r"^/admin/users/([^/]+)$", path)
+        if m_user_get:
+            # Real FastAPI: PUT/DELETE exist on this path → GET is 405 Method Not Allowed.
+            return self.reply(405, {"detail": "Method Not Allowed"})
         if path in ("/admin/blocklist", "/admin/whitelist"):
             if not self.need("superadmin", "admin", "auditor", "policy_editor"):
                 return
@@ -916,6 +942,7 @@ class AdminHandler(_Base):
             more = len(rows) > limit
             return self.reply(200, {"items": page, "has_more": more, "next_after_id": page[-1]["id"] if more else None})
         if path == "/api/dashboard/system-health":
+            # sidecar/app/metrics_api.py ~2309-2320: components + edge_ready; no "layout" key.
             if not self.need("superadmin", "admin", "auditor", "policy_editor"):
                 return
             # F-017: vulnerable Lite emits envoy_b not_configured; fixed omits it.
@@ -929,13 +956,17 @@ class AdminHandler(_Base):
                 comps.append({"id": "envoy_b", "name": "Envoy B", "status": "not_configured"})
             elif layout == "ha":
                 comps.append({"id": "envoy_b", "name": "Envoy B", "status": "healthy"})
-            return self.reply(200, {"components": comps, "layout": layout, "edge_ready": True})
-        if path == "/api/edition":
+            return self.reply(200, {"components": comps, "edge_ready": True})
+        if path == "/admin/edition":
+            # sidecar/app/effective_config.py:52 — GET /admin/edition (not /api/edition).
             if not self.need("superadmin", "admin", "auditor", "policy_editor"):
                 return
             layout = "ha" if "layout_ha" in s.variant else "lite"
             return self.reply(200, {"layout": layout, "edition": "community" if "community" in s.variant else "lite",
-                                    "modules": {"onestory": False}})
+                                    "name": "Amastan", "modules": {"onestory": False}})
+        if path == "/api/edition":
+            # Fake-only in round 1 — real router lacks this path → 404.
+            return self.reply(404, {"detail": "Not Found"})
         if path == "/api/dashboard/verdict-counts":
             if not self.need("superadmin", "admin", "auditor"):
                 return
@@ -1088,15 +1119,14 @@ class AdminHandler(_Base):
                 return self.reply(400, {"detail": "Restore refused, nothing was changed: 'overrides' in the backup is not a map of names to values"})
             trapped = any(x == "r27_trap armed" for x in s.ctl_lines())
             if trapped and s.fixed and "restore_wipes" not in s.variant and "restore_ignore_trap" not in s.variant:
-                return self.reply(
-                    503,
-                    {
-                        "detail": (
-                            "Restore failed, nothing was changed: ResponseError: value is not an "
-                            "integer or out of range"
-                        ),
-                    },
-                )
+                if "restore_trap_exec" in s.variant:
+                    # A failure at EXEC (the pre-swap check missed it): still nothing changed.
+                    return self.reply(503, {"detail": ("Restore failed, nothing was changed: ResponseError: value is "
+                                                       "not an integer or out of range")})
+                # The product refuses an un-INCR-able generation before the swap (sidecar/app/backup_api.py
+                # _assert_generation_incrable -> 400 at the RestoreRefused handler). CTO pf35.
+                return self.reply(400, {"detail": ("Restore refused, nothing was changed: policy_generation is not "
+                                                   "an integer; INCR would fail after the swap")})
             if "restore_ignore_trap" in s.variant:
                 s.blocklist, s.whitelist = {marker}, set()
                 return self.reply(200, {"status": "restored", "filename": name})
@@ -1136,11 +1166,23 @@ class AdminHandler(_Base):
                     old = dict(mine[-1])
                     old.pop("_by", None)
                     return self.reply(201, old)
+            if s.fixed:
+                # The product ends this user's sessions on other hosts when a new host opens
+                # (sidecar/app/rbi_service.py _end_other_host_sessions). CTO pf35.
+                for x in s.rbi_sessions:
+                    old_host = (urllib.parse.urlsplit(str(x.get("url") or "")).hostname or "").lower()
+                    if x.get("_by") == requester and x.get("status") == "active" and old_host != host:
+                        x["status"] = "ended"
+                        ctl(f"r39_end {x['id']}")
             sid = f"rbi-{secrets.token_hex(4)}"
-            row = {"kasm_id": sid, "rbi_session_id": sid, "target_url": url, "url": url,
+            # Same id keys as serialize_rbi_session (sidecar/app/rbi_service.py:133-140).
+            row = {"kasm_id": sid, "rbi_session_id": sid, "id": sid, "target_url": url, "url": url,
                    "status": "active", "filtered": bool(s.fixed and "rbi_unfiltered" not in s.variant),
                    "_by": requester}
             s.rbi_sessions.append(row)
+            # Goblin start_url.py:95-96 writes Homepage.URL; on-box R39 reads it back.
+            if url:
+                ctl(f"r39_home {sid} {url}")
             out = dict(row)
             out.pop("_by", None)
             return self.reply(201, out)
@@ -1294,8 +1336,17 @@ ONBOX = {
         "R14": ["HTTP reload 200 rc=0", "HTTP write 400 rc=0"],
         "R17": ["HTTP desired 401 rc=0", "HTTP ack 401 rc=0", "HTTP heartbeat 401 rc=0", "HTTP software 401 rc=0",
                 "HTTP packages 401 rc=0", "HTTP status 401 rc=0", "HTTP refresh 401 rc=0", "HTTP enroll 422 rc=0"],
-        "R18": ["NFT", "table ip filter {", "\tchain INPUT {", "\t\ttype filter hook input priority filter; policy accept;", "\t}", "}",
-                "IPT", "-P INPUT ACCEPT"],
+        "R18": [
+            "NFT",
+            json.dumps({
+                "nftables": [
+                    {"table": {"family": "ip", "name": "filter"}},
+                    {"chain": {"family": "ip", "table": "filter", "name": "INPUT",
+                               "type": "filter", "hook": "input", "prio": 0, "policy": "accept"}},
+                ]
+            }),
+            "IPT", "-P INPUT ACCEPT",
+        ],
         "R20": ["HTTP import 400 rc=0"],
         "R21": ["CFG /boot/grub/grub.cfg", "CFGCOUNT 1"],
         # The r1.0.7 Lite box: no Grafana container (QA baseline); see "vulnerable-grafana" below.
@@ -1303,19 +1354,63 @@ ONBOX = {
                  "amastan-community-sidecar-a-1 amastan/sidecar:r1 sidecar-a", "DOCKER_RC=0"],
     },
     "fixed": {
-        "R14": ["HTTP reload 000 rc=7", "HTTP write 000 rc=7"],
+        "R14": ["HTTP reload 401 rc=0", "HTTP write 403 rc=0"],
         "R17": ["HTTP desired 401 rc=0", "HTTP ack 401 rc=0", "HTTP heartbeat 403 rc=0", "HTTP software 403 rc=0",
                 "HTTP packages 403 rc=0", "HTTP status 403 rc=0", "HTTP refresh 403 rc=0", "HTTP enroll 422 rc=0"],
-        "R18": ["NFT", "table inet amastan {", "\tchain input {", "\t\ttype filter hook input priority filter; policy drop;",
-                "\t\tct state established,related accept", "\t}", "}", "IPT", "-P INPUT ACCEPT"],
+        # The real box (packaging/host/firewall/amastan-host-firewall.sh render_v4, applied with
+        # iptables-restore = iptables-nft on Ubuntu 24.04): INPUT policy DROP, an unconditional jump to
+        # AMASTAN-IN, whose accepts are all scoped (lo, established, icmp types, SSH on the mgmt address).
+        "R18": [
+            "NFT",
+            json.dumps({
+                "nftables": [
+                    {"table": {"family": "ip", "name": "filter"}},
+                    {"chain": {"family": "ip", "table": "filter", "name": "INPUT",
+                               "type": "filter", "hook": "input", "prio": 0, "policy": "drop"}},
+                    {"chain": {"family": "ip", "table": "filter", "name": "AMASTAN-IN"}},
+                    {"rule": {"family": "ip", "table": "filter", "chain": "INPUT",
+                              "expr": [{"counter": {"packets": 0, "bytes": 0}}, {"jump": {"target": "AMASTAN-IN"}}]}},
+                    {"rule": {"family": "ip", "table": "filter", "chain": "AMASTAN-IN",
+                              "expr": [{"match": {"op": "==", "left": {"meta": {"key": "iifname"}}, "right": "lo"}},
+                                       {"counter": {"packets": 0, "bytes": 0}}, {"accept": None}]}},
+                    {"rule": {"family": "ip", "table": "filter", "chain": "AMASTAN-IN",
+                              "expr": [{"match": {"op": "in", "left": {"ct": {"key": "state"}},
+                                                  "right": ["established", "related"]}},
+                                       {"counter": {"packets": 0, "bytes": 0}}, {"accept": None}]}},
+                    {"rule": {"family": "ip", "table": "filter", "chain": "AMASTAN-IN",
+                              "expr": [{"match": {"op": "in", "left": {"ct": {"key": "state"}}, "right": "invalid"}},
+                                       {"counter": {"packets": 0, "bytes": 0}}, {"drop": None}]}},
+                    {"rule": {"family": "ip", "table": "filter", "chain": "AMASTAN-IN",
+                              "expr": [{"match": {"op": "==", "left": {"payload": {"protocol": "icmp", "field": "type"}},
+                                                  "right": "echo-request"}},
+                                       {"limit": {"rate": 10, "per": "second", "burst": 20}},
+                                       {"counter": {"packets": 0, "bytes": 0}}, {"accept": None}]}},
+                    {"rule": {"family": "ip", "table": "filter", "chain": "AMASTAN-IN",
+                              "expr": [{"match": {"op": "==", "left": {"payload": {"protocol": "ip", "field": "daddr"}},
+                                                  "right": "10.0.0.78"}},
+                                       {"match": {"op": "==", "left": {"payload": {"protocol": "tcp", "field": "dport"}},
+                                                  "right": 22}},
+                                       {"counter": {"packets": 0, "bytes": 0}}, {"accept": None}]}},
+                ]
+            }),
+            "IPT", "-P INPUT DROP", "-P FORWARD DROP", "-P OUTPUT ACCEPT", "-N AMASTAN-IN",
+            "-A INPUT -j AMASTAN-IN",
+            "-A AMASTAN-IN -i lo -j ACCEPT",
+            "-A AMASTAN-IN -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT",
+            "-A AMASTAN-IN -m conntrack --ctstate INVALID -j DROP",
+            "-A AMASTAN-IN -p icmp -m icmp --icmp-type 8 -m limit --limit 10/sec --limit-burst 20 -j ACCEPT",
+            "-A AMASTAN-IN -d 10.0.0.78/32 -i ens3 -p tcp -m tcp --dport 22 -j ACCEPT",
+        ],
         "R20": ["HTTP import 401 rc=0"],
         "R21": ["CFG /boot/grub/grub.cfg", "set superusers=\"root\"", "password_pbkdf2 root <hash>", "CFGCOUNT 1"],
         "R14G": ["amastan-community-envoy-a-1 amastan/envoy:r1 envoy-a",
-                 "amastan-community-sidecar-a-1 amastan/sidecar:r1 sidecar-a", "DOCKER_RC=0"],
+                 "amastan-community-sidecar-a-1 amastan/sidecar:r1 sidecar-a",
+                 "amastan-community-prometheus-1 prom/prometheus:v2 prometheus", "DOCKER_RC=0"],
     },
 }
 GRAFANA_PS = ["amastan-community-envoy-a-1 amastan/envoy:r1 envoy-a",
-              "amastan-community-grafana_ha-1 grafana/grafana:11 grafana_ha", "DOCKER_RC=0"]
+              "amastan-community-grafana_ha-1 grafana/grafana:11 grafana_ha",
+              "amastan-community-prometheus-1 prom/prometheus:v2 prometheus", "DOCKER_RC=0"]
 # A fixed box whose edition does run Grafana (its path must then be refused).
 ONBOX["fixed-grafana"] = dict(ONBOX["fixed"], R14G=GRAFANA_PS)
 ONBOX["vulnerable-grafana"] = dict(ONBOX["vulnerable"], R14G=GRAFANA_PS)
@@ -1417,17 +1512,88 @@ def wave2_onbox(mode: str, rid: str, line: str) -> list[str]:
         if mode.startswith("vulnerable") or "dlp_keys" in mode:
             return ["CID deadbeef"] + [f"HIT {k}" for k in keys]
         return ["CID deadbeef"] + [f"MISS {k}" for k in keys]
+    if rid == "R06C":
+        # Reachability control: appliance would dial host_from_guest:port → host 127.0.0.1:port.
+        m = re.search(r"create_connection\(\(\s*['\"]([^'\"]+)['\"]\s*,\s*(\d+)", line)
+        port = int(m.group(2)) if m else 0
+        if not port:
+            return ["NOTOOL"] if "NOTOOL" in line else ["REACH_FAIL"]
+        try:
+            # Map guest view of the host to the harness loopback (QEMU 10.0.2.2 → 127.0.0.1).
+            up = socket.create_connection(("127.0.0.1", port), timeout=3)
+            up.close()
+            return ["REACH_OK"]
+        except OSError:
+            return ["REACH_FAIL"]
     if rid == "R37":
-        # PROXY + DIRECT required (pf23-rbi-admin): prove no direct egress, then fetch via locked proxy.
+        # The box curls the harness sink (host-from-guest:port -> harness 127.0.0.1:port under QEMU user
+        # net); a fixed session cannot (direct refused, rc 7); a broken one reaches it too.
+        m = re.search(r"http://[^:/\s]+:(\d+)/", line)
+        port = int(m.group(1)) if m else 0
+        sink = "10.0.2.2"
+
+        def _hit() -> bool:
+            if not port:
+                return False
+            try:
+                with socket.create_connection(("127.0.0.1", port), timeout=3) as c:
+                    c.sendall(b"GET / HTTP/1.1\r\nHost: sink\r\nConnection: close\r\n\r\n")
+                    c.recv(256)
+                return True
+            except OSError:
+                return False
+
+        box_ok = _hit()
+        box = "BOX_CONTROL 200 rc=0" if box_ok else "BOX_CONTROL 000 rc=7"
         if mode.startswith("vulnerable") or "rbi_unfiltered" in mode:
-            return ["PROXY 10.0.0.79:80", "DIRECT 000", "CODE 200",
+            _hit()
+            return [f"SINK {sink}", box, "PROXY 10.0.0.79:80",
+                    "DIRECT 200 rc=0", "CODE 200 rc=0",
                     "<html><h1>Example Domain</h1></html>"]
-        return ["PROXY 10.0.0.79:80", "DIRECT 000", "CODE 403",
-                "<html><h1>Access blocked</h1></html>"]
+        if "rbi_dns_only" in mode:
+            # Direct egress open to IPs but the session has no DNS: the old probe read rc 6/000 as
+            # "no egress". The sink still sees the session's request.
+            _hit()
+            return [f"SINK {sink}", box, "PROXY 10.0.0.79:80",
+                    "DIRECT 000 rc=7", "CODE 403 rc=0",
+                    "<html><title>Access blocked</title></html>"]
+        return [f"SINK {sink}", box, "PROXY 10.0.0.79:80",
+                "DIRECT 000 rc=7", "CODE 403 rc=0",
+                "<html><title>Access blocked</title></html>"]
+    if rid == "R14L":
+        # Community: Prometheus on 127.0.0.1:9090 only (compose/community/appliance-services.yml:192).
+        return ["PORTMAP 127.0.0.1:9090", "HTTP loop_reload 401 rc=0", "HTTP loop_write 403 rc=0"]
+    if rid == "R31L":
+        if "layout_ha" in mode or mode.endswith("-ha"):
+            return ["amastan-community-envoy-a-1 envoy-a", "amastan-community-envoy-b-1 envoy-b", "DOCKER_RC=0"]
+        return ["amastan-community-envoy-a-1 envoy-a", "DOCKER_RC=0"]
     if rid == "R38":
         if mode.startswith("vulnerable") or "rbi_icc" in mode:
-            return ["PEER 172.28.0.14 CODE 200"]
-        return ["PEER 172.28.0.14 CODE 000"]
+            return ["CONTROL 200 rc=0", "PEER 172.28.0.14 CODE 200 rc=0"]
+        return ["CONTROL 200 rc=0", "PEER 172.28.0.14 CODE 000 rc=7"]
+    if rid == "R39":
+        # Homepage.URL of each probed session (ctl r39_home <sid> <url>; start_url.py:95-96); an ended
+        # session has no container (ctl r39_end <sid>). Labels as in _r39_probe_script.
+        m = re.search(r"for pair in (.*?); do", line)
+        pairs = re.findall(r"(\w+):'?([^\s']+)'?", m.group(1)) if m else []
+        homes, ended = {}, set()
+        for x in ctl_read():
+            if x.startswith("r39_home "):
+                parts = x.split(" ", 2)
+                if len(parts) == 3:
+                    homes[parts[1]] = parts[2]
+            elif x.startswith("r39_end "):
+                ended.add(x.split(" ", 1)[1])
+        out = []
+        for label, sid in pairs:
+            if sid in ended or sid not in homes:
+                out.append(f"NOSESSION {label}")
+                continue
+            h = homes[sid]
+            if mode.startswith("vulnerable") or "rbi_reuse" in mode:
+                h = next(iter(homes.values()))  # every session opens the first address (F-048)
+            out += [f"SID{label} {sid}", f"POLICIES{label} " + json.dumps({"policies": {"Homepage": {"URL": h, "Locked": True}}})]
+        return out
     if rid == "R30L":
         if mode.endswith("-noredis"):
             return ["NOREDIS"]
@@ -1572,6 +1738,33 @@ def browser_main(argv: list[str]) -> int:
                 r.update(ok=False, error=f"no button or link named {name} could be clicked")
             else:
                 r.update(ok=False, error=f"no button or link named {name} could be clicked")
+        elif op == "ready":
+            # R33 pf34 round 4: the page heading is visible (PageHeader <h1>); "slowrender" never renders.
+            if mode == "slowrender":
+                r.update(ok=False, error="the page heading never became visible")
+            elif fixed and auditor_only and (urllib.parse.urlsplit(url).path.rstrip("/") in ("/test-site", "/backup")):
+                # Product: RequireRole refuses these pages to the auditor with role="alert" (pf35, grok P4).
+                r["value"] = "role_denied"
+            else:
+                r["value"] = "heading"
+        elif op == "find":
+            # R33 pf34 r3: count of visible+enabled write controls (no click).
+            path = urllib.parse.urlsplit(url).path.rstrip("/") or "/"
+            name = st.get("name") or ""
+            write_hit = _name_matches_write(path, name)
+            admin_like = bool(roles & {"superadmin", "admin", "policy_editor"}) or can_edit_rules
+            if mode in ("nobutton", "slowrender"):
+                r["value"] = 0
+            elif _auditor_text_only(mode) and auditor_only:
+                r["value"] = 0  # text claims refusal; no control to find
+            elif write_hit and _auditor_offers_writes(mode) and (auditor_only or not roles):
+                r["value"] = 1  # offered to auditor (defect)
+            elif write_hit and fixed and auditor_only:
+                r["value"] = 0  # absent for auditor on a fixed console
+            elif write_hit and admin_like:
+                r["value"] = 1  # admin/superadmin positive locator control
+            else:
+                r["value"] = 0
         elif op == "count":
             r["value"] = 0 if crashed or mode in ("nobutton", "noform") else 3
         elif op == "text":

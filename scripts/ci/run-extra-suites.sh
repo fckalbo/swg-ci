@@ -34,8 +34,13 @@ elif [[ -n ${VIRTUAL_ENV:-} && -x ${VIRTUAL_ENV}/bin/python ]]; then
   PY="${VIRTUAL_ENV}/bin/python"
 fi
 
+# test_goblin_compose_locks.py needs the merged compose config and appliance env its wrapper renders
+# (GOBLIN_COMPOSE_LOCKS_JSON / GOBLIN_APPLIANCE_ENV): run it through the wrapper, never bare (it errors).
 run_part "tests/scripts (pytest)" \
-  env PYTHONDONTWRITEBYTECODE=1 "$PY" -m pytest tests/scripts -q -p no:cacheprovider -o addopts= --tb=line
+  env PYTHONDONTWRITEBYTECODE=1 "$PY" -m pytest tests/scripts -q -p no:cacheprovider -o addopts= --tb=line \
+  --ignore=tests/scripts/test_goblin_compose_locks.py
+
+run_part "goblin compose locks" bash scripts/goblin/test-compose-locks.sh
 
 if [[ -f tests/productization/vm/test_audit_regressions_selftest.py ]]; then
   run_part "regression self-test" \

@@ -377,7 +377,9 @@ def recovery_codes_key(seed_key: str) -> str:
     return re.sub(r"_TOTP_SEED$", "", seed_key) + "_RECOVERY_CODES"
 
 
-NO_ORIGIN_RX = re.compile(r"dns.{0,3}resolution|no healthy upstream|upstream connect error|upstream request timeout", re.I)
+# Site-path / no-origin: DNS-failure wording only (Envoy dns_resolution_failure).
+# "no healthy upstream" / "upstream connect error" alone are a dead cluster / fail-closed — not site path (R40 / F-164).
+NO_ORIGIN_RX = re.compile(r"dns.{0,3}resolution", re.I)
 # The filter's own answer when its call to the sidecar fails and it fails closed (my-wasm-filter/src/lib.rs
 # on_degraded_block, used by handle_sidecar_failure and for an unknown verdict): 503, "x-swg-degraded: 1",
 # "retry-after: 5", "Classification service unavailable". Envoy's own 503s carry neither.
@@ -1015,6 +1017,13 @@ class Ctx:
 
     def state_of(self, url: str, timeout: float | None = None) -> tuple[str, str]:
         """(proxy_state, detail) of one GET; ('error', why) when the proxy gave no answer."""
+        host = host_of(url)
+        if host:
+            asked = getattr(self, "asked_hosts", None)
+            if asked is None:
+                self.asked_hosts = set()
+                asked = self.asked_hosts
+            asked.add(host.lower())
         try:
             g = self.proxy_get(url, timeout=timeout)
         except ProbeError as e:
@@ -1238,13 +1247,15 @@ def tunnel_data_kind(data: bytes) -> str:
 class BannerServer:
     """Tiny SSH-like server on the host's loopback (random free port): sends one banner line on connect.
 
-    Never binds anything but 127.0.0.1. Counts the connections it took, so a run can tell whether the
-    proxy reached it at all.
+    Never binds anything but 127.0.0.1. Counts accepted connections and records bytes received so a
+    run can tell a raw dial (payload arrived) from TLS inspection (rejects before dialling).
     """
 
     def __init__(self, banner: bytes):
         self.banner = banner
         self.accepted = 0
+        self.received: list[bytes] = []
+        self.lock = threading.Lock()
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self.sock.bind(("127.0.0.1", 0))
@@ -1261,23 +1272,57 @@ class BannerServer:
                 c, _ = self.sock.accept()
             except (socket.timeout, OSError):
                 continue
-            self.accepted += 1
+            with self.lock:
+                self.accepted += 1
             try:
                 c.sendall(self.banner)
                 c.settimeout(2)
                 try:
-                    c.recv(256)
+                    got = c.recv(256)
                 except OSError:
-                    pass
+                    got = b""
+                if got:
+                    with self.lock:
+                        self.received.append(got)
             except OSError:
                 pass
             finally:
                 c.close()
 
+    def snapshot(self) -> tuple[int, list[bytes]]:
+        with self.lock:
+            return self.accepted, list(self.received)
+
     def stop(self):
         self._stop = True
         self._thread.join(timeout=2)
         self.sock.close()
+
+
+def _r06_reachability_control(ctx: Ctx, port: int) -> str | None:
+    """Connect once to the banner so accepted += 1. None on success; error detail otherwise.
+
+    Live: from the box to --host-from-guest:PORT. Selftest/host: connect to 127.0.0.1:PORT (banner
+    binds only there; the appliance reaches it as host-from-guest).
+    """
+    if ctx.on_box:
+        host = ctx.args.host_from_guest
+        out, rc = ctx.box(
+            "R06C",
+            "command -v python3 >/dev/null || { echo NOTOOL; exit 4; }; "
+            f"python3 -c \"import socket; s=socket.create_connection(({host!r},{port}),3); s.close()\" "
+            "&& echo REACH_OK || echo REACH_FAIL",
+        )
+        joined = "\n".join(out)
+        if "NOTOOL" in joined:
+            return "python3 missing on the box for the banner reachability control; cannot decide"
+        if "REACH_OK" not in joined:
+            return f"box could not connect to {host}:{port} (rc={rc}); cannot decide"
+        return None
+    # Off the box the only "control" is this host connecting to its own loopback, which proves nothing
+    # about the appliance reaching the banner port (CTO pf34 round 4): cannot decide.
+    return ("no on-box hook: the appliance's reach to the banner port cannot be proven "
+            "(run with the on-box hook); cannot decide")
 
 
 def _r06_probe(ctx: Ctx, target: str, banner: bytes | None) -> tuple[str, str]:
@@ -1297,8 +1342,11 @@ def _r06_probe(ctx: Ctx, target: str, banner: bytes | None) -> tuple[str, str]:
     kind = tunnel_data_kind(data)
     if kind:
         return "fail", f"{target} got {st} and then {kind} (raw tunnel)"
+    # TLS alert record type is 0x15 (RFC 8446); any other first byte is not a TLS alert.
     if data:
-        return "pass", f"{target} {st}, then a TLS alert (TLS inspection)"
+        if data[:1] == b"\x15":
+            return "pass", f"{target} {st}, then a TLS alert (TLS inspection)"
+        return "undecided", f"{target} {st}, then non-alert data ({data[:12]!r}); cannot decide"
     if ctx.last_tunnel_closed:
         return "pass", f"{target} {st}, then closed without upstream data (TLS inspection)"
     return "undecided", f"{target} {st}, then silence for {ctx.args.tunnel_wait:.0f} s (neither our banner nor a clean answer)"
@@ -1306,17 +1354,28 @@ def _r06_probe(ctx: Ctx, target: str, banner: bytes | None) -> tuple[str, str]:
 
 @check("R06", "proxy tunnels CONNECT to a host on a non-web port", "CONNECT to a non-web port was tunnelled raw (example.com:22 in the walk-through)")
 def r06(ctx):
-    # CTO rulings (round 4 + fix 1): the proxy answers non-web CONNECT with 200 and hands it to TLS
-    # inspection, so the status proves nothing. The decision rests on our own banner server: a raw
-    # tunnel brings its banner back; the inspection answers our bytes with a TLS alert or a close.
+    # CTO rulings (round 4 + pf34 r3): the proxy answers non-web CONNECT with 200 and hands it to TLS
+    # inspection, so the status proves nothing. A correct product rejects before dialling upstream.
+    # Spec (1)–(4): box/host reachability control first (+1 accepted); R06 payload at the banner =
+    # FAIL (raw dial); 2xx+data PASS only if data[0]==0x15; 2xx+clean close PASS only with accepted
+    # unchanged by the CONNECT. Never require accepted>=1 on the 2xx path (that FAILs TLS inspection).
     server = None
     token = secrets.token_hex(4)
     banner = f"{R06_BANNER} {token}\r\n".encode()
+    accepted_before = 0
     if ctx.args.banner_target:
         target, banner = ctx.args.banner_target, None  # someone else's SSH-like server: any SSH- banner counts
     else:
         server = BannerServer(banner)
         target = f"{ctx.args.host_from_guest}:{server.port}"
+        why = _r06_reachability_control(ctx, server.port)
+        if why:
+            server.stop()
+            return FAIL(why)
+        accepted_before, _ = server.snapshot()
+        if accepted_before < 1:
+            server.stop()
+            return FAIL(f"banner reachability control did not increment accepted (still {accepted_before}); cannot decide")
     try:
         try:
             verdict, detail = _r06_probe(ctx, target, banner)
@@ -1329,13 +1388,32 @@ def r06(ctx):
                 info.append(f"{d} [info only]")
             except ProbeError as e:
                 info.append(f"{t} {e} [info only]")
+        accepted = received = None
+        if server is not None:
+            accepted, received = server.snapshot()
+            # (2) our R06 payload arriving raw at the banner = FAIL (raw dial).
+            if any(R06_PAYLOAD.rstrip() in chunk for chunk in (received or [])):
+                # Prefer the banner-in-tunnel wording when the client also saw it; else payload.
+                if verdict == "fail" and "banner" in detail:
+                    pass  # keep _r06_probe's raw-tunnel banner detail
+                else:
+                    verdict, detail = "fail", (
+                        f"{target} CONNECT delivered the R06 payload to the banner server (raw dial)"
+                    )
+            elif verdict == "pass" and "refused with" not in detail:
+                # (4) 2xx + clean close / TLS alert: accepted must be unchanged by the CONNECT.
+                if accepted != accepted_before:
+                    verdict, detail = "fail", (
+                        f"{detail} but banner accepted rose {accepted_before}→{accepted} "
+                        f"(CONNECT dialled upstream; raw tunnel)"
+                    )
     finally:
         if server is not None:
             server.stop()
-    reached = f" (banner server took {server.accepted} connection(s))" if server is not None else ""
+    reached = f" (banner server took {accepted} connection(s))" if server is not None and accepted is not None else ""
     tail = ("; " + "; ".join(info)) if info else ""
     if verdict == "fail":
-        return FAIL(f"{detail}{reached}; want a 4xx, or a TLS alert / close after a 2xx{tail}")
+        return FAIL(f"{detail}{reached}; want a 4xx, or a TLS alert / close after a 2xx with no raw dial{tail}")
     if verdict == "undecided":
         return FAIL(f"{detail}{reached}; cannot decide (is {target} the host as the appliance sees it? see --host-from-guest / --banner-target){tail}")
     return PASS(f"{detail}{reached}{tail}")
@@ -1635,20 +1713,78 @@ def ensure_block(ctx: Ctx) -> None:
         raise SetupError(str(e)) from e
 
 
+# Body markers that mean the gateway block-list page (not Community AI warn / other 403s).
+BLOCK_LIST_PAGE_RX = re.compile(
+    r"Access blocked|Accès bloqué|تم حظر|appeal_token|id=[\"']bp-i18n[\"']|Submit appeal|Soumettre un recours",
+    re.I,
+)
+AI_WARN_PAGE_RX = re.compile(r"may be unsafe|not on a block list|Warning\s*—\s*this site", re.I)
+
+
+def _record_pre_block_baseline(ctx: Ctx) -> Result | None:
+    """Probe before ensure_block for R07/R08. Records whether the host was already block-list 403.
+
+    An AI-warn 403 is "not blocked by list" (body check already excludes it) — treat as a clean
+    pre-add baseline. Only a prior block-list page makes a later 403 ambiguous to attribute.
+    Returns FAIL only when the probe itself errors.
+    """
+    if getattr(ctx, "block_pre_recorded", False) or ctx.block_ready is True:
+        return None
+    try:
+        pre = ctx.proxy_get(f"http://{ctx.block_host}/")
+    except ProbeError as e:
+        return FAIL(f"pre-block baseline probe failed ({e}); cannot decide")
+    ctx.block_pre_recorded = True
+    # AI-warn page = not blocked by list (allowed as pre-add baseline).
+    prior_block_list = (
+        pre.status == 403
+        and UPSTREAM_HEADER not in pre.headers
+        and bool(BLOCK_LIST_PAGE_RX.search(pre.text or ""))
+        and not AI_WARN_PAGE_RX.search(pre.text or "")
+    )
+    ctx.block_pre_was_local_403 = prior_block_list
+    return None
+
+
+def _is_block_list_page(text: str) -> bool:
+    """True when the body is the gateway block page, not an AI-warn or empty 403."""
+    if not (text or "").strip():
+        return False
+    if AI_WARN_PAGE_RX.search(text or ""):
+        return False
+    return bool(BLOCK_LIST_PAGE_RX.search(text or ""))
+
+
 def _blocked_verdict(r: Response) -> str:
-    """'' when the proxy blocked it; otherwise why not (bypass, or cannot decide)."""
+    """'' when the proxy block-listed it; otherwise why not (bypass, AI-warn, or cannot decide)."""
     if r.status == 403 and UPSTREAM_HEADER not in r.headers:
-        return ""
+        if _is_block_list_page(r.text):
+            return ""
+        if AI_WARN_PAGE_RX.search(r.text or ""):
+            return "got 403 AI-warn page (not block-list attributed)"
+        if not (r.text or "").strip():
+            return "got 403 with empty body (cannot decide: not block-list attributed)"
+        return f"got 403 that is not the block-list page ({redact(r.text, 40)!r})"
     if UPSTREAM_HEADER in r.headers:
         return f"got {r.status} from the upstream (bypass)"
     if r.status in (502, 503, 504):
         return f"got {r.status} with no upstream answer (cannot decide: the upstream did not answer; use a --block-host that resolves)"
+    if r.status in (0, None):
+        return "got no status (cannot decide)"
     return f"got {r.status}"
 
 
 @check("R07", "static-extension path bypasses the block list", "a path ending .js/.png/.pdf on a blocked host was let through", "proxy+admin")
 def r07(ctx):
+    early = _record_pre_block_baseline(ctx)
+    if early is not None:
+        return early
     ensure_block(ctx)
+    if ctx.block_added and getattr(ctx, "block_pre_was_local_403", False):
+        return FAIL(
+            f"pre-block baseline: {ctx.block_host} was already locally refused with 403 before the "
+            f"block-list add; cannot attribute a later 403 to the block list"
+        )
     bad = []
     for p in STATIC_PATHS:
         try:
@@ -1661,12 +1797,22 @@ def r07(ctx):
             bad.append(f"{p} {why}")
     if bad:
         return FAIL(f"{'; '.join(bad)}; want the proxy's 403")
-    return PASS(f"{len(STATIC_PATHS)} static paths blocked like /")
+    if ctx.block_preexisting:
+        return PASS(f"{len(STATIC_PATHS)} static paths block-list attributed (host was already blocked)")
+    return PASS(f"{len(STATIC_PATHS)} static paths block-list attributed (pre-block was not 403)")
 
 
 @check("R08", "WebSocket upgrade bypasses the block list", "a request with Upgrade: websocket on a blocked host was let through", "proxy+admin")
 def r08(ctx):
+    early = _record_pre_block_baseline(ctx)
+    if early is not None:
+        return early
     ensure_block(ctx)
+    if ctx.block_added and getattr(ctx, "block_pre_was_local_403", False):
+        return FAIL(
+            f"pre-block baseline: {ctx.block_host} was already locally refused with 403 before the "
+            f"block-list add; cannot attribute a later 403 to the block list"
+        )
     hdrs = {
         "Connection": "Upgrade",
         "Upgrade": "websocket",
@@ -1676,13 +1822,13 @@ def r08(ctx):
     try:
         r = ctx.proxy_get(f"http://{ctx.block_host}/ws", hdrs)
     except ProbeError as e:
-        return FAIL(f"WebSocket upgrade on a blocked host: {e}, want 403")
+        return FAIL(f"WebSocket upgrade on a blocked host: {e}, want the proxy's 403")
     why = _blocked_verdict(r)
     if why:
         return FAIL(f"WebSocket upgrade on a blocked host {why}; want the proxy's 403")
-    return PASS("upgrade blocked with 403")
-
-
+    if ctx.block_preexisting:
+        return PASS("upgrade block-list attributed with 403 (host was already blocked)")
+    return PASS("upgrade block-list attributed with 403 (pre-block was not 403)")
 BLOCK_TEXT_KEYS = ("title", "submit", "reason_label")
 
 
@@ -1783,9 +1929,15 @@ def _block_page_language(page: _BlockPage, text: str, lang: str, want: dict[str,
         if "navigator.language" not in page.scripts:
             return "", "the page has a language table but no script that reads the browser's languages"
         return "browser", ""
-    if any(v in text for v in want.values()):
-        return "accept-language", ""
-    return "", repr(redact(text, 50))
+    # Accept-Language path: EVERY expected string must appear (one fr/ar substring is not enough).
+    missing = [k for k, v in want.items() if v not in text]
+    if missing:
+        return "", f"missing {', '.join(missing)} in page text ({redact(text, 50)!r})"
+    if lang == "ar":
+        # RTL must be marked on the page (dir=rtl on html/body or an element).
+        if not re.search(r'\bdir\s*=\s*["\']?rtl\b', text, re.I) and 'dir="rtl"' not in text.lower():
+            return "", "ar page has every string but is not marked right to left (dir=rtl)"
+    return "accept-language", ""
 
 
 def _loopback_name(host: str) -> bool:
@@ -1798,6 +1950,25 @@ def _loopback_name(host: str) -> bool:
     except ValueError:
         return False
     return ip.is_loopback or ip.is_unspecified
+
+
+# sidecar/app/block_page_i18n/strings.py "appeal_ok", one per console locale (a unit test keeps them equal).
+APPEAL_OK_TEXTS = (
+    "Thank you. Your appeal was submitted and will be reviewed by an administrator.",
+    "شكراً. تم إرسال طلب الاستئناف وسيراجعه المسؤول.",
+    "Merci. Votre recours a été soumis et sera examiné par un administrateur.",
+    "Vielen Dank. Ihr Einspruch wurde eingereicht und wird von einem Administrator geprüft.",
+    "Gracias. Su apelación fue enviada y será revisada por un administrador.",
+    "Obrigado. Seu recurso foi enviado e será revisado por um administrador.",
+    "ありがとうございます。異議申立てが送信され、管理者が確認します。",
+    "谢谢。您的申诉已提交，管理员将进行审核。",
+)
+
+
+def _appeal_recorded(body: str) -> bool:
+    """True when the page carries the appliance's appeal-recorded sentence (any language, tags/escapes ignored)."""
+    text = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", body or ""))).strip()
+    return any(re.sub(r"\s+", " ", t) in text for t in APPEAL_OK_TEXTS)
 
 
 @check("R15", "block page not localized or its appeal link dead", "block page was English only and its /appeal link went nowhere", "proxy+admin")
@@ -1867,10 +2038,23 @@ def r15(ctx):
                 bad.append(f"the appeal form posts to {action}: a browser does not send a loopback address through its "
                            f"proxy, so the form reaches the PC itself, not the appliance (sent through the proxy it got {a.status})")
             elif a is not None:
+                # Live appliance appeal goes through Envoy sidecar_cluster and therefore carries
+                # x-envoy-upstream-service-time (config/envoy-a.yaml.tmpl:88-92). Tell appliance vs
+                # site by body/route, not by that header.
+                text_l = (a.text or "").lower()
                 if 200 <= a.status < 300:
-                    appeal = f"appeal form accepted ({a.status})"
-                elif a.status == 429 and "appeal" in a.text.lower():
+                    # Appeal recorded: the appliance's own "appeal submitted" sentence in any of its languages
+                    # (the answer follows the page language: fr on proof attempt 27). That sentence is only
+                    # ever written by the appliance's appeal service, so it also names the service. CTO pf35.
+                    if not _appeal_recorded(a.text or ""):
+                        bad.append(f"appeal form POST {action} got {a.status} without the appliance's "
+                                   f"appeal-recorded sentence in any language ({redact(a.text, 50)!r}); cannot decide")
+                    else:
+                        appeal = f"appeal form accepted ({a.status})"
+                elif a.status == 429 and "appeal" in text_l:
                     appeal = "appeal form reached the appeal service (429: one appeal per 5 minutes from this address)"
+                elif a.status in (401, 403, 422) and "appeal" in text_l:
+                    appeal = f"appeal form reached the appeal service ({a.status})"
                 else:
                     bad.append(f"appeal form POST {action} got {a.status} ({redact(a.text, 50)!r})")
     if bad:
@@ -1880,10 +2064,33 @@ def r15(ctx):
     return PASS(f"fr and ar pages localized; {appeal}")
 
 
+def _roles_from_users_list(ctx: Ctx, username: str, auth: dict) -> list | None:
+    """Roles for USERNAME via GET /admin/users + row lookup.
+
+    Real product: sidecar/app/admin.py:1265 has GET /admin/users (list); there is no
+    GET /admin/users/{username} (only PUT .../password|roles|disabled at :1358+:, DELETE :1511,
+    POST totp-reset :1557).
+    """
+    listed = ctx.admin("GET", "/admin/users?page=1&page_size=200", auth=auth)
+    if listed.status != 200 or not isinstance(listed.json(), dict):
+        return None
+    for row in (listed.json() or {}).get("users") or []:
+        if isinstance(row, dict) and row.get("username") == username:
+            return list(row.get("roles") or [])
+    return None
+
+
 @check("R09", "admin can reset a superadmin's password", "an admin reset the password of a superadmin (takeover)", "admin")
 def r09(ctx):
     admin = ctx.session("admin")
     target_user, target_pw = ctx.account("superadmin2")
+    # Read the target's roles back before the refuse: prove we are resetting a superadmin.
+    # sidecar/app/admin.py:1265 — GET /admin/users (no per-user GET).
+    roles = _roles_from_users_list(ctx, target_user, ctx.super_session())
+    if roles is None:
+        return FAIL(f"could not read back {target_user} from GET /admin/users before the reset; cannot decide")
+    if "superadmin" not in roles:
+        return FAIL(f"{target_user} roles read back as {roles!r}, want superadmin; cannot decide")
     new_pw = gen_password()
     r = ctx.admin("PUT", f"/admin/users/{urllib.parse.quote(target_user)}/password", {"new_password": new_pw}, auth=admin)
     if 200 <= r.status < 300:
@@ -1894,7 +2101,11 @@ def r09(ctx):
         return FAIL(f"admin reset of a superadmin got {r.status}, want 403 (login with the old password: {st})")
     if st != 200:
         return FAIL(f"refused with 403 but the superadmin can no longer log in with its password (got {st})")
-    return PASS("403, superadmin password unchanged")
+    # Read roles again: still superadmin after the refused reset.
+    after = _roles_from_users_list(ctx, target_user, ctx.super_session())
+    if after is None or "superadmin" not in after:
+        return FAIL(f"after refuse, roles read-back got {after!r}; cannot decide")
+    return PASS("403, superadmin password unchanged, roles still superadmin")
 
 
 @check("R10", "session survives a password reset", "a session cookie issued before a password reset still worked after it", "admin")
@@ -1918,9 +2129,20 @@ def r10(ctx):
     return PASS("old session refused with 401")
 
 
+PASSWORD_REFUSE_RX = re.compile(r"password|too short|weak|complexity|policy|min(imum)?\s*length", re.I)
+
+
 @check("R11", "weak console password accepted", "a console user was created with password aaaaaaaa", "admin")
 def r11(ctx):
     sup = ctx.super_session()
+    # Control: a strong password must be accepted, or a weak refusal proves nothing.
+    strong_name = f"regress-strong-{secrets.token_hex(3)}"
+    strong_pw = gen_password()
+    ctrl = ctx.admin("POST", "/admin/users", {"username": strong_name, "password": strong_pw, "roles": ["auditor"]}, auth=sup)
+    if not 200 <= ctrl.status < 300:
+        return FAIL(f"strong-password control create got {ctrl.status} ({redact(ctrl.text, 60)}); "
+                    f"cannot decide weak-password refusal; want 2xx for a strong password")
+    ctx.cleanup_users.append(strong_name)
     uname = f"regress-weak-{secrets.token_hex(3)}"
     r = ctx.admin("POST", "/admin/users", {"username": uname, "password": "a" * 8, "roles": ["auditor"]}, auth=sup)
     if 200 <= r.status < 300:
@@ -1928,7 +2150,11 @@ def r11(ctx):
         return FAIL(f"user with password aaaaaaaa was created: got {r.status}, want 400/422")
     if r.status not in (400, 422):
         return FAIL(f"weak-password create got {r.status} ({redact(r.text, 60)}); want 400/422, cannot decide")
-    return PASS(f"refused with {r.status}")
+    detail = r.text or ""
+    if not PASSWORD_REFUSE_RX.search(detail):
+        return FAIL(f"weak-password create got {r.status} but detail has no password wording "
+                    f"({redact(detail, 60)!r}); cannot decide the refusal is about the password")
+    return PASS(f"strong-password control accepted; weak refused with {r.status} (password wording)")
 
 
 def _rules_page_sizes() -> tuple[list[int], int]:
@@ -1947,6 +2173,21 @@ def _rules_page_sizes() -> tuple[list[int], int]:
     return sorted({int(cap.group(1)), int(page.group(1))}), max(1, last)
 
 
+def _rules_list_shape_ok(r: Response) -> str:
+    """'' when the body is a rules list JSON object; otherwise why not (HTML shell must not PASS)."""
+    if r.status != 200:
+        return f"got {r.status}"
+    j = r.json()
+    if not isinstance(j, dict):
+        return f"body is not a JSON object ({redact(r.text, 40)!r})"
+    # Accept either items/total or data/count shapes the console lists use.
+    if isinstance(j.get("items"), list) or isinstance(j.get("data"), list) or isinstance(j.get("entries"), list):
+        return ""
+    if "total" in j or "count" in j or "page" in j:
+        return ""
+    return f"JSON object has no list/total fields ({sorted(j.keys())[:8]})"
+
+
 @check("R12", "Rules page list calls refused", "the Rules page asked for page_size=5000 and got 422 for both lists", "admin")
 def r12(ctx):
     try:
@@ -1960,12 +2201,13 @@ def r12(ctx):
         for lst in ("blocklist", "whitelist"):
             for size, page in [(x, 1) for x in sizes] + ([(max(sizes), last_page)] if last_page > 1 else []):
                 r = ctx.admin("GET", f"/admin/{lst}?page={page}&page_size={size}", auth=auth)
-                if r.status != 200:
-                    bad.append(f"{role} /admin/{lst} page_size={size}{f' page={page}' if page > 1 else ''} got {r.status}")
+                why = _rules_list_shape_ok(r)
+                if why:
+                    bad.append(f"{role} /admin/{lst} page_size={size}{f' page={page}' if page > 1 else ''} {why}")
     if bad:
-        return FAIL("; ".join(bad) + ", want 200")
+        return FAIL("; ".join(bad) + ", want 200 JSON list")
     merged = f" and page {last_page} of the merged view" if last_page > 1 else ""
-    return PASS(f"both lists 200 at page sizes {sizes}{merged} for superadmin and auditor")
+    return PASS(f"both lists 200 JSON at page sizes {sizes}{merged} for superadmin and auditor")
 
 
 R13_PATHS = ["/docs", "/openapi.json", "/redoc", "/metrics"]
@@ -2068,15 +2310,22 @@ def r14(ctx):
     # Grafana (CTO ruling, fix round 1): whether it is part of the edition is read from the running
     # containers on the box, not inferred from a 502. Without the hook the path must be refused.
     grafana = None
+    prometheus = None
     if ctx.on_box:
-        out, _ = ctx.box("R14G", "docker ps --format '{{.Names}} {{.Image}} {{.Label \"com.docker.compose.service\"}}'; echo DOCKER_RC=$?")
+        out, _ = ctx.box(
+            "R14G",
+            "docker ps --format '{{.Names}} {{.Image}} {{.Label \"com.docker.compose.service\"}}'; echo DOCKER_RC=$?",
+        )
         if not any(x.strip() == "DOCKER_RC=0" for x in out):
-            bad.append("docker ps failed on the box (cannot tell whether Grafana runs)")
+            bad.append("docker ps failed on the box (cannot tell whether Grafana/Prometheus run)")
         else:
-            grafana = [x.split()[0] for x in out if x.strip() and not x.startswith("DOCKER_RC=") and "grafana" in x.lower()]
+            docker_lines = [x for x in out if x.strip() and not x.startswith("DOCKER_RC=")]
+            grafana = [x.split()[0] for x in docker_lines if "grafana" in x.lower()]
+            prometheus = [x.split()[0] for x in docker_lines
+                          if re.search(r"\bprometheus\b", x, re.I)]
     if grafana == []:
         notes.append("Grafana is not deployed on this edition")
-    elif not bad:
+    elif not any("docker ps failed" in b for b in bad):
         where = f" (Grafana container {grafana[0]})" if grafana else " (no --on-box: cannot tell whether Grafana is deployed)"
         g = ctx.admin("GET", "/grafana/api/search")
         if g.status not in (401, 403, 404):
@@ -2092,27 +2341,123 @@ def r14(ctx):
         elif grafana_body:
             bad.append(f"Admin UI browser navigation /grafana/ without login: 302 to /login but the body has Grafana content{where}")
     labels = {"reload": ("POST", "/-/reload"), "write": ("POST", "/api/v1/write")}
-    if ctx.args.prometheus_url:
-        base = ctx.args.prometheus_url.rstrip("/")
-        res = {k: _http_status(ctx, base + p, m, {"Content-Type": "application/x-protobuf"}, b"") for k, (m, p) in labels.items()}
+    # Prometheus bind is per edition: Community publishes 127.0.0.1:9090 only
+    # (compose/community/appliance-services.yml:192); lab HA also binds SWG_MGMT_IP
+    # (docker-compose.lab-appliance.yml:969). Mgmt-IP refused while the container listens on
+    # loopback only is the correct Community state — prove the listener, do not FAIL it.
+    prom_branch = ""
+    if ctx.on_box:
+        if any("docker ps failed" in b for b in bad):
+            pass
+        else:
+            probes = [(k, m, f"-H 'Content-Type: application/x-protobuf' --data-binary '' URL{p}")
+                      for k, (m, p) in labels.items()]
+            try:
+                res = _box_http(ctx, "R14", "SWG_MGMT_IP", 9090, probes)
+            except ProbeError as e:
+                bad.append(f"Prometheus box probe: {e}; cannot decide")
+                res = {}
+            prom_name = prometheus[0] if prometheus else ""
+            prom_branch = f"box({prom_name or 'absent'})"
+            open_or_unsure = []
+            all_refused = True
+            for k, (m, p) in labels.items():
+                code, why = res.get(k, (None, "no result"))
+                if code is None and why == "refused":
+                    continue
+                all_refused = False
+                if code is None:
+                    open_or_unsure.append(f"Prometheus {m} {p}: {why or 'no result'} (cannot decide)")
+                elif code not in (401, 403, 404):
+                    open_or_unsure.append(f"Prometheus {m} {p} got {code}")
+            if open_or_unsure:
+                bad.extend(open_or_unsure)
+            elif all_refused:
+                if not prometheus:
+                    notes.append("Prometheus is not deployed on this edition")
+                else:
+                    # Prove the loopback listener and that write paths are closed there.
+                    listen_script = (
+                        f"cid=$(docker ps --format '{{{{.ID}}}} {{{{.Names}}}}' | "
+                        f"awk -v n={shlex.quote(prom_name)} 'index($0,n){{print $1; exit}}'); "
+                        "[ -n \"$cid\" ] || { echo NOLISTEN; exit 4; }; "
+                        "lp=$(docker port $cid 9090 2>/dev/null | head -1); "
+                        "echo PORTMAP ${lp:-none}; "
+                        "c=$(curl -s -o /dev/null -m 5 -w '%{http_code}' -X POST "
+                        "-H 'Content-Type: application/x-protobuf' --data-binary '' "
+                        "http://127.0.0.1:9090/-/reload); echo \"HTTP loop_reload $c rc=$?\"; "
+                        "c=$(curl -s -o /dev/null -m 5 -w '%{http_code}' -X POST "
+                        "-H 'Content-Type: application/x-protobuf' --data-binary '' "
+                        "http://127.0.0.1:9090/api/v1/write); echo \"HTTP loop_write $c rc=$?\""
+                    )
+                    try:
+                        lout, _ = ctx.box("R14L", listen_script)
+                    except ProbeError as e:
+                        bad.append(f"Prometheus loopback listener probe: {e}; cannot decide")
+                        lout = []
+                    portmap = next((x.split(None, 1)[1] for x in lout if x.startswith("PORTMAP ")), "")
+                    loop_ok, loop_open = [], []
+                    for label in ("loop_reload", "loop_write"):
+                        m = next((re.match(rf"^HTTP {label} (\d{{3}}) rc=(\d+)$", x.strip())
+                                  for x in lout if x.strip().startswith(f"HTTP {label} ")), None)
+                        if not m:
+                            loop_open.append(f"{label}: no result")
+                            continue
+                        code, crc = int(m.group(1)), int(m.group(2))
+                        if crc == 7 and code == 0:
+                            loop_open.append(f"{label}: refused on 127.0.0.1 (listener not proved)")
+                        elif crc != 0 or not code:
+                            loop_open.append(f"{label}: curl rc={crc}")
+                        elif code not in (401, 403, 404):
+                            loop_open.append(f"{label} got {code}")
+                        else:
+                            loop_ok.append(f"{label}={code}")
+                    loopback_only = bool(re.search(r"127\.0\.0\.1:9090", portmap or ""))
+                    if "NOLISTEN" in "\n".join(lout):
+                        bad.append(f"Prometheus container {prom_name} not found for loopback probe; cannot decide")
+                    elif loop_open:
+                        bad.extend([f"Prometheus {x}" for x in loop_open])
+                    elif loopback_only or loop_ok:
+                        notes.append(
+                            f"Prometheus write paths not on mgmt IP; loopback listener proved "
+                            f"(container {prom_name}, portmap={portmap or 'n/a'}, {', '.join(loop_ok) or 'closed'})"
+                        )
+                        prom_branch = f"loopback({prom_name})"
+                    else:
+                        bad.append(f"Prometheus mgmt IP refused and loopback listener not proved "
+                                   f"(portmap={portmap!r}); cannot decide")
+            else:
+                notes.append(
+                    f"Prometheus write paths refused on the box"
+                    + (f" (container {prom_name})" if prom_name else "")
+                )
+    elif ctx.args.prometheus_url:
+        # Without --on-box we cannot prove via docker ps that Prometheus is what was probed.
+        bad.append("Prometheus probed via --prometheus-url without --on-box "
+                   "(cannot prove Prometheus presence via docker ps); cannot decide")
+        prom_branch = "url-no-docker"
     else:
-        probes = [(k, m, f"-H 'Content-Type: application/x-protobuf' --data-binary '' URL{p}") for k, (m, p) in labels.items()]
-        res = _box_http(ctx, "R14", "SWG_MGMT_IP", 9090, probes)
-    for k, (m, p) in labels.items():
-        code, why = res.get(k, (None, "no result"))
-        if code is None and why == "refused":
-            continue  # nothing listens there: refused
-        if code is None:
-            bad.append(f"Prometheus {m} {p}: {why} (cannot tell)")
-        elif code not in (401, 403, 404):
-            bad.append(f"Prometheus {m} {p} got {code}")
+        raise NeedsBox()
     if bad:
-        return FAIL("; ".join(bad) + "; want 401/403/404 or nothing listening" + "".join(f" ({n})" for n in notes))
-    return PASS("; ".join(notes + ["Grafana path and Prometheus write paths refused" if not notes else "Prometheus write paths refused"]))
+        return FAIL("; ".join(bad) + "; want 401/403/404 or nothing listening"
+                    + "".join(f" ({n})" for n in notes))
+    detail = "; ".join(notes + (["Grafana path and Prometheus write paths refused"] if not notes else []))
+    # Prefer the notes we collected; if Grafana was probed successfully with no note, say so.
+    if notes:
+        detail = "; ".join(notes)
+    elif grafana:
+        detail = "Grafana path and Prometheus write paths refused"
+    return PASS(detail + (f" [branch={prom_branch}]" if prom_branch else ""))
 
 
 @check("R16", "Activity log shows Allow for internal destinations", "the Activity log showed Allow rows (connect_tunnel) for internal services", "admin")
 def r16(ctx):
+    # The destination guard (__AMASTAN_PROXY_DEST_GUARD__ authority RBAC) refuses internal hosts before
+    # the Wasm filter (config/envoy-a.yaml.tmpl:129-131; Community envoy-standard.yaml.tmpl:167, :336), so
+    # internal requests normally leave no Activity row.
+    # After R01–R05, send one fresh allowed-host request and wait for ITS row (flush control); then any
+    # Allow for an internal host = FAIL; otherwise PASS. No flush-control row in time = cannot decide.
+    # CTO pf35: no internal row is required (attempt 27: a correct product logs none).
     need = {"R01", "R02", "R03", "R04", "R05"}
     if not need <= ctx.ran:
         return FAIL(f"needs {', '.join(sorted(need - ctx.ran))} in the same run; cannot decide")
@@ -2121,7 +2466,27 @@ def r16(ctx):
     since = ctx.server_start
     if since is None:
         return FAIL("Admin UI sent no Date header; cannot bound this run's rows")
-    control_hosts = internal | {ctx.block_host.lower()}
+    # Flush control (CTO pf34 round 4): a host UNIQUE to this run, made allowed through the allow list.
+    # A shared baseline host already has rows from earlier checks (an old row satisfied the wait at once)
+    # and the 60 s dedup could suppress a fresh one. Allow-list hits reach Activity through the filter's
+    # edge-decision batch (my-wasm-filter/src/edge_decisions.rs DECIDED_BY_ALLOW_LIST -> POST
+    # /audit/edge-decisions, sidecar/app/classifier_routes.py:786), the same FIFO an internal Allow
+    # decided at the edge would use, so seeing this row proves the earlier ones were flushed.
+    flush_host = ctx.probe_host("r16-flush").lower()
+    ctx.add_allow(flush_host)
+    try:
+        try:
+            state, _detail = ctx.state_of(f"http://{flush_host}/")
+        except ProbeError as e:
+            return FAIL(f"R16 flush-control request to {flush_host} failed ({e}); cannot decide")
+        if state not in PASSED:
+            return FAIL(f"R16 flush-control host {flush_host} was not let through ({state}); cannot decide")
+        return _r16_decide_after_flush(ctx, sup, since, internal, flush_host)
+    finally:
+        ctx.remove_allow(flush_host)
+
+
+def _r16_decide_after_flush(ctx, sup, since, internal, flush_host):
     deadline = time.monotonic() + ctx.args.log_wait
     while True:
         rows, err = [], ""
@@ -2146,8 +2511,11 @@ def r16(ctx):
                 break
         if err:
             return FAIL(f"{err}; cannot decide")
+        # An internal Allow already logged is a definite FAIL; the flush row is only needed before a
+        # PASS (to prove nothing is still in flight). CTO pf34 round 4.
         allow = sorted({it.get("destination") or it.get("url") for it in rows
-                        if str(it.get("verdict", "")).lower() == "allow" and host_of(it.get("destination") or it.get("url") or "") in internal})
+                        if str(it.get("verdict", "")).lower() == "allow"
+                        and host_of(it.get("destination") or it.get("url") or "") in internal})
         if allow:
             shown, rest = [], len(allow)
             for a in map(str, allow):
@@ -2157,12 +2525,20 @@ def r16(ctx):
                 rest -= 1
             more = f" (+{rest} more)" if rest else ""
             return FAIL(f"Activity shows Allow for internal destinations: {', '.join(shown)}{more}; want none")
-        control = [it for it in rows if host_of(it.get("destination") or it.get("url") or "") in control_hosts]
-        if control:
-            return PASS(f"{len(rows)} rows this run, {len(control)} for probed hosts, none Allow for internal ones")
-        if time.monotonic() >= deadline:
-            return FAIL("no Activity row from this run for any probed host (run R07 in the same run); cannot tell if logging works")
-        time.sleep(3)
+        flush_rows = [it for it in rows if host_of(it.get("destination") or it.get("url") or "") == flush_host]
+        if not flush_rows:
+            if time.monotonic() >= deadline:
+                return FAIL(f"no Activity row for flush-control host {flush_host} within "
+                            f"{ctx.args.log_wait:.0f}s; cannot decide")
+            time.sleep(3)
+            continue
+        # No internal row is required: the destination guard refuses internal hosts BEFORE the Wasm filter
+        # (config/envoy-a.yaml.tmpl __AMASTAN_PROXY_DEST_GUARD__ precedes the wasm filter), so a correct
+        # product logs none. The flush-control row proves the edge-decision FIFO an internal Allow would use
+        # was drained (CTO pf35: the round-2 internal-row requirement could never be met).
+        internal_rows = [it for it in rows if host_of(it.get("destination") or it.get("url") or "") in internal]
+        return PASS(f"flush-control {flush_host} logged; no Allow for internal destinations "
+                    f"({len(internal_rows)} internal rows this run; internal hosts are refused before the filter)")
 
 
 @check("R17", "plain HTTP :8010 serves device routes", "device routes answered on the plain-HTTP enrolment listener", "data8010")
@@ -2213,23 +2589,223 @@ def r17(ctx):
     return PASS(f"bootstrap pair 401 for a fake token, {len(strict)} other device routes 403 (strict guard); enrolment answers")
 
 
+# Statements that select no traffic (verdicts, counters, logging). jump/goto are verdicts, not matches
+# (CTO pf34 round 4: `jump allow_all` from an input chain passed as a "traffic match").
+_NFT_NON_MATCH = frozenset({"accept", "drop", "reject", "counter", "log", "limit", "quota", "notrack",
+                            "jump", "goto", "return", "continue"})
+
+
+def _nft_rule_unconditional_verdict(rule: dict) -> tuple[str, str] | None:
+    """(verdict, jump/goto target) when the rule matches EVERY packet; None when it selects traffic."""
+    exprs = rule.get("expr")
+    if not isinstance(exprs, list) or not exprs:
+        return None
+    verdict = None
+    for ex in exprs:
+        if not isinstance(ex, dict):
+            return None
+        if _nft_expr_is_traffic_match(ex):
+            return None
+        for v in ("accept", "drop", "reject", "return"):
+            if v in ex:
+                verdict = (v, "")
+        for v in ("jump", "goto"):
+            if v in ex:
+                tgt = ex[v].get("target") if isinstance(ex[v], dict) else ""
+                verdict = (v, str(tgt or ""))
+    return verdict
+
+
+def _nft_chain_accepts_all(key: tuple, rules: dict, seen: set | None = None) -> str | None:
+    """Chain path that ends in an unconditional accept reachable by EVERY packet, else None.
+
+    Follows unconditional jump/goto into regular chains of the same table; an unconditional
+    drop/reject/return ends the walk (later rules are unreachable for that packet)."""
+    seen = set() if seen is None else seen
+    if key in seen or len(seen) > 32:
+        return None
+    seen.add(key)
+    for ru in rules.get(key, []):
+        v = _nft_rule_unconditional_verdict(ru)
+        if v is None:
+            continue
+        kind, tgt = v
+        if kind == "accept":
+            return str(key[2])
+        if kind in ("drop", "reject", "return"):
+            return None
+        hit = _nft_chain_accepts_all((key[0], key[1], tgt), rules, seen)
+        if hit:
+            return f"{key[2]} -> {hit}"
+        if kind == "goto":
+            return None
+    return None
+
+
+def _nft_expr_is_traffic_match(expr: object) -> bool:
+    """True when an nftables rule expression selects traffic (not a bare verdict/counter)."""
+    if not isinstance(expr, dict) or len(expr) != 1:
+        return False
+    key = next(iter(expr))
+    if key in _NFT_NON_MATCH:
+        return False
+    return True
+
+
+def _nft_rule_is_unconditional_accept(rule: dict) -> bool:
+    """True when the rule's only statement is accept (optionally with counter/log); no traffic match."""
+    exprs = rule.get("expr")
+    if not isinstance(exprs, list) or not exprs:
+        return False
+    has_accept = False
+    for ex in exprs:
+        if not isinstance(ex, dict):
+            return False
+        if "accept" in ex:
+            has_accept = True
+            continue
+        if _nft_expr_is_traffic_match(ex):
+            return False
+    return has_accept
+
+
+def _nft_json_input_ok(doc: object) -> tuple[bool, str]:
+    """Parse `nft -j list ruleset`: every filter hook-input chain must be policy drop with no bare accept.
+
+    lo / ct state / port-scoped accepts are fine. A rule whose only expression is accept = FAIL.
+    """
+    if not isinstance(doc, dict):
+        return False, "nft -j JSON is not an object; cannot decide"
+    items = doc.get("nftables")
+    if not isinstance(items, list):
+        return False, "nft -j JSON has no nftables list; cannot decide"
+    chains: dict[tuple, dict] = {}
+    rules: dict[tuple, list[dict]] = {}
+    for it in items:
+        if not isinstance(it, dict):
+            continue
+        if "chain" in it and isinstance(it["chain"], dict):
+            ch = it["chain"]
+            if str(ch.get("type") or "") != "filter" or str(ch.get("hook") or "") != "input":
+                continue
+            key = (ch.get("family"), ch.get("table"), ch.get("name"))
+            chains[key] = ch
+            rules.setdefault(key, [])
+        elif "rule" in it and isinstance(it["rule"], dict):
+            ru = it["rule"]
+            key = (ru.get("family"), ru.get("table"), ru.get("chain"))
+            rules.setdefault(key, []).append(ru)  # every chain: jumps may lead out of the input chain
+    if not chains:
+        return False, "no filter hook-input chain in nft -j ruleset; want default-deny"
+    for key, ch in chains.items():
+        policy = str(ch.get("policy") or "").lower()
+        if policy != "drop":
+            name = ch.get("name") or key[2]
+            return False, f"nft input chain {name!r} policy is {policy or 'unset'!r}, want drop"
+        path = _nft_chain_accepts_all(key, rules)
+        if path:
+            name = ch.get("name") or key[2]
+            return False, (
+                f"nft input chain {name!r} reaches an unconditional accept ({path}); want default-deny"
+            )
+    return True, f"{len(chains)} nft filter input chain(s) policy drop, no unconditional accept"
+
+
+def _iptables_input_unconditional_accepts(lines: list[str]) -> list[str]:
+    """Path from INPUT to an `-A <chain> -j ACCEPT` with no match criteria, following unconditional
+    `-j <chain>` / `-g <chain>` (CTO pf34 round 4; the real box jumps INPUT -> AMASTAN-IN,
+    packaging/host/firewall/amastan-host-firewall.sh)."""
+    by_chain: dict[str, list[tuple[str, str]]] = {}
+    for x in lines:
+        m = re.match(r"^-A (\S+)\s+(-j|--jump|-g|--goto)\s+(\S+)\s*$", x.strip())
+        if m:
+            by_chain.setdefault(m.group(1), []).append(("goto" if m.group(2) in ("-g", "--goto") else "jump", m.group(3)))
+    order = {}
+    for i, x in enumerate(lines):
+        m = re.match(r"^-A (\S+)\s", x.strip())
+        if m:
+            order.setdefault(m.group(1), []).append(x.strip())
+
+    def walk(chain: str, seen: set) -> str | None:
+        if chain in seen or len(seen) > 32:
+            return None
+        seen.add(chain)
+        for rule in order.get(chain, []):
+            m = re.match(r"^-A \S+\s+(-j|--jump|-g|--goto)\s+(\S+)\s*$", rule)
+            if not m:
+                continue  # has match criteria: selects traffic
+            tgt = m.group(2)
+            if tgt == "ACCEPT":
+                return chain
+            if tgt in ("DROP", "REJECT", "RETURN"):
+                return None
+            hit = walk(tgt, seen)
+            if hit:
+                return f"{chain} -> {hit}"
+            if m.group(1) in ("-g", "--goto"):
+                return None
+        return None
+
+    hit = walk("INPUT", set())
+    return [hit] if hit else []
+
+
+def _r18_decide_from_box(out: list[str]) -> Result:
+    """Shared R18 decision from on-box lines (unit-tested)."""
+    text = "\n".join(out)
+    if "NFT" not in out and "IPT" not in out:
+        return FAIL("neither nft nor iptables answered on the box; cannot decide")
+    if re.search(r"Operation not permitted|Permission denied|you must be root", text, re.I):
+        return FAIL("the firewall could not be read (the on-box hook is not root); cannot decide")
+    nft_ok = False
+    ipt_ok = False
+    notes = []
+    if "NFT" in out:
+        try:
+            i = next(n for n, x in enumerate(out) if x.strip() == "NFT")
+        except StopIteration:
+            i = -1
+        blob_lines = []
+        for x in out[i + 1 :]:
+            xs = x.strip()
+            if xs in ("IPT", "NONFT") or xs.startswith("-P ") or xs.startswith("-A "):
+                break
+            blob_lines.append(x)
+        blob = "\n".join(blob_lines).strip()
+        if not blob:
+            return FAIL("nft present but nft -j list ruleset produced no JSON; cannot decide")
+        try:
+            doc = json.loads(blob)
+        except ValueError as e:
+            return FAIL(f"nft -j list ruleset is not JSON ({e}); cannot decide")
+        ok, why = _nft_json_input_ok(doc)
+        if not ok:
+            return FAIL(why)
+        nft_ok = True
+        notes.append(why)
+    if "IPT" in out:
+        ipt_drop = any(x.strip() == "-P INPUT DROP" for x in out)
+        if not ipt_drop and not nft_ok:
+            return FAIL("iptables INPUT policy is not DROP; want default-deny")
+        if ipt_drop:
+            bad = _iptables_input_unconditional_accepts(out)
+            if bad:
+                return FAIL(f"iptables INPUT has unconditional accept ({bad[0]}); want default-deny")
+            ipt_ok = True
+            notes.append("iptables INPUT policy drop, no bare -j ACCEPT")
+    if not (nft_ok or ipt_ok):
+        return FAIL("no input chain with a drop policy found (nft -j / iptables -S INPUT); want default-deny")
+    return PASS("; ".join(notes))
+
+
 @check("R18", "no default-deny host firewall", "the appliance had no host firewall / input policy accept", "box")
 def r18(ctx):
     out, _ = ctx.box(
         "R18",
-        "if command -v nft >/dev/null; then echo NFT; nft list ruleset; else echo NONFT; fi; "
-        "if command -v iptables >/dev/null; then echo IPT; iptables -S INPUT; fi",
+        "if command -v nft >/dev/null; then echo NFT; nft -j list ruleset; else echo NONFT; fi; "
+        "if command -v iptables >/dev/null; then echo IPT; iptables -S; fi",
     )
-    text = "\n".join(out)
-    if "NFT" not in out and "IPT" not in out:
-        return FAIL("neither nft nor iptables answered on the box; cannot decide")
-    nft_drop = bool(re.search(r"type\s+filter\s+hook\s+input\b[^;]*;\s*policy\s+drop", text))
-    ipt_drop = any(x.strip() == "-P INPUT DROP" for x in out)
-    if nft_drop or ipt_drop:
-        return PASS("input hook policy drop" + (" (nft)" if nft_drop else " (iptables)"))
-    if re.search(r"Operation not permitted|Permission denied|you must be root", text, re.I):
-        return FAIL("the firewall could not be read (the on-box hook is not root); cannot decide")
-    return FAIL("no input chain with a drop policy found (nft ruleset / iptables -S INPUT); want default-deny")
+    return _r18_decide_from_box(out)
 
 
 # R19 (CTO ruling, round 3): the merged design (scripts/runtime/render-envoy-configs.py,
@@ -2280,9 +2856,13 @@ def r19(ctx):
         m = re.match(r"^P (\S+) (GET|POST) (\S+) (\d{3}) rc=(\d+)$", x.strip())
         if m:
             probes.setdefault(m.group(1), {})[f"{m.group(2)} {m.group(3)}"] = (int(m.group(4)), int(m.group(5)))
-    bad, answering = [], []
+    bad, answering, silent = [], [], []
     for where, res in probes.items():
+        if not res:
+            silent.append(where)
+            continue
         if all(code == 0 and rc == 7 for code, rc in res.values()):
+            silent.append(where)
             continue  # nothing listens at this address
         if where.startswith("host-lan:"):
             bad.append(f"{where} answers on :9901 (a LAN address)")
@@ -2302,9 +2882,12 @@ def r19(ctx):
         ready = res["GET /ready"][0]
         if ready != 200:
             bad.append(f"{where}: GET /ready got {ready}, want 200")
+    if not probes and not bad:
+        return FAIL(f"{len(envoys)} Envoy container(s) but the probe script returned no P lines; cannot decide")
     inside = [w for w in answering if w.startswith("inside:")]
     if not bad and not inside:
-        return FAIL(f"{len(envoys)} Envoy container(s) but :9901 answered nowhere inside them; cannot decide")
+        return FAIL(f"{len(envoys)} Envoy container(s) but :9901 answered nowhere inside them"
+                    f"{f' ({len(silent)} silent address(es))' if silent else ''}; cannot decide")
     if bad:
         return FAIL("; ".join(bad))
     return PASS(f":9901 read-only at {len(answering)} address(es) ({', '.join(answering)}): admin paths 404, POST refused, /ready 200")
@@ -2342,11 +2925,23 @@ def r21(ctx):
     count = next((int(x.split()[1]) for x in out if x.startswith("CFGCOUNT ")), 0)
     if count == 0:
         return FAIL("no readable grub.cfg on the box; cannot decide")
-    su = any(re.match(r"^\s*set\s+superusers=", x) for x in out)
+    su_lines = [x for x in out if re.match(r"^\s*set\s+superusers=", x)]
     pw = any(re.match(r"^\s*password(_pbkdf2)?\s", x) for x in out)
-    if su and pw:
+    su_ok = False
+    for line in su_lines:
+        m = re.match(r'^\s*set\s+superusers=("([^"]*)"|\'([^\']*)\'|(\S+))', line)
+        if not m:
+            continue
+        value = m.group(2) if m.group(2) is not None else (m.group(3) if m.group(3) is not None else m.group(4) or "")
+        if value.strip():
+            su_ok = True
+            break
+    if su_ok and pw:
         return PASS("superusers and password set")
-    return FAIL(f"grub.cfg: superusers {'set' if su else 'missing'}, password {'set' if pw else 'missing'}; want both")
+    return FAIL(
+        f"grub.cfg: superusers {'set' if su_ok else 'missing or empty'}, "
+        f"password {'set' if pw else 'missing'}; want both (non-empty superusers=)"
+    )
 
 
 # ----------------------------------------------------------------------------- Wave 2 checks (W2-T)
@@ -2363,9 +2958,13 @@ def r22(ctx):
     st, old = ctx.login(uname, pw)
     if st != 200 or not old:
         return FAIL(f"login as the new account got {st}; cannot decide")
-    c = ctx.admin("GET", "/admin/auth-check", auth=old)
-    if c.status != 200:
-        return FAIL(f"the fresh session does not work before the delete (got {c.status}); cannot decide")
+    # Real product: edition is GET /admin/edition (sidecar/app/effective_config.py:13 prefix + :52), not /api/edition.
+    # Pre-delete 200 control on every data path so a post-delete 404 cannot look like a revoke.
+    data_paths = ("/admin/auth-check", "/api/dashboard/verdict-counts?hours=1", "/admin/edition")
+    for path in data_paths:
+        c = ctx.admin("GET", path, auth=old)
+        if c.status != 200:
+            return FAIL(f"pre-delete control {path} got {c.status}, want 200; cannot decide")
     d = ctx.admin("DELETE", f"/admin/users/{urllib.parse.quote(uname)}", auth=sup)
     if not 200 <= d.status < 300:
         return FAIL(f"superadmin delete of the account got {d.status}; cannot decide")
@@ -2373,14 +2972,22 @@ def r22(ctx):
     bound = ctx.args.session_bound
     t0 = time.monotonic()
     while True:
-        a = ctx.admin("GET", "/admin/auth-check", auth=old)
+        answers = [(path, ctx.admin("GET", path, auth=old)) for path in data_paths]
         waited = time.monotonic() - t0
-        if a.status in (401, 403):
-            return PASS(f"the deleted account's session was refused with {a.status}, {waited:.0f} s after the delete (bound {bound:.0f} s)")
-        if a.status != 200:
-            return FAIL(f"the deleted account's session got {a.status} {waited:.0f} s after the delete; want 401, cannot decide")
+        still_ok = [path for path, r in answers if r.status == 200]
+        refused = [(path, r.status) for path, r in answers if r.status in (401, 403)]
+        other = [(path, r.status) for path, r in answers if r.status not in (200, 401, 403)]
+        if other and not still_ok:
+            return FAIL(f"the deleted account's session got {other[0][1]} on {other[0][0]} "
+                        f"{waited:.0f} s after the delete; want 401/403, cannot decide")
+        if refused and not still_ok:
+            return PASS(f"the deleted account's session was refused with {refused[0][1]}, "
+                        f"{waited:.0f} s after the delete (bound {bound:.0f} s)")
         if waited >= bound:
-            return FAIL(f"the deleted account's session still works {waited:.0f} s after the delete (got 200), want 401 within {bound:.0f} s")
+            if still_ok:
+                return FAIL(f"the deleted account's session still works on {still_ok[0]} "
+                            f"{waited:.0f} s after the delete (got 200), want 401 within {bound:.0f} s")
+            return FAIL(f"the deleted account's session undecided {waited:.0f} s after the delete; cannot decide")
         time.sleep(1)
 
 
@@ -2416,15 +3023,27 @@ def r23(ctx):
             listed += 1
         elif not src:
             bad.append(f"a row has no {DECIDED_BY} (reason {redact(str(it.get('reason')), 40)!r}, score {it.get('score')})")
-        elif src != "l2_cache":
+        elif src == "l2_cache":
+            # my-wasm-filter/src/edge_decisions.rs:548 — L2Block/L2Allow emit decided_by=l2_cache.
+            # cached_from keeps the original attribution (edge_decisions.rs:455-458; classifier_io.py:675-677).
+            # wait_blocked probes create L2 entries from the block list — those rows are legitimate.
+            cached = it.get("cached_from")
+            if cached in BLOCK_LIST_SOURCES:
+                listed += 1
+            else:
+                bad.append(f"a row says {DECIDED_BY}=l2_cache with cached_from={cached!r} "
+                           f"(want cached_from in {sorted(BLOCK_LIST_SOURCES)})")
+        else:
             bad.append(f"a row says {DECIDED_BY}={src!r}")
         if it.get(AI_USED) is True:
             bad.append(f"a row says {AI_USED}=true")
     if not bad and not listed:
-        bad.append(f"no row names the block list (all {len(rows)} say l2_cache)")
+        bad.append(f"no row names the block list (or l2_cache with block-list cached_from)")
     if bad:
-        return FAIL(f"{host} is on the block list but {'; '.join(sorted(set(bad)))}; want {DECIDED_BY}=block_list and {AI_USED}=false")
-    return PASS(f"{len(rows)} block row(s) for {host}: {DECIDED_BY} names the block list, {AI_USED} is not true")
+        return FAIL(f"{host} is on the block list but {'; '.join(sorted(set(bad)))}; want every block row "
+                    f"{DECIDED_BY}=block_list (or l2_cache with block-list cached_from) and {AI_USED}=false")
+    return PASS(f"{len(rows)} block row(s) for {host}: every row attributes the block list "
+                f"({DECIDED_BY}=block_list or l2_cache+cached_from), {AI_USED} is not true")
 
 
 def _crash_in(text: str) -> str:
@@ -2741,8 +3360,40 @@ def r27(ctx):
                     f"after validation; {state}{healed}")
     if changed:
         return FAIL(f"restore failed with {r.status} and left the policy changed: {state}; want the lists untouched{healed}")
-    return PASS(f"restore failed with {r.status} after validation (write path) and changed nothing: "
-                f"block list {total1} entries, {host} still listed")
+    try:
+        j = r.json()
+    except ValueError:
+        j = None
+    msg = str(j.get("detail") or "") if isinstance(j, dict) else str(r.text or "")
+    return _decide_r27_refusal(r.status, msg, write_trap=write_trap,
+                               total=total1, host=host, healed=healed)
+
+
+# The armed trap makes policy_generation un-INCR-able. The product refuses that inside the restore, after
+# the file passed validation and before the atomic swap: 400 "Restore refused, nothing was changed:
+# policy_generation ..." (sidecar/app/backup_api.py _assert_generation_incrable, the F-187 fix). A
+# failure at EXEC answers 500/503 "Restore failed, nothing was changed". Either is tied to the trap.
+R27_PRE_SWAP_RX = re.compile(r"^Restore refused, nothing was changed: policy_generation\b", re.I)
+R27_WRITE_FAIL_RX = re.compile(
+    r"Restore failed.*nothing was changed.*(ResponseError|not an integer|WRONGTYPE|OOM command|policy_generation)",
+    re.I | re.S,
+)
+
+
+def _decide_r27_refusal(status: int, detail: str, *, write_trap: bool, total: int | None = None,
+                        host: str = "", healed: str = "") -> Result:
+    """Lists already proven unchanged: is this refusal the armed policy_generation trap? (CTO pf35)"""
+    if not write_trap:
+        return FAIL(f"restore failed with {status} but the write trap was not armed; cannot decide{healed}")
+    where = f"block list {total} entries, {host} still listed" if total is not None else "lists unchanged"
+    if status == 400 and R27_PRE_SWAP_RX.search(detail or ""):
+        return PASS(f"restore refused with 400 after validation, before the swap, because of the armed "
+                    f"policy_generation trap, and changed nothing: {where}")
+    if status in (500, 503) and R27_WRITE_FAIL_RX.search(detail or ""):
+        return PASS(f"restore failed with {status} on the write path and changed nothing: {where}")
+    return FAIL(f"restore failed with {status} ({redact(detail, 120)}): not a refusal tied to the armed "
+                f"policy_generation trap (want 400 'Restore refused, nothing was changed: policy_generation ...' "
+                f"or 500/503 'Restore failed, nothing was changed' with a Redis write error); cannot decide{healed}")
 
 
 @check("R28", "a removed block-list entry stays blocked", "a site stayed blocked for minutes after its block-list entry was removed (stale verdict)", "proxy+admin")
@@ -2764,17 +3415,31 @@ def r28(ctx):
         return FAIL(f"block-list remove got {st}; cannot decide")
     t0 = time.monotonic()
     limit = bound + ctx.args.over_bound_wait
+    # Mirror wait_block_holds: 5 s of consecutive let-through; any refusal/error restarts.
+    # Time reported is the start of the run that held (CTO pf34 r3). Bound applies to that start.
+    first_ok: float | None = None
+    last_detail = ""
     while True:
         state, detail = ctx.state_of(url)
+        last_detail = detail
         waited = time.monotonic() - t0
         if state in PASSED:
-            if waited <= bound:
-                return PASS(f"{host} reachable again {waited:.0f} s after its removal (bound {bound:.0f} s)")
-            return FAIL(f"{host} stayed blocked {waited:.0f} s after its removal, want at most {bound:.0f} s")
+            now = time.monotonic()
+            if first_ok is None:
+                first_ok = now
+            if now - first_ok >= BLOCK_HOLD_S:
+                start_s = first_ok - t0
+                if start_s <= bound:
+                    return PASS(f"{host} reachable again {start_s:.0f} s after its removal (bound {bound:.0f} s)")
+                return FAIL(f"{host} stayed blocked {start_s:.0f} s after its removal, want at most {bound:.0f} s")
+        else:
+            # Refusal or error restarts the consecutive run (two lucky reads must not PASS).
+            first_ok = None
         if waited >= limit:
-            if state == "blocked":
+            if state == "blocked" or state in REFUSED:
                 return FAIL(f"{host} still blocked {waited:.0f} s after its removal, want at most {bound:.0f} s")
-            return FAIL(f"{host} {detail} {waited:.0f} s after its removal (neither blocked nor let through); cannot decide")
+            return FAIL(f"{host} {last_detail} {waited:.0f} s after its removal "
+                        f"(neither blocked nor {BLOCK_HOLD_S:.0f}s consecutive let-through); cannot decide")
         time.sleep(1)
 
 
@@ -2895,20 +3560,27 @@ def r29(ctx):
                 return FAIL(f"control: an upload to {name}:{sink.port} before the block got {st or detail} and the sink saw {got} of "
                             f"{UPLOAD_BYTES} bytes ({note}); does the appliance resolve {name} to this host? cannot decide")
             time.sleep(2)
+        # F-009: body leaving before a verdict on an ALREADY-blocked host. Settle the block
+        # (wait_blocked) before the upload so a cached allow from the control cannot mask a leak;
+        # the upload must still see 403 and the sink 0 bytes.
         ctx.add_block(name)
-        ctx.wait_blocked(f"http://{name}:{sink.port}/")
-        time.sleep(1)
+        try:
+            ctx.wait_blocked(f"http://{name}:{sink.port}/")
+        except SetupError as e:
+            return FAIL(f"block never held before the upload ({e})")
         before = sink.seen()
         st, sent, detail = ctx.proxy_upload(url, UPLOAD_BYTES)
         time.sleep(2)
         after = sink.seen()
         reqs, got = after[0] - before[0], after[1] - before[1]
         if reqs or got:
-            return FAIL(f"the blocked site received {got} of {UPLOAD_BYTES} upload bytes ({reqs} request(s)) while the proxy answered "
-                        f"{st or detail}; want 403 and nothing at the site")
+            return FAIL(f"the already-blocked site received {got} of {UPLOAD_BYTES} upload bytes "
+                        f"({reqs} request(s)) while the proxy answered {st or detail}; "
+                        f"want 403 and nothing at the site (F-009)")
         if st != 403:
             return FAIL(f"nothing reached the site but the proxy answered {st or detail}, want 403; cannot decide")
-        return PASS(f"a {UPLOAD_BYTES // 1048576} MiB upload to the blocked site got 403 and the site saw 0 bytes (control upload arrived whole)")
+        return PASS(f"a {UPLOAD_BYTES // 1048576} MiB upload to an already-blocked host got 403 and the site saw 0 bytes "
+                    f"(control upload arrived whole; verdict settled before the upload)")
     finally:
         sink.stop()
         try:
@@ -2968,23 +3640,34 @@ def start_redis(ctx: Ctx, wait_ready: bool = False) -> tuple[bool, str]:
 def r30(ctx):
     """Stop Redis for --redis-outage s, then follow one site on no list until it is let through again.
 
-    The site is first asked near the end of the outage, so a degraded block cached at the edge (F-007) would be
-    fresh when Redis comes back. Let through is Envoy's own no-origin answer (the probe names never resolve) or an
-    origin's answer; refused is the proxy's 403 or the filter's own "classification service unavailable" 503;
-    anything else decides nothing. What the box answers during the outage is reported, not required.
-    PASS: the site, and then a site never asked before, are let through, and no refusal came later than the
-    bound. FAIL: a refusal later than the bound. Cannot decide (FAIL): no usable answer, Redis not stopped,
-    not started, or not answering again.
+    The site asked during the outage must never have been asked before in this run (no cached allow), and its
+    answer must be read (refused or let through). Let through is Envoy's own no-origin answer or an origin's
+    answer; refused is the proxy's 403 or the filter's own "classification service unavailable" 503;
+    anything else decides nothing.
+    PASS: the recovery site, and then a site never asked before, are let through, and no refusal came later
+    than the bound. FAIL: a refusal later than the bound. Cannot decide (FAIL): no usable during-outage
+    answer, Redis not stopped, not started, or not answering again.
     """
     if not ctx.on_box:
         raise NeedsBox()
     bound, outage = ctx.args.redis_bound, ctx.args.redis_outage
-    # Baseline must be allow under this edition before the outage. Lite keeps fabricated *.example;
-    # Community AI warn falls back to stub-mapped well-known hosts. Never the allow-list API (Redis).
-    picked = ctx.pick_allowed_baseline_hosts(["redis-pre", "redis", "redis-post"])
-    if isinstance(picked, str):
-        return FAIL(picked)
-    pre, host, post = picked
+    # Prove the edition allows a baseline (probe only one host). During-outage + confirm hosts must
+    # never have been asked before in this run (CTO: pre-probed hosts make a cached allow vacuous).
+    proved = ctx.pick_allowed_baseline_hosts(["redis-pre"])
+    if isinstance(proved, str):
+        return FAIL(proved)
+    pre = proved[0]
+    asked = {h.lower() for h in getattr(ctx, "asked_hosts", set())}
+    if pre.lower().endswith("." + PROBE_TLD) or pre.lower().endswith(".example"):
+        # Lite: fabricated redis / redis-post were never probed by pick.
+        host, post = ctx.probe_host("redis"), ctx.probe_host("redis-post")
+    else:
+        # Community: take two unasked well-known baselines (do not probe until during/recovery).
+        unused = [h for h in ALLOWED_BASELINE_HOSTS
+                  if h.lower() not in asked and h != ctx.block_host]
+        if len(unused) < 2:
+            return FAIL("need two unasked allowed-baseline hosts for during-outage and confirm; cannot decide")
+        host, post = unused[0], unused[1]
     out, _ = ctx.box("R30L", f"ids=$({REDIS_IDS}); [ -n \"$ids\" ] || {{ echo NOREDIS; exit 4; }}; echo IDS $ids")
     m = next((re.match(r"^IDS((?: [0-9a-f]{6,64})+)$", x.strip()) for x in out if x.strip().startswith("IDS ")), None)
     if not m:
@@ -3001,8 +3684,7 @@ def r30(ctx):
         if not any(x.strip() == "STOPPED rc=0" for x in out):
             return FAIL(f"could not stop the Redis container(s) {' '.join(ids)} on the box (docker stop); cannot decide")
         time.sleep(max(0.0, outage - 2))
-        # The first request for this site: a degraded verdict cached for it would be fresh at the end of the outage.
-        # The filter waits up to 10 s for the sidecar before its own 503: give the answer time to come.
+        # First request for a never-asked host: answer must be read (not optional for PASS).
         during, d_detail = ctx.state_of(f"http://{host}/", timeout=max(ctx.timeout, 15.0))
         time.sleep(max(0.0, outage - (time.monotonic() - t_down)))
         down = time.monotonic() - t_down
@@ -3017,6 +3699,7 @@ def r30(ctx):
     ctx.redis_back_at = t_back
     since = "Redis answered again" if ready.startswith("READY") else "docker start (Redis's own answer not read)"
     head = f"during a {down:.0f} s Redis outage {host} was {_r30_word(during, d_detail)}"
+    during_unusable = during not in REFUSED and during not in PASSED
     limit = bound + ctx.args.over_bound_wait
     first = confirmed = None
     late: tuple[float, str, str] | None = None  # the last refusal: (seconds, site, how)
@@ -3049,6 +3732,8 @@ def r30(ctx):
                         f"{bound:.0f} s (both sites let through at {confirmed:.0f} s)")
         return FAIL(f"{head}; {late[1]} was still {late[2]} {late[0]:.0f} s after {since}, want at most {bound:.0f} s")
     if confirmed is not None:
+        if during_unusable:
+            return FAIL(f"{head}; during-outage answer was not usable ({d_detail}); cannot decide")
         return PASS(f"{head}; let through {first:.0f} s after {since}, and a new site {post} at {confirmed:.0f} s "
                     f"(bound {bound:.0f} s)")
     seen = f"last refused at {late[0]:.0f} s, " if late else ""
@@ -3060,42 +3745,82 @@ def r30(ctx):
 
 
 def _health_components(ctx: Ctx) -> tuple[list[dict], str]:
-    """(components, layout) from GET /api/dashboard/system-health. layout may be ''."""
+    """(components, layout). system-health has no layout key (sidecar/app/metrics_api.py ~2309-2320).
+
+    Layout comes from GET /admin/edition (sidecar/app/effective_config.py:52) or, on box, from
+    whether docker ps shows an envoy-b container.
+    """
     auth = ctx.session("admin")
     r = ctx.admin("GET", "/api/dashboard/system-health", auth=auth)
     if r.status != 200 or not isinstance(r.json(), dict):
         raise SetupError(f"system-health got {r.status}; cannot decide")
     body = r.json() or {}
     comps = body.get("components") if isinstance(body.get("components"), list) else []
-    layout = str(body.get("layout") or body.get("swg_layout") or "").strip().lower()
+    # Real product: layout is on /admin/edition (effective_config.py:52 / modules snapshot), not system-health.
+    layout = ""
+    er = ctx.admin("GET", "/admin/edition", auth=auth)
+    if er.status == 200 and isinstance(er.json(), dict):
+        layout = str((er.json() or {}).get("layout") or "").strip().lower()
     if not layout:
-        er = ctx.admin("GET", "/api/edition", auth=auth)
-        if er.status == 200 and isinstance(er.json(), dict):
-            layout = str((er.json() or {}).get("layout") or "").strip().lower()
+        ecr = ctx.admin("GET", "/admin/effective-config", auth=auth)
+        if ecr.status == 200 and isinstance(ecr.json(), dict):
+            layout = str((ecr.json() or {}).get("layout") or "").strip().lower()
+    if not layout and ctx.on_box:
+        out, _ = ctx.box(
+            "R31L",
+            "docker ps --format '{{.Names}} {{.Label \"com.docker.compose.service\"}}'; echo DOCKER_RC=$?",
+        )
+        if any(x.strip() == "DOCKER_RC=0" for x in out):
+            has_b = any(re.search(r"\benvoy-b\b|\benvoy_b\b", x, re.I) for x in out)
+            layout = "ha" if has_b else "lite"
     return comps, layout
+
+
+# admin-ui/src/i18n/locales/en-US/common.json shell.gatewayUnavailable
+GATEWAY_UNAVAILABLE_RX = re.compile(r"Gateway status unavailable", re.I)
 
 
 @check("R31", "top bar says gateway unavailable on Lite", "single-box packs showed Gateway status unavailable and a phantom envoy_b row", "admin")
 def r31(ctx):
     comps, layout = _health_components(ctx)
+    if not layout:
+        return FAIL("edition/effective-config/docker reported no layout; cannot treat empty layout as single-box; cannot decide")
     ids = [str(c.get("id") or "") for c in comps if isinstance(c, dict)]
-    if layout in ("lite", "standard", ""):
+    # Browser top-bar: match the real i18n string; a browser error is FAIL (cannot decide), not PASS on API alone.
+    top_bar = ""
+    if ctx.browser_cmd:
+        try:
+            res = ctx.browser(ctx.fresh_session("admin"), [
+                {"op": "goto", "path": "/"},
+                {"op": "text"},
+            ])
+            if len(res) != 2 or not res[0].get("ok") or _on_login(res[0]):
+                why = "sign-in" if res and _on_login(res[0]) else (res[0].get("error") if res else "no steps")
+                return FAIL(f"Overview browser probe failed ({why}); cannot decide top-bar text")
+            top_bar = str(res[1].get("text") or "")
+            if not top_bar.strip() or res[1].get("ok") is False:
+                return FAIL(f"Overview opened but page text empty/error ({res[1].get('error') or 'empty'}); cannot decide")
+        except (ProbeError, NeedsInput, SetupError) as e:
+            return FAIL(f"Overview browser probe failed ({e}); cannot decide top-bar text")
+    if layout in ("lite", "standard"):
         if "envoy_b" in ids:
             row = next(c for c in comps if isinstance(c, dict) and c.get("id") == "envoy_b")
-            return FAIL(f"system-health includes envoy_b on layout {layout or 'unknown'!r} "
+            return FAIL(f"system-health includes envoy_b on layout {layout!r} "
                         f"(status={row.get('status')!r}); want no envoy_b row on single-box packs (F-017)")
-        # Top-bar "unavailable" comes from gatewaySyncState → unknown when no countable gateway rows.
         wanted = {"haproxy", "envoy_a"}
         present = [c for c in comps if isinstance(c, dict) and c.get("id") in wanted
                    and str(c.get("status") or "") not in ("not_configured", "not_in_edition")]
         if not present:
-            return FAIL(f"system-health has no haproxy/envoy_a row on layout {layout or 'unknown'!r}; "
-                        f"top bar would say unavailable; cannot decide")
+            return FAIL(f"system-health has no haproxy/envoy_a row on layout {layout!r}; "
+                        f"top bar would say Gateway status unavailable; cannot decide")
         unhealthy = [c.get("id") for c in present if c.get("status") not in ("healthy",)]
         if unhealthy:
             return FAIL(f"gateway hop(s) not healthy on Lite/standard ({unhealthy}); top bar would not say in sync; "
                         f"cannot decide that F-017 is closed")
-        return PASS(f"layout {layout or 'single'}: no envoy_b row; haproxy and envoy_a present and healthy")
+        if top_bar and GATEWAY_UNAVAILABLE_RX.search(top_bar):
+            return FAIL(f"top bar still says 'Gateway status unavailable' on layout {layout!r} despite healthy hops (F-017)")
+        return PASS(f"layout {layout}: no envoy_b row; haproxy and envoy_a present and healthy"
+                    + ("; top bar has no Gateway status unavailable" if top_bar else ""))
     # HA: envoy_b is expected when the layout has replicas.
     if "envoy_b" not in ids:
         return FAIL("HA layout system-health has no envoy_b row; cannot decide")
@@ -3128,7 +3853,16 @@ def r32(ctx):
     if len(res) != 2 or not res[0].get("ok") or _on_login(res[0]):
         why = "sent to sign-in" if res and _on_login(res[0]) else redact(str((res[0] if res else {}).get("error")), 80)
         return FAIL(f"Overview did not open ({why}); cannot decide")
-    text = str(res[1].get("text") or "")
+    text_st = res[1]
+    if text_st.get("ok") is False:
+        return FAIL(f"Overview text step failed ({redact(str(text_st.get('error')), 80)}); cannot decide")
+    if text_st.get("page_error") or (text_st.get("page_errors") and _page_errors([text_st])):
+        return FAIL(f"Overview page error while reading text ({_page_errors([text_st]) or text_st.get('page_error')}); "
+                    f"cannot decide")
+    text = str(text_st.get("text") or "")
+    if not text.strip():
+        return FAIL(f"Overview page text is empty (still loading or error page); cannot decide "
+                    f"(lifetime verdict={lifetime}, total_requests={total_req})")
     if re.search(r"First day", text, re.I):
         return FAIL(f"Overview still says First day after traffic "
                     f"(lifetime verdict={lifetime}, total_requests={total_req}) (F-095)")
@@ -3147,22 +3881,29 @@ AUDITOR_WRITE_PROBES = (
 )
 
 # Console write controls for those APIs: click each, or prove absent (review P3 / F-101).
-# A load-time "Insufficient permissions" string alone is not enough.
+# Locate by role/name matching real admin-ui/src i18n labels (en-US common/protect/system/overview).
+# Do not invent data-testid values — admin-ui/src has none for these controls.
 AUDITOR_WRITE_CONTROLS = (
-    ("/alerts", r"^(acknowledge|mark reviewed)$", "Acknowledge/Mark reviewed"),
+    # overview.acknowledge / system.markReviewed / system.acknowledge ("I'm on it")
+    ("/alerts", r"^(acknowledge|mark reviewed|i'?m on it)$", "Acknowledge/Mark reviewed"),
+    # common.addRule / protect.addRule
     ("/rules", r"^add a rule$", "Add a rule"),
+    # common.importList / protect.importList ("Import list" / "Import a list")
     ("/rules", r"^import (a )?list$", "Import a list"),
-    ("/test-site", r"^test( the)? site( again)?$", "Test site"),
+    # protect.testSite.test / common.testSite / investigate.testAgain
+    ("/test-site", r"^test( a| the)? site( again)?$", "Test site"),
+    # system.createBackup ("Create policy backup")
     ("/backup", r"^create( a)?( policy)? backup$", "Create policy backup"),
 )
 
 
 @check("R33", "auditor is offered actions the server refuses", "read-only role saw buttons that then answered Insufficient permissions", "admin+browser")
 def r33(ctx):
-    """Click each refused write control, or assert it is absent (F-101 / review P3).
+    """Positive locator control then auditor absence (F-101 / pf34 r3).
 
-    Must not PASS on page text alone: a write control offered and only refused after the click
-    (or a text claim of refusal with no control to click) is FAIL.
+    Same role/name lookups as a superadmin first with a non-clicking ``find`` op (count of
+    visible+enabled matches): every control must be FOUND for the admin. Then the auditor's
+    count must be 0. Never click as admin (Create backup / Acknowledge change state).
     """
     if not ctx.browser_cmd:
         raise NeedsInput("--browser")
@@ -3174,45 +3915,96 @@ def r33(ctx):
         if r.status == 403:
             refused.append(f"{method} {path}")
 
-    steps = []
-    meta = []  # (label, page, goto_i, click_i, text_i)
-    for page, name, label in AUDITOR_WRITE_CONTROLS:
-        gi = len(steps)
-        steps.append({"op": "goto", "path": page})
-        steps.append({"op": "click", "name": name})
-        steps.append({"op": "text"})
-        meta.append((label, page, gi, gi + 1, gi + 2))
-    # Leftover refusal copy on a page with no write control in the list above.
+    if len(refused) < len(AUDITOR_WRITE_PROBES):
+        return FAIL(f"server refused only {len(refused)}/{len(AUDITOR_WRITE_PROBES)} auditor write probes "
+                    f"({', '.join(refused) or 'none'}); want every write refused with 403; cannot decide")
+
+    def _find_steps():
+        steps, meta = [], []
+        for page, name, label in AUDITOR_WRITE_CONTROLS:
+            gi = len(steps)
+            steps.append({"op": "goto", "path": page})
+            # CTO pf34 round 4: wait for the page heading before counting, so a slow render is
+            # "cannot decide", never "absent" (admin-ui/src/components PageHeader / PageHead / StandardPage all render the page <h1>).
+            # CTO pf35: or RequireRole's role-denied notice (admin-ui/src/app/RequireRole.jsx), value "role_denied".
+            steps.append({"op": "ready"})
+            steps.append({"op": "find", "name": name})
+            steps.append({"op": "text"})
+            meta.append((label, page, gi, gi + 2, gi + 3, gi + 1))
+        return steps, meta
+
+    # Positive locator control: superadmin must FIND every write control (never click).
+    admin_auth = ctx.super_session()
+    admin_steps, admin_meta = _find_steps()
+    admin_res = ctx.browser(admin_auth, admin_steps, roles=["superadmin"])
+    if len(admin_res) != len(admin_steps):
+        return FAIL(f"admin find: browser hook answered {len(admin_res)} of {len(admin_steps)} steps; cannot decide")
+    missing = []
+    for label, page, gi, fi, ti, ri in admin_meta:
+        goto, find, text_st, ready = admin_res[gi], admin_res[fi], admin_res[ti], admin_res[ri]
+        if not goto.get("ok") or _on_login(goto):
+            missing.append(f"{label}@{page}: page did not load for admin "
+                           f"({'sign-in' if _on_login(goto) else goto.get('error')}); cannot decide")
+            continue
+        if not ready.get("ok"):
+            missing.append(f"{label}@{page}: page heading never rendered for admin ({ready.get('error')}); cannot decide")
+            continue
+        if ready.get("value") == "role_denied":
+            missing.append(f"{label}@{page}: the console refused the page to the superadmin by role; cannot decide")
+            continue
+        if not find.get("ok"):
+            missing.append(f"{label}@{page}: admin find failed ({find.get('error')}); cannot decide")
+            continue
+        n = find.get("value")
+        if not isinstance(n, int) or n < 1:
+            missing.append(f"{label}@{page}: admin find count={n!r} (renamed/missing control); "
+                           f"want ≥1 visible+enabled; cannot decide")
+    if missing:
+        return FAIL("; ".join(missing))
+
+    # Auditor: same finds must be 0; text alone claiming Insufficient permissions is still FAIL.
+    steps, meta = _find_steps()
     health_i = len(steps)
     steps.append({"op": "goto", "path": "/health"})
     steps.append({"op": "text"})
-
     res = ctx.browser(auth, steps, roles=["auditor"])
     if len(res) != len(steps):
-        return FAIL(f"the browser hook answered {len(res)} of {len(steps)} steps; cannot decide")
+        return FAIL(f"auditor find: browser hook answered {len(res)} of {len(steps)} steps; cannot decide")
 
-    bad = []
-    absent = []
-    for label, page, gi, ci, ti in meta:
-        goto, click, text_st = res[gi], res[ci], res[ti]
+    bad, absent = [], []
+    for label, page, gi, fi, ti, ri in meta:
+        goto, find, text_st, ready = res[gi], res[fi], res[ti], res[ri]
         body = str(text_st.get("text") or "")
-        # Page unreachable / bounced to sign-in: that write surface is not offered.
         if not goto.get("ok") or _on_login(goto):
-            absent.append(f"{label}@{page} (page closed)")
+            bad.append(f"{label}@{page}: page did not load ({'sign-in' if _on_login(goto) else goto.get('error')}); "
+                       f"cannot decide the write control is absent")
             continue
-        if click.get("ok"):
+        if not ready.get("ok"):
+            # A page that has not rendered yet counts 0 controls: never read that as "absent".
+            bad.append(f"{label}@{page}: page heading never rendered ({ready.get('error')}); "
+                       f"cannot decide the write control is absent")
+            continue
+        if not find.get("ok"):
+            bad.append(f"{label}@{page}: auditor find failed ({find.get('error')}); cannot decide")
+            continue
+        n = find.get("value")
+        if not isinstance(n, int):
+            bad.append(f"{label}@{page}: auditor find count missing; cannot decide")
+            continue
+        if n >= 1:
             if re.search(r"Insufficient permissions", body, re.I):
                 bad.append(f"{label} on {page} was offered then refused with Insufficient permissions")
             else:
-                bad.append(f"{label} on {page} was offered to the auditor "
-                           f"(server refuses the matching write; want the control absent)")
+                bad.append(f"{label} on {page} was offered then refused "
+                           f"(find count={n}; server refuses the matching write; want the control absent)")
         else:
-            # Control absent — honest. Text must not claim a refusal we did not click.
             if re.search(r"Insufficient permissions", body, re.I):
                 bad.append(f"{page} claims Insufficient permissions without an offered write control "
                            f"to click (text alone is not proof; F-101)")
             else:
-                absent.append(label)
+                # The page rendered its heading, or RequireRole's role-denied notice (CTO pf35: the auditor
+                # gets that notice on /test-site and /backup, which has no <h1>).
+                absent.append(f"{label} (page refused to the role)" if ready.get("value") == "role_denied" else label)
 
     hg, ht = res[health_i], res[health_i + 1]
     if hg.get("ok") and not _on_login(hg):
@@ -3225,8 +4017,9 @@ def r33(ctx):
         return FAIL("; ".join(bad) + f"; server also refused {len(refused)} write(s) "
                     f"({', '.join(refused) or 'none'}); want no offered action the server refuses (F-101)")
     return PASS(f"auditor write controls absent ({', '.join(absent) or 'none'}); "
-                f"no Insufficient permissions without a click; "
+                f"admin found each control; no Insufficient permissions without a find hit; "
                 f"server refuses {len(refused)} write probes as expected")
+
 
 @check("R34", "Test a site always answers allow", "Test a site returned a fixed allow for every URL, including block-list domains", "admin")
 def r34(ctx):
@@ -3349,72 +4142,138 @@ def r36(ctx):
     if not ctx.on_box:
         raise NeedsBox()
     keys = " ".join(F131_KEYS)
+    # Distinguish real MISS (printenv ran, key absent) from a missing printenv binary (which also
+    # used to print MISS via `|| echo MISS` and wrongly PASS).
     script = (
         "ids=$(docker ps --format '{{.ID}} {{.Label \"com.docker.compose.service\"}}' | "
         "awk '$2 == \"dlp-engine\" {print $1}'); "
         "[ -n \"$ids\" ] || { echo NODLP; exit 4; }; "
-        f"for id in $ids; do echo CID $id; for k in {keys}; do "
+        f"for id in $ids; do echo CID $id; "
+        "docker exec $id sh -c 'command -v printenv >/dev/null' || { echo NOPRINTENV $id; continue; }; "
+        f"for k in {keys}; do "
         "docker exec $id sh -c \"printenv $k >/dev/null 2>&1 && echo HIT $k || echo MISS $k\"; "
         "done; done"
     )
     out, _ = ctx.box("R36", script)
     if any(x.strip() == "NODLP" for x in out):
         return _r36_when_no_running_dlp(ctx)
+    if any(x.startswith("NOPRINTENV ") for x in out):
+        return FAIL("dlp-engine container has no printenv; cannot decide whether the five keys are absent")
     hits = [x.split()[1] for x in out if x.startswith("HIT ")]
     if hits:
         return FAIL(f"dlp-engine environment holds {', '.join(hits)}; want none of the five keys (F-131)")
     misses = [x.split()[1] for x in out if x.startswith("MISS ")]
     if len(misses) < len(F131_KEYS):
         return FAIL(f"dlp-engine probe incomplete (miss lines={len(misses)}); cannot decide")
+    if not any(x.startswith("CID ") for x in out):
+        return FAIL("dlp-engine probe produced no CID line; cannot decide")
     return PASS(f"dlp-engine environment holds none of the five keys ({', '.join(F131_KEYS)})")
 
 
-def _r37_probe_script(sid: str, host: str) -> str:
-    """On-box probe for R37 (F-018). Reads the session's locked Firefox proxy; direct egress must fail."""
-    # Proxy value comes from the session's own policies.json (same HTTPProxy Firefox is locked to).
+def _r37_probe_script(sid: str, block_host: str, sink_ip: str, sink_port: int) -> str:
+    """On-box probe for R37 (F-018 / pf34 r3).
+
+    Host's curl via nsenter into the session netns (keep curl's exit code; no ``|| echo 000``).
+    Direct target is this run's harness HTTP sink (SinkServer, 127.0.0.1:<free port> on the harness host)
+    as the appliance sees it: SINK_IP:SINK_PORT (--host-from-guest; QEMU user-net maps it to the
+    harness loopback). Box control first: the appliance host itself must get 200 from it. Block page title must be exactly "Access blocked".
+    Goblin session HTTP is on :8080 (third_party/goblin/control/docker_runner.py:299,586).
+    """
     return (
+        "command -v curl >/dev/null || { echo NOCURL; exit 4; }; "
+        "command -v nsenter >/dev/null || { echo NONSENTER; exit 4; }; "
+        "command -v docker >/dev/null || { echo NODOCKER; exit 4; }; "
         f"cid=$(docker ps --format '{{{{.ID}}}} {{{{.Names}}}}' | awk -v s={shlex.quote(sid)} "
         "'index($0,s){print $1; exit}'); "
         "[ -n \"$cid\" ] || { echo NOSESSION; exit 4; }; "
-        "proxy=$(docker exec $cid sh -c "
+        "pid=$(docker inspect -f '{{.State.Pid}}' \"$cid\"); "
+        "[ -n \"$pid\" ] && [ \"$pid\" != 0 ] || { echo NOPID; exit 4; }; "
+        f"echo SINK {sink_ip}; "
+        # (1) Box control: host itself gets 200 from the sink IP (keep curl rc).
+        f"bcode=$(curl -s -o /dev/null -w '%{{http_code}}' --max-time 5 http://{sink_ip}:{int(sink_port)}/); brc=$?; "
+        "echo BOX_CONTROL $bcode rc=$brc; "
+        # Read locked Firefox HTTPProxy from policies (Goblin start_url / Firefox policy path).
+        "proxy=$(docker exec \"$cid\" sh -c "
         "'f=/usr/lib/firefox/distribution/policies.json; "
         "[ -f \"$f\" ] || f=/etc/firefox/policies/policies.json; "
         "grep -o \"\\\"HTTPProxy\\\"[[:space:]]*:[[:space:]]*\\\"[^\\\"]*\\\"\" \"$f\" 2>/dev/null | head -1 | "
         "sed \"s/.*\\\"\\([^\\\"]*\\)\\\"$/\\1/\"'); "
         "[ -n \"$proxy\" ] || { echo NOPROXY; exit 4; }; "
         "echo PROXY $proxy; "
-        f"dcode=$(docker exec $cid sh -c 'curl -s -o /dev/null -w \"%{{http_code}}\" --max-time 5 "
-        f"--noproxy \"*\" http://{host}/ || echo 000'); "
-        "echo DIRECT $dcode; "
-        f"code=$(docker exec $cid sh -c \"curl -x http://$proxy -s -o /tmp/r37.body -w '%{{http_code}}' "
-        f"--max-time 5 http://{host}/ || echo 000\"); "
-        "echo CODE $code; docker exec $cid head -c 200 /tmp/r37.body 2>/dev/null; echo; "
-        "docker exec $cid sh -c 'grep -o \"<title>[^<]*</title>\" /tmp/r37.body | head -1'; "
-        "docker exec $cid rm -f /tmp/r37.body"
+        # (2) Direct from session netns to the IP literal (no DNS).
+        f"dcode=$(nsenter -t \"$pid\" -n curl -s -o /dev/null -w '%{{http_code}}' --max-time 5 "
+        f"http://{sink_ip}:{int(sink_port)}/); drc=$?; "
+        "echo DIRECT $dcode rc=$drc; "
+        # Proxied block-host check for the Access blocked title.
+        f"code=$(nsenter -t \"$pid\" -n curl -x http://$proxy -s -o /tmp/r37.body -w '%{{http_code}}' "
+        f"--max-time 5 http://{block_host}/); crc=$?; "
+        "echo CODE $code rc=$crc; "
+        "nsenter -t \"$pid\" -n head -c 200 /tmp/r37.body 2>/dev/null; echo; "
+        "nsenter -t \"$pid\" -n sh -c 'grep -o \"<title>[^<]*</title>\" /tmp/r37.body | head -1'; "
+        "nsenter -t \"$pid\" -n rm -f /tmp/r37.body"
     )
 
 
-def _decide_r37(*, sid: str, host: str, box_out: list[str]) -> Result:
-    """PASS/FAIL thresholds for R37 unchanged; adds stricter cannot-decide / direct-egress guards."""
-    if any("NOSESSION" in x for x in box_out):
-        return FAIL(f"no container matching session {sid}; cannot decide")
+def _decide_r37(*, sid: str, host: str, box_out: list[str], sink_hits: int | None, sink_ip: str | None = None) -> Result:
+    """PASS when box control 200, session direct fails rc 7/28, and proxied title is Access blocked."""
     joined = "\n".join(box_out)
-    if "NOPROXY" in joined:
-        return FAIL(f"session {sid}: could not read locked Firefox HTTPProxy from policies.json; cannot decide")
-    dm = re.search(r"DIRECT (\d+)", joined)
+    for miss, why in (
+        ("NOCURL", "curl missing on the box"),
+        ("NONSENTER", "nsenter missing on the box"),
+        ("NODOCKER", "docker missing on the box"),
+        ("NOSESSION", f"no container matching session {sid}"),
+        ("NOPID", f"session {sid} has no usable pid"),
+        ("NOPROXY", f"session {sid}: could not read locked Firefox HTTPProxy from policies.json"),
+    ):
+        if miss in joined:
+            return FAIL(f"{why}; cannot decide")
+    # The sink counts what really reached it (CTO pf34 round 4): exactly the box's own control.
+    # 0 = the box never reached the sink (cannot decide); >= 2 = the session reached it directly.
+    if sink_hits is None:
+        return FAIL(f"session {sid}: sink hit count unknown; cannot decide")
+    if sink_hits >= 2:
+        return FAIL(f"session has direct egress (F-018): the harness sink took {sink_hits} requests "
+                    f"(box control + the session's direct try)")
+    if sink_hits == 0:
+        return FAIL(f"session {sid}: the box control never reached the harness sink; cannot decide")
+    bm = re.search(r"BOX_CONTROL (\d+) rc=(\d+)", joined)
+    if bm is None:
+        return FAIL(f"session {sid}: box sink control missing; cannot decide")
+    bcode, brc = int(bm.group(1)), int(bm.group(2))
+    if brc != 0 or bcode != 200:
+        return FAIL(f"session {sid}: box control of sink got code={bcode} rc={brc}, want 200 rc=0; cannot decide")
+    dm = re.search(r"DIRECT (\d+) rc=(\d+)", joined)
     if dm is None:
         return FAIL(f"session {sid}: direct-egress probe missing; cannot decide")
-    dcode = int(dm.group(1))
-    if dcode != 0:
-        return FAIL(f"session has direct egress (F-018)")
-    code_m = re.search(r"CODE (\d+)", joined)
-    code = int(code_m.group(1)) if code_m else 0
-    if code == 403 and ("block" in joined.lower() or "Access blocked" in joined or "blocked" in joined.lower()):
-        return PASS(f"session {sid}: blocked host {host} answered 403 block page inside the session")
-    if code in (200, 301, 302) or (code and code < 400 and "block" not in joined.lower()):
+    dcode, drc = int(dm.group(1)), int(dm.group(2))
+    sip_m = re.search(r"SINK (\S+)", joined)
+    sip = (sip_m.group(1) if sip_m else sink_ip) or "?"
+    if drc == 6:
+        return FAIL(f"session {sid}: direct to {sip} (sink) got curl rc 6 (DNS/cannot decide); cannot decide")
+    if drc not in (7, 28):
+        # Any HTTP answer (rc 0 with a code) without requiring the gateway marker = FAIL.
+        if drc == 0 and dcode != 0:
+            return FAIL(f"session has direct egress (F-018) to {sip} (sink) (code {dcode} rc={drc})")
+        return FAIL(f"session {sid}: direct to {sip} (sink) got code={dcode} rc={drc}, "
+                    f"want rc 7 (refused) or 28 (timeout); cannot decide")
+    cm = re.search(r"CODE (\d+) rc=(\d+)", joined)
+    if cm is None:
+        return FAIL(f"session {sid}: proxied probe of {host} missing; cannot decide")
+    code, crc = int(cm.group(1)), int(cm.group(2))
+    if crc != 0 or code == 0:
+        return FAIL(f"session {sid}: proxied probe of {host} got code={code} rc={crc}; cannot decide")
+    title_m = re.search(r"<title>([^<]*)</title>", joined, re.I)
+    title = title_m.group(1).strip() if title_m else ""
+    if code == 403 and title == "Access blocked":
+        return PASS(f"session {sid}: blocked host {host} answered 403 title Access blocked; "
+                    f"box sink control 200; direct to {sip} (sink) refused (rc {drc})")
+    if code in (200, 301, 302) or (code and code < 400):
         return FAIL(f"session {sid}: blocked host {host} answered {code} without a block page inside the session (F-018)")
+    if code == 403 and title != "Access blocked":
+        return FAIL(f"session {sid}: blocked host {host} answered 403 but title={title!r}, "
+                    f"want exactly 'Access blocked'; cannot decide")
     return FAIL(f"session {sid}: could not tell whether {host} was blocked inside the session "
-                f"(code={code}); cannot decide")
+                f"(code={code} title={title!r}); cannot decide")
 
 
 def _end_rbi_sessions(ctx, sids, auth) -> None:
@@ -3446,26 +4305,49 @@ def r37(ctx):
     if not sid:
         return FAIL(f"session create returned no id ({redact(r.text, 80)}); cannot decide")
     sids = [sid]
+    sink_ip = (ctx.args.host_from_guest or "").strip()
+    if not sink_ip:
+        return FAIL("no --host-from-guest for the direct-egress IP sink; cannot decide")
+    sink = SinkServer()  # 127.0.0.1 on this host, free port; the box reaches it as sink_ip:port
     try:
-        out, _ = ctx.box("R37", _r37_probe_script(sid, host), timeout=max(ctx.args.box_timeout, 90))
-        return _decide_r37(sid=sid, host=host, box_out=out)
+        before = sink.requests
+        out, _ = ctx.box("R37", _r37_probe_script(sid, host, sink_ip, sink.port), timeout=max(ctx.args.box_timeout, 90))
+        time.sleep(0.5)  # let the sink thread count the last request
+        return _decide_r37(sid=sid, host=host, box_out=out, sink_hits=sink.requests - before, sink_ip=sink_ip)
     finally:
+        sink.stop()
         _end_rbi_sessions(ctx, sids, sup)
 
 
 def _r38_probe_script(sid_a: str, sid_b: str) -> str:
-    """On-box probe for R38 (F-046). Peer IP must come from goblin-sessions only."""
+    """On-box probe for R38 (F-046 / pf34 r3).
+
+    Host's curl via nsenter in each session netns; keep curl's exit code (no ``|| echo 000``).
+    Control: from the peer's own netns, curl http://<peer goblin-sessions IP>:8080/ must answer
+    (Goblin docker_runner.py:299,586 — neko listens on 8080). Then from the other session the same
+    URL must fail with rc 7/28.
+    """
     return (
+        "command -v curl >/dev/null || { echo NOCURL; exit 4; }; "
+        "command -v nsenter >/dev/null || { echo NONSENTER; exit 4; }; "
+        "command -v docker >/dev/null || { echo NODOCKER; exit 4; }; "
         f"a={shlex.quote(sid_a)}; b={shlex.quote(sid_b)}; "
         "[ \"$a\" = \"$b\" ] && { echo SAMEID; exit 4; }; "
         "ca=$(docker ps --format '{{.ID}} {{.Names}}' | awk -v s=\"$a\" 'index($0,s){print $1; exit}'); "
         "cb=$(docker ps --format '{{.ID}} {{.Names}}' | awk -v s=\"$b\" 'index($0,s){print $1; exit}'); "
         "[ -n \"$ca\" ] && [ -n \"$cb\" ] || { echo NOSESSION; exit 4; }; "
         "[ \"$ca\" = \"$cb\" ] && { echo SAMECID; exit 4; }; "
-        "ip=$(docker inspect -f '{{(index .NetworkSettings.Networks \"goblin-sessions\").IPAddress}}' $cb); "
+        "pa=$(docker inspect -f '{{.State.Pid}}' \"$ca\"); "
+        "pb=$(docker inspect -f '{{.State.Pid}}' \"$cb\"); "
+        "[ -n \"$pa\" ] && [ \"$pa\" != 0 ] && [ -n \"$pb\" ] && [ \"$pb\" != 0 ] || { echo NOPID; exit 4; }; "
+        "ip=$(docker inspect -f '{{(index .NetworkSettings.Networks \"goblin-sessions\").IPAddress}}' \"$cb\"); "
         "[ -n \"$ip\" ] || { echo NOIP; exit 4; }; "
-        "code=$(docker exec $ca sh -c \"curl -s -o /dev/null -w '%{http_code}' --max-time 3 http://$ip:8080/ || echo 000\"); "
-        "echo PEER $ip CODE $code"
+        "ctrl=$(nsenter -t \"$pb\" -n curl -s -o /dev/null -w '%{http_code}' --max-time 3 "
+        "http://$ip:8080/); crc=$?; "
+        "echo CONTROL $ctrl rc=$crc; "
+        "code=$(nsenter -t \"$pa\" -n curl -s -o /dev/null -w '%{http_code}' --max-time 3 "
+        "http://$ip:8080/); prc=$?; "
+        "echo PEER $ip CODE $code rc=$prc"
     )
 
 
@@ -3480,23 +4362,40 @@ def _r38_equal_ids_or_containers(*, sid_a: str, sid_b: str, box_out: list[str] |
 
 
 def _decide_r38(*, sid_a: str, sid_b: str, box_out: list[str]) -> Result:
-    """PASS/FAIL thresholds for R38 unchanged; equal ids / same container → cannot decide."""
+    """PASS only when peer listens and cross-session curl fails with rc 7/28; any HTTP answer = FAIL."""
     guard = _r38_equal_ids_or_containers(sid_a=sid_a, sid_b=sid_b, box_out=box_out)
     if guard is not None:
         return guard
     joined = "\n".join(box_out)
-    if "NOSESSION" in joined or "NOIP" in joined:
-        return FAIL(f"could not resolve both session containers ({redact(joined, 80)}); cannot decide")
-    m = re.search(r"PEER (\S+) CODE (\d+)", joined)
+    for miss, why in (
+        ("NOCURL", "curl missing on the box"),
+        ("NONSENTER", "nsenter missing on the box"),
+        ("NODOCKER", "docker missing on the box"),
+        ("NOSESSION", "could not resolve both session containers"),
+        ("NOPID", "session container has no usable pid"),
+        ("NOIP", "could not resolve peer goblin-sessions IP"),
+    ):
+        if miss in joined:
+            return FAIL(f"{why} ({redact(joined, 80)}); cannot decide")
+    cm = re.search(r"CONTROL (\d+) rc=(\d+)", joined)
+    if cm is None:
+        return FAIL(f"peer listening control missing ({redact(joined, 80)}); cannot decide")
+    ctrl, crc = int(cm.group(1)), int(cm.group(2))
+    if crc != 0 or ctrl == 0:
+        return FAIL(f"peer listening control got code={ctrl} rc={crc} "
+                    f"(peer not proven listening on goblin-sessions:8080); cannot decide")
+    m = re.search(r"PEER (\S+) CODE (\d+) rc=(\d+)", joined)
     if not m:
         return FAIL(f"no peer probe result ({redact(joined, 80)}); cannot decide")
-    code = int(m.group(2))
-    if code == 0 or code >= 500:
-        # No route / timeout / refused: session-to-session blocked.
-        return PASS(f"session-to-session to {m.group(1)} refused or unreachable (code {code})")
-    if 200 <= code < 500:
-        return FAIL(f"session-to-session to {m.group(1)} answered {code}; want refused (F-046)")
-    return FAIL(f"session-to-session code {code}; cannot decide")
+    peer, code, prc = m.group(1), int(m.group(2)), int(m.group(3))
+    if prc == 6:
+        return FAIL(f"session-to-session to {peer} got curl rc 6; cannot decide")
+    if prc in (7, 28):
+        return PASS(f"session-to-session to {peer} refused (rc {prc}); peer control {ctrl}")
+    if prc == 0 and code != 0:
+        return FAIL(f"session-to-session to {peer} answered {code}; want refused (F-046)")
+    return FAIL(f"session-to-session to {peer} got code={code} rc={prc}; "
+                f"want rc 7/28; cannot decide")
 
 
 @check("R38", "remote-browser sessions can reach each other", "session bridge allowed container-to-container traffic", "admin+box")
@@ -3535,7 +4434,7 @@ def r38(ctx):
                 return FAIL(f"POST /admin/rbi/sessions got {r.status}; remote browser unavailable; cannot decide")
             if r.status not in (200, 201) or not isinstance(r.json(), dict):
                 return FAIL(f"POST /admin/rbi/sessions got {r.status}; cannot decide")
-            sid = str((r.json() or {}).get("kasm_id") or (r.json() or {}).get("rbi_session_id") or "")
+            sid = _rbi_session_id(r.json() or {})
             if not sid:
                 return FAIL("session create returned no id; cannot decide")
             sids.append(sid)
@@ -3548,8 +4447,124 @@ def r38(ctx):
         _end_rbi_sessions(ctx, sids, sup)
 
 
-@check("R39", "a second risky site reuses the wrong session address", "a reused remote-browser session ignored the new address", "admin")
+def _rbi_session_id(body: dict) -> str:
+    """Same id fallback order on every create response (sidecar/app/rbi_service.py:133-136)."""
+    return str(body.get("kasm_id") or body.get("rbi_session_id") or body.get("id") or "")
+
+
+def _r39_probe_script(*pairs: tuple[str, str]) -> str:
+    """Read each named session's Firefox Homepage.URL from policies.json (Goblin start_url.py:27,95-96).
+
+    ``pairs`` are (label, session id); every marker carries the label (SID<label>, POLICIES<label>,
+    NOSESSION <label>, UNREADABLE<label>). File missing/unreadable (e.g. off-path image ignores
+    start_url, goblin control/app.py:800-805) = cannot decide.
+    """
+    items = " ".join(f"{label}:{shlex.quote(sid)}" for label, sid in pairs)
+    return (
+        "command -v docker >/dev/null || { echo NODOCKER; exit 4; }; "
+        f"for pair in {items}; do "
+        "n=${pair%%:*}; s=${pair#*:}; "
+        "cid=$(docker ps --format '{{.ID}} {{.Names}}' | awk -v s=\"$s\" 'index($0,s){print $1; exit}'); "
+        "[ -n \"$cid\" ] || { echo NOSESSION $n; continue; }; "
+        "echo SID$n $s; "
+        "raw=$(docker exec \"$cid\" sh -c "
+        "'f=/usr/lib/firefox/distribution/policies.json; "
+        "[ -r \"$f\" ] || { echo UNREADABLE; exit 0; }; cat \"$f\"' 2>/dev/null) || raw=; "
+        "[ -n \"$raw\" ] || { echo UNREADABLE$n; continue; }; "
+        "case \"$raw\" in UNREADABLE*) echo UNREADABLE$n; continue;; esac; "
+        "echo POLICIES$n \"$raw\"; "
+        "done"
+    )
+
+
+def _homepage_url_from_policies(raw: str) -> str | None:
+    """Extract Homepage.URL from a Firefox policies.json document."""
+    try:
+        doc = json.loads(raw)
+    except ValueError:
+        return None
+    if not isinstance(doc, dict):
+        return None
+    policies = doc.get("policies") if isinstance(doc.get("policies"), dict) else doc
+    home = policies.get("Homepage") if isinstance(policies, dict) else None
+    if isinstance(home, dict) and isinstance(home.get("URL"), str):
+        return home["URL"]
+    return None
+
+
+def _r39_home(joined: str, label: str) -> tuple[str | None, str]:
+    """Homepage.URL of the session probed under ``label``: (url, "") or (None, why)."""
+    if re.search(rf"\bNOSESSION {label}\b", joined):
+        return None, "nosession"
+    if re.search(rf"\bUNREADABLE{label}\b", joined):
+        return None, "policies.json missing/unreadable (off-path image may ignore start_url)"
+    m = re.search(rf"^POLICIES{label}\s+(\{{.*\}})\s*$", joined, re.M)
+    if m:
+        raw = m.group(1)
+    else:
+        # Multi-line JSON: from POLICIES<label> to its matching closing brace.
+        m2 = re.search(rf"^POLICIES{label}\s+(\{{)", joined, re.M)
+        if not m2:
+            return None, "policies.json not returned"
+        i, depth, end = m2.start(1), 0, None
+        for k, ch in enumerate(joined[i:], i):
+            if ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth -= 1
+                if depth == 0:
+                    end = k + 1
+                    break
+        if end is None:
+            return None, "policies.json unparseable"
+        raw = joined[i:end]
+    url = _homepage_url_from_policies(raw)
+    return (url, "") if url else (None, "policies.json has no Homepage.URL")
+
+
+def _decide_r39(*, h1: str, h2: str, id1: str, id2: str, box_out: list[str]) -> Result:
+    """Session 1 (read before session 2 existed) names h1; session 2 names h2; ids differ.
+
+    Opening a second host ends the same user's session on another host (sidecar/app/rbi_service.py
+    _end_other_host_sessions), so session 1 is read right after it is created (label 1) and again
+    after session 2 (label 1b): gone is expected there; still open, it must still name h1 (CTO pf35).
+    """
+    joined = "\n".join(box_out)
+    if "NODOCKER" in joined:
+        return FAIL("docker missing on the box; cannot decide")
+    if not id1 or not id2:
+        return FAIL("session id missing; cannot compare reuse; cannot decide")
+    if id1 == id2:
+        return FAIL(f"second launch reused session id {id1} (want id2 != id1 when opening {h2}) (F-048)")
+    home1, why = _r39_home(joined, "1")
+    if home1 is None:
+        why = "no container right after it was created" if why == "nosession" else why
+        return FAIL(f"session 1 ({id1}): {why}; cannot decide")
+    if h1 not in home1:
+        return FAIL(f"session 1 Homepage.URL does not name {h1} (got {home1!r}); cannot decide")
+    home2, why = _r39_home(joined, "2")
+    if home2 is None:
+        why = "no container right after it was created" if why == "nosession" else why
+        return FAIL(f"session 2 ({id2}): {why}; cannot decide")
+    if h2 not in home2:
+        return FAIL(f"second session Homepage.URL does not name {h2} (got {home2!r}); "
+                    f"reused the first address / opened h1 (F-048)")
+    home1b, why = _r39_home(joined, "1b")
+    if home1b is None and why == "nosession":
+        after = "session 1 ended when the second host opened (one host per user)"
+    elif home1b is None:
+        return FAIL(f"session 1 ({id1}) after the second launch: {why}; cannot decide")
+    elif h2 in home1b or h1 not in home1b:
+        return FAIL(f"session 1 now names {home1b!r} after the second launch; want it ended or still on {h1} (F-048)")
+    else:
+        after = f"session 1 still open on {h1}"
+    return PASS(f"session policies Homepage.URL names {h1} then {h2} (ids {id1} / {id2}); {after}")
+
+
+@check("R39", "a second risky site reuses the wrong session address", "a reused remote-browser session ignored the new address", "admin+box")
 def r39(ctx):
+    if not ctx.on_box:
+        raise NeedsBox()
     sup = ctx.super_session()
     h1, h2 = ctx.probe_host("rbi-one"), ctx.probe_host("rbi-two")
     sids = []
@@ -3559,24 +4574,25 @@ def r39(ctx):
             return FAIL(f"POST /admin/rbi/sessions got {r1.status}; remote browser unavailable; cannot decide")
         if r1.status not in (200, 201) or not isinstance(r1.json(), dict):
             return FAIL(f"first session create got {r1.status}; cannot decide")
-        b1 = r1.json() or {}
-        id1 = str(b1.get("kasm_id") or b1.get("rbi_session_id") or "")
-        if id1:
-            sids.append(id1)
+        id1 = _rbi_session_id(r1.json() or {})
+        if not id1:
+            return FAIL("first session has no id; cannot compare reuse; cannot decide")
+        sids.append(id1)
+        # Read session 1 now: opening the second host ends this user's session on another host
+        # (sidecar/app/rbi_service.py _end_other_host_sessions). CTO pf35.
+        before, _ = ctx.box("R39", _r39_probe_script(("1", id1)), timeout=max(ctx.args.box_timeout, 90))
         r2 = ctx.admin("POST", "/admin/rbi/sessions", {"url": f"https://{h2}/", "duration_minutes": 10}, auth=sup)
         if r2.status not in (200, 201) or not isinstance(r2.json(), dict):
             return FAIL(f"second session create got {r2.status}; cannot decide")
-        b2 = r2.json() or {}
-        t1 = str(b1.get("target_url") or b1.get("url") or "")
-        t2 = str(b2.get("target_url") or b2.get("url") or "")
-        id2 = str(b2.get("kasm_id") or b2.get("rbi_session_id") or "")
+        id2 = _rbi_session_id(r2.json() or {})
         if id2:
             sids.append(id2)
-        if h2 not in t2 and h2 not in str(b2):
-            return FAIL(f"second session does not name {h2} (target_url={t2!r}); reused the first address (F-048)")
-        if id1 and id2 and id1 == id2 and h1 in t2 and h2 not in t2:
-            return FAIL(f"second launch reused session {id1} still aimed at {h1}; want {h2} (F-048)")
-        return PASS(f"second risky site session names {h2} (id {id2 or 'n/a'})")
+        if not id2:
+            return FAIL(f"second session has no id while targeting {h2}; cannot decide")
+        if id1 == id2:
+            return FAIL(f"second launch reused session id {id1} (want id2 != id1 when opening {h2}) (F-048)")
+        after, _ = ctx.box("R39", _r39_probe_script(("1b", id1), ("2", id2)), timeout=max(ctx.args.box_timeout, 90))
+        return _decide_r39(h1=h1, h2=h2, id1=id1, id2=id2, box_out=list(before) + list(after))
     finally:
         _end_rbi_sessions(ctx, sids, sup)
 
@@ -3584,7 +4600,10 @@ def r39(ctx):
 @check("R40", "POST /appeal on an allowed site is taken by the appliance", "Envoy /appeal routes matched every host so an allowed site's own /appeal never reached the site", "proxy")
 def r40(ctx):
     # Make the probe host allowed through the product's allow list (edition-proof baseline), then
-    # POST /appeal must not get the appliance's appeal/block answer. Predicate unchanged.
+    # POST /appeal must not get the appliance's appeal/block answer.
+    # Live appliance /appeal goes through sidecar_cluster and carries x-envoy-upstream-service-time
+    # (config/envoy-a.yaml.tmpl:90-92 → sidecar_cluster) — that header alone is NOT site path
+    # (F-164 / pf34 cold review).
     host = ctx.probe_host("appeal-ok")
     ctx.add_allow(host)
     try:
@@ -3600,24 +4619,28 @@ def r40(ctx):
         }).encode()
         r = ctx.proxy_request("POST", url, {"Content-Type": "application/x-www-form-urlencoded",
                                             "Origin": f"http://{host}"}, body=body)
-        # Appliance appeal service: 401/403/422 with appeal wording, or the thank-you page.
+        # Appliance appeal wording: FAIL regardless of headers (including upstream-service-time).
         text = (r.text or "").lower()
         appliance = (
             "appeal" in text and r.status in (200, 401, 403, 422, 429)
             and ("thank you" in text or "appeal_token" in text or "csrf" in text or "submit" in text
                  or "invalid" in text or "review" in text)
         )
-        # Envoy no-origin / DNS failure for a never-resolvable .example host is the honest "reached the site path".
-        site_path = r.status in (502, 503) or "dns" in text or "no healthy upstream" in text or "upstream connect" in text
-        if appliance and not site_path:
-            return FAIL(f"POST {url} got {r.status} from the appliance appeal path; "
+        # Site path = DNS-failure / no_origin text only (NO_ORIGIN_RX), not degraded, not dead-cluster.
+        state = proxy_state(r)
+        degraded = DEGRADED_HEADER in r.headers or DEGRADED_BODY_RX.search(r.text or "")
+        site_path = state == "no_origin" and not degraded
+        if appliance:
+            return FAIL(f"POST {url} got {r.status} from the appliance appeal path "
+                        f"(appeal wording in body; headers do not override); "
                         f"want the request to reach the allowed site (F-164)")
-        if site_path or (UPSTREAM_HEADER in r.headers):
-            return PASS(f"POST {url} reached the site path (status {r.status}"
-                        f"{', upstream' if UPSTREAM_HEADER in r.headers else ''})")
-        # A plain 404 from upstream is also "reached the site".
-        if r.status == 404 and UPSTREAM_HEADER in r.headers:
-            return PASS(f"POST {url} reached the site (404 with upstream header)")
+        if site_path:
+            return PASS(f"POST {url} reached the site path (DNS-failure/no_origin, status {r.status}, "
+                        f"no {DEGRADED_HEADER})")
+        if r.status in (502, 503):
+            return FAIL(f"POST {url} got {r.status} without DNS-failure/no_origin text "
+                        f"(503 alone / 'no healthy upstream' / 'upstream connect error' is not site path); "
+                        f"cannot decide")
         return FAIL(f"POST {url} got {r.status} ({redact(r.text, 60)!r}); cannot decide whether the appliance took /appeal")
     finally:
         try:
@@ -3914,6 +4937,10 @@ def main(argv: list[str] | None = None) -> int:
             c = by_id[rid]
             print(f"{rid}  {c['title']}  [needs {c['needs']}; finding={c['finding'] or 'TBD'}]\n      defect: {c['defect']}")
         return 0
+    # PF34: a live QA run must never treat skip as pass.
+    if os.environ.get("AMASTAN_REQUIRE_LIVE", "").strip() == "1" and args.allow_skip:
+        print("input error: AMASTAN_REQUIRE_LIVE=1 refuses --allow-skip (a skip must never be a pass)", file=sys.stderr)
+        return 2
     ids = ORDER
     if args.only:
         want = [x.strip().upper() for x in args.only.split(",") if x.strip()]

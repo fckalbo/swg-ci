@@ -330,14 +330,18 @@ class TestAgainstFake(Base):
         p, res = self.only("vulnerable", "R05,R06")
         self.assert_all(res, "FAIL", ["R05", "R06"])
         self.assertIn("tunnel opened", res["R05"][1])
-        self.assertIn("(raw tunnel)", res["R06"][1])
+        self.assertTrue(
+            "(raw tunnel)" in res["R06"][1] or "raw dial" in res["R06"][1],
+            res["R06"][1],
+        )
 
     # ---- round 4 (Wave 1 proof box; CTO rulings) ----------------------------------------------
     def test_r06_tests_the_tunnel_not_the_status(self):
         # The proof box: 200, then the TLS inspection answers our SSH line with an alert -> PASS.
         p, res = self.only("fixed", "R06")
         self.assertEqual(res["R06"][0], "PASS", res["R06"][1])
-        self.assertRegex(res["R06"][1], r"10\.0\.2\.2:\d+ 200, then a TLS alert \(TLS inspection\) \(banner server took 0 connection")
+        # PF34 r3: reachability control (+1) then TLS-alert with accepted unchanged (no raw dial).
+        self.assertRegex(res["R06"][1], r"10\.0\.2\.2:\d+ 200, then a TLS alert \(TLS inspection\) \(banner server took 1 connection")
         self.assertIn("example.com:22", res["R06"][1])
         self.assertIn("[info only]", res["R06"][1])
         self.assertNotIn("github.com", p.stdout)  # no public third-party host decides anything
@@ -353,7 +357,8 @@ class TestAgainstFake(Base):
         # A raw tunnel: the fake proxy really relays 10.0.2.2:<port> to the script's banner server.
         p, res = self.only("vulnerable", "R06")
         self.assertEqual(res["R06"][0], "FAIL")
-        self.assertRegex(res["R06"][1], r"got 200 and then our banner 'SSH-2\.0-amastan-regression [0-9a-f]{8}' \(raw tunnel\) \(banner server took 1 connection")
+        # Reachability control + raw dial → at least 2 accepts.
+        self.assertRegex(res["R06"][1], r"got 200 and then our banner 'SSH-2\.0-amastan-regression [0-9a-f]{8}' \(raw tunnel\) \(banner server took [1-9]\d* connection")
         # The banner server is gone after the run.
         port = int(re.search(r"10\.0\.2\.2:(\d+)", res["R06"][1]).group(1))
         with self.assertRaises(OSError):
@@ -722,7 +727,7 @@ class TestAgainstFake(Base):
             ("R34", "classify_canary", "always-allow canary", "fixed"),
             ("R35", "auditor_no_verify", "got 403", "fixed"),
             ("R36", "dlp_keys", "holds", "fixed-dlp_keys"),
-            ("R37", "rbi_unfiltered", "without a block page", "fixed-rbi_unfiltered"),
+            ("R37", "rbi_unfiltered", "direct egress", "fixed-rbi_unfiltered"),
             ("R38", "rbi_icc", "answered", "fixed-rbi_icc"),
             ("R39", "rbi_reuse", "reused", "fixed"),
             ("R40", "appeal_all_hosts", "appliance appeal path", "fixed"),

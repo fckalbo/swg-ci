@@ -37,6 +37,29 @@ def _unavailable(reason: str) -> None:
     pytest.skip(reason)
 
 
+def _rule_files(case_text: str) -> list[str]:
+    """Entries of the case's top-level ``rule_files:`` list (plain YAML list, as promtool reads it)."""
+    out, inside = [], False
+    for line in case_text.splitlines():
+        if re.match(r"^rule_files:\s*$", line):
+            inside = True
+            continue
+        if inside:
+            if re.match(r"^\S", line):
+                break
+            m = re.match(r"^\s+-\s+['\"]?([^'\"#]+?)['\"]?\s*(#.*)?$", line)
+            if m:
+                out.append(m.group(1).strip())
+    return out
+
+
+def _resolve_rule_file(case: Path, name: str) -> Path | None:
+    for cand in ((case.parent / name), (ROOT / "monitoring/prometheus" / Path(name).name)):
+        if cand.resolve().is_file():
+            return cand.resolve()
+    return None
+
+
 @pytest.mark.parametrize("case", CASES, ids=lambda p: p.name)
 def test_alert_rules_behave_on_real_labels(case: Path) -> None:
     if not shutil.which("docker"):
@@ -48,7 +71,17 @@ def test_alert_rules_behave_on_real_labels(case: Path) -> None:
         _unavailable(f"image {image} is not present locally (this test never pulls)")
     with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR") or None) as tmp:
         shutil.copy(RULES, Path(tmp, "alert-rules.yml"))
-        shutil.copy(case, Path(tmp, case.name))
+        # Each case names its own rule files (W3-K, W3-P add separate fragments): copy every one next
+        # to the case and point rule_files at the copies. A named file that cannot be found FAILs.
+        text = case.read_text(encoding="utf-8")
+        for name in _rule_files(text):
+            src = _resolve_rule_file(case, name)
+            if src is None:
+                pytest.fail(f"{case.name}: rule file {name!r} not found (relative to {case.parent} or "
+                            f"monitoring/prometheus/)")
+            shutil.copy(src, Path(tmp, src.name))
+            text = text.replace(name, src.name)
+        Path(tmp, case.name).write_text(text, encoding="utf-8")
         os.chmod(tmp, 0o755)
         for f in Path(tmp).iterdir():
             os.chmod(f, 0o644)

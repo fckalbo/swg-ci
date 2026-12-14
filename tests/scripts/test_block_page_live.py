@@ -501,7 +501,13 @@ class BlockPageLiveTests(unittest.TestCase):
 
     def test_a_subresource_gets_the_local_page_and_a_navigation_the_full_page(self):
         self._local(self.views["subresource"], 403, "fr-FR", "blocked")
-        self.assertIn("content-security-policy: frame-ancestors 'none'", self.views["subresource"]["head"])
+        # F-122 (#194): the filter's own page carries the full policy, not only frame-ancestors; a page
+        # with no form allows no form action. Founder 2026-12-14 "Yes, update both".
+        self.assertIn(
+            "content-security-policy: default-src 'none'; style-src 'none'; script-src 'none'; "
+            "form-action 'none'; base-uri 'none'; frame-ancestors 'none'; sandbox allow-forms",
+            self.views["subresource"]["head"],
+        )
         self.assertEqual([c for c in self.sidecar["block_page"] if c["url"].endswith("/ad.png")], [],
                          "an image never costs a page")
         self._page(self.views["navigate"], "fr", "ltr", "edge")

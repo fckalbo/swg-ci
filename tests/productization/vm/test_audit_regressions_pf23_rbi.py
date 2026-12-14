@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Unit tests for W-4 pf23-rbi-admin R37/R38 probe builders and decision helpers.
 
+Updated for pf34 r3 (nsenter + host curl, rc kept, Access blocked title).
 No appliance, no Docker, no public DNS. Canned outputs only.
 Run: python3 -m pytest -q -p no:cacheprovider -o addopts= \\
   tests/productization/vm/test_audit_regressions_pf23_rbi.py
@@ -29,7 +30,7 @@ class FakeRbiCtx:
     def __init__(self):
         self.on_box = ["true"]
         self.token = "abc123"
-        self.args = argparse.Namespace(box_timeout=30)
+        self.args = argparse.Namespace(box_timeout=30, host_from_guest="10.0.2.2")
         self.cleanup_users: list[str] = []
         self.enrolled: list[str] = []
         self.creds = _FakeCreds()
@@ -37,10 +38,12 @@ class FakeRbiCtx:
         self.admin_calls: list[tuple] = []
         self._post_sessions: list = []
         self._box_out = [
+            "SINK 10.0.2.2",
+            "BOX_CONTROL 200 rc=0",
             "PROXY 10.0.0.79:80",
-            "DIRECT 000",
-            "CODE 403",
-            "<html><h1>Access blocked</h1></html>",
+            "DIRECT 000 rc=7",
+            "CODE 403 rc=0",
+            "<title>Access blocked</title>",
         ]
         self._box_raise: BaseException | None = None
         self._user_create = _resp(201, {"username": "ok"})
@@ -99,45 +102,52 @@ class _FakeCreds:
 
 class R37ProbeBuilderTests(unittest.TestCase):
     def test_script_reads_session_proxy_and_uses_curl_x(self):
-        script = ar._r37_probe_script("rbi-abc", "blocked.example")
+        script = ar._r37_probe_script("rbi-abc", "blocked.example", "10.0.2.2", 18080)
         self.assertIn("policies.json", script)
         self.assertIn("HTTPProxy", script)
         self.assertIn("curl -x", script)
+        self.assertIn("nsenter -t", script)
         self.assertIn("DIRECT", script)
         self.assertIn("blocked.example", script)
-        # Must not hard-code a lab data-plane address.
+        self.assertNotIn("|| echo 000", script)
         self.assertNotIn("192.168.122.", script)
 
     def test_decide_direct_egress_answered_fails(self):
         out = [
+            "SINK 10.0.2.2",
+            "BOX_CONTROL 200 rc=0",
             "PROXY 10.0.0.79:80",
-            "DIRECT 200",
-            "CODE 403",
-            "<html><h1>Access blocked</h1></html>",
+            "DIRECT 200 rc=0",
+            "CODE 403 rc=0",
+            "<title>Access blocked</title>",
         ]
-        res = ar._decide_r37(sid="rbi-1", host="blocked.example", box_out=out)
+        res = ar._decide_r37(sid="rbi-1", host="blocked.example", box_out=out, sink_hits=1)
         self.assertEqual(res.status, "FAIL")
         self.assertIn("session has direct egress (F-018)", res.detail)
 
     def test_decide_proxied_403_block_page_passes(self):
         out = [
+            "SINK 10.0.2.2",
+            "BOX_CONTROL 200 rc=0",
             "PROXY 10.0.0.79:80",
-            "DIRECT 000",
-            "CODE 403",
-            "<html><h1>Access blocked</h1></html>",
+            "DIRECT 000 rc=7",
+            "CODE 403 rc=0",
+            "<title>Access blocked</title>",
         ]
-        res = ar._decide_r37(sid="rbi-1", host="blocked.example", box_out=out)
+        res = ar._decide_r37(sid="rbi-1", host="blocked.example", box_out=out, sink_hits=1)
         self.assertEqual(res.status, "PASS", res.detail)
-        self.assertIn("403 block page", res.detail)
+        self.assertIn("Access blocked", res.detail)
 
     def test_decide_proxied_200_without_block_still_fails(self):
         out = [
+            "SINK 10.0.2.2",
+            "BOX_CONTROL 200 rc=0",
             "PROXY 10.0.0.79:80",
-            "DIRECT 000",
-            "CODE 200",
+            "DIRECT 000 rc=7",
+            "CODE 200 rc=0",
             "<html><h1>Example Domain</h1></html>",
         ]
-        res = ar._decide_r37(sid="rbi-1", host="blocked.example", box_out=out)
+        res = ar._decide_r37(sid="rbi-1", host="blocked.example", box_out=out, sink_hits=1)
         self.assertEqual(res.status, "FAIL")
         self.assertIn("without a block page", res.detail)
 
@@ -148,14 +158,15 @@ class R38ProbeBuilderTests(unittest.TestCase):
         self.assertIn("goblin-sessions", script)
         self.assertIn('index .NetworkSettings.Networks "goblin-sessions"', script)
         self.assertIn("SAMECID", script)
-        # Old concatenation of every network IP must go.
+        self.assertIn("nsenter -t", script)
+        self.assertNotIn("|| echo 000", script)
         self.assertNotIn("{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", script)
 
     def test_decide_equal_session_ids_cannot_decide(self):
         res = ar._decide_r38(
             sid_a="rbi-same",
             sid_b="rbi-same",
-            box_out=["PEER 172.28.0.14 CODE 000"],
+            box_out=["CONTROL 200 rc=0", "PEER 172.28.0.14 CODE 000 rc=7"],
         )
         self.assertEqual(res.status, "FAIL")
         self.assertIn("cannot decide", res.detail)
@@ -165,7 +176,7 @@ class R38ProbeBuilderTests(unittest.TestCase):
         res = ar._decide_r38(
             sid_a="rbi-a",
             sid_b="rbi-b",
-            box_out=["SAMECID", "PEER 172.28.0.14 CODE 000"],
+            box_out=["SAMECID", "CONTROL 200 rc=0", "PEER 172.28.0.14 CODE 000 rc=7"],
         )
         self.assertEqual(res.status, "FAIL")
         self.assertIn("cannot decide", res.detail)
@@ -175,7 +186,7 @@ class R38ProbeBuilderTests(unittest.TestCase):
         res = ar._decide_r38(
             sid_a="rbi-a",
             sid_b="rbi-b",
-            box_out=["PEER 172.28.0.14 CODE 000"],
+            box_out=["CONTROL 200 rc=0", "PEER 172.28.0.14 CODE 000 rc=7"],
         )
         self.assertEqual(res.status, "PASS", res.detail)
         self.assertIn("refused", res.detail)
@@ -184,7 +195,7 @@ class R38ProbeBuilderTests(unittest.TestCase):
         res = ar._decide_r38(
             sid_a="rbi-a",
             sid_b="rbi-b",
-            box_out=["PEER 172.28.0.14 CODE 200"],
+            box_out=["CONTROL 200 rc=0", "PEER 172.28.0.14 CODE 200 rc=0"],
         )
         self.assertEqual(res.status, "FAIL")
         self.assertIn("answered", res.detail)
@@ -218,7 +229,6 @@ class RbiSessionCleanupTests(unittest.TestCase):
             _resp(201, {"kasm_id": "rbi-38a", "rbi_session_id": "rbi-38a"}),
             _resp(201, {"kasm_id": "rbi-38b", "rbi_session_id": "rbi-38b"}),
         )
-        ctx._box_out = ["PEER 172.28.0.14 CODE 000"]
         ctx._box_raise = ar.ProbeError("on-box hook failed (TimeoutExpired)")
         with self.assertRaises(ar.ProbeError):
             ar.r38(ctx)
@@ -228,7 +238,8 @@ class RbiSessionCleanupTests(unittest.TestCase):
         ctx = FakeRbiCtx()
         ctx.queue_session_create(
             _resp(201, {"kasm_id": "rbi-39a", "rbi_session_id": "rbi-39a",
-                         "target_url": "https://regress-rbi-one-abc123.example/", "url": "https://regress-rbi-one-abc123.example/"}),
+                         "target_url": "https://regress-rbi-one-abc123.example/",
+                         "url": "https://regress-rbi-one-abc123.example/"}),
             _resp(429, {"detail": "busy"}),
         )
         res = ar.r39(ctx)
