@@ -4319,6 +4319,9 @@ def r37(ctx):
         _end_rbi_sessions(ctx, sids, sup)
 
 
+R38_CONTROL_WAIT_S = 60  # pf36: bounded wait for the peer's neko to listen; R38 box timeout is >= 120 s
+
+
 def _r38_probe_script(sid_a: str, sid_b: str) -> str:
     """On-box probe for R38 (F-046 / pf34 r3).
 
@@ -4326,6 +4329,11 @@ def _r38_probe_script(sid_a: str, sid_b: str) -> str:
     Control: from the peer's own netns, curl http://<peer goblin-sessions IP>:8080/ must answer
     (Goblin docker_runner.py:299,586 — neko listens on 8080). Then from the other session the same
     URL must fail with rc 7/28.
+
+    pf36: the create API returns once the container runs, before neko listens (proof 28: control rc 7
+    on both editions, probed straight after create). The control is retried every 2 s for at most
+    ``R38_CONTROL_WAIT_S``; the LAST control result is reported and still decides, so a peer that never
+    listens stays cannot-decide. The cross-session probe runs only after that wait.
     """
     return (
         "command -v curl >/dev/null || { echo NOCURL; exit 4; }; "
@@ -4342,8 +4350,16 @@ def _r38_probe_script(sid_a: str, sid_b: str) -> str:
         "[ -n \"$pa\" ] && [ \"$pa\" != 0 ] && [ -n \"$pb\" ] && [ \"$pb\" != 0 ] || { echo NOPID; exit 4; }; "
         "ip=$(docker inspect -f '{{(index .NetworkSettings.Networks \"goblin-sessions\").IPAddress}}' \"$cb\"); "
         "[ -n \"$ip\" ] || { echo NOIP; exit 4; }; "
+        f"end=$(( $(date +%s) + {int(R38_CONTROL_WAIT_S)} )); tries=0; "
+        "while :; do "
+        "tries=$((tries+1)); "
         "ctrl=$(nsenter -t \"$pb\" -n curl -s -o /dev/null -w '%{http_code}' --max-time 3 "
         "http://$ip:8080/); crc=$?; "
+        "[ \"$crc\" = 0 ] && [ \"$ctrl\" != 000 ] && break; "
+        "[ \"$(date +%s)\" -ge \"$end\" ] && break; "
+        "sleep 2; "
+        "done; "
+        "echo CONTROL_TRIES $tries; "
         "echo CONTROL $ctrl rc=$crc; "
         "code=$(nsenter -t \"$pa\" -n curl -s -o /dev/null -w '%{http_code}' --max-time 3 "
         "http://$ip:8080/); prc=$?; "
