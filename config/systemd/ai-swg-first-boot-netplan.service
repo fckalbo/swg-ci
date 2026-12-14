@@ -1,0 +1,16 @@
+[Unit]
+Description=AI-SWG appliance network bootstrap (mgmt DHCP / link-local fallback)
+ConditionPathExists=!/var/lib/ai-swg/bootstrap-network.done
+After=local-fs.target systemd-udevd.service systemd-modules-load.service
+Before=network-pre.target
+DefaultDependencies=no
+
+[Service]
+Type=oneshot
+Environment=SWG_PROJECT_ROOT=/home/swg/swg-project
+ExecStart=/home/swg/swg-project/scripts/runtime/appliance-bootstrap-network.sh
+RemainAfterExit=yes
+TimeoutStartSec=120
+
+[Install]
+WantedBy=network-pre.target

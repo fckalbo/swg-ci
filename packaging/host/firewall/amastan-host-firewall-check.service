@@ -1,0 +1,13 @@
+[Unit]
+Description=Amastan host firewall: open planes whose address appeared, then verify
+Documentation=file:///opt/amastan/packaging/host/firewall/amastan-host-firewall.sh
+After=amastan-host-firewall.service docker.service
+
+[Service]
+Type=oneshot
+# refresh reloads only when a plane's address, interface or link changed since the last apply
+# (a NIC that had no link at boot); "-" so a waiting plane still reaches verify.
+ExecStart=-/opt/amastan/packaging/host/firewall/amastan-host-firewall.sh refresh
+# verify fails on drift, on a missing baseline and on a closed (waiting) plane: the unit
+# shows as failed in `systemctl --failed` and the journal names the reason.
+ExecStart=/opt/amastan/packaging/host/firewall/amastan-host-firewall.sh verify

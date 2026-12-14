@@ -1,0 +1,24 @@
+[90;40m╭──────────────────────┬────────[0m[1;96;40m Amastan Setup [0m[90;40m────────────────────────────────╮[0m
+[90;40m│[0m[37;40m [0m[1;90;40mSteps[0m[37;40m                [0m[90;40m│[0m[37;40m                                                       [0m[90;40m│[0m
+[90;40m│[0m[37;40m [0m[92;40m+[0m[37;40m Welcome            [0m[90;40m│[0m[37;40m [0m[1;96;40mLicence agreement[0m[37;40m                                     [0m[90;40m│[0m
+[90;40m│[0m[37;40m [0m[92;40m+[0m[37;40m Language           [0m[90;40m│[0m[37;40m [0m[90;40mRead to the end to continue.[0m[37;40m                          [0m[90;40m│[0m
+[90;40m│[0m[37;40m [0m[92;40m+[0m[37;40m Pack               [0m[90;40m│[0m[37;40m                                                       [0m[90;40m│[0m
+[90;40m│[0m[1;97;44m [0m[1;96;44m*[0m[1;97;44m Agreement[0m[97;44m          [0m[90;40m│[0m[37;40m                                                     [0m[90;40m▲[0m[37;40m [0m[90;40m│[0m
+[90;40m│ o Licence[0m[37;40m            [0m[90;40m│[0m[37;40m  1. Run it on servers you control, for the          [0m[90;40m│[0m[37;40m [0m[90;40m│[0m
+[90;40m│ o Network[0m[37;40m            [0m[90;40m│[0m[37;40m     number of people in your pack.                  [0m[90;40m│[0m[37;40m [0m[90;40m│[0m
+[90;40m│ o Name & time[0m[37;40m        [0m[90;40m│[0m[37;40m  2. Your traffic, logs and reports stay on your     [0m[90;40m│[0m[37;40m [0m[90;40m│[0m
+[90;40m│ o Accounts[0m[37;40m           [0m[90;40m│[0m[37;40m     servers. Amastan receives nothing by default.   [0m[90;40m│[0m[37;40m [0m[90;40m│[0m
+[90;40m│ o Certificates[0m[37;40m       [0m[90;40m│[0m[37;40m  3. Free packs: one per organisation, no support    [0m[90;40m│[0m[37;40m [0m[90;40m│[0m
+[90;40m│ o Storage & backup[0m[37;40m   [0m[90;40m│[0m[37;40m     commitment.                                     [0m[90;40m│[0m[37;40m [0m[90;40m│[0m
+[90;40m│ o Directory[0m[37;40m      [0m[90;40mopt[0m[37;40m [0m[90;40m│[0m[37;40m  4. No resale, copying or reverse-engineering.      [0m[90;40m│[0m[37;40m [0m[90;40m│[0m
+[90;40m│ o Alerts[0m[37;40m         [0m[90;40mopt[0m[37;40m [0m[90;40m│[0m[37;40m  5. Provided as is, within applicable law.          [0m[90;106m█[0m[37;40m [0m[90;40m│[0m
+[90;40m│ o Traffic & policy[0m[37;40m   [0m[90;40m│[0m[37;40m                                                       [0m[90;40m│[0m
+[90;40m│ o Review & apply[0m[37;40m     [0m[90;40m│[0m[37;40m                                                     [0m[90;40m▼[0m[37;40m [0m[90;40m│[0m
+[90;40m│ o Self-test[0m[37;40m          [0m[90;40m│[0m[37;40m  [0m[90;40mFull text: /usr/share/amastan/EULA.en.txt[0m[37;40m            [0m[90;40m│[0m
+[90;40m│ o Done[0m[37;40m               [0m[90;40m│[0m[37;40m                                                       [0m[90;40m│[0m
+[90;40m│[0m[37;40m                      [0m[90;40m│[0m[37;40m [0m[37;44m [0m[1;97;44m[x] I accept the agreement[0m[37;40m                           [0m[90;40m│[0m
+[90;40m│[0m[37;40m                      [0m[90;40m│[0m[37;40m                                                       [0m[90;40m│[0m
+[90;40m│[0m[37;40m                      [0m[90;40m│[0m[37;40m [0m[1;97;104m Continue [0m[37;40m [0m[90;40m Decline and exit [0m[37;40m                         [0m[90;40m│[0m
+[90;40m│[0m[37;40m                      [0m[90;40m│[0m[37;40m                                                       [0m[90;40m│[0m
+[90;40m├─[0m[96;40m Step 4 of 16 [0m[90;40m───────┴─────────────────────[0m[97;40m[ ‹ Back  Esc ][0m[90;40m─[0m[1;92;40m[ Next ›  Enter ][0m[90;40m─┤[0m
+[90;40m╰──────────────────────────────────────────────────────────────────────────────╯[0m

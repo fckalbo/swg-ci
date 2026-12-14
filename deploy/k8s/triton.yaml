@@ -1,0 +1,108 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: triton-model-repo
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 20Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: triton
+  annotations:
+    prometheus.io/scrape: "true"
+    prometheus.io/port: "8002"
+    prometheus.io/path: "/metrics"
+spec:
+  type: ClusterIP
+  ports:
+    - port: 8001
+      name: http
+      targetPort: http
+    - port: 8002
+      name: metrics
+      targetPort: metrics
+    - port: 8003
+      name: grpc
+      targetPort: grpc
+  selector:
+    app: triton
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: triton
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: triton
+  template:
+    metadata:
+      labels:
+        app: triton
+    spec:
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: accelerator
+                    operator: In
+                    values: [nvidia-gpu]
+      tolerations:
+        - key: nvidia.com/gpu
+          operator: Exists
+          effect: NoSchedule
+      containers:
+        - name: triton
+          image: swg-project-triton:latest
+          imagePullPolicy: IfNotPresent
+          args:
+            - tritonserver
+            - --model-repository=/models
+            - --http-port=8001
+            - --grpc-port=8003
+            - --metrics-port=8002
+            - --model-control-mode=none
+            - --strict-readiness=false
+            - --exit-on-error=false
+          ports:
+            - name: http
+              containerPort: 8001
+            - name: metrics
+              containerPort: 8002
+            - name: grpc
+              containerPort: 8003
+          readinessProbe:
+            httpGet:
+              path: /v2/health/ready
+              port: http
+            timeoutSeconds: 8
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /v2/health/ready
+              port: http
+            timeoutSeconds: 8
+            periodSeconds: 20
+          resources:
+            limits:
+              nvidia.com/gpu: "1"
+              memory: 4Gi
+            requests:
+              nvidia.com/gpu: "1"
+              memory: 2Gi
+          volumeMounts:
+            - name: models
+              mountPath: /models
+              readOnly: true
+      volumes:
+        - name: models
+          persistentVolumeClaim:
+            claimName: triton-model-repo

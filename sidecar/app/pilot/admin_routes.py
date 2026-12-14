@@ -1,0 +1,429 @@
+"""Admin API for pilot endpoints and enrollment codes."""
+
+from __future__ import annotations
+
+import logging
+from datetime import timedelta
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
+
+from .. import config
+from ..admin_audit_chain import guarded_admin_change, record_admin_change
+from ..auth import Identity
+from ..licensing.store import resolve_license_context
+from ..rbac import require_role
+from ..util.timezone import utc_now
+from . import store
+from .agent_package import (
+    agent_darwin_info,
+    agent_linux_info,
+    agent_package_info,
+    agent_packages_summary,
+    build_agent_zip_bytes,
+    build_darwin_agent_zip_bytes,
+    build_linux_agent_zip_bytes,
+)
+from .software_signing import box_public_key_pem
+from .hostname_match import normalize_hostname
+from .license_view import enrich_endpoint
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter(prefix="/admin/endpoints", tags=["endpoints"])
+
+
+class EnrollmentCodeBody(BaseModel):
+    # P7: a GPO / Intune rollout reuses one code while PCs reboot over days (licence seats still cap).
+    ttl_minutes: int = Field(default=30, ge=5, le=14 * 24 * 60)
+    max_uses: int = Field(default=1, ge=1, le=1000)
+
+
+class BulkDeleteBody(BaseModel):
+    device_ids: list[str] = Field(default_factory=list)
+
+
+_AUDIT_HOSTNAME_LOOKUPS = 200  # a bulk delete names at most this many hostnames in its trail row
+
+
+async def _hostnames_for_audit(device_ids: list[str], tenant_id: str) -> list[str]:
+    """Hostnames of the devices about to change, read before the change (a deleted row has none)."""
+    names: list[str] = []
+    for did in device_ids[:_AUDIT_HOSTNAME_LOOKUPS]:
+        doc = await store.get_endpoint(device_id=did, tenant_id=tenant_id)
+        names.append(str((doc or {}).get("hostname") or ""))
+    return names
+
+
+def _iso_field(value: Any) -> Any:
+    if value is not None and hasattr(value, "isoformat"):
+        return value.isoformat()
+    return value
+
+
+def _serialize_endpoint(
+    doc: dict[str, Any],
+    *,
+    ctx,
+    stale_cutoff,
+    ad_name_by_host: dict[str, str],
+) -> dict[str, Any]:
+    """Enrich Mongo endpoint row with license + optional AD computer name."""
+    row = enrich_endpoint(doc, ctx, stale_cutoff=stale_cutoff)
+    host_key = normalize_hostname(str(doc.get("hostname") or ""))
+    row["ad_computer_name"] = ad_name_by_host.get(host_key)
+    row["last_heartbeat"] = _iso_field(row.get("last_heartbeat"))
+    row["enrolled_at"] = _iso_field(row.get("enrolled_at"))
+    row["updated_at"] = _iso_field(row.get("updated_at"))
+    telem = doc.get("telemetry") or {}
+    ack = doc.get("desired_state_ack") or {}
+    row["ca_fingerprint"] = telem.get("ca_fingerprint")
+    row["ca_ok"] = telem.get("ca_ok")
+    row["last_drift"] = ack.get("last_drift") or telem.get("last_drift")
+    row["control_plane_url_rejected"] = bool(
+        telem.get("control_plane_url_rejected") or ack.get("control_plane_url_rejected")
+    )
+    row["installed_browsers"] = doc.get("installed_browsers") or telem.get("installed_browsers") or []
+    try:
+        from ..certificates import load_trust_material
+
+        current = (load_trust_material().get("ca_fingerprint") or "").upper()
+        reported = str(telem.get("ca_fingerprint") or "").upper()
+        if not reported and telem.get("ca_ok") is None:
+            row["ca_trust"] = "unknown"
+        elif current and reported and current == reported:
+            row["ca_trust"] = "current"
+        elif telem.get("ca_ok") is False or (reported and current and reported != current):
+            row["ca_trust"] = "stale"
+        elif telem.get("ca_ok") is True:
+            row["ca_trust"] = "current"
+        else:
+            row["ca_trust"] = "unknown"
+    except Exception:
+        row["ca_trust"] = "unknown"
+    # W2-PF11: the PC trusts the live CA neither as pinned nor as next (its last report): it can
+    # no longer verify :8443 and needs re-enrolment because the appliance CA changed.
+    try:
+        from ..certificates import load_trust_material
+        from .ca_transition import ca_sha256_of_pem, reenrol_needed
+
+        row["ca_reenrol_needed"] = reenrol_needed(telem, ca_sha256_of_pem(load_trust_material().get("ca_cert_pem") or ""))
+    except Exception:
+        row["ca_reenrol_needed"] = False
+    return row
+
+
+async def _ad_names_by_host() -> dict[str, str]:
+    """Best-effort map of normalized hostname → AD computer name."""
+    ad_name_by_host: dict[str, str] = {}
+    try:
+        from ..admin_directory_computers import _fetch_ldap_computers
+
+        computers, _ = await _fetch_ldap_computers(search="")
+        for c in computers:
+            key = normalize_hostname(str(c.get("name") or c.get("dns_hostname") or ""))
+            if key and key not in ad_name_by_host:
+                ad_name_by_host[key] = str(c.get("name") or c.get("dns_hostname") or "")
+    except Exception:
+        logger.info("endpoints list: AD computer correlation skipped", exc_info=True)
+    return ad_name_by_host
+
+
+@router.get("")
+async def list_endpoints(
+    skip: int = 0,
+    limit: int = 100,
+    status: str = Query("live"),
+    principal: Identity = Depends(require_role("auditor")),
+) -> dict[str, Any]:
+    tenant_id = principal.tenant_id or "global"
+    kind = (status or "live").strip().lower()
+    if kind not in store.LIST_STATUSES:
+        raise HTTPException(status_code=400, detail="status must be live, archive, or all")
+    ctx = await resolve_license_context()
+    max_endpoints = int(ctx.payload.max_endpoints) if ctx.payload else 50
+    active = await store.count_active_endpoints(tenant_id=tenant_id)
+    raw_items = await store.list_endpoints(
+        tenant_id=tenant_id,
+        skip=skip,
+        limit=min(limit, 500),
+        status=kind,
+    )
+    stale_cutoff = utc_now() - timedelta(days=config.PILOT_STALE_HEARTBEAT_DAYS)
+    ad_name_by_host = await _ad_names_by_host()
+    items = [
+        _serialize_endpoint(
+            doc,
+            ctx=ctx,
+            stale_cutoff=stale_cutoff,
+            ad_name_by_host=ad_name_by_host,
+        )
+        for doc in raw_items
+    ]
+    licensed_seats = sum(1 for i in items if i.get("license_valid"))
+    return {
+        "items": items,
+        "status": kind,
+        "utilization": {"active": active, "max": max_endpoints, "licensed": licensed_seats},
+        "license": {
+            "status": ctx.status.value,
+            "valid": ctx.is_valid,
+            "message": ctx.message or "",
+        },
+    }
+
+
+@router.get("/windows-agent")
+async def windows_agent_info(
+    principal: Identity = Depends(require_role("auditor")),
+) -> dict[str, Any]:
+    """Report whether the Windows agent install bundle is available for download."""
+    _ = principal
+    info = agent_package_info()
+    info["configured_dir"] = config.SWG_AGENT_WINDOWS_DIR or None
+    return info
+
+
+@router.get("/agent-packages")
+async def agent_packages_info(
+    principal: Identity = Depends(require_role("auditor")),
+) -> dict[str, Any]:
+    """Availability of Windows / Linux / macOS agent bundles (Wave 4)."""
+    _ = principal
+    return agent_packages_summary()
+
+
+@router.get("/windows-agent/download")
+async def windows_agent_download(
+    principal: Identity = Depends(require_role("admin")),
+):
+    """Download ``SWG-Agent-Windows.zip`` (manual install on corporate Windows PCs)."""
+    _ = principal
+    try:
+        payload, filename = build_agent_zip_bytes(await box_public_key_pem())
+    except (FileNotFoundError, ValueError, RuntimeError) as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    return StreamingResponse(
+        iter([payload]),
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.get("/linux-agent")
+async def linux_agent_info(
+    principal: Identity = Depends(require_role("auditor")),
+) -> dict[str, Any]:
+    _ = principal
+    return agent_linux_info()
+
+
+@router.get("/linux-agent/download")
+async def linux_agent_download(
+    principal: Identity = Depends(require_role("admin")),
+):
+    _ = principal
+    try:
+        payload, filename = build_linux_agent_zip_bytes()
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return StreamingResponse(
+        iter([payload]),
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.get("/darwin-agent")
+async def darwin_agent_info(
+    principal: Identity = Depends(require_role("auditor")),
+) -> dict[str, Any]:
+    _ = principal
+    return agent_darwin_info()
+
+
+@router.get("/darwin-agent/download")
+async def darwin_agent_download(
+    principal: Identity = Depends(require_role("admin")),
+):
+    _ = principal
+    try:
+        payload, filename = build_darwin_agent_zip_bytes()
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return StreamingResponse(
+        iter([payload]),
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.post("/enrollment-codes")
+async def create_enrollment_code(
+    body: EnrollmentCodeBody,
+    request: Request = None,
+    principal: Identity = Depends(require_role("admin")),
+) -> dict[str, Any]:
+    tenant_id = principal.tenant_id or "global"
+    started = {"ttl_minutes": body.ttl_minutes, "max_uses": body.max_uses}
+
+    async def perform() -> tuple[str, dict[str, Any]]:
+        try:
+            return await store.create_enrollment_code(
+                tenant_id=tenant_id,
+                ttl_minutes=body.ttl_minutes,
+                max_uses=body.max_uses,
+                created_by=principal.user_id or "admin",
+            )
+        except RuntimeError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    raw_code, meta = await guarded_admin_change(
+        request,
+        user_id=principal.user_id,
+        tenant_id=tenant_id,
+        action="enrollment_code_create",
+        started_details=started,
+        perform=perform,
+        completed_details=lambda pair: {
+            "code_id": pair[1]["code_id"],
+            "max_uses": pair[1]["max_uses"],
+            "expires_at": pair[1]["expires_at"].isoformat(),
+        },
+    )
+    return {
+        "code": raw_code,
+        "code_id": meta["code_id"],
+        "expires_at": meta["expires_at"].isoformat(),
+        "max_uses": meta["max_uses"],
+        "tenant_id": tenant_id,
+    }
+
+
+@router.delete("/enrollment-codes/{code_id}")
+async def revoke_enrollment_code(
+    code_id: str,
+    request: Request = None,
+    principal: Identity = Depends(require_role("admin")),
+) -> dict[str, str]:
+    started = {"code_id": code_id}
+    tenant_id = principal.tenant_id or "global"
+
+    async def perform() -> bool:
+        ok = await store.revoke_enrollment_code(code_id)
+        if not ok:
+            raise HTTPException(status_code=404, detail="Enrollment code not found")
+        return ok
+
+    await guarded_admin_change(
+        request,
+        user_id=principal.user_id,
+        tenant_id=tenant_id,
+        action="enrollment_code_revoke",
+        started_details=started,
+        perform=perform,
+        completed_details=lambda _o: started,
+    )
+    return {"status": "revoked", "code_id": code_id}
+
+
+@router.post("/delete")
+async def bulk_delete_endpoints(
+    body: BulkDeleteBody,
+    request: Request = None,
+    principal: Identity = Depends(require_role("admin")),
+) -> dict[str, Any]:
+    tenant_id = principal.tenant_id or "global"
+    hostnames = await _hostnames_for_audit(body.device_ids, tenant_id)
+    started = {"device_ids": list(body.device_ids), "hostnames": hostnames}
+
+    async def perform() -> int:
+        try:
+            return await store.delete_devices(device_ids=body.device_ids, tenant_id=tenant_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except PermissionError as exc:
+            raise HTTPException(status_code=409, detail="Cannot delete a live device; revoke first") from exc
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail="Device not found") from exc
+        except RuntimeError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    deleted = await guarded_admin_change(
+        request,
+        user_id=principal.user_id,
+        tenant_id=tenant_id,
+        action="endpoint_delete",
+        started_details=started,
+        perform=perform,
+        completed_details=lambda n: {**started, "deleted": n},
+    )
+    logger.info("pilot endpoints bulk-deleted count=%s actor=%s", deleted, principal.user_id or "admin")
+    return {"status": "deleted", "deleted": deleted}
+
+
+@router.delete("/{device_id}")
+async def delete_endpoint(
+    device_id: str,
+    request: Request = None,
+    principal: Identity = Depends(require_role("admin")),
+) -> dict[str, str]:
+    tenant_id = principal.tenant_id or "global"
+    hostnames = await _hostnames_for_audit([device_id], tenant_id)
+    started = {"device_ids": [device_id], "hostnames": hostnames}
+
+    async def perform() -> bool:
+        try:
+            ok = await store.delete_device(device_id=device_id, tenant_id=tenant_id)
+        except PermissionError as exc:
+            raise HTTPException(status_code=409, detail="Cannot delete a live device; revoke first") from exc
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail="Device not found") from exc
+        except RuntimeError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        if not ok:
+            raise HTTPException(status_code=404, detail="Device not found")
+        return ok
+
+    await guarded_admin_change(
+        request,
+        user_id=principal.user_id,
+        tenant_id=tenant_id,
+        action="endpoint_delete",
+        started_details=started,
+        perform=perform,
+        completed_details=lambda _o: {**started, "deleted": 1},
+    )
+    logger.info("pilot endpoint deleted device_id=%s actor=%s", device_id, principal.user_id or "admin")
+    return {"status": "deleted", "device_id": device_id}
+
+
+@router.post("/{device_id}/revoke")
+async def revoke_endpoint(
+    device_id: str,
+    request: Request = None,
+    principal: Identity = Depends(require_role("admin")),
+) -> dict[str, str]:
+    tenant_id = principal.tenant_id or "global"
+    hostnames = await _hostnames_for_audit([device_id], tenant_id)
+    started = {"device_id": device_id, "hostname": hostnames[0] if hostnames else None}
+
+    async def perform() -> bool:
+        ok = await store.revoke_device(device_id=device_id, tenant_id=tenant_id)
+        if not ok:
+            raise HTTPException(status_code=404, detail="Device not found")
+        return ok
+
+    await guarded_admin_change(
+        request,
+        user_id=principal.user_id,
+        tenant_id=tenant_id,
+        action="endpoint_revoke",
+        started_details=started,
+        perform=perform,
+        completed_details=lambda _o: started,
+    )
+    return {"status": "revoked", "device_id": device_id}

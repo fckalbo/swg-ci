@@ -1,0 +1,147 @@
+# Standard layout overlay (doc 24 §A1).
+# Use with: docker compose -f docker-compose.yml -f docker-compose.lab-appliance.yml \
+#   -f compose/layout/standard.yml --profile appliance up -d
+# HA-only replicas move to profile `ha-only` (not started on standard).
+# AI (triton/milvus/etcd/minio) stays on — Lite AI gate is A2, separate from this overlay.
+# Mongo remains a one-member replica set (mongo-rs-0); change streams need RS.
+
+services:
+  haproxy:
+    volumes: !override
+      - ./config/haproxy/haproxy-standard.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+      - ./certs/sidecar-8443.pem:/usr/local/etc/haproxy/certs/sidecar-8443.pem:ro
+    # No depends_on Envoy (F-083): see the haproxy service in docker-compose.yml.
+
+  envoy-a:
+    # Hash of the rendered envoy-standard.yaml, exported by amastan-stack-up (stack-prepare).
+    # A re-render changes it, so `compose up -d` recreates envoy-a: the single-file bind mount
+    # below would otherwise keep the old file (inode) and Envoy its old config (R47b).
+    labels:
+      com.amastan.envoy-config-sha: "${AMASTAN_ENVOY_CONFIG_SHA:-none}"
+    volumes: !override
+      - ./config/generated/envoy-standard.yaml:/etc/envoy/envoy.yaml:ro
+      - ./scripts/runtime/envoy-entrypoint.sh:/usr/local/bin/amastan-envoy-entrypoint.sh:ro
+      - ./config/my_wasm_filter.wasm:/etc/envoy/my_wasm_filter.wasm:ro
+      - ./config/dynamic:/etc/envoy/dynamic:ro
+      - ./certs/envoy:/etc/envoy/certs:ro
+      - ./config/envoy-sds-leaf.yaml:/etc/envoy/sds/leaf.yaml:ro
+      - edge_policy_data:/etc/envoy/policy:ro
+    depends_on: !override
+      sidecar-a:
+        condition: service_healthy
+
+  sidecar-a:
+    environment:
+      - SWG_SIDECAR_ROLE=all
+      - SWG_LAYOUT=standard
+      # Single redis-master (no Sentinel) on standard/lite.
+      # Do not embed REDIS_PASSWORD in REDIS_URL (base64 can contain / +); password is separate.
+      - REDIS_SENTINEL_HOSTS=
+      - REDIS_SENTINEL_MASTER=
+      - REDIS_PASSWORD=${REDIS_PASSWORD}
+      - REDIS_URL=redis://redis-master:6379/0
+      # W3-R1 r4: the browser's address from the proxy in front of each listener (one Envoy here).
+      - TRUST_PROXY_CLIENT_IP=true
+      - TRUSTED_PROXY_IPS=envoy-a
+      - TRUSTED_TLS_PROXY_IPS=haproxy
+    # Base lists loki/otel; those are ha-only on standard.
+    depends_on: !override
+      keycloak:
+        condition: service_started
+        required: false
+      redis-master:
+        condition: service_healthy
+      mongo-rs-0:
+        condition: service_healthy
+      triton:
+        condition: service_healthy
+      milvus:
+        condition: service_healthy
+
+  # One-member RS: init must not wait on mongo-rs-1/2 (ha-only on this layout).
+  mongo-rs-init:
+    depends_on: !override
+      mongo-rs-0:
+        condition: service_healthy
+    environment:
+      - MONGODB_ROOT_USER=${MONGODB_ROOT_USER}
+      - MONGODB_ROOT_PASSWORD=${MONGODB_ROOT_PASSWORD}
+      - MONGO_RS_CONNECT=127.0.0.1
+      - MONGO_RS_SINGLE_MEMBER=1
+
+  # Grafana stays on standard; tempo/loki move to ha-only — drop those deps.
+  grafana_ha:
+    depends_on: !override
+      prometheus_ha:
+        condition: service_started
+
+  # Prometheus must not require envoy-b / sidecar-b / cadvisor on standard.
+  # Use prometheus-standard.yml (no ha-only scrape targets).
+  prometheus_ha:
+    volumes: !override
+      - prometheus_ha_data:/prometheus
+      - ./monitoring/prometheus/prometheus-standard.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/prometheus/alert-rules.yml:/etc/prometheus/alert-rules.yml:ro
+      - ./monitoring/prometheus/alert-rules-w3k-ca.yml:/etc/prometheus/alert-rules-w3k-ca.yml:ro
+      - ./monitoring/prometheus/alert-rules-w3p-redis.yml:/etc/prometheus/alert-rules-w3p-redis.yml:ro
+      - ./monitoring/prometheus/secrets:/etc/prometheus/secrets:ro
+    depends_on: !override
+      alertmanager:
+        condition: service_healthy
+      envoy-a:
+        condition: service_started
+      sidecar-a:
+        condition: service_started
+      node-exporter:
+        condition: service_started
+
+  # One Envoy on standard/lite (F-008): the rotator must not restart or wait on envoy-b.
+  cert-rotator:
+    environment:
+      - ENVOY_CONTAINERS=envoy-a
+
+  # --- HA-only (not started unless --profile ha-only) ---
+  envoy-b:
+    profiles: !override ["ha-only"]
+
+  sidecar-b:
+    profiles: !override ["ha-only"]
+
+  sidecar-c:
+    profiles: !override ["ha-only"]
+
+  sidecar-d:
+    profiles: !override ["ha-only"]
+
+  redis-replica:
+    profiles: !override ["ha-only"]
+
+  redis-sentinel-1:
+    profiles: !override ["ha-only"]
+
+  redis-sentinel-2:
+    profiles: !override ["ha-only"]
+
+  redis-sentinel-3:
+    profiles: !override ["ha-only"]
+
+  mongo-rs-1:
+    profiles: !override ["ha-only"]
+
+  mongo-rs-2:
+    profiles: !override ["ha-only"]
+
+  loki:
+    profiles: !override ["ha-only"]
+
+  promtail:
+    profiles: !override ["ha-only"]
+
+  tempo:
+    profiles: !override ["ha-only"]
+
+  otel-collector:
+    profiles: !override ["ha-only"]
+
+  cadvisor:
+    profiles: !override ["ha-only"]

@@ -1,0 +1,229 @@
+# Pilot pre-seed whitelist — top SaaS / productivity domains (first boot only).
+# One hostname per line; # comments and blank lines ignored.
+# Loaded when global whitelist SCARD is 0 (see sidecar/app/pilot_saas_seed.py).
+
+# Microsoft 365 / Azure AD
+login.microsoftonline.com
+login.microsoft.com
+login.live.com
+microsoftonline.com
+microsoft.com
+office.com
+office365.com
+outlook.com
+outlook.office.com
+outlook.office365.com
+live.com
+microsoftonline-p.com
+msauth.net
+msftauth.net
+sharepoint.com
+sharepointonline.com
+onedrive.com
+onedrive.live.com
+teams.microsoft.com
+skype.com
+azure.com
+azureedge.net
+windows.net
+windows.com
+graph.microsoft.com
+office.net
+officeapps.live.com
+
+# Google Workspace
+google.com
+googleapis.com
+gstatic.com
+googleusercontent.com
+gmail.com
+googlemail.com
+workspace.google.com
+accounts.google.com
+docs.google.com
+drive.google.com
+calendar.google.com
+meet.google.com
+hangouts.google.com
+youtube.com
+youtu.be
+googlevideo.com
+ytimg.com
+ggpht.com
+
+# Salesforce
+salesforce.com
+force.com
+salesforceliveagent.com
+lightning.force.com
+visualforce.com
+site.com
+
+# Zoom
+zoom.us
+zoom.com
+zoomgov.com
+
+# Slack
+slack.com
+slack-edge.com
+slack-msgs.com
+slack-imgs.com
+slack-files.com
+
+# Atlassian
+atlassian.com
+atlassian.net
+jira.com
+confluence.com
+bitbucket.org
+trello.com
+statuspage.io
+
+# AWS / cloud consoles
+amazonaws.com
+aws.amazon.com
+cloudfront.net
+s3.amazonaws.com
+
+# Okta / identity
+okta.com
+oktacdn.com
+oktapreview.com
+
+# ServiceNow
+servicenow.com
+service-now.com
+
+# Workday
+workday.com
+myworkday.com
+workdaycdn.com
+
+# Zendesk
+zendesk.com
+zdassets.com
+zopim.com
+
+# Dropbox / Box
+dropbox.com
+dropboxapi.com
+dropboxusercontent.com
+box.com
+boxcdn.net
+
+# GitHub / GitLab
+github.com
+githubusercontent.com
+gitlab.com
+gitlab.io
+
+# Adobe
+adobe.com
+adobe.io
+adobelogin.com
+typekit.net
+
+# DocuSign
+docusign.com
+docusign.net
+
+# HubSpot
+hubspot.com
+hubspot.net
+hsforms.com
+
+# Stripe / payments (common in SaaS stacks)
+stripe.com
+
+# Twilio
+twilio.com
+
+# LinkedIn
+linkedin.com
+licdn.com
+
+# Cisco Webex
+webex.com
+ciscospark.com
+
+# Notion / Airtable / Monday
+notion.so
+notion.com
+airtable.com
+monday.com
+
+# Asana / Monday / Smartsheet
+asana.com
+smartsheet.com
+
+# Datadog / observability (customer SIEM stacks)
+datadoghq.com
+newrelic.com
+splunk.com
+pagerduty.com
+
+# CDN / edge (SaaS delivery)
+cloudflare.com
+fastly.net
+akamai.net
+akamaized.net
+edgekey.net
+
+# Apple (common enterprise)
+apple.com
+icloud.com
+mzstatic.com
+
+# Meta workplace adjacency
+facebook.com
+fbcdn.net
+instagram.com
+whatsapp.com
+whatsapp.net
+
+# Twitter / X
+twitter.com
+twimg.com
+x.com
+
+# SAP
+sap.com
+hana.ondemand.com
+
+# Oracle cloud
+oracle.com
+oraclecloud.com
+
+# VMware / Broadcom
+vmware.com
+
+# Intuit
+intuit.com
+quickbooks.com
+
+# Square / Block
+squareup.com
+
+# Shopify
+shopify.com
+shopifycdn.com
+
+# Cloudflare Zero Trust adjacency
+cloudflareaccess.com
+
+# 1Password / LastPass
+1password.com
+lastpass.com
+
+# CrowdStrike / endpoint vendors
+crowdstrike.com
+
+# Zscaler (often paired with SWG evals)
+zscaler.com
+zscaler.net
+zscalerthree.net
+
+# Internal pilot stability — common false-positive lab hosts
+localhost
+127.0.0.1

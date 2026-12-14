@@ -1,0 +1,31 @@
+{
+	admin unix//run/goblin/caddy-admin.sock
+	auto_https disable_redirects
+}
+
+https://:4443 {
+	tls /etc/goblin/tls.crt /etc/goblin/tls.key
+	log {
+		output stdout
+	}
+	handle /ca.crt {
+		reverse_proxy unix//run/goblin/control.sock
+	}
+	handle /s/* {
+		# W3-R2 F-047: strict viewer headers (CSP without inline script).
+		header {
+			Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self' wss: https:; media-src 'self' blob:; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'none'; object-src 'none'"
+			X-Content-Type-Options "nosniff"
+			X-Frame-Options "DENY"
+			Referrer-Policy "no-referrer"
+		}
+		import /etc/goblin-routes/*.caddy
+		respond 404
+	}
+	handle {
+		reverse_proxy unix//run/goblin/control.sock {
+			header_up X-Forwarded-Proto https
+			header_up -X-Goblin-*
+		}
+	}
+}

@@ -1,0 +1,10 @@
+xds-protos==1.85.4
+grpcio==1.85.4
+grpcio-health-checking==1.85.4
+protobuf==7.36.2
+google-re2==1.1.20251105
+brotli==1.2.1
+redis==8.2.0
+async-timeout==5.0.1
+typing-extensions==4.16.0
+PyYAML

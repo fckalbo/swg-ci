@@ -1,0 +1,17 @@
+# First verification — blocklist (hostnames only, lowercase).
+# Use in dev/lab only. Classify checks blocklist before whitelist; do not duplicate
+# any hostname from verification_whitelist_domains.txt on this list.
+#
+# Load: python3 scripts/load_verification_policy_lists.py --blocklist-only
+#   or: python3 scripts/load_verification_policy_lists.py
+
+# Project E2E sinkhole (non-resolving; safe for automated tests)
+swg-e2e-block-test.invalid
+
+# RFC 2606 documentation / reserved examples (safe to block in a lab)
+example.com
+example.net
+example.org
+
+# Optional: well-known neutral host to prove policy block in the UI (remove if you need IANA in-browser)
+iana.org

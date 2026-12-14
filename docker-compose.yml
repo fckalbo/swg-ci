@@ -1,0 +1,1762 @@
+# FA-076: Compose memory limits may oversubscribe host RAM when all ML services run; sku-25.env caps footprint for 16–24 GiB hosts.
+# Unified stack profiles:
+#   docker compose -f docker-compose.yml -f docker-compose.oss.yml --profile single --profile obs-lite up -d
+#       OSS sku-25 full stack (Envoy+WASM, sidecar, Redis, Mongo, Keycloak, Milvus, Triton,
+#       Prometheus/Grafana, Admin UI :8081). See docs/ops/capacity-packs.md.
+#   docker compose --profile single up -d
+#       Core single-node path without obs-lite / Admin UI overlay.
+#   docker compose --profile appliance up -d
+#       Commercial / QA HA reference (use deploy script; not the OSS install story).
+# Appliance deploy (recommended for HA):
+#   ./scripts/appliance/deploy-lab-appliance-ha.sh
+# OSS helper (default = full stack):
+#   ./scripts/ops/up-oss-stack.sh [--slim] [--apply-sku-25]
+# Capacity packs: config/sku/sku-*.env + ./scripts/ops/amastanctl apply-sku N [--apply --confirm]
+# Legacy aliases `ha`, `ha-sp`, `ha-redundant` are deprecated — use profile `appliance` only.
+# Teardown: docker compose down --remove-orphans
+# Keycloak (profile `sso` only) is http://localhost:8090 on the host (maps container :8080).
+# Enable with: docker compose --profile sso ...  (Lite/Community omit it unless SSO is on).
+# HA sidecar-a is on host 127.0.0.1:8010 (not 8000) so it does not clash with single-profile sidecar :8000.
+#
+# Observability ports (Prometheus :9090, Tempo :3200, Grafana :3001) bind to 127.0.0.1 by default.
+# To publish on all interfaces for remote access, set before `docker compose up`:
+#   export EXPOSE_OBSERVABILITY_PORTS=1
+#   export OBSERVABILITY_BIND=0.0.0.0
+# Gunicorn workers / RBI pool: source config/sku/active.env (or sku-25.env) before compose so
+# ${GUNICORN_WORKERS} and ${RBI_MAX_SESSIONS} interpolate correctly.
+
+name: swg-project
+
+networks:
+  swg-network:
+    driver: bridge
+  # F-003: cert-rotator API only. Members are its callers (sidecar-a/b, prometheus_ha,
+  # admin-ui for the https TLS probe); never Envoy. Not internal: 127.0.0.1:9099 is published.
+  certmgmt:
+    driver: bridge
+  # W2-L: Keycloak Postgres is reachable only from Keycloak (not the rest of the stack).
+  keycloak-db-net:
+    driver: bridge
+    internal: true
+  # W2-L: Keycloak HTTP :8080 only for Admin UI nginx, keycloak-init, and sidecar re-check/LDAP.
+  # F-143: fixed subnet so Admin UI can hold 10.213.80.10 and Keycloak trusts only that address.
+  # Docker hands out dynamic addresses from ip_range only, so no container that starts before
+  # the Admin UI can take .10 (and with it Keycloak's trust in forwarded headers).
+  keycloak-internal:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 10.213.80.0/24
+          ip_range: 10.213.80.128/25
+
+volumes:
+  redis_data:
+  mongodb_data:
+  milvus_data:
+  etcd_data:
+  minio_data:
+  prometheus_data:
+  grafana_data:
+  tempo_data:
+  loki-data:
+  edge_policy_data:
+  backup_data:
+  # W3-P: dedicated 0700 volume for the appliance box private key (not backup_data).
+  box_key_data:
+  # W2-PF10: Reports and audit evidence (the sidecar, uid 10005; the image owns the mount points).
+  report_artifacts:
+  audit_bundles:
+  prometheus_ha_data:
+  grafana_ha_data:
+  mail_engine_data:
+  saas-posture-vault:
+  keycloak_pgdata:
+
+# W2-K2: json-file driver records ai.swg.logs into attrs for Promtail (no docker.sock).
+x-amastan-logging: &amastan-logging
+  driver: json-file
+  options:
+    labels: "ai.swg.logs"
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  # ---------------------------------------------------------------------------
+  # Shared data plane & identity (both profiles)
+  # ---------------------------------------------------------------------------
+  redis:
+    profiles: ["single"]
+    image: redis:alpine@sha256:7958cfbb9d152f87dadfbc89f1b0b15938f0b81ff8982feb327476f4911935c3
+    labels:
+      ai.swg.logs: "swg-redis"
+    logging: *amastan-logging
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      REDISCLI_AUTH: ${REDIS_PASSWORD}
+      REDIS_MAXMEMORY: ${SWG_REDIS_MAXMEMORY:-192mb}
+      REDIS_MAXMEMORY_POLICY: volatile-lru
+    volumes:
+      - redis_data:/data
+      - ./scripts/runtime/redis-with-requirepass.sh:/redis-with-requirepass.sh:ro
+      - ./scripts/appliance/stack-prepare/redis-with-maxmemory.sh:/redis-with-maxmemory.sh:ro
+    command: ["/bin/sh", "/redis-with-maxmemory.sh"]
+    networks:
+      swg-network:
+        aliases:
+          - swg-redis
+    restart: unless-stopped
+    mem_limit: ${SWG_REDIS_MEM_LIMIT:-512m}
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  mongodb:
+    profiles: ["single"]
+    # Pin 8.x so existing dev volumes (e.g. from mongo:latest / 8.2 FCV) stay compatible; 7.x refuses FCV 8.2 data.
+    image: mongo:8@sha256:05b334b0a7a78fe913caac0cd2e1ecccf4da515d9a3a44be911b6ea3734c17cd
+    labels:
+      ai.swg.logs: "swg-mongo"
+    logging: *amastan-logging
+    env_file:
+      - ./secrets/mongodb.env
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGODB_ROOT_USER}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGODB_ROOT_PASSWORD}
+    # No host port publish — reachable as compose service name `mongodb` on swg-network.
+    # Do not alias swg-mongo/mongo here: ha-redundant mongo-rs-0 owns those names (see docker-compose.ha-data.yml).
+    command: ["mongod", "--bind_ip_all", "--wiredTigerCacheSizeGB", "0.5"]
+    volumes:
+      - mongodb_data:/data/db
+    networks:
+      - swg-network
+    restart: unless-stopped
+    stop_grace_period: 30s
+    mem_limit: ${SWG_MONGO_MEM_LIMIT:-2g}
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "mongosh --quiet -u \"$$MONGO_INITDB_ROOT_USERNAME\" -p \"$$MONGO_INITDB_ROOT_PASSWORD\" --authenticationDatabase admin --eval \"db.adminCommand('ping').ok\"",
+        ]
+      interval: 20s
+      timeout: 10s
+      retries: 8
+      start_period: 40s
+
+  # W2-L / F-062: Keycloak runs only with compose profile `sso` (local console sign-in
+  # does not need it). Production mode on Postgres (founder OK); pin by digest.
+  keycloak-db:
+    profiles: ["sso"]
+    # Official image entrypoint must start as root to chown the data dir, then drops to uid 999.
+    image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
+    labels:
+      ai.swg.logs: "swg-keycloak-db"
+    logging: *amastan-logging
+    mem_limit: ${SWG_KEYCLOAK_DB_MEM_LIMIT:-512m}
+    env_file:
+      - ./secrets/keycloak-db.env
+    environment:
+      # Passwords only from secrets/keycloak-db.env (POSTGRES_PASSWORD). User/db name are non-secret.
+      - POSTGRES_DB=keycloak
+      - POSTGRES_USER=keycloak
+    volumes:
+      - keycloak_pgdata:/var/lib/postgresql/data
+    networks:
+      - keycloak-db-net
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U keycloak -d keycloak"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  keycloak:
+    profiles: ["sso"]
+    image: quay.io/keycloak/keycloak:25.0@sha256:82c5b7a110456dbd42b86ea572e728878549954cc8bd03cd65410d75328095d2
+    labels:
+      ai.swg.logs: "swg-keycloak"
+    logging: *amastan-logging
+    env_file:
+      - ./secrets/keycloak.env
+    environment:
+      # Bootstrap admin password and KC_DB_PASSWORD only from secrets/keycloak.env
+      # (KEYCLOAK_ADMIN / KC_BOOTSTRAP_ADMIN_* / KC_DB_PASSWORD). Non-secret DB settings below.
+      - KC_DB=postgres
+      - KC_DB_URL=jdbc:postgresql://keycloak-db:5432/keycloak
+      - KC_DB_USERNAME=keycloak
+      - KC_HOSTNAME=http://localhost:8090
+      - KC_HOSTNAME_ADMIN=http://localhost:8090
+      - KC_HOSTNAME_STRICT=false
+      - KC_HOSTNAME_BACKCHANNEL_DYNAMIC=true
+      - KC_PROXY_HEADERS=xforwarded
+      # F-143: Keycloak 25 trusts forwarded headers only from the Admin UI on keycloak-internal
+      # (fixed address below). Host :8090 stays on loopback for break-glass.
+      - KC_PROXY_TRUSTED_ADDRESSES=${KC_PROXY_TRUSTED_ADDRESSES:-10.213.80.10}
+      - KC_HTTP_ENABLED=true
+      - KC_HEALTH_ENABLED=true
+    command: start
+    ports:
+      - "${KEYCLOAK_BIND:-127.0.0.1}:8090:8080"
+    depends_on:
+      keycloak-db:
+        condition: service_healthy
+    networks:
+      keycloak-internal:
+        aliases:
+          - swg-keycloak
+          - keycloak
+      keycloak-db-net: {}
+    restart: unless-stopped
+
+  keycloak-init:
+    profiles: ["sso"]
+    image: python:3.12-alpine@sha256:c5ba3deef00c7758561a0f03c26f44f10589263d40e732b8748e0d1f38f6dd89
+    depends_on:
+      keycloak:
+        condition: service_started
+        required: false
+    env_file:
+      - ./secrets/keycloak.env
+    environment:
+      # The bootstrap admin name and password come from secrets/keycloak.env only
+      # (KEYCLOAK_ADMIN, KEYCLOAK_ADMIN_PASSWORD); the script reads them from the environment.
+      - KEYCLOAK_URL=http://keycloak:8080
+      - ADMIN_UI_ORIGIN=${ADMIN_UI_SCHEME:-http}://${SWG_MGMT_IP:-127.0.0.1}:8080
+    volumes:
+      - ./scripts/identity/keycloak_configure_ai_swg.py:/scripts/keycloak_configure_ai_swg.py:ro
+    # No password in the command: the arguments of a process can be read by other users of
+    # the host (ps, /proc/<pid>/cmdline). The script takes it from the environment (keycloak.env).
+    command: ["python3", "/scripts/keycloak_configure_ai_swg.py"]
+    restart: "no"
+    networks:
+      - keycloak-internal
+
+  etcd:
+    profiles: ["single", "appliance"]
+    image: quay.io/coreos/etcd:v3.5.5@sha256:89b6debd43502d1088f3e02f39442fd3e951aa52bee846ed601cf4477114b89e
+    labels:
+      ai.swg.logs: "milvus-etcd"
+    logging: *amastan-logging
+    environment:
+      - ETCD_AUTO_COMPACTION_MODE=revision
+      - ETCD_AUTO_COMPACTION_RETENTION=1000
+      - ETCD_QUOTA_BACKEND_BYTES=4294967296
+    volumes:
+      - etcd_data:/etcd
+    command: etcd --advertise-client-urls=http://etcd:2379 --listen-client-urls http://0.0.0.0:2379 --data-dir /etcd
+    networks:
+      swg-network:
+        aliases:
+          - milvus-etcd
+    restart: unless-stopped
+    # ETCD_QUOTA_BACKEND_BYTES=4GB needs headroom; 300m caused OOMKill mid-write (CFG-001).
+    mem_limit: 1.5g
+    healthcheck:
+      test: ["CMD", "etcdctl", "endpoint", "health", "--endpoints=http://127.0.0.1:2379"]
+      interval: 20s
+      timeout: 10s
+      retries: 5
+
+  minio:
+    profiles: ["single", "appliance"]
+    # Pinned (2026-11-01): quay.io/minio/minio:latest now answers 401 and broke the F5 deploy;
+    # Docker Hub pulls are also unreliable. This release is the image the lab already runs, so no
+    # pull and no Minio recreate. Override with SWG_MINIO_IMAGE when a vetted newer release exists.
+    image: ${SWG_MINIO_IMAGE:-minio/minio:RELEASE.2023-03-20T20-16-18Z}
+    labels:
+      ai.swg.logs: "milvus-minio"
+    logging: *amastan-logging
+    environment:
+      - MINIO_ROOT_USER=${MINIO_ROOT_USER}
+      - MINIO_ROOT_PASSWORD=${MINIO_ROOT_PASSWORD}
+    volumes:
+      - minio_data:/minio_data
+    command: minio server /minio_data --console-address ":9001"
+    networks:
+      swg-network:
+        aliases:
+          - milvus-minio
+    restart: unless-stopped
+    mem_limit: 400m
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:9000/minio/health/ready"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+
+  milvus:
+    profiles: ["single", "appliance"]
+    image: milvusdb/milvus:v2.3.3@sha256:6145db1368742b717b5a27d53cc568068308dc204d2014c70e8e8faf0869456b
+    labels:
+      ai.swg.logs: "milvus-standalone"
+    logging: *amastan-logging
+    command: ["milvus", "run", "standalone"]
+    environment:
+      - ETCD_ENDPOINTS=etcd:2379
+      - MINIO_ADDRESS=minio:9000
+      # Milvus reads MinIO creds from MINIO_ACCESS_KEY_ID/MINIO_SECRET_ACCESS_KEY;
+      # without these it falls back to minioadmin/minioadmin and fails the signature
+      # check once MINIO_ROOT_PASSWORD is non-default (FA-057).
+      - MINIO_ACCESS_KEY_ID=${MINIO_ROOT_USER}
+      - MINIO_SECRET_ACCESS_KEY=${MINIO_ROOT_PASSWORD}
+    volumes:
+      - milvus_data:/var/lib/milvus
+    networks:
+      swg-network:
+        aliases:
+          - milvus-standalone
+    depends_on:
+      etcd:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    restart: unless-stopped
+    mem_limit: ${SWG_MILVUS_MEM_LIMIT:-800m}
+    ports:
+      # Host publish for scripts/ops/seed_milvus.py (OSS/laptop).
+      - "127.0.0.1:19530:19530"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:9091/api/v1/health"]
+      interval: 20s
+      timeout: 10s
+      retries: 6
+
+  triton:
+    profiles: ["single", "appliance"]
+    build:
+      context: .
+      dockerfile: Dockerfile.triton
+    image: swg-project-triton:latest
+    labels:
+      ai.swg.logs: "swg-triton"
+    logging: *amastan-logging
+    runtime: nvidia
+    environment:
+      - NVIDIA_VISIBLE_DEVICES=all
+      - NVIDIA_DRIVER_CAPABILITIES=compute,utility
+    volumes:
+      - ./models:/models
+      - ./scripts/runtime/triton_entrypoint.sh:/scripts/triton_entrypoint.sh:ro
+    command:
+      - /bin/sh
+      - /scripts/triton_entrypoint.sh
+      - tritonserver
+      - --model-repository=/models
+      - --log-verbose=1
+      - --model-control-mode=explicit
+    networks:
+      swg-network:
+        aliases:
+          - swg-triton
+    restart: unless-stopped
+    mem_limit: ${SWG_TRITON_MEM_LIMIT:-4g}
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "curl -sf http://localhost:8000/v2/health/ready && curl -sf http://localhost:8000/v2/models/edge_ai/ready && curl -sf http://localhost:8000/v2/models/heavy_ai/ready",
+        ]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 120s
+
+  # ---------------------------------------------------------------------------
+  # Single stack (one Envoy + one sidecar)
+  # ---------------------------------------------------------------------------
+  sidecar:
+    profiles: ["single"]
+    user: "10005:10005"
+    build:
+      context: .
+      dockerfile: sidecar/Dockerfile
+    labels:
+      ai.swg.logs: "swg-sidecar"
+    logging: *amastan-logging
+    command: gunicorn -c gunicorn_conf.py main:app -w ${GUNICORN_WORKERS:-2} -k uvicorn.workers.UvicornWorker --bind 0.0.0.0:8000 --timeout 120
+    mem_limit: ${SWG_SIDECAR_MEM_LIMIT:-2g}
+    # Control sidecar: it calls the cert-rotator, so it also reads the rotator token file
+    # (sidecar.env does not carry the token; sidecar-c / sidecar-d must not list this file).
+    # F-131: no shared .env — secrets from secrets/*.env only.
+    env_file:
+      - ./secrets/sidecar.env
+      - ./secrets/cert-rotator.env
+    environment:
+      - ADMIN_USERNAME=${ADMIN_USERNAME:-admin}
+      # W3-K-F1: Setup/SKU non-secrets previously arrived only via env_file: .env (F-131 removed).
+      - ADMIN_TWO_STEP_SIGNIN=${ADMIN_TWO_STEP_SIGNIN:-0}
+      - ADMIN_UI_SCHEME=${ADMIN_UI_SCHEME:-http}
+      - SWG_ADMIN_FQDN=${SWG_ADMIN_FQDN:-}
+      - ADMIN_PASSWORD_HASH=${ADMIN_PASSWORD_HASH:?required}
+      - LISTENERS_YAML_PATH=/etc/envoy/dynamic/listeners.yaml
+      - ENVOY_ADMIN_URLS=http://envoy:9901
+      - SWG_SSO_ENABLED=${SWG_SSO_ENABLED:-0}
+      - OIDC_ISSUER_URL=http://localhost:8090/realms/ai-swg
+      - OIDC_CLIENT_ID=admin-ui
+      - OIDC_JWKS_URL=http://keycloak:8080/realms/ai-swg/protocol/openid-connect/certs
+      - KEYCLOAK_ADMIN_URL=${KEYCLOAK_ADMIN_URL:-http://keycloak:8080}
+      - KEYCLOAK_ADMIN_USER=${KEYCLOAK_ADMIN_USER}
+      - JWT_PUBLIC_KEY_PATH=/config/jwt/public.pem
+      - JWT_PRIVATE_KEY_PATH=/config/jwt/private.pem
+      - TRITON_URL=http://triton:8000
+      - HEAVY_AI_IN_DECISION=${HEAVY_AI_IN_DECISION:-1}
+      - EDGE_FETCH_BELOW=${EDGE_FETCH_BELOW:-0.99}
+      - EDGE_BLOCK_AT=${EDGE_BLOCK_AT:-0.998}
+      - REDIS_PASSWORD=${REDIS_PASSWORD}
+      - MONGODB_ROOT_USER=${MONGODB_ROOT_USER}
+      - PILOT_HTTP_STRICT=${PILOT_HTTP_STRICT:-}
+      - PILOT_HTTP_VALVE_DEVICES=${PILOT_HTTP_VALVE_DEVICES:-}
+      - BACKUP_DIRECTORY=/var/lib/swg-backups
+      - BOX_PRIVATE_KEY_PATH=/var/lib/swg-box-key/box-private.pem
+      - SWG_SKU=${SWG_SKU:-sku-25}
+      - SWG_PACK_TYPE=${SWG_PACK_TYPE:-oss}
+      - SWG_MAX_USERS=${SWG_MAX_USERS:-25}
+      - RBI_ENGINE=${RBI_ENGINE:-}
+      - APPEAL_BYPASS_HOST=${APPEAL_BYPASS_HOST:-}
+      - SWG_APPLIANCE_ID=${SWG_APPLIANCE_ID:-}
+      - SWG_LICENSE_PUBLIC_KEY_PATH=/config/license/vendor_ed25519.pub
+      - SWG_LICENSE_AUTO_ACTIVATE=${SWG_LICENSE_AUTO_ACTIVATE:-false}
+      - SWG_LICENSE_KEY=${SWG_LICENSE_KEY:-}
+      - GOBLIN_HOP_URL=${GOBLIN_HOP_URL:-https://goblin-control:8443}
+      - GOBLIN_HOP_TOKEN_FILE=${GOBLIN_HOP_TOKEN_FILE:-/config/goblin/hop-token}
+      - GOBLIN_HOP_CA_FILE=${GOBLIN_HOP_CA_FILE:-/config/goblin/hop-ca.crt}
+      - GOBLIN_LICENCE_MAX_SESSIONS=${RBI_MAX_SESSIONS:-${GOBLIN_LICENCE_MAX_SESSIONS:-}}
+      - RBI_MAX_SESSIONS=${RBI_MAX_SESSIONS:-2}
+      # Single-profile Envoy is on host :8080 (not HAProxy :80).
+      - APPEAL_BASE_URL=${APPEAL_BASE_URL:-http://127.0.0.1:8080}
+      - PROMETHEUS_MULTIPROC_DIR=/tmp/prom-multiproc
+      - HF_HOME=/var/cache/sidecar
+      - TRANSFORMERS_CACHE=/var/cache/sidecar
+      - XDG_CACHE_HOME=/var/cache/sidecar
+    ports:
+      - "127.0.0.1:8000:8000"
+    networks:
+      keycloak-internal: {}
+      swg-network:
+        aliases:
+          - swg-sidecar
+    volumes:
+      - ./sidecar-cache:/var/cache/sidecar
+      - ./config/dynamic:/etc/envoy/dynamic
+      - ./config/jwt:/config/jwt:ro
+      - ./config/goblin:/config/goblin:ro
+      # Public verify key only in sealed images — never ship vendor_ed25519.pem
+      - ./config/license/vendor_ed25519.pub:/config/license/vendor_ed25519.pub:ro
+      - backup_data:/var/lib/swg-backups
+      - box_key_data:/var/lib/swg-box-key
+      - report_artifacts:/data/report-artifacts
+      - audit_bundles:/data/audit-bundles
+    tmpfs:
+      - /tmp/prom-multiproc
+    depends_on:
+      keycloak:
+        condition: service_started
+        required: false
+      redis:
+        condition: service_healthy
+      mongodb:
+        condition: service_healthy
+      triton:
+        condition: service_healthy
+      milvus:
+        condition: service_healthy
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: "1"
+          memory: 2G
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  envoy:
+    profiles: ["single"]
+    # F-001 egress guard: the pinned Envoy plus nftables (Dockerfile.envoy; Community: amastan/envoy:<tag>).
+    build:
+      context: .
+      dockerfile: Dockerfile.envoy
+    # NET_ADMIN only for amastan-envoy-entrypoint.sh to install the egress rules in this container's netns;
+    # it drops NET_ADMIN (setpriv) before it execs Envoy, so Envoy never runs with it. Nothing else is added.
+    cap_add:
+      - NET_ADMIN
+    labels:
+      ai.swg.logs: "swg-envoy"
+    logging: *amastan-logging
+    entrypoint: ["/bin/bash", "/usr/local/bin/amastan-envoy-entrypoint.sh"]
+    command: ["envoy", "-c", "/etc/envoy/envoy.yaml", "--disable-hot-restart"]
+    ports:
+      - "8080:80"
+      - "${ENVOY_HTTPS_PORT:-9443}:443"
+      - "${ENVOY_SMTP_PORT:-9025}:25"
+      - "127.0.0.1:9901:9901"
+    volumes:
+      - ./config/generated/envoy.yaml:/etc/envoy/envoy.yaml:ro
+      - ./scripts/runtime/envoy-entrypoint.sh:/usr/local/bin/amastan-envoy-entrypoint.sh:ro
+      - ./certs/envoy:/etc/envoy/certs:ro
+      - ./config/envoy-sds-leaf.yaml:/etc/envoy/sds/leaf.yaml:ro
+      - ./config/my_wasm_filter.wasm:/etc/envoy/my_wasm_filter.wasm
+      # Read-only, as on envoy-a and envoy-b: the sidecar trusts docker-networks.json and
+      # stack-epoch.json in this directory (W2-N); the proxy must not be able to rewrite them.
+      - ./config/dynamic:/etc/envoy/dynamic:ro
+    networks:
+      swg-network:
+        aliases:
+          - swg-envoy
+    depends_on:
+      redis:
+        condition: service_started
+      triton:
+        condition: service_healthy
+      milvus:
+        condition: service_healthy
+      sidecar:
+        condition: service_healthy
+      otel-collector:
+        condition: service_started
+    restart: unless-stopped
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+    mem_limit: 512m
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 512M
+    healthcheck:
+      # Validate runs once at container start (entrypoint). Probe :80 bind + HTTP response (zombie listeners).
+      test: ["CMD-SHELL", "bash -c 'grep -q \":0050 .* 0A\" /proc/net/tcp && exec 3<>/dev/tcp/127.0.0.1/80 && printf \"GET / HTTP/1.1\\r\\nHost: health.internal\\r\\nConnection: close\\r\\n\\r\\n\" >&3 && head -1 <&3 | grep -q HTTP'"]
+      interval: 30s
+      timeout: 8s
+      retries: 3
+      start_period: 20s
+
+  mail-processing-sidecar:
+    # appliance: lab sink for REPORT_SMTP_* (DebuggingServer — not production relay)
+    profiles: ["single", "appliance"]
+    image: python:3.11-slim@sha256:07d4824036af339fa1b6ef769cc99d9c10a141769538b52b3b597c84f7a7b535
+    labels:
+      ai.swg.logs: "mail-processing-sidecar"
+    logging: *amastan-logging
+    command: ["python", "-m", "smtpd", "-c", "DebuggingServer", "-n", "0.0.0.0:2525"]
+    networks:
+      swg-network:
+        aliases:
+          - mail-processing-sidecar
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: "0.1"
+          memory: 64M
+
+  tempo:
+    profiles: ["single", "appliance"]
+    image: grafana/tempo:2.6.1@sha256:ef4384fce6e8ad22b95b243d8fc165628cda655376fd50e7850536ad89d71d50
+    labels:
+      ai.swg.logs: "swg-tempo"
+    logging: *amastan-logging
+    command: ["-config.file=/etc/tempo/tempo.yaml"]
+    volumes:
+      - ./monitoring/tempo/tempo.yaml:/etc/tempo/tempo.yaml
+      - tempo_data:/var/tempo
+    ports:
+      - "${OBSERVABILITY_BIND:-127.0.0.1}:3200:3200"
+    user: "0:0"
+    networks:
+      swg-network:
+        aliases:
+          - swg-tempo
+          - tempo
+    restart: unless-stopped
+
+  otel-collector:
+    profiles: ["single", "appliance"]
+    image: otel/opentelemetry-collector:0.151.0@sha256:49a12827519134ed72881a64247ea43fbf4bdac50cfa41ceb495fc1c684451e2
+    labels:
+      ai.swg.logs: "swg-otel-collector"
+    logging: *amastan-logging
+    command: ["--config=/etc/otelcol/config.yaml"]
+    volumes:
+      - ./monitoring/otel/otel-collector-config.yaml:/etc/otelcol/config.yaml
+    depends_on:
+      - tempo
+    networks:
+      swg-network:
+        aliases:
+          - swg-otel-collector
+          - otel-collector
+    restart: unless-stopped
+
+  prometheus:
+    # Optional OSS/laptop observability — enable with --profile obs-lite
+    profiles: ["obs-lite"]
+    image: prom/prometheus:latest@sha256:e4254400b85610324913f0dc4acf92603d9984e7519414c5a12811aa6146acc3
+    labels:
+      ai.swg.logs: "swg-prometheus"
+    logging: *amastan-logging
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml
+      - ./monitoring/prometheus/alert-rules.yml:/etc/prometheus/alert-rules.yml
+      - ./monitoring/prometheus/alert-rules-w3k-ca.yml:/etc/prometheus/alert-rules-w3k-ca.yml
+      - ./monitoring/prometheus/alert-rules-w3p-redis.yml:/etc/prometheus/alert-rules-w3p-redis.yml
+      - ./monitoring/prometheus/secrets:/etc/prometheus/secrets:ro
+      - prometheus_data:/prometheus
+    ports:
+      - "${OBSERVABILITY_BIND:-127.0.0.1}:9090:9090"
+    depends_on:
+      alertmanager:
+        condition: service_healthy
+    networks:
+      swg-network:
+        aliases:
+          - swg-prometheus
+    restart: unless-stopped
+    mem_limit: ${SWG_PROMETHEUS_MEM_LIMIT:-1g}
+
+  # Optional OSS/laptop Grafana on :3002 (obs-lite) so it does not clash with grafana_ha on :3001.
+  grafana:
+    profiles: ["obs-lite"]
+    image: grafana/grafana:latest@sha256:0f86bada30d65ef9d0183b90c1e2682ac92d53d95da8bed322b984ea78a4a73a
+    labels:
+      ai.swg.logs: "swg-grafana"
+    logging: *amastan-logging
+    ports:
+      - "${OBSERVABILITY_BIND:-127.0.0.1}:3002:3000"
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=${GF_SECURITY_ADMIN_PASSWORD}
+      - GF_SECURITY_ALLOW_EMBEDDING=true
+      - GF_AUTH_ANONYMOUS_ENABLED=true
+      - GF_AUTH_ANONYMOUS_ORG_ROLE=Viewer
+      - GF_SERVER_SERVE_FROM_SUB_PATH=true
+      - GF_SERVER_ROOT_URL=${GF_SERVER_ROOT_URL:-http://localhost:8080/grafana/}
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards
+    networks:
+      swg-network:
+        aliases:
+          - swg-grafana
+          - grafana
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # HA stack
+  # ---------------------------------------------------------------------------
+  haproxy:
+    profiles: ["appliance"]
+    image: haproxy:2.9@sha256:81506628494800519f82caf4128cb693df21ee5f38fca467224fcff508d537de
+    labels:
+      ai.swg.logs: "swg-haproxy"
+    logging: *amastan-logging
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./config/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+    # No depends_on Envoy (F-083): HAProxy also carries the device control plane :8443, which
+    # must stay up when Envoy refuses to start. Envoy is resolved at run time (config/haproxy.cfg).
+    mem_limit: 100m
+    healthcheck:
+      test: ["CMD", "haproxy", "-c", "-f", "/usr/local/etc/haproxy/haproxy.cfg"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+    networks:
+      swg-network:
+        aliases:
+          - swg-haproxy
+
+  envoy-a:
+    profiles: ["appliance"]
+    # F-001 egress guard: the pinned Envoy plus nftables (Dockerfile.envoy; Community: amastan/envoy:<tag>).
+    build:
+      context: .
+      dockerfile: Dockerfile.envoy
+    # NET_ADMIN only for amastan-envoy-entrypoint.sh to install the egress rules in this container's netns;
+    # it drops NET_ADMIN (setpriv) before it execs Envoy, so Envoy never runs with it. Nothing else is added.
+    cap_add:
+      - NET_ADMIN
+    labels:
+      ai.swg.logs: "swg-envoy-a"
+    logging: *amastan-logging
+    entrypoint: ["/bin/bash", "/usr/local/bin/amastan-envoy-entrypoint.sh"]
+    # W3-R1 r8: entrypoint compares the appeal-TLS nft marker to SWG_DATA_IP (host NIC on the
+    # bridge network — not one of this container's own addresses) and refuses a stale marker.
+    environment:
+      - SWG_DATA_IP=${SWG_DATA_IP:-}
+    ports:
+      # Host loopback only. Admin YAML binds 0.0.0.0 inside the container so
+      # sidecar-a can probe GET /ready on the compose network (edge_ready).
+      - "127.0.0.1:9901:9901"
+    volumes:
+      - ./config/generated/envoy-a.yaml:/etc/envoy/envoy.yaml:ro
+      - ./scripts/runtime/envoy-entrypoint.sh:/usr/local/bin/amastan-envoy-entrypoint.sh:ro
+      - ./config/my_wasm_filter.wasm:/etc/envoy/my_wasm_filter.wasm:ro
+      - ./config/dynamic:/etc/envoy/dynamic:ro
+      - ./certs/envoy:/etc/envoy/certs:ro
+      - ./config/envoy-sds-leaf.yaml:/etc/envoy/sds/leaf.yaml:ro
+      - edge_policy_data:/etc/envoy/policy:ro
+    depends_on:
+      sidecar-a:
+        condition: service_healthy
+      sidecar-b:
+        condition: service_healthy
+      otel-collector:
+        condition: service_started
+    mem_limit: 250m
+    # Wasm async calls to sidecar_cluster open TCP fds; default Docker nofile (~1024) can cause
+    # intermittent "socket creation failure" / 503 under benchmark concurrency.
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+    healthcheck:
+      # `envoy --mode validate` runs once at container start (entrypoint); repeating it every
+      # 10s was ~200–400ms CPU per probe on lab (measured cold). Admin /ready is enough here.
+      test:
+        [
+          "CMD-SHELL",
+          "bash -c 'exec 3<>/dev/tcp/127.0.0.1/9901 && printf \"GET /ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n\" >&3 && grep -q LIVE <&3'",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    restart: unless-stopped
+    networks:
+      swg-network:
+        aliases:
+          - swg-envoy-a
+
+  envoy-b:
+    profiles: ["appliance"]
+    # F-001 egress guard: the pinned Envoy plus nftables (Dockerfile.envoy; Community: amastan/envoy:<tag>).
+    build:
+      context: .
+      dockerfile: Dockerfile.envoy
+    # NET_ADMIN only for amastan-envoy-entrypoint.sh to install the egress rules in this container's netns;
+    # it drops NET_ADMIN (setpriv) before it execs Envoy, so Envoy never runs with it. Nothing else is added.
+    cap_add:
+      - NET_ADMIN
+    labels:
+      ai.swg.logs: "swg-envoy-b"
+    logging: *amastan-logging
+    entrypoint: ["/bin/bash", "/usr/local/bin/amastan-envoy-entrypoint.sh"]
+    # W3-R1 r8: same as envoy-a — SWG_DATA_IP for the appeal-TLS marker stale check.
+    environment:
+      - SWG_DATA_IP=${SWG_DATA_IP:-}
+    ports:
+      # Host loopback only (see envoy-a). Admin YAML binds 0.0.0.0 in-container.
+      - "127.0.0.1:9902:9901"
+    volumes:
+      - ./config/generated/envoy-b.yaml:/etc/envoy/envoy.yaml:ro
+      - ./scripts/runtime/envoy-entrypoint.sh:/usr/local/bin/amastan-envoy-entrypoint.sh:ro
+      - ./config/my_wasm_filter.wasm:/etc/envoy/my_wasm_filter.wasm:ro
+      - ./config/dynamic:/etc/envoy/dynamic:ro
+      - ./certs/envoy:/etc/envoy/certs:ro
+      - ./config/envoy-sds-leaf.yaml:/etc/envoy/sds/leaf.yaml:ro
+      - edge_policy_data:/etc/envoy/policy:ro
+    depends_on:
+      sidecar-a:
+        condition: service_healthy
+      sidecar-b:
+        condition: service_healthy
+      otel-collector:
+        condition: service_started
+    mem_limit: 250m
+    # Same as envoy-a: raise nofile so Wasm→sidecar HTTP does not hit default ~1024 fd ceiling under load.
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "bash -c 'exec 3<>/dev/tcp/127.0.0.1/9901 && printf \"GET /ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n\" >&3 && grep -q LIVE <&3'",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    restart: unless-stopped
+    networks:
+      swg-network:
+        aliases:
+          - swg-envoy-b
+
+  sidecar-a:
+    profiles: ["appliance"]
+    user: "10005:10005"
+    build:
+      context: .
+      dockerfile: sidecar/Dockerfile
+    labels:
+      ai.swg.logs: "swg-sidecar-a"
+    logging: *amastan-logging
+    command: gunicorn -c gunicorn_conf.py main:app -w ${GUNICORN_WORKERS:-6} -k uvicorn.workers.UvicornWorker --bind 0.0.0.0:8000 --timeout 120
+    ports:
+      - "127.0.0.1:8010:8000"
+    # Control sidecar: it calls the cert-rotator, so it also reads the rotator token file
+    # (sidecar.env does not carry the token; sidecar-c / sidecar-d must not list this file).
+    # F-131: no shared .env — secrets from secrets/*.env only.
+    env_file:
+      - ./secrets/sidecar.env
+      - ./secrets/cert-rotator.env
+    environment:
+      - REDIS_PASSWORD=${REDIS_PASSWORD}
+      - MONGODB_ROOT_USER=${MONGODB_ROOT_USER}
+      - BACKUP_DIRECTORY=/var/lib/swg-backups
+      - BOX_PRIVATE_KEY_PATH=/var/lib/swg-box-key/box-private.pem
+      - TRITON_URL=http://triton:8000
+      - HEAVY_AI_IN_DECISION=${HEAVY_AI_IN_DECISION:-1}
+      - EDGE_FETCH_BELOW=${EDGE_FETCH_BELOW:-0.99}
+      - EDGE_BLOCK_AT=${EDGE_BLOCK_AT:-0.998}
+      - DEV_MODE=${DEV_MODE:-false}
+      # W3-K-F1: Setup-owned console identity (was only via env_file: .env before F-131).
+      - ADMIN_USERNAME=${ADMIN_USERNAME:-admin}
+      - ADMIN_TWO_STEP_SIGNIN=${ADMIN_TWO_STEP_SIGNIN:-0}
+      - ADMIN_UI_SCHEME=${ADMIN_UI_SCHEME:-http}
+      - SWG_ADMIN_FQDN=${SWG_ADMIN_FQDN:-}
+      - ADMIN_PASSWORD_HASH=${ADMIN_PASSWORD_HASH:?required}
+      - ENVIRONMENT=${ENVIRONMENT:-production}
+      - SWG_MGMT_IP=${SWG_MGMT_IP:-}
+      - SWG_DATA_IP=${SWG_DATA_IP:-}
+      - SWG_APPLIANCE_MODE=${SWG_APPLIANCE_MODE:-0}
+      - SWG_SKU=${SWG_SKU:-sku-25}
+      - SWG_PACK_TYPE=${SWG_PACK_TYPE:-oss}
+      - SWG_MAX_USERS=${SWG_MAX_USERS:-25}
+      - RBI_ENGINE=${RBI_ENGINE:-}
+      - APPEAL_BYPASS_HOST=${APPEAL_BYPASS_HOST:-}
+      - SWG_APPLIANCE_ID=${SWG_APPLIANCE_ID:-}
+      - PROMETHEUS_MULTIPROC_DIR=/tmp/prom-multiproc
+      - JWT_PUBLIC_KEY_PATH=/config/jwt/public.pem
+      - JWT_PRIVATE_KEY_PATH=/config/jwt/private.pem
+      - SWG_SSO_ENABLED=${SWG_SSO_ENABLED:-0}
+      - OIDC_ISSUER_URL=http://localhost:8090/realms/ai-swg
+      - OIDC_JWKS_URL=http://keycloak:8080/realms/ai-swg/protocol/openid-connect/certs
+      - OIDC_CLIENT_ID=admin-ui
+      - KEYCLOAK_ADMIN_URL=${KEYCLOAK_ADMIN_URL:-http://keycloak:8080}
+      - KEYCLOAK_ADMIN_USER=${KEYCLOAK_ADMIN_USER}
+      - PILOT_HTTP_STRICT=${PILOT_HTTP_STRICT:-}
+      - PILOT_HTTP_VALVE_DEVICES=${PILOT_HTTP_VALVE_DEVICES:-}
+      - GOBLIN_HOP_URL=${GOBLIN_HOP_URL:-https://goblin-control:8443}
+      - GOBLIN_HOP_TOKEN_FILE=${GOBLIN_HOP_TOKEN_FILE:-/config/goblin/hop-token}
+      - GOBLIN_HOP_CA_FILE=${GOBLIN_HOP_CA_FILE:-/config/goblin/hop-ca.crt}
+      - GOBLIN_LICENCE_MAX_SESSIONS=${RBI_MAX_SESSIONS:-${GOBLIN_LICENCE_MAX_SESSIONS:-}}
+      - RBI_MAX_SESSIONS=${RBI_MAX_SESSIONS:-2}
+      - LOKI_URL=${LOKI_URL:-http://loki:3100}
+      - LISTENERS_YAML_PATH=/etc/envoy/dynamic/listeners.yaml
+      - ENVOY_ADMIN_URLS=http://envoy-a:9901,http://envoy-b:9901
+      # system-health edge_ready probes; GET /health is Redis+Mongo(+Triton) only
+      - DASHBOARD_ENVOY_A_ADMIN=http://envoy-a:9901
+      - DASHBOARD_ENVOY_B_ADMIN=http://envoy-b:9901
+      - TRACING_ENABLED=true
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4317
+      - OTEL_SERVICE_NAME=swg-sidecar
+      # Where the block page's appeal form posts (browser → its proxy on the data address :80 → Envoy
+      # /appeal → sidecar). Not set: the data address. Never loopback on an appliance: a browser keeps
+      # loopback off the proxy, so the form would post to the staff PC (stack-prepare/appeal-base.py).
+      - APPEAL_BASE_URL=${APPEAL_BASE_URL:-http://${SWG_DATA_IP:-127.0.0.1}}
+      - PILOT_DEMO_RBI=${PILOT_DEMO_RBI:-false}
+      - FAIL_OPEN=${FAIL_OPEN:-false}
+      - EDGE_POLICY_DIR=/etc/envoy/policy
+      - EDGE_POLICY_AUTO_PATCH_WASM=true
+      - EDGE_POLICY_PATCH_SCRIPT=/app/scripts/patch-envoy-wasm-plugin-config.sh
+      - EDGE_POLICY_SNAPSHOT_SECONDS=${EDGE_POLICY_SNAPSHOT_SECONDS:-600}
+      - ENVOY_HTTPS_LISTENER_NAME=https_listener
+      - ADMIN_SESSION_COOKIE_SECURE=${ADMIN_SESSION_COOKIE_SECURE:-false}
+      - METRICS_REQUIRE_AUTH=${METRICS_REQUIRE_AUTH:-true}
+      - SWG_LICENSE_PUBLIC_KEY_PATH=/config/license/vendor_ed25519.pub
+      - SWG_LICENSE_AUTO_ACTIVATE=${SWG_LICENSE_AUTO_ACTIVATE:-false}
+      - SWG_MODELS_ROOT=/models
+      - HF_HOME=/var/cache/sidecar
+      - TRANSFORMERS_CACHE=/var/cache/sidecar
+      - XDG_CACHE_HOME=/var/cache/sidecar
+      - PROMETHEUS_MULTIPROC_DIR=/tmp/prom-multiproc
+      - NOTIFICATIONS_ROUTING_PATH=/config/notifications/routing.yaml
+      - ALERTMANAGER_URL=http://alertmanager:9093
+      - DASHBOARD_PROMETHEUS_URL=http://prometheus:9090
+    volumes:
+      - ./sidecar-cache:/var/cache/sidecar
+      - ./models:/models
+      - ./config/jwt:/config/jwt:ro
+      - ./config/goblin:/config/goblin:ro
+      - ./config/license/vendor_ed25519.pub:/config/license/vendor_ed25519.pub:ro
+      - ./config/notifications:/config/notifications:ro
+      - ./config/dynamic:/etc/envoy/dynamic
+      - edge_policy_data:/etc/envoy/policy
+      - backup_data:/var/lib/swg-backups
+      - box_key_data:/var/lib/swg-box-key
+      - report_artifacts:/data/report-artifacts
+      - audit_bundles:/data/audit-bundles
+    depends_on:
+      keycloak:
+        condition: service_started
+        required: false
+      redis:
+        condition: service_healthy
+      mongodb:
+        condition: service_healthy
+      triton:
+        condition: service_healthy
+      milvus:
+        condition: service_healthy
+      loki:
+        condition: service_healthy
+      otel-collector:
+        condition: service_started
+    mem_limit: 2g
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/health"]
+      interval: 15s
+      timeout: 10s
+      retries: 6
+    restart: unless-stopped
+    networks:
+      keycloak-internal: {}
+      swg-network:
+        aliases:
+          - swg-sidecar-a
+          - swg-sidecar
+      certmgmt: {}
+
+  sidecar-b:
+    profiles: ["appliance"]
+    user: "10005:10005"
+    build:
+      context: .
+      dockerfile: sidecar/Dockerfile
+    labels:
+      ai.swg.logs: "swg-sidecar-b"
+    logging: *amastan-logging
+    command: gunicorn -c gunicorn_conf.py main:app -w ${GUNICORN_WORKERS:-6} -k uvicorn.workers.UvicornWorker --bind 0.0.0.0:8000 --timeout 120
+    # Control sidecar: it calls the cert-rotator, so it also reads the rotator token file
+    # (sidecar.env does not carry the token; sidecar-c / sidecar-d must not list this file).
+    # F-131: no shared .env — secrets from secrets/*.env only.
+    env_file:
+      - ./secrets/sidecar.env
+      - ./secrets/cert-rotator.env
+    environment:
+      - REDIS_PASSWORD=${REDIS_PASSWORD}
+      - MONGODB_ROOT_USER=${MONGODB_ROOT_USER}
+      - BACKUP_DIRECTORY=/var/lib/swg-backups
+      - BOX_PRIVATE_KEY_PATH=/var/lib/swg-box-key/box-private.pem
+      - TRITON_URL=http://triton:8000
+      - HEAVY_AI_IN_DECISION=${HEAVY_AI_IN_DECISION:-1}
+      - EDGE_FETCH_BELOW=${EDGE_FETCH_BELOW:-0.99}
+      - EDGE_BLOCK_AT=${EDGE_BLOCK_AT:-0.998}
+      - DEV_MODE=${DEV_MODE:-false}
+      # W3-K-F1: Setup-owned console identity (was only via env_file: .env before F-131).
+      - ADMIN_USERNAME=${ADMIN_USERNAME:-admin}
+      - ADMIN_TWO_STEP_SIGNIN=${ADMIN_TWO_STEP_SIGNIN:-0}
+      - ADMIN_UI_SCHEME=${ADMIN_UI_SCHEME:-http}
+      - SWG_ADMIN_FQDN=${SWG_ADMIN_FQDN:-}
+      - ADMIN_PASSWORD_HASH=${ADMIN_PASSWORD_HASH:?required}
+      - ENVIRONMENT=${ENVIRONMENT:-production}
+      - SWG_MGMT_IP=${SWG_MGMT_IP:-}
+      - SWG_DATA_IP=${SWG_DATA_IP:-}
+      - SWG_APPLIANCE_MODE=${SWG_APPLIANCE_MODE:-0}
+      - SWG_SKU=${SWG_SKU:-sku-25}
+      - SWG_PACK_TYPE=${SWG_PACK_TYPE:-oss}
+      - SWG_MAX_USERS=${SWG_MAX_USERS:-25}
+      - RBI_ENGINE=${RBI_ENGINE:-}
+      - APPEAL_BYPASS_HOST=${APPEAL_BYPASS_HOST:-}
+      - SWG_APPLIANCE_ID=${SWG_APPLIANCE_ID:-}
+      - PROMETHEUS_MULTIPROC_DIR=/tmp/prom-multiproc
+      - JWT_PUBLIC_KEY_PATH=/config/jwt/public.pem
+      - JWT_PRIVATE_KEY_PATH=/config/jwt/private.pem
+      - SWG_SSO_ENABLED=${SWG_SSO_ENABLED:-0}
+      - OIDC_ISSUER_URL=http://localhost:8090/realms/ai-swg
+      - OIDC_JWKS_URL=http://keycloak:8080/realms/ai-swg/protocol/openid-connect/certs
+      - OIDC_CLIENT_ID=admin-ui
+      - KEYCLOAK_ADMIN_URL=${KEYCLOAK_ADMIN_URL:-http://keycloak:8080}
+      - KEYCLOAK_ADMIN_USER=${KEYCLOAK_ADMIN_USER}
+      - PILOT_HTTP_STRICT=${PILOT_HTTP_STRICT:-}
+      - PILOT_HTTP_VALVE_DEVICES=${PILOT_HTTP_VALVE_DEVICES:-}
+      - GOBLIN_HOP_URL=${GOBLIN_HOP_URL:-https://goblin-control:8443}
+      - GOBLIN_HOP_TOKEN_FILE=${GOBLIN_HOP_TOKEN_FILE:-/config/goblin/hop-token}
+      - GOBLIN_HOP_CA_FILE=${GOBLIN_HOP_CA_FILE:-/config/goblin/hop-ca.crt}
+      - GOBLIN_LICENCE_MAX_SESSIONS=${RBI_MAX_SESSIONS:-${GOBLIN_LICENCE_MAX_SESSIONS:-}}
+      - RBI_MAX_SESSIONS=${RBI_MAX_SESSIONS:-2}
+      - LOKI_URL=${LOKI_URL:-http://loki:3100}
+      - LISTENERS_YAML_PATH=/etc/envoy/dynamic/listeners.yaml
+      - ENVOY_ADMIN_URLS=http://envoy-a:9901,http://envoy-b:9901
+      - TRACING_ENABLED=true
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4317
+      - OTEL_SERVICE_NAME=swg-sidecar
+      - APPEAL_BASE_URL=${APPEAL_BASE_URL:-http://${SWG_DATA_IP:-127.0.0.1}}
+      - PILOT_DEMO_RBI=${PILOT_DEMO_RBI:-false}
+      - FAIL_OPEN=${FAIL_OPEN:-false}
+      - EDGE_POLICY_DIR=/etc/envoy/policy
+      - EDGE_POLICY_AUTO_PATCH_WASM=true
+      - EDGE_POLICY_PATCH_SCRIPT=/app/scripts/patch-envoy-wasm-plugin-config.sh
+      - EDGE_POLICY_SNAPSHOT_SECONDS=${EDGE_POLICY_SNAPSHOT_SECONDS:-600}
+      - ENVOY_HTTPS_LISTENER_NAME=https_listener
+      - ADMIN_SESSION_COOKIE_SECURE=${ADMIN_SESSION_COOKIE_SECURE:-false}
+      - METRICS_REQUIRE_AUTH=${METRICS_REQUIRE_AUTH:-true}
+      - SWG_LICENSE_PUBLIC_KEY_PATH=/config/license/vendor_ed25519.pub
+      - SWG_LICENSE_AUTO_ACTIVATE=${SWG_LICENSE_AUTO_ACTIVATE:-false}
+      - SWG_MODELS_ROOT=/models
+      - HF_HOME=/var/cache/sidecar
+      - TRANSFORMERS_CACHE=/var/cache/sidecar
+      - XDG_CACHE_HOME=/var/cache/sidecar
+      - PROMETHEUS_MULTIPROC_DIR=/tmp/prom-multiproc
+    volumes:
+      - ./sidecar-cache:/var/cache/sidecar
+      - ./models:/models
+      - ./config/jwt:/config/jwt:ro
+      - ./config/goblin:/config/goblin:ro
+      - ./config/license/vendor_ed25519.pub:/config/license/vendor_ed25519.pub:ro
+      - ./config/dynamic:/etc/envoy/dynamic
+      - edge_policy_data:/etc/envoy/policy
+      - backup_data:/var/lib/swg-backups
+      - box_key_data:/var/lib/swg-box-key
+      - report_artifacts:/data/report-artifacts
+      - audit_bundles:/data/audit-bundles
+    depends_on:
+      keycloak:
+        condition: service_started
+        required: false
+      redis:
+        condition: service_healthy
+      mongodb:
+        condition: service_healthy
+      triton:
+        condition: service_healthy
+      milvus:
+        condition: service_healthy
+      loki:
+        condition: service_healthy
+      otel-collector:
+        condition: service_started
+    mem_limit: 2g
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/health"]
+      interval: 15s
+      timeout: 10s
+      retries: 6
+    restart: unless-stopped
+    networks:
+      keycloak-internal: {}
+      swg-network:
+        aliases:
+          - swg-sidecar-b
+      certmgmt: {}
+
+  sidecar-c:
+    profiles: ["appliance"]
+    user: "10005:10005"
+    build:
+      context: .
+      dockerfile: sidecar/Dockerfile
+    labels:
+      ai.swg.logs: "swg-sidecar-c"
+    logging: *amastan-logging
+    command: gunicorn -c gunicorn_conf.py main:app -w ${GUNICORN_WORKERS:-6} -k uvicorn.workers.UvicornWorker --bind 0.0.0.0:8000 --timeout 120
+    # F-131: no shared .env; classify sidecars do not get the rotator token file.
+    env_file:
+      - ./secrets/sidecar.env
+    environment:
+      - REDIS_PASSWORD=${REDIS_PASSWORD}
+      - MONGODB_ROOT_USER=${MONGODB_ROOT_USER}
+      - TRITON_URL=http://triton:8000
+      - HEAVY_AI_IN_DECISION=${HEAVY_AI_IN_DECISION:-1}
+      - EDGE_FETCH_BELOW=${EDGE_FETCH_BELOW:-0.99}
+      - EDGE_BLOCK_AT=${EDGE_BLOCK_AT:-0.998}
+      - DEV_MODE=${DEV_MODE:-false}
+      - ENVIRONMENT=${ENVIRONMENT:-production}
+      # W3-K-F1: classify-relevant Setup/SKU non-secrets (no ADMIN_* / rotator secrets).
+      - SWG_SKU=${SWG_SKU:-sku-25}
+      - SWG_PACK_TYPE=${SWG_PACK_TYPE:-oss}
+      - SWG_MAX_USERS=${SWG_MAX_USERS:-25}
+      - RBI_ENGINE=${RBI_ENGINE:-}
+      - APPEAL_BYPASS_HOST=${APPEAL_BYPASS_HOST:-}
+      - SWG_APPLIANCE_ID=${SWG_APPLIANCE_ID:-}
+      - PROMETHEUS_MULTIPROC_DIR=/tmp/prom-multiproc
+      - HF_HOME=/var/cache/sidecar
+      - TRANSFORMERS_CACHE=/var/cache/sidecar
+      - XDG_CACHE_HOME=/var/cache/sidecar
+      - DLP_TAP_REDIS_STREAM=${DLP_TAP_REDIS_STREAM:-0}
+      - GOBLIN_HOP_URL=${GOBLIN_HOP_URL:-https://goblin-control:8443}
+      - GOBLIN_HOP_TOKEN_FILE=${GOBLIN_HOP_TOKEN_FILE:-/config/goblin/hop-token}
+      - GOBLIN_HOP_CA_FILE=${GOBLIN_HOP_CA_FILE:-/config/goblin/hop-ca.crt}
+      - GOBLIN_LICENCE_MAX_SESSIONS=${RBI_MAX_SESSIONS:-${GOBLIN_LICENCE_MAX_SESSIONS:-}}
+      - RBI_MAX_SESSIONS=${RBI_MAX_SESSIONS:-2}
+      - PILOT_HTTP_STRICT=${PILOT_HTTP_STRICT:-}
+      - PILOT_HTTP_VALVE_DEVICES=${PILOT_HTTP_VALVE_DEVICES:-}
+      # W2-L: the SSO switch, the same way for every sidecar (the value stack start exported,
+      # else the .env one), so they always agree whichever of runtime.env and .env wins.
+      - SWG_SSO_ENABLED=${SWG_SSO_ENABLED:-0}
+      # The classify sidecars build the block page too: the same appeal address as sidecar-a/b.
+      - APPEAL_BASE_URL=${APPEAL_BASE_URL:-http://${SWG_DATA_IP:-127.0.0.1}}
+    volumes:
+      - ./sidecar-cache:/var/cache/sidecar
+      - ./config/jwt:/config/jwt:ro
+      - ./config/goblin:/config/goblin:ro
+      - ./config/license/vendor_ed25519.pub:/config/license/vendor_ed25519.pub:ro
+      - ./config/dynamic:/etc/envoy/dynamic
+      - edge_policy_data:/etc/envoy/policy
+    depends_on:
+      redis:
+        condition: service_healthy
+      mongodb:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/health"]
+      interval: 15s
+      timeout: 10s
+      retries: 6
+    restart: unless-stopped
+    networks:
+      keycloak-internal: {}
+      swg-network:
+        aliases:
+          - swg-sidecar-c
+
+  sidecar-d:
+    profiles: ["appliance"]
+    user: "10005:10005"
+    build:
+      context: .
+      dockerfile: sidecar/Dockerfile
+    labels:
+      ai.swg.logs: "swg-sidecar-d"
+    logging: *amastan-logging
+    command: gunicorn -c gunicorn_conf.py main:app -w ${GUNICORN_WORKERS:-6} -k uvicorn.workers.UvicornWorker --bind 0.0.0.0:8000 --timeout 120
+    # F-131: no shared .env; classify sidecars do not get the rotator token file.
+    env_file:
+      - ./secrets/sidecar.env
+    environment:
+      - REDIS_PASSWORD=${REDIS_PASSWORD}
+      - MONGODB_ROOT_USER=${MONGODB_ROOT_USER}
+      - TRITON_URL=http://triton:8000
+      - HEAVY_AI_IN_DECISION=${HEAVY_AI_IN_DECISION:-1}
+      - EDGE_FETCH_BELOW=${EDGE_FETCH_BELOW:-0.99}
+      - EDGE_BLOCK_AT=${EDGE_BLOCK_AT:-0.998}
+      - DEV_MODE=${DEV_MODE:-false}
+      - ENVIRONMENT=${ENVIRONMENT:-production}
+      # W3-K-F1: classify-relevant Setup/SKU non-secrets (no ADMIN_* / rotator secrets).
+      - SWG_SKU=${SWG_SKU:-sku-25}
+      - SWG_PACK_TYPE=${SWG_PACK_TYPE:-oss}
+      - SWG_MAX_USERS=${SWG_MAX_USERS:-25}
+      - RBI_ENGINE=${RBI_ENGINE:-}
+      - APPEAL_BYPASS_HOST=${APPEAL_BYPASS_HOST:-}
+      - SWG_APPLIANCE_ID=${SWG_APPLIANCE_ID:-}
+      - PROMETHEUS_MULTIPROC_DIR=/tmp/prom-multiproc
+      - HF_HOME=/var/cache/sidecar
+      - TRANSFORMERS_CACHE=/var/cache/sidecar
+      - XDG_CACHE_HOME=/var/cache/sidecar
+      - DLP_TAP_REDIS_STREAM=${DLP_TAP_REDIS_STREAM:-0}
+      - GOBLIN_HOP_URL=${GOBLIN_HOP_URL:-https://goblin-control:8443}
+      - GOBLIN_HOP_TOKEN_FILE=${GOBLIN_HOP_TOKEN_FILE:-/config/goblin/hop-token}
+      - GOBLIN_HOP_CA_FILE=${GOBLIN_HOP_CA_FILE:-/config/goblin/hop-ca.crt}
+      - GOBLIN_LICENCE_MAX_SESSIONS=${RBI_MAX_SESSIONS:-${GOBLIN_LICENCE_MAX_SESSIONS:-}}
+      - RBI_MAX_SESSIONS=${RBI_MAX_SESSIONS:-2}
+      - PILOT_HTTP_STRICT=${PILOT_HTTP_STRICT:-}
+      - PILOT_HTTP_VALVE_DEVICES=${PILOT_HTTP_VALVE_DEVICES:-}
+      # W2-L: the SSO switch, the same way for every sidecar (the value stack start exported,
+      # else the .env one), so they always agree whichever of runtime.env and .env wins.
+      - SWG_SSO_ENABLED=${SWG_SSO_ENABLED:-0}
+      # The classify sidecars build the block page too: the same appeal address as sidecar-a/b.
+      - APPEAL_BASE_URL=${APPEAL_BASE_URL:-http://${SWG_DATA_IP:-127.0.0.1}}
+    volumes:
+      - ./sidecar-cache:/var/cache/sidecar
+      - ./config/jwt:/config/jwt:ro
+      - ./config/goblin:/config/goblin:ro
+      - ./config/license/vendor_ed25519.pub:/config/license/vendor_ed25519.pub:ro
+      - ./config/dynamic:/etc/envoy/dynamic
+      - edge_policy_data:/etc/envoy/policy
+    depends_on:
+      redis:
+        condition: service_healthy
+      mongodb:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/health"]
+      interval: 15s
+      timeout: 10s
+      retries: 6
+    restart: unless-stopped
+    networks:
+      keycloak-internal: {}
+      swg-network:
+        aliases:
+          - swg-sidecar-d
+
+  # Phase B: frozen internal scan/decide/policy API (Option-3 facade).
+  # No LAN ports. Sidecar DLP_ENGINE_URL default empty; DLP_ENGINE_CLASSIFY hold.
+  dlp-engine:
+    profiles: ["appliance"]
+    build:
+      context: .
+      dockerfile: sidecar/Dockerfile
+    labels:
+      ai.swg.logs: "swg-dlp-engine"
+    logging: *amastan-logging
+    command: >
+      uvicorn dlp_engine_main:app --host 0.0.0.0 --port 8000 --workers 1
+    mem_limit: ${SWG_DLP_ENGINE_MEM_LIMIT:-2g}
+    # F-131: own secrets file only (no shared .env, no five sensitive keys).
+    env_file:
+      - ./secrets/dlp-engine.env
+    environment:
+      - ENVIRONMENT=${ENVIRONMENT:-production}
+      - PROMETHEUS_MULTIPROC_DIR=/tmp/prom-multiproc
+      - DLP_ENABLED=1
+      - DLP_ENGINE_CLASSIFY=0
+    tmpfs:
+      - /tmp/prom-multiproc
+    # No hard redis/mongo depends_on here: single uses redis/mongodb, HA uses
+    # redis-master/mongo-rs-0 (ha-data). Lab overlay pins HA deps via !override.
+    # Workers reconnect until the store is up.
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/ready"]
+      interval: 15s
+      timeout: 10s
+      retries: 6
+      start_period: 20s
+    restart: unless-stopped
+    networks:
+      swg-network:
+        aliases:
+          - swg-dlp-engine
+          - dlp-engine
+
+  # Phase A: DLP tap/job consumers off sidecar Gunicorn (Option-3 facade).
+  # No LAN ports — compose network only. Sidecars set DLP_WORKER_EXTERNAL=1 in lab-appliance.
+  dlp-worker:
+    profiles: ["appliance"]
+    build:
+      context: .
+      dockerfile: sidecar/Dockerfile
+    labels:
+      ai.swg.logs: "swg-dlp-worker"
+    logging: *amastan-logging
+    command: >
+      uvicorn dlp_worker_main:app --host 0.0.0.0 --port 8000 --workers 1
+    mem_limit: ${SWG_DLP_WORKER_MEM_LIMIT:-2g}
+    # F-131: own secrets file only (no shared .env, no five sensitive keys).
+    env_file:
+      - ./secrets/dlp-worker.env
+    environment:
+      - ENVIRONMENT=${ENVIRONMENT:-production}
+      - PROMETHEUS_MULTIPROC_DIR=/tmp/prom-multiproc
+      - DLP_ENABLED=1
+      - DLP_TAP_REDIS_STREAM=1
+      - DLP_TAP_STREAM_MAXLEN=${DLP_TAP_STREAM_MAXLEN:-50000}
+      - DLP_TAP_READY_MAX_XLEN=${DLP_TAP_READY_MAX_XLEN:-40000}
+      - DLP_TAP_CONSUMER_NAME=dlp-tap-external
+      - DLP_JOBS_CONSUMER_NAME=dlp-jobs-external
+    tmpfs:
+      - /tmp/prom-multiproc
+    # See dlp-engine: store deps are layout-specific (lab-appliance !override).
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/ready"]
+      interval: 15s
+      timeout: 10s
+      retries: 6
+      start_period: 20s
+    restart: unless-stopped
+    networks:
+      swg-network:
+        aliases:
+          - swg-dlp-worker
+          - dlp-worker
+
+  # SaaS Data Posture scan consumer (mgmt-plane Redis only; no LAN publish).
+  # Default profile off — enable with FF_SAAS_POSTURE + profile appliance when needed.
+  saas-posture-worker:
+    profiles: ["appliance"]
+    build:
+      context: .
+      dockerfile: sidecar/Dockerfile
+    labels:
+      ai.swg.logs: "swg-saas-posture-worker"
+    logging: *amastan-logging
+    command: >
+      uvicorn posture_worker_main:app --host 0.0.0.0 --port 8000 --workers 1
+    mem_limit: ${SWG_SAAS_POSTURE_WORKER_MEM_LIMIT:-512m}
+    # F-131: own secrets file only (no shared .env, no five sensitive keys).
+    env_file:
+      - ./secrets/saas-posture-worker.env
+    environment:
+      - ENVIRONMENT=${ENVIRONMENT:-production}
+      - PROMETHEUS_MULTIPROC_DIR=/tmp/prom-multiproc
+      - FF_SAAS_POSTURE=${FF_SAAS_POSTURE:-false}
+      - SAAS_POSTURE_WORKER_EXTERNAL=1
+      - SAAS_POSTURE_STREAM_NAME=${SAAS_POSTURE_STREAM_NAME:-saas:posture:scan}
+      - SAAS_POSTURE_CONSUMER_GROUP=${SAAS_POSTURE_CONSUMER_GROUP:-saas_posture_workers}
+      - SAAS_POSTURE_CONSUMER_NAME=saas-posture-external
+      - SAAS_POSTURE_READY_MAX_XLEN=${SAAS_POSTURE_READY_MAX_XLEN:-8000}
+      - SAAS_POSTURE_VAULT_DIR=/var/lib/swg/saas-posture-vault
+    tmpfs:
+      - /tmp/prom-multiproc
+    volumes:
+      - saas-posture-vault:/var/lib/swg/saas-posture-vault
+    # See dlp-engine: store deps are layout-specific (lab-appliance !override).
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/ready"]
+      interval: 15s
+      timeout: 10s
+      retries: 6
+      start_period: 20s
+    restart: unless-stopped
+    networks:
+      swg-network:
+        aliases:
+          - swg-saas-posture-worker
+          - saas-posture-worker
+
+  loki-init:
+    profiles: ["appliance"]
+    image: alpine:3.20@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc
+    labels:
+      ai.swg.logs: "swg-loki-init"
+    logging: *amastan-logging
+    volumes:
+      - loki-data:/loki
+    entrypoint: ["sh", "-c", "mkdir -p /loki/index/uploader /loki/wal /loki/cache /loki/chunks /loki/compactor && chmod -R 777 /loki"]
+    restart: "no"
+    networks:
+      - swg-network
+
+  loki:
+    profiles: ["appliance"]
+    image: grafana/loki:2.9.4@sha256:f379a20ce9dd815884ed6446aad8819b81a8ba4d36b548ca14be8cecbc6cbca0
+    labels:
+      ai.swg.logs: "swg-loki"
+    logging: *amastan-logging
+    volumes:
+      - ./config/loki/loki-config.yaml:/etc/loki/local-config.yaml:ro
+      - loki-data:/loki
+    command: -config.file=/etc/loki/local-config.yaml -target=all
+    mem_limit: ${LOKI_MEM_LIMIT:-768m}
+    depends_on:
+      loki-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3100/ready"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+    restart: unless-stopped
+    networks:
+      swg-network:
+        aliases:
+          - swg-loki
+
+  promtail:
+    profiles: ["appliance"]
+    image: grafana/promtail:3.0.0@sha256:d3de3da9431cfbe74a6a94555050df5257f357e827be8e63f8998d509c37af8b
+    labels:
+      ai.swg.logs: "swg-promtail"
+    logging: *amastan-logging
+    volumes:
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      - ./config/promtail/promtail-config.yaml:/etc/promtail/config.yml:ro
+    command: -config.file=/etc/promtail/config.yml
+    mem_limit: 256m
+    depends_on:
+      - loki
+    restart: unless-stopped
+    networks:
+      - swg-network
+
+  # Container/host resource metrics for Grafana (scrape cadvisor:8080, node-exporter:9100).
+  cadvisor:
+    profiles: ["appliance"]
+    image: gcr.io/cadvisor/cadvisor:v0.49.1@sha256:3cde6faf0791ebf7b41d6f8ae7145466fed712ea6f252c935294d2608b1af388
+    labels:
+      ai.swg.logs: "swg-cadvisor"
+    logging: *amastan-logging
+    # W2-K2 / F-070: documented read-only mounts + caps instead of privileged.
+    privileged: false
+    cap_add:
+      - SYS_ADMIN
+      - SYS_PTRACE
+    ports:
+      - "127.0.0.1:18080:8080"
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+      - /dev/disk/:/dev/disk:ro
+    devices:
+      - /dev/kmsg:/dev/kmsg
+    networks:
+      swg-network:
+        aliases:
+          - cadvisor
+          - swg-cadvisor
+    restart: unless-stopped
+
+  node-exporter:
+    profiles: ["appliance"]
+    image: prom/node-exporter:v1.8.2@sha256:4032c6d5bfd752342c3e631c2f1de93ba6b86c41db6b167b9a35372c139e7706
+    labels:
+      ai.swg.logs: "swg-node-exporter"
+    logging: *amastan-logging
+    ports:
+      - "127.0.0.1:9100:9100"
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/rootfs:ro
+      # Synthetic gateway probe metrics (FA-058) land here as .prom textfiles.
+      - ./monitoring/node-exporter-textfile:/host/textfile:ro
+    command:
+      - "--path.procfs=/host/proc"
+      - "--path.sysfs=/host/sys"
+      - "--path.rootfs=/rootfs"
+      - "--collector.textfile.directory=/host/textfile"
+      - "--collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($$|/)"
+    networks:
+      swg-network:
+        aliases:
+          - node-exporter
+          - swg-node-exporter
+    restart: unless-stopped
+
+  # Optional GPU metrics (NVIDIA). Start when ENABLE_GPU_METRICS=true:
+  #   docker compose -p swg-project --profile ha --profile gpu-metrics up -d dcgm-exporter
+  dcgm-exporter:
+    profiles: ["gpu-metrics"]
+    image: nvcr.io/nvidia/k8s/dcgm-exporter:3.3.5-3.4.0-ubuntu22.04
+    labels:
+      ai.swg.logs: "swg-dcgm-exporter"
+    logging: *amastan-logging
+    runtime: nvidia
+    environment:
+      - DCGM_EXPORTER_LISTEN=:9400
+    ports:
+      - "127.0.0.1:9400:9400"
+    cap_add:
+      - SYS_ADMIN
+    networks:
+      swg-network:
+        aliases:
+          - dcgm-exporter
+          - swg-dcgm-exporter
+    restart: unless-stopped
+
+  cert-rotator:
+    profiles: ["appliance"]
+    build:
+      context: .
+      dockerfile: Dockerfile.cert-rotator
+    labels:
+      ai.swg.logs: "swg-cert-rotator"
+    logging: *amastan-logging
+    user: "10004:10004"
+    env_file:
+      - ./secrets/cert-rotator.env
+    volumes:
+      - ./certs:/certs
+      - ./scripts:/scripts:ro
+    environment:
+      - TARGET_CERT=/certs/server.crt
+      - TARGET_KEY=/certs/server.key
+      - CA_CERT=/certs/ca.crt
+      - CA_KEY=/certs/ca.key
+      - ADMIN_UI_SCHEME=${ADMIN_UI_SCHEME:-http}
+      - ADMIN_UI_CERT_PATH=/certs/admin-ui/admin-ui.crt
+      - ADMIN_UI_KEY_PATH=/certs/admin-ui/admin-ui.key
+      - SWG_MGMT_IP=${SWG_MGMT_IP:-}
+      - SWG_ADMIN_FQDN=${SWG_ADMIN_FQDN:-}
+      - ROTATE_BEFORE_DAYS=7
+      - LEAF_VALID_DAYS=30
+      - CHECK_INTERVAL_SECONDS=1800
+      - ENVOY_CONTAINERS=envoy-a,envoy-b
+      # Bind all interfaces inside the container so sidecar can reach cert-rotator on the compose network.
+      # Host publish stays loopback-only (127.0.0.1:9099).
+      - METRICS_BIND=0.0.0.0
+      - FORCE_ROTATION_FILE=/certs/.rotate/force
+      - CERT_EVENTS_FILE=/certs/.rotate/events.json
+      # CERT_ROTATOR_API_TOKEN comes from secrets/cert-rotator.env only (W2-K2). The only other
+      # services that list that file are the control sidecars (sidecar, sidecar-a, sidecar-b).
+    ports:
+      - "127.0.0.1:9099:9099"
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "if [ \"$${ADMIN_UI_SCHEME}\" = https ]; then test -s \"$${ADMIN_UI_CERT_PATH}\" && test -s \"$${ADMIN_UI_KEY_PATH}\" && ! test -f /certs/admin-ui/ca.key || exit 1; fi; python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:9099/healthz', timeout=3)\"",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    mem_limit: 256m
+    restart: unless-stopped
+    # certmgmt only (F-003): Envoy and the classify sidecars have no route to the rotator.
+    networks:
+      certmgmt:
+        aliases:
+          - swg-cert-rotator
+
+  # Mail engine (founder pack doc 21 §6): all mail work — outbound now; inbound/sync/SNMP later.
+  # Not a mail server. No LAN ports: the sidecar calls it on the compose network with MAIL_ENGINE_TOKEN.
+  # S8: off = not running; deploy enables profile `mail` only when FF_MAIL_ENGINE_ENABLED=true.
+  mail-engine:
+    profiles: ["mail"]
+    build:
+      context: .
+      dockerfile: sidecar/Dockerfile
+    labels:
+      ai.swg.logs: "swg-mail-engine"
+    logging: *amastan-logging
+    command: >
+      uvicorn mail_engine_main:app --host 0.0.0.0 --port 8000 --workers 1
+    mem_limit: ${SWG_MAIL_ENGINE_MEM_LIMIT:-256m}
+    # F-131: own secrets file only (no shared .env, no five sensitive keys).
+    env_file:
+      - ./secrets/mail-engine.env
+    environment:
+      - ENVIRONMENT=${ENVIRONMENT:-production}
+      - MAIL_ENGINE_KEY_FILE=/var/lib/swg/mail-engine/settings.key
+      - PROMETHEUS_MULTIPROC_DIR=/tmp/prom-multiproc
+      # First-boot outbound default until an admin saves Settings › Email (lab: Mailpit).
+      - REPORT_SMTP_HOST=${MAIL_BOOTSTRAP_SMTP_HOST:-${REPORT_SMTP_HOST:-}}
+      - REPORT_SMTP_PORT=${MAIL_BOOTSTRAP_SMTP_PORT:-${REPORT_SMTP_PORT:-587}}
+      - REPORT_SMTP_FROM=${MAIL_BOOTSTRAP_SMTP_FROM:-${REPORT_SMTP_FROM:-}}
+      - REPORT_SMTP_STARTTLS=${MAIL_BOOTSTRAP_SMTP_STARTTLS:-${REPORT_SMTP_STARTTLS:-true}}
+    tmpfs:
+      - /tmp/prom-multiproc
+    volumes:
+      - mail_engine_data:/var/lib/swg/mail-engine
+    depends_on:
+      mongodb:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/ready"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 20s
+    restart: unless-stopped
+    networks:
+      swg-network:
+        aliases:
+          - mail-engine
+
+  # Lab-only mailbox that catches every mail (never on customer boxes; same rule as the lab alert sink).
+  # SMTP :1025 on the compose network only; web UI loopback :8025 (SSH tunnel from the laptop).
+  mailpit:
+    profiles: ["lab-mail"]
+    image: ${SWG_MAILPIT_IMAGE:-axllent/mailpit:v1.21.8}
+    labels:
+      ai.swg.logs: "swg-mailpit"
+    logging: *amastan-logging
+    environment:
+      - MP_MAX_MESSAGES=500
+      - MP_SMTP_AUTH_ACCEPT_ANY=1
+      - MP_SMTP_AUTH_ALLOW_INSECURE=1
+    ports:
+      - "127.0.0.1:8025:8025"
+    mem_limit: 128m
+    restart: unless-stopped
+    networks:
+      swg-network:
+        aliases:
+          - mailpit
+
+  alert-webhook-sink:
+    # S8: off = not running/listening; deploy enables this profile only when SWG_LAB_SINKS=true.
+    profiles: ["lab-sinks"]
+    image: python:3.11-slim@sha256:07d4824036af339fa1b6ef769cc99d9c10a141769538b52b3b597c84f7a7b535
+    labels:
+      ai.swg.logs: "swg-alert-webhook-sink"
+    logging: *amastan-logging
+    command: ["python", "/scripts/appliance/alert-webhook-sink.py"]
+    volumes:
+      - ./scripts/appliance/alert-webhook-sink.py:/scripts/appliance/alert-webhook-sink.py:ro
+      - ./monitoring/alert-delivery:/var/log/swg-alerts
+    environment:
+      - ALERT_DELIVERY_DIR=/var/log/swg-alerts
+      - ALERT_WEBHOOK_PORT=9098
+    mem_limit: 64m
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9098/healthz')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    networks:
+      swg-network:
+        aliases:
+          - alert-webhook-sink
+
+
+  alertmanager:
+    # Also on obs-lite so Prometheus (obs-lite) can depend_on it without HA.
+    profiles: ["single", "appliance", "obs-lite"]
+    image: prom/alertmanager:v0.27.0@sha256:e13b6ed5cb929eeaee733479dce55e10eb3bc2e9c4586c705a4e8da41e5eacf5
+    labels:
+      ai.swg.logs: "swg-alertmanager"
+    logging: *amastan-logging
+    ports:
+      - "${OBSERVABILITY_BIND:-127.0.0.1}:9093:9093"
+    environment:
+      - SLACK_WEBHOOK_URL=${SLACK_WEBHOOK_URL:-}
+      # S9: empty default = Alertmanager UI only; deploy sets the lab sink only when it runs.
+      - ALERT_WEBHOOK_URL=${ALERT_WEBHOOK_URL:-}
+    volumes:
+      - ./monitoring/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - ./monitoring/alertmanager/alertmanager.slack.yml.tpl:/etc/alertmanager/alertmanager.slack.yml.tpl:ro
+      - ./monitoring/alertmanager/alertmanager.webhook.yml.tpl:/etc/alertmanager/alertmanager.webhook.yml.tpl:ro
+      - ./scripts/render-alertmanager-config.sh:/etc/alertmanager/render-config.sh:ro
+    entrypoint: ["/bin/sh", "/etc/alertmanager/render-config.sh"]
+    mem_limit: 128m
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:9093/-/healthy"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    networks:
+      swg-network:
+        aliases:
+          - alertmanager
+          - swg-alertmanager
+
+  prometheus_ha:
+    profiles: ["appliance"]
+    image: prom/prometheus:latest@sha256:e4254400b85610324913f0dc4acf92603d9984e7519414c5a12811aa6146acc3
+    labels:
+      ai.swg.logs: "swg-prometheus"
+    logging: *amastan-logging
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      # Tempo (HA) writes metrics here. No --web.enable-lifecycle (F-060): /-/reload and
+      # /-/quit answered without a login; restart the container to load a new config.
+      - --web.enable-remote-write-receiver
+    ports:
+      - "${OBSERVABILITY_BIND:-127.0.0.1}:9090:9090"
+    volumes:
+      - prometheus_ha_data:/prometheus
+      - ./monitoring/prometheus/prometheus-ha.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/prometheus/alert-rules.yml:/etc/prometheus/alert-rules.yml:ro
+      - ./monitoring/prometheus/alert-rules-w3k-ca.yml:/etc/prometheus/alert-rules-w3k-ca.yml:ro
+      - ./monitoring/prometheus/alert-rules-w3p-redis.yml:/etc/prometheus/alert-rules-w3p-redis.yml:ro
+      - ./monitoring/prometheus/secrets:/etc/prometheus/secrets:ro
+    depends_on:
+      alertmanager:
+        condition: service_healthy
+      cadvisor:
+        condition: service_started
+      node-exporter:
+        condition: service_started
+      envoy-a:
+        condition: service_healthy
+      envoy-b:
+        condition: service_healthy
+      sidecar-a:
+        condition: service_healthy
+      sidecar-b:
+        condition: service_healthy
+    mem_limit: 500m
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:9090/-/healthy"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    networks:
+      swg-network:
+        aliases:
+          - swg-prometheus
+          # HA service is prometheus_ha; sidecar probes default host "prometheus" (single profile name).
+          - prometheus
+      certmgmt: {}
+
+  grafana_ha:
+    profiles: ["appliance"]
+    image: grafana/grafana:latest@sha256:0f86bada30d65ef9d0183b90c1e2682ac92d53d95da8bed322b984ea78a4a73a
+    labels:
+      ai.swg.logs: "swg-grafana"
+    logging: *amastan-logging
+    ports:
+      - "${OBSERVABILITY_BIND:-127.0.0.1}:3001:3000"
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      # Override in production via .env or shell: GF_SECURITY_ADMIN_PASSWORD=<strong secret>
+      - GF_SECURITY_ADMIN_PASSWORD=${GF_SECURITY_ADMIN_PASSWORD}
+      - GF_METRICS_ENABLED=true
+      - GF_SECURITY_ALLOW_EMBEDDING=true
+      # Anonymous Viewer: required for Admin UI iframe embeds (localhost:5173 → :3001).
+      - GF_AUTH_ANONYMOUS_ENABLED=${GF_AUTH_ANONYMOUS_ENABLED:-true}
+      - GF_AUTH_ANONYMOUS_ORG_ROLE=Viewer
+      - GF_AUTH_DISABLE_LOGIN_FORM=false
+      - GF_SERVER_SERVE_FROM_SUB_PATH=true
+      - GF_SERVER_ROOT_URL=${GF_SERVER_ROOT_URL:-http://localhost:8080/grafana/}
+    volumes:
+      - grafana_ha_data:/var/lib/grafana
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on:
+      prometheus_ha:
+        condition: service_healthy
+      tempo:
+        condition: service_started
+      loki:
+        condition: service_started
+    mem_limit: 300m
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:3000/api/health || exit 1"]
+      interval: 20s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+    restart: unless-stopped
+    networks:
+      swg-network:
+        aliases:
+          - swg-grafana
+
+  # Simulated end-user workstation — joins swg-network and sends traffic via HAProxy/Envoy.
+  #   docker compose --profile client up -d pilot-client
+  #   ./scripts/pilot-client.sh test
+  pilot-client:
+    profiles: ["client"]
+    build:
+      context: .
+      dockerfile: client/Dockerfile
+    container_name: swg-pilot-client
+    environment:
+      - SWG_PROXY=${PILOT_CLIENT_PROXY:-http://swg-haproxy:80}
+      - SWG_CA=/certs/ca.crt
+      - SWG_JWT_PRIVATE_KEY=/jwt/private.pem
+      - SWG_JWT_PUBLIC_KEY=/jwt/public.pem
+      - NOVNC_PORT=6080
+    ports:
+      - "127.0.0.1:6080:6080"
+    volumes:
+      - ./certs:/certs:ro
+      - ./config/jwt:/jwt:ro
+      - ./scripts/generate_jwt.py:/opt/swg/generate_jwt.py:ro
+      - ./scripts/browser_proxy_media_validation.py:/opt/swg-client/browser_proxy_media_validation.py:ro
+      - ./browser-e2e-results:/test_results/browser_screenshots
+    networks:
+      swg-network:
+        aliases:
+          - swg-pilot-client
+    stdin_open: true
+    tty: true
+    restart: unless-stopped

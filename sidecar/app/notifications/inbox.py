@@ -1,0 +1,817 @@
+"""Notification inbox (founder pack doc 13 §2 / plan S6 → P6b).
+
+One Mongo row per problem, de-duplicated by key, with a life cycle the admin can act on:
+open → acknowledged → resolved (and back to open if it fires again after being resolved).
+
+Sources:
+- sidecar catalog events (``NotificationService.publish``): active=True opens, active=False resolves;
+- Alertmanager firing alerts (synced from its API, at most every SYNC_MIN_SECONDS);
+- licence state (grace, expired, seats near the limit), computed on the same sync.
+
+Every row carries a plain-language title and "what to do" line for the admin.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+from datetime import UTC, datetime
+from typing import Any
+
+import httpx
+
+from .. import database
+from .preferences import category_for
+
+logger = logging.getLogger(__name__)
+
+_COLLECTION = "notifications_inbox"
+SYNC_MIN_SECONDS = 30
+_last_sync = 0.0
+
+
+def _parse_starts_at(raw: Any) -> datetime | None:
+    """Alertmanager ``startsAt`` (RFC3339) → aware UTC datetime, or None if unusable."""
+    if raw is None or raw == "":
+        return None
+    if isinstance(raw, datetime):
+        return raw if raw.tzinfo is not None else raw.replace(tzinfo=UTC)
+    text = str(raw).strip()
+    if not text:
+        return None
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=UTC)
+
+OPEN, ACKED, RESOLVED = "open", "acknowledged", "resolved"
+
+# P1 / P2 guidance (doc 13 §2). Unknown alerts still appear, with Alertmanager's own summary.
+GUIDANCE: dict[str, tuple[str, str]] = {
+    "HostDiskSpaceCritical": ("Appliance disk almost full", "Free space now (old images, logs, artefacts). MongoDB stops at 100 %."),
+    "HostDiskSpaceLow": ("Appliance disk above 85 %", "Plan a clean-up or a bigger disk before it reaches 95 %."),
+    "HostDiskWillFillIn6h": ("Disk will be full within 6 hours", "Find what is writing (logs, evidence, backups) and free space."),
+    "MongoReplicaSetNoPrimary": ("Database has no primary", "Check the mongo-rs containers and disk; the product cannot save state."),
+    "MongoReplicaSetMemberDown": ("A database member is down", "Check the mongo-rs container logs and disk space."),
+    "NoHealthySidecar": ("Protection is down", "No classify sidecar is healthy: browsing may be blocked. Check Health and container logs."),
+    "SidecarDown": ("A protection worker is down", "Check the sidecar container; the others carry the load meanwhile."),
+    "EnvoyDown": (
+        "Proxy (Envoy) restarted or is down",
+        "Users may not be able to browse. Check Health and the envoy container logs; a memory kill shows in the kernel log as a cgroup OOM.",
+    ),
+    "EnvoyRestarted": (
+        "Proxy (Envoy) just restarted",
+        "Users may have seen brief 503s. Check Health and the envoy container logs; a memory kill shows in the kernel log as a cgroup OOM.",
+    ),
+    "EdgePolicyChangeLag": (
+        "A block or allow change has not reached the proxy yet",
+        "Browsing may still follow the previous allow/block lists. Check Redis and the sidecar edge-policy rebuild logs; the change should land within about a minute once the cache is healthy.",
+    ),
+    "SyntheticGatewayDown": ("Proxy gateway is not answering", "Check HAProxy / Envoy on the data network; users cannot browse."),
+    "HighTritonTimeoutRate": ("AI checks are degraded", "Unknown sites follow each tenant's fail-open / fail-closed setting until Triton recovers."),
+    "CircuitBreakerOpen": ("Database cache circuit open", "Redis is failing; degraded verdicts apply. Check the redis containers."),
+    "CertificateExpiryCritical": ("TLS certificate about to expire", "Renew now: System › Certificates."),
+    "CertificateExpiryWarning": ("TLS certificate expiring soon", "Plan a renewal: System › Certificates."),
+    "CertRotationFailed": ("Certificate rotation failed", "Open System › Certificates and the cert-rotator logs."),
+    "InspectionCertificateUnreadable": ("TLS inspection certificate missing or unreadable", "HTTPS inspection cannot renew it. Open System › Certificates (issue a new gateway certificate) and check the cert-rotator logs."),
+    "Goblin hopUnreachable": ("Remote browser unavailable", "Sites set to 'open safely' cannot open. Check the Goblin hop container."),
+    "BlockyDown": ("DNS blocking is down", "DNS blocking is on but Blocky is not answering. Check the blocky container."),
+    "ClamAVDown": ("File scanning is down", "Downloads are not being scanned (fail-open). Check the clamav container."),
+    "alert.delivery_failing": ("Notification emails are failing", "Check Settings › Email (server, password) and the Recent emails list. Alerts still show here."),
+    "alert.dispatch_crashing": (
+        "Alert sending is failing",
+        "The notification dispatcher is crashing repeatedly. Check sidecar logs for the exception; alerts still show here.",
+    ),
+    "mail.sync_failed": ("Microsoft 365 mailbox sync failing", "Check Settings › Email › Microsoft 365 (app secret expiry, Mail.Read consent, mailbox addresses). Links in new mail are not checked until it works."),
+    "SwgNotifyEmailDrill": ("Notification email drill", "Test from verify-notification-email.sh (QA SWG-OBS-07). Clears on its own."),
+    "SwgAlertDeliveryDrill": ("Alert delivery drill", "Test alert from verify-alert-delivery.sh. Safe to acknowledge."),
+    "dataplane.envoy_not_ready": ("Proxy (Envoy) not ready", "Users may not be able to browse. Check Health and the envoy containers."),
+    "cert.leaf_critical": ("TLS certificate about to expire", "Renew now: System › Certificates."),
+    "cert.leaf_expiring": ("TLS certificate expiring soon", "Plan a renewal: System › Certificates."),
+    "cert.leaf_unreadable": ("TLS inspection certificate missing or unreadable", "HTTPS inspection cannot renew it. Open System › Certificates (issue a new gateway certificate) and check the cert-rotator logs."),
+    "identity.ldap_unreachable": ("Directory (AD / LDAP) unreachable", "Group-based access uses the last good copy. Check the bind account and network."),
+    "identity.sync_failed": ("Directory sync failed", "Access rules may be out of date. Check Identity › Directory."),
+    "identity.directory_drift": ("Directory changed since last sync", "Review the change and run a sync (Identity › Directory)."),
+    "identity.sync_held": ("Directory sync held for review", "An automatic sync would remove many users at once (wrong OU or broken bind account?). Check, then press Sync now to apply."),
+    "rbi.unavailable": ("Remote browser unavailable", "Sites set to 'open safely' cannot open. Check the Goblin hop container."),
+    "endpoint.unreachable": ("Windows PCs not reporting", "Check those PCs are on and on the network (Endpoints)."),
+    "system.selftest_failed": (
+        "Appliance self-test failed",
+        "Open Health › Self-test, review FAIL lines, and fix before go-live (or run from console: amastan selftest).",
+    ),
+    "ai.guard_down": ("AI guard is not answering", "AI tools are not being checked as set. Open the Proof page for the AI guard rows and check the AI guard container."),
+    "ai.isolation_failed": ("AI guard is not isolated", "The AI guard could reach something it must not. Open the Proof page for the failed check and fix the network before relying on it."),
+    "ai.drill_failed": ("AI leak drill failed", "A test prompt got through or a route could not be checked. Open the Proof page, read the last drill, and review the AI rules page."),
+    "ai.policy_stale": ("AI guard is not on the current rules", "The AI guard runs an older policy or none from the appliance. Check the AI guard on the Proof page; save the AI rules page again if it stays."),
+    "ai.chain_failed": ("AI event record has a problem", "AI events are not being recorded, or the record failed its check. Open the Proof page and keep the record until it is looked at."),
+    "ai.keywords_ready": ("A keyword rule has been in preview for over 7 days", "Review its matches on the AI rules page, then switch it on or remove it."),
+    "licence.grace": ("Licence expired, in grace period", "Renew before grace ends, or paid add-ons pause and seats drop to 25."),
+    "licence.expired": ("Licence expired", "Community limits apply (25 seats, add-ons paused). Paste a renewed licence in System › Licence."),
+    "licence.invalid": ("Licence not valid on this appliance", "Check System › Licence (wrong appliance, tampered or unknown key)."),
+    "licence.seats_full": ("All licence seats used", "New enrolments are refused. Add seats or free some."),
+    "licence.seats_high": ("Licence seats above 90 %", "Plan more seats before enrolments are refused."),
+    "licence.expiring": ("Licence expires within 30 days", "Ask Amastan for the renewal token."),
+    "auth.totp_enrolled": (
+        "Second-step authenticator enrolled",
+        "Confirm this enrolment was expected. If not, reset that account's second step and its password.",
+    ),
+    # W2-J surfaces for audit trail / cert folder / intranet (plain remedy text).
+    "audit.trail_empty": (
+        "Admin Changes trail is empty",
+        "No admin action has been recorded yet. Nothing to do.",
+    ),
+    "audit.trail_unsigned": (
+        "Admin Changes trail is not signed",
+        "This appliance has no signing key yet. Restart the appliance's services from the console's System page; the start adds a missing signing key by itself. If the warning stays, contact support.",
+    ),
+    "audit.trail_key_missing": (
+        "Admin Changes trail signing key is missing",
+        "Signing had started, then the key disappeared. Restart the appliance's services from the console's System page; the start adds a missing signing key by itself. If the warning stays, contact support.",
+    ),
+    "audit.trail_intact": (
+        "Admin Changes trail looks intact",
+        "No action needed.",
+    ),
+    "audit.trail_head_lagging": (
+        "Admin Changes trail head is catching up",
+        "The appliance is repairing the trail after a crash. Wait a minute and refresh Health; contact support if it stays.",
+    ),
+    "audit.trail_tampered": (
+        "Admin Changes trail failed its check",
+        "Do not ignore this. Export a support bundle and contact Amastan with the Health banner text.",
+    ),
+    "audit.trail_other_key": (
+        "Admin Changes trail rows were signed with another key",
+        "Signing stopped for some rows, or another key was used. Restart the appliance's services from the console's System page; if the warning stays, contact support.",
+    ),
+    "audit.trail_incomplete": (
+        "Admin Changes trail has incomplete entries",
+        "An admin action finished but its trail row did not. On Health, a superadmin reviews the unfinished changes and confirms \"I have reviewed these changes\"; the acknowledgement is written to the signed trail under their name and clears the warning.",
+    ),
+    "cert.envoy_incomplete": (
+        "Envoy certificate folder is incomplete",
+        "The proxy certificate copy was pruned or never finished. Re-run certificate prepare / rotation, then check System › Certificates.",
+    ),
+    "network.intranet_not_applied": (
+        "A saved intranet range was not applied",
+        "It overlaps an appliance network. Change or remove that range under Network, then save again.",
+    ),
+    "settings.unknown_module": (
+        "Unknown module name in the appliance settings",
+        "A module name in the appliance settings is not recognised. Fix the module list, then check Health again.",
+    ),
+    "settings.appeal_base_unusable": (
+        "Block page appeals cannot reach the appliance",
+        "The appeal address in the appliance settings is not one a staff PC reaches through the proxy, so \"Submit appeal\" on the block page and \"Continue anyway\" on the warning page do nothing. Remove APPEAL_BASE_URL from the appliance settings (the data address is then used), or set it to http:// or https://, a gateway name and, if needed, a port, with nothing after it: not a loopback address, not the management address, not an IPv6 address, no path. Then restart the appliance's services.",
+    ),
+    "security.password_list_missing": (
+        "Password checks cannot run: the common-password list is missing",
+        "Every console password set or change is refused until the list is back; sign-in and browsing keep working. The list ships inside the sidecar image (app/data/common_passwords.txt): reinstall or roll back the sidecar image, then check Health again.",
+    ),
+}
+
+# W2-G verify_chain_report status → inbox guidance name.
+_AUDIT_STATUS_GUIDANCE = {
+    "empty": "audit.trail_empty",
+    "unsigned": "audit.trail_unsigned",
+    "key_missing": "audit.trail_key_missing",
+    "intact": "audit.trail_intact",
+    "head_lagging": "audit.trail_head_lagging",
+    "tampered": "audit.trail_tampered",
+    "other_key": "audit.trail_other_key",
+    "incomplete": "audit.trail_incomplete",
+}
+
+# Statuses that raise the Health banner (W2-G truth table).
+_AUDIT_BANNER_STATUSES = frozenset(
+    {"unsigned", "key_missing", "head_lagging", "tampered", "other_key", "incomplete"}
+)
+
+# Alertmanager alertname → module id (edition filter). Explicit label wins.
+_ALERT_MODULE = {
+    "ClamAVDown": "filescan",
+    "ScanFailOpenSurge": "filescan",
+    "HighTritonTimeoutRate": "ai-edge",
+    "CircuitBreakerOpen": None,  # Redis — always relevant
+}
+
+
+def guidance(name: str, fallback_title: str = "") -> tuple[str, str]:
+    title, todo = GUIDANCE.get(name, ("", ""))
+    return title or fallback_title or name, todo
+
+
+def audit_trail_guidance(status: str) -> tuple[str, str]:
+    """Plain title + what-to-do for a verify_chain_report status name."""
+    key = _AUDIT_STATUS_GUIDANCE.get(status)
+    if not key:
+        return (
+            f"Admin Changes trail status: {status}",
+            "Open Health and follow the banner, or contact Amastan support.",
+        )
+    return guidance(key)
+
+
+def audit_trail_raises_banner(status: str) -> bool:
+    return status in _AUDIT_BANNER_STATUSES
+
+
+def alert_module_id(name: str, labels: dict | None = None) -> str | None:
+    """Module id that must be present for this alert to matter; None = always relevant."""
+    labels = labels or {}
+    raw = labels.get("module")
+    if raw:
+        return str(raw).strip() or None
+    if name in _ALERT_MODULE:
+        return _ALERT_MODULE[name]
+    return None
+
+
+def _module_present(mod_id: str | None) -> bool:
+    if not mod_id:
+        return True
+    try:
+        from ..modules import module_enabled
+
+        return bool(module_enabled(mod_id))
+    except Exception:
+        logger.warning("inbox: module_enabled(%s) failed; treating as present", mod_id, exc_info=True)
+        return True
+
+
+async def upsert_firing_if_module(
+    key: str,
+    *,
+    source: str,
+    name: str,
+    severity: str,
+    summary: str = "",
+    labels: dict | None = None,
+    first_seen: datetime | None = None,
+) -> None:
+    """Like upsert_firing, but skip (and resolve) alerts for modules not in this edition."""
+    mod = alert_module_id(name, labels)
+    if not _module_present(mod):
+        await resolve(key)
+        return
+    await upsert_firing(
+        key,
+        source=source,
+        name=name,
+        severity=severity,
+        summary=summary,
+        labels=labels,
+        first_seen=first_seen,
+    )
+
+
+def _coll():
+    if database.mongo_collection is None:
+        return None
+    return database.mongo_collection.database[_COLLECTION]
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+async def upsert_firing(
+    key: str,
+    *,
+    source: str,
+    name: str,
+    severity: str,
+    summary: str = "",
+    labels: dict | None = None,
+    first_seen: datetime | None = None,
+) -> None:
+    """Record that a problem is (still) happening. Resolved rows reopen; acknowledged stay acknowledged.
+
+    ``first_seen`` (Alertmanager ``startsAt`` when known) is stored only on insert so a later
+    resolve or sync never collapses the outage-window timestamp to wall-clock recovery time.
+    """
+    coll = _coll()
+    if coll is None:
+        return
+    title, todo = guidance(name, summary)
+    now = _now()
+    seen = first_seen or now
+    existing = await coll.find_one({"_id": key}, {"state": 1})
+    reopened = existing is not None and existing.get("state") == RESOLVED
+    state = OPEN if existing is None or reopened else existing["state"]
+    update: dict[str, Any] = {
+        "$set": {
+            "source": source, "name": name, "severity": severity, "title": title,
+            "summary": summary or title, "what_to_do": todo, "labels": labels or {},
+            "state": state, "last_seen": now, "category": category_for(name, severity),
+        },
+    }
+    # count = how many times the problem started (first time + each reopen), not sync ticks.
+    # (Mongo refuses one field in both $setOnInsert and $inc, so they are never combined.)
+    if existing is None:
+        update["$setOnInsert"] = {"first_seen": seen, "count": 1, "opened_at": seen}
+    if reopened:
+        update["$inc"] = {"count": 1}
+        update["$set"]["opened_at"] = first_seen or now
+        update["$unset"] = {
+            "resolved_at": "",
+            "acked_by": "",
+            "acked_at": "",
+            "close_reason": "",
+            "closed_by": "",
+            "closed_at": "",
+        }
+    await coll.update_one({"_id": key}, update, upsert=True)
+
+
+async def resolve(key: str) -> None:
+    """Mark a problem cleared by the system (no admin reason — "cleared by itself")."""
+    coll = _coll()
+    if coll is None:
+        return
+    await coll.update_one(
+        {"_id": key, "state": {"$ne": RESOLVED}},
+        {
+            "$set": {"state": RESOLVED, "resolved_at": _now()},
+            "$unset": {"close_reason": "", "closed_by": "", "closed_at": ""},
+        },
+    )
+
+
+async def acknowledge(key: str, *, user_id: str) -> bool:
+    coll = _coll()
+    if coll is None:
+        return False
+    res = await coll.update_one(
+        {"_id": key, "state": OPEN}, {"$set": {"state": ACKED, "acked_by": user_id, "acked_at": _now()}}
+    )
+    return res.modified_count == 1
+
+
+async def close(key: str, *, user_id: str, reason: str) -> bool:
+    """Close an open or acknowledged alert with a required reason (P-l).
+
+    Auto ``resolve`` (condition cleared) leaves ``close_reason`` unset so the UI can say
+    "cleared by itself". A blank reason is refused — never close without text.
+    """
+    text = (reason or "").strip()
+    if not text:
+        raise ValueError("close reason is required")
+    coll = _coll()
+    if coll is None:
+        return False
+    now = _now()
+    res = await coll.update_one(
+        {"_id": key, "state": {"$in": [OPEN, ACKED]}},
+        {
+            "$set": {
+                "state": RESOLVED,
+                "resolved_at": now,
+                "close_reason": text,
+                "closed_by": user_id,
+                "closed_at": now,
+            }
+        },
+    )
+    return res.modified_count == 1
+
+
+def _duration_seconds(row: dict[str, Any]) -> int | None:
+    start = row.get("opened_at") or row.get("first_seen")
+    end = row.get("resolved_at") or row.get("closed_at")
+    if not isinstance(start, datetime) or not isinstance(end, datetime):
+        return None
+    if start.tzinfo is None:
+        start = start.replace(tzinfo=UTC)
+    if end.tzinfo is None:
+        end = end.replace(tzinfo=UTC)
+    return max(0, int((end - start).total_seconds()))
+
+
+async def list_items(*, states: list[str], limit: int = 200) -> dict[str, Any]:
+    coll = _coll()
+    if coll is None:
+        return {"items": [], "counts": {}, "available": False}
+    rows = await coll.find({"state": {"$in": states}}).sort("last_seen", -1).limit(limit).to_list(length=limit)
+    items = []
+    for r in rows:
+        item = {k: v for k, v in r.items() if k != "_id"}
+        item["id"] = r["_id"]
+        duration = _duration_seconds(r)
+        if duration is not None:
+            item["duration_seconds"] = duration
+        if r.get("state") == RESOLVED:
+            reason = (r.get("close_reason") or "").strip()
+            item["cleared_by_itself"] = not reason
+        for t in ("first_seen", "last_seen", "acked_at", "resolved_at", "opened_at", "closed_at"):
+            if isinstance(item.get(t), datetime):
+                item[t] = item[t].isoformat()
+        items.append(item)
+    counts: dict[str, int] = {}
+    async for c in coll.aggregate([{"$match": {"state": OPEN}}, {"$group": {"_id": "$severity", "n": {"$sum": 1}}}]):
+        counts[str(c["_id"])] = int(c["n"])
+    return {"items": items, "counts": counts, "available": True}
+
+
+async def sync_alertmanager(client: httpx.AsyncClient, am_url: str) -> int | None:
+    """Mirror Alertmanager's active alerts into the inbox; resolve AM rows that stopped firing.
+
+    Does not require Redis. ``startsAt`` becomes ``first_seen`` on insert so a Redis outage
+    that delayed the first sync still records when Alertmanager actually fired.
+    """
+    coll = _coll()
+    if coll is None:
+        return None
+    try:
+        resp = await client.get(f"{am_url}/api/v2/alerts", params={"active": "true", "silenced": "false"})
+        if resp.status_code >= 400:
+            return None
+        alerts = resp.json()
+    except (httpx.RequestError, ValueError):
+        return None
+    firing: set[str] = set()
+    for a in alerts:
+        labels = a.get("labels") or {}
+        name = str(labels.get("alertname") or "alert")
+        key = f"am:{a.get('fingerprint') or name}"
+        firing.add(key)
+        await upsert_firing_if_module(
+            key,
+            source="alertmanager",
+            name=name,
+            severity=str(labels.get("severity") or "warning"),
+            summary=str((a.get("annotations") or {}).get("summary") or ""),
+            labels=labels,
+            first_seen=_parse_starts_at(a.get("startsAt")),
+        )
+    async for row in coll.find({"source": "alertmanager", "state": {"$ne": RESOLVED}}, {"_id": 1}):
+        if row["_id"] not in firing:
+            await resolve(row["_id"])
+    return len(firing)
+
+
+async def sync_licence() -> None:
+    """Licence problems as inbox rows (one key per kind; resolved when the condition clears)."""
+    from ..licensing.routes import _build_utilization
+    from ..licensing.schema import LicenseStatus
+    from ..licensing.store import resolve_license_context
+
+    ctx = await resolve_license_context()
+    util = await _build_utilization(ctx)
+    seats = util.get("named_seats") or {}
+    used, cap = int(seats.get("active") or 0), int(seats.get("max") or 0)
+    now = int(time.time())
+    active: dict[str, tuple[str, str]] = {}
+    if ctx.status == LicenseStatus.GRACE:
+        active["licence.grace"] = ("critical", ctx.message)
+    elif ctx.status == LicenseStatus.EXPIRED:
+        active["licence.expired"] = ("critical", ctx.message)
+    elif ctx.status == LicenseStatus.INVALID:
+        active["licence.invalid"] = ("critical", ctx.message)
+    elif ctx.status == LicenseStatus.ACTIVE and ctx.payload and 0 <= ctx.payload.expires_at - now <= 30 * 86400:
+        active["licence.expiring"] = ("warning", f"Expires in {(ctx.payload.expires_at - now) // 86400} days")
+    if cap and used >= cap:
+        active["licence.seats_full"] = ("critical", f"{used}/{cap} seats")
+    elif cap and used >= 0.9 * cap:
+        active["licence.seats_high"] = ("warning", f"{used}/{cap} seats")
+    for name in ("licence.grace", "licence.expired", "licence.invalid", "licence.expiring",
+                 "licence.seats_full", "licence.seats_high"):
+        if name in active:
+            sev, summary = active[name]
+            await upsert_firing(f"lic:{name}", source="licence", name=name, severity=sev, summary=summary)
+        else:
+            await resolve(f"lic:{name}")
+
+
+AI_ALERTS = {
+    "ai.guard_down": "critical", "ai.isolation_failed": "critical", "ai.drill_failed": "critical",
+    "ai.policy_stale": "warning", "ai.chain_failed": "critical", "ai.keywords_ready": "info",
+}
+PREVIEW_READY_DAYS = 7
+
+
+async def sync_ai_guard() -> None:
+    """AI guard problems as inbox rows, from the doctor rows (key ``ai:<name>``); resolved when the row is ok
+    again or the module is off (the doctor then shows no AI rows)."""
+    from ..honesty.routes import _ai_guard_rows
+
+    status = {r["id"]: r.get("status") for r in await _ai_guard_rows()}
+    active: dict[str, str] = {}
+    if status.get("ai_guard_health") == "down" or status.get("ai_guard_cluster") == "down":
+        active["ai.guard_down"] = "The AI guard is not answering or Envoy cannot reach it."
+    if status.get("ai_guard_isolation") == "fail":
+        active["ai.isolation_failed"] = "The AI guard isolation check failed."
+    if status.get("ai_guard_drill") == "fail":
+        active["ai.drill_failed"] = "The last leak drill failed."
+    if status.get("ai_guard_policy") in ("degraded", "down"):
+        active["ai.policy_stale"] = "The AI guard is not running the current policy."
+    if status.get("ai_guard_chain") == "fail":
+        active["ai.chain_failed"] = "The AI event record is not being written or failed its check."
+    keywords_known = True
+    if status:  # the module is on: rules still in preview after a week
+        try:
+            from ..ai_pack import policy_store
+
+            cutoff = time.time() - PREVIEW_READY_DAYS * 86400
+            # preview_start, as the AI rules page's "Preview over: review": a rule whose phrases or action changed
+            # went back to preview then, whatever its age.
+            old = [k for k in (await policy_store.load_stored()).keywords
+                   if k.state == "preview" and k.preview_start <= cutoff]
+            if old:
+                active["ai.keywords_ready"] = f"{len(old)} keyword rule(s) in preview for over {PREVIEW_READY_DAYS} days."
+        except Exception:  # noqa: BLE001 - unreadable store: leave that row as it is
+            keywords_known = False
+    # An alert resolves only when the rows behind it read ok (or the module is off). An unknown row (a dead drill
+    # job, a blip in Envoy or Mongo) leaves an open alert as it is.
+    rows_of = {
+        "ai.guard_down": ("ai_guard_health", "ai_guard_cluster"), "ai.isolation_failed": ("ai_guard_isolation",),
+        "ai.drill_failed": ("ai_guard_drill",), "ai.policy_stale": ("ai_guard_policy",),
+        "ai.chain_failed": ("ai_guard_chain",),
+    }
+    for name, sev in AI_ALERTS.items():
+        if name in active:
+            await upsert_firing(f"ai:{name}", source="ai_guard", name=name, severity=sev, summary=active[name])
+        elif name == "ai.keywords_ready":
+            if keywords_known:
+                await resolve(f"ai:{name}")
+        elif not status or all(status.get(r) == "ok" for r in rows_of[name]):
+            await resolve(f"ai:{name}")
+
+
+async def sync_audit_trail() -> None:
+    """Mirror verify_audit_chain_report status into the inbox."""
+    from ..admin_audit_chain import verify_audit_chain_report
+
+    if database.mongo_collection is None:
+        return
+    try:
+        report = await verify_audit_chain_report()
+    except Exception:
+        logger.warning("inbox: audit trail verify failed", exc_info=True)
+        return
+    if not isinstance(report, dict):
+        return
+    status = str(report.get("status") or "")
+    msgs = list(report.get("messages") or [])
+    summary = str(msgs[0]) if msgs else ""
+    for name in _AUDIT_STATUS_GUIDANCE:
+        key = f"audit:{name}"
+        if name == status and audit_trail_raises_banner(status):
+            await upsert_firing(
+                key,
+                source="audit_trail",
+                name=_AUDIT_STATUS_GUIDANCE[name],
+                severity="warning" if status != "tampered" else "critical",
+                summary=summary,
+                labels={"status": status},
+            )
+        else:
+            await resolve(key)
+
+
+_ENVOY_CERT_FILES = ("ca.crt", "server.crt", "server.key")
+_envoy_certs_state = ""
+
+
+async def sync_envoy_certs_incomplete() -> str:
+    """Warn when certs/envoy lacks one of its three TLS files. Returns what was found:
+    ``complete``, ``incomplete`` or ``unknown``.
+
+    On an appliance the sidecar does not see that folder: its /certs is the public copy (two
+    certificates, no key), so looking there said "missing" on every healthy box. The certificate
+    manager keeps the folder and reports on it by file name; that report is what is judged here.
+    No report (no answer, a refused read, an older manager, a folder it cannot read): unknown.
+    Then no warning is raised and an open one is left as it is.
+    """
+    global _envoy_certs_state
+    from ..certificates import envoy_files_report
+
+    key = "cert:envoy_incomplete"
+    report = await envoy_files_report() or {}
+    listed = report.get("missing")
+    missing = [n for n in _ENVOY_CERT_FILES if isinstance(listed, list) and n in listed]
+    state, summary = str(report.get("state") or ""), ""
+    if state == "incomplete" and report.get("folder") is False:
+        summary = "certs/envoy is missing"
+    elif state == "incomplete" and missing:
+        summary = f"missing {', '.join(missing)}"
+    elif state != "complete":
+        state = "unknown"
+    if state != _envoy_certs_state:
+        _envoy_certs_state = state
+        if state == "unknown":
+            logger.warning(
+                "inbox: the certificate manager did not say what certs/envoy holds (%s); "
+                "the incomplete-folder warning is not judged until it does",
+                report.get("reason") or "no report",
+            )
+    if state == "complete":
+        await resolve(key)
+    elif state == "incomplete":
+        await upsert_firing(
+            key, source="certificates", name="cert.envoy_incomplete", severity="warning", summary=summary
+        )
+    return state
+
+
+async def sync_intranet_not_applied() -> None:
+    """Warn when a saved intranet range was dropped because it overlaps the appliance.
+
+    Reads ``config/dynamic/docker-networks.json`` via the same helpers as
+    ``admin_network`` — never calls Docker from the sidecar.
+    """
+    from pathlib import Path
+
+    try:
+        from .. import proxy_dest_guard
+    except Exception:
+        return
+    cidrs: list[str] = []
+    try:
+        repo = Path(__file__).resolve().parents[3]
+        cidrs = proxy_dest_guard.load_intranet_allowlist_file(repo)
+    except Exception:
+        cidrs = []
+    if not cidrs and database.redis_client is not None:
+        try:
+            from ..redis_call import redis_call_or_none
+            import json as _json
+
+            raw = await redis_call_or_none(database.redis_client.get, proxy_dest_guard.INTRANET_ALLOWLIST_REDIS_KEY)
+            if isinstance(raw, (bytes, bytearray)):
+                raw = raw.decode("utf-8", errors="replace")
+            if isinstance(raw, str) and raw.strip():
+                parsed = _json.loads(raw)
+                if isinstance(parsed, list):
+                    cidrs = [str(c) for c in parsed]
+                elif isinstance(parsed, dict) and isinstance(parsed.get("cidrs"), list):
+                    cidrs = [str(c) for c in parsed["cidrs"]]
+        except Exception:
+            logger.warning("inbox: intranet allowlist redis read failed", exc_info=True)
+            cidrs = []
+    if not cidrs:
+        await resolve("network:intranet_not_applied")
+        return
+
+    dyn = proxy_dest_guard.dynamic_guard_dir()
+    subnets, snap_err = proxy_dest_guard.docker_snapshot_subnets_for_status(dyn)
+    if snap_err is not None:
+        # No snapshot, or unreadable: unknown — do not warn that a range was not applied.
+        await resolve("network:intranet_not_applied")
+        return
+    entries = proxy_dest_guard.intranet_allowlist_entries_status(cidrs, subnets)
+    dropped = [e for e in entries if not e.get("applied")]
+    if dropped:
+        sample = dropped[0]
+        await upsert_firing(
+            "network:intranet_not_applied",
+            source="network",
+            name="network.intranet_not_applied",
+            severity="warning",
+            summary=f"{sample.get('cidr')}: {sample.get('reason')}",
+            labels={"count": str(len(dropped))},
+        )
+    else:
+        await resolve("network:intranet_not_applied")
+
+
+async def sync_unknown_modules() -> None:
+    """Surface unknown names in SWG_MODULES_ENABLED on Health / inbox."""
+    try:
+        from ..metrics_api import unknown_modules_in_settings
+    except Exception:
+        return
+    try:
+        unknown = unknown_modules_in_settings()
+    except Exception:
+        logger.warning("inbox: unknown module check failed", exc_info=True)
+        return
+    key = "settings:unknown_module"
+    if not unknown:
+        await resolve(key)
+        return
+    sample = unknown[0]
+    await upsert_firing(
+        key,
+        source="settings",
+        name="settings.unknown_module",
+        severity="warning",
+        summary=f"unknown module name {sample} in the appliance settings",
+        labels={"modules": ",".join(unknown)},
+    )
+
+
+async def sync_appeal_base() -> None:
+    """Warn while the block page's forms post where no staff browser reaches the appliance."""
+    from .. import config
+    from ..appeal_base import INBOX_KEY, INBOX_NAME
+
+    why = config.appeal_base_problem()
+    if not why:
+        await resolve(INBOX_KEY)
+        return
+    await upsert_firing(INBOX_KEY, source="settings", name=INBOX_NAME, severity="warning", summary=why)
+
+
+PASSWORD_LIST_KEY = "security:password_list_missing"
+
+
+async def sync_password_list() -> None:
+    """Critical while the common-password list cannot be read (F-016 / W2-PF6): password changes refused."""
+    from ..password_policy import common_password_list_problem
+
+    why = common_password_list_problem()
+    if not why:
+        await resolve(PASSWORD_LIST_KEY)
+        return
+    await upsert_firing(
+        PASSWORD_LIST_KEY, source="settings", name="security.password_list_missing", severity="critical", summary=why
+    )
+
+
+async def sync_if_due(client: httpx.AsyncClient, am_url: str, *, force: bool = False) -> None:
+    global _last_sync
+    if not force and time.monotonic() - _last_sync < SYNC_MIN_SECONDS:
+        return
+    _last_sync = time.monotonic()
+    try:
+        await sync_alertmanager(client, am_url)
+    except Exception:
+        logger.warning("inbox: alertmanager sync failed", exc_info=True)
+    try:
+        await sync_licence()
+    except Exception:
+        logger.warning("inbox: licence sync failed", exc_info=True)
+    try:
+        await sync_ai_guard()
+    except Exception:
+        logger.warning("inbox: ai guard sync failed", exc_info=True)
+    try:
+        await sync_audit_trail()
+    except Exception:
+        logger.warning("inbox: audit trail sync failed", exc_info=True)
+    try:
+        await sync_envoy_certs_incomplete()
+    except Exception:
+        logger.warning("inbox: envoy certs sync failed", exc_info=True)
+    try:
+        await sync_intranet_not_applied()
+    except Exception:
+        logger.warning("inbox: intranet sync failed", exc_info=True)
+    try:
+        await sync_unknown_modules()
+    except Exception:
+        logger.warning("inbox: unknown modules sync failed", exc_info=True)
+    try:
+        await sync_appeal_base()
+    except Exception:
+        logger.warning("inbox: appeal address sync failed", exc_info=True)
+    try:
+        await sync_password_list()
+    except Exception:
+        logger.warning("inbox: password list sync failed", exc_info=True)
+
+
+async def _alertmanager_sync_sleep(seconds: float) -> None:
+    """Sleep helper (tests replace it to drive the background loop)."""
+    await asyncio.sleep(seconds)
+
+
+def _alertmanager_url_for_sync() -> str:
+    from .query import _alertmanager_url
+
+    return _alertmanager_url()
+
+
+def _alertmanager_http_client(**kwargs: Any) -> httpx.AsyncClient:
+    """Build an HTTP client for background AM sync (tests inject a live client)."""
+    timeout = kwargs.pop("timeout", 3.0)
+    return httpx.AsyncClient(timeout=timeout, **kwargs)
+
+
+async def background_alertmanager_sync_task() -> None:
+    """Pull Alertmanager into Mongo without waiting for a console bell GET (N25c / F-347).
+
+    Runs on every sidecar: upsert-by-fingerprint is idempotent across workers, so this must
+    not depend on the Redis background-leader lock (unavailable during a Redis outage).
+    Bounded by ``SYNC_MIN_SECONDS``; never raises out of the loop when AM or Mongo is down.
+    """
+    while True:
+        try:
+            await _alertmanager_sync_sleep(float(SYNC_MIN_SECONDS))
+            if database.shutdown_event is not None and database.shutdown_event.is_set():
+                return
+            am_url = _alertmanager_url_for_sync()
+            async with _alertmanager_http_client() as client:
+                await sync_alertmanager(client, am_url)
+        except asyncio.CancelledError:
+            raise
+        except StopAsyncIteration:
+            # Test harness ends the loop via the sleep hook; never swallow it.
+            raise
+        except Exception:
+            logger.warning("inbox: background alertmanager sync failed", exc_info=True)

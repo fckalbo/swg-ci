@@ -1,0 +1,7 @@
+# Test tools only (unhashed). Install in two pip runs, the way CI (.github/workflows/test.yml,
+# job ai-guard-pytest) does: pip's hash-checking mode is all-or-nothing per run, so the hashed
+# runtime pins cannot share a run with these.
+#   python -m pip install --require-hashes -r ai-guard/requirements.txt
+#   python -m pip install -r ai-guard/requirements-dev.txt
+pytest==8.4.2
+pytest-asyncio==1.2.0

@@ -1,0 +1,35 @@
+# VMware guest without PCI GPU passthrough — use with deploy-vmware-staging.sh auto-detection.
+# - Triton on runc (no nvidia runtime)
+# - edge-ai profile disabled until nvidia-smi + toolkit are present
+# - Relaxed Triton health when edge_ai HF weights are still syncing
+services:
+  # ha-sp mongodb is reachable as `mongodb`; sidecar-b images may still default to `swg-mongo`.
+  mongodb:
+    networks:
+      swg-network:
+        aliases:
+          - swg-mongo
+
+  triton:
+    runtime: runc
+    environment:
+      NVIDIA_VISIBLE_DEVICES: ""
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8000/v2/health/ready"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 180s
+
+  swg-ai-classifier:
+    profiles: ["edge-ai-disabled"]
+
+  sidecar-a:
+    depends_on:
+      triton:
+        condition: service_started
+
+  sidecar-b:
+    depends_on:
+      triton:
+        condition: service_started

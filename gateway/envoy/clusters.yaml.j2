@@ -1,0 +1,15 @@
+# Envoy CDS fragment — mail-processing-sidecar upstream for inline SMTP smart-host ingress.
+- name: mail_processing_sidecar_cluster
+  connect_timeout: 5s
+  type: STRICT_DNS
+  lb_policy: ROUND_ROBIN
+  dns_refresh_rate: 5s
+  load_assignment:
+    cluster_name: mail_processing_sidecar_cluster
+    endpoints:
+    - lb_endpoints:
+      - endpoint:
+          address:
+            socket_address:
+              address: {{ mail_upstream_host | default('mail-processing-sidecar') }}
+              port_value: {{ mail_upstream_port | default(2525) }}

@@ -1,0 +1,104 @@
+# The one list of AI apps. Read by the sidecar (policy, legacy host lists) and the AI guard.
+# mode: allow | account_only | check | remote_browser | block
+# class: chat | api | coding | mcp   fail_mode: open | closed
+version: 1
+apps:
+  - id: chatgpt
+    name: ChatGPT
+    class: chat
+    hosts: [chatgpt.com, "*.chatgpt.com"]
+    mode: check
+    fail_mode: open
+  - id: claude
+    name: Claude
+    class: chat
+    hosts: [claude.ai]
+    mode: check
+    fail_mode: open
+  - id: gemini
+    name: Gemini
+    class: chat
+    hosts: [gemini.google.com]
+    mode: check
+    fail_mode: open
+  - id: perplexity
+    name: Perplexity
+    class: chat
+    hosts: [perplexity.ai, www.perplexity.ai]
+    mode: check
+    fail_mode: open
+  - id: deepseek
+    name: DeepSeek
+    class: chat
+    hosts: [chat.deepseek.com]
+    mode: check
+    fail_mode: open
+  - id: mistral
+    name: Mistral Le Chat
+    class: chat
+    hosts: [chat.mistral.ai]
+    mode: check
+    fail_mode: open
+  - id: poe
+    name: Poe
+    class: chat
+    hosts: [poe.com]
+    mode: check
+    fail_mode: open
+  - id: character_ai
+    name: Character.AI
+    class: chat
+    hosts: [character.ai]
+    mode: check
+    fail_mode: open
+  - id: openai_api
+    name: OpenAI API
+    class: api
+    hosts: [api.openai.com]
+    mode: check
+    fail_mode: open
+  - id: anthropic_api
+    name: Anthropic API
+    class: api
+    hosts: [api.anthropic.com]
+    mode: check
+    fail_mode: open
+  - id: mistral_api
+    name: Mistral API
+    class: api
+    hosts: [api.mistral.ai]
+    mode: check
+    fail_mode: open
+  - id: gemini_api
+    name: Gemini API
+    class: api
+    hosts: [generativelanguage.googleapis.com]
+    mode: check
+    fail_mode: open
+  - id: deepseek_api
+    name: DeepSeek API
+    class: api
+    hosts: [api.deepseek.com]
+    mode: check
+    fail_mode: open
+  - id: copilot
+    name: Microsoft Copilot
+    class: chat
+    hosts: [copilot.microsoft.com]
+    mode: allow
+    fail_mode: open
+    note: WebSocket traffic; inline check comes in spec phase 3.
+  - id: openai_site
+    name: OpenAI website
+    class: chat
+    hosts: [openai.com]
+    mode: allow
+    fail_mode: open
+    note: Company website, not a chat app.
+  - id: bing
+    name: Bing
+    class: chat
+    hosts: [bing.com]
+    mode: allow
+    fail_mode: open
+    note: Search, not a chat app.

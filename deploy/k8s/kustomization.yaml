@@ -1,0 +1,71 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: ai-swg
+generatorOptions:
+  disableNameSuffixHash: true
+secretGenerator:
+  - name: swg-envoy-wasm
+    files:
+      - my_wasm_filter.wasm=../../config/my_wasm_filter.wasm
+  - name: swg-envoy-tls-dynamic
+    files:
+      - localhost.crt=../../certs/dynamic/localhost.crt
+      - localhost.key=../../certs/dynamic/localhost.key
+  - name: swg-jwt-public-pem
+    files:
+      - public.pem=../../config/jwt/public.pem
+  - name: swg-sidecar-secrets
+    literals:
+      - GOBLIN_HOP_URL=change-me
+      - GOBLIN_HOP_TOKEN_FILE=change-me
+      - GOBLIN_HOP_CA_FILE=change-me
+      - JWT_SECRET_KEY=
+      - ADMIN_PASSWORD_HASH=
+configMapGenerator:
+  - name: redis-start-script
+    files:
+      - start.sh=config/redis-start.sh
+  - name: swg-sentinel-conf
+    files:
+      - sentinel.conf=config/sentinel.conf
+  - name: swg-envoy-files
+    files:
+      # Run the sidecar sync and renderer before building Kustomize resources.
+      - envoy.yaml=../../config/generated/envoy.yaml
+      - dynamic-listeners.yaml=../../config/dynamic/listeners.yaml
+  - name: otel-collector-config
+    files:
+      - collector.yaml=config/otel-collector.yaml
+  - name: prometheus-config
+    files:
+      - prometheus.yml=config/prometheus-k8s.yaml
+      - alert-rules.yml=../../monitoring/prometheus/alert-rules.yml
+      - alert-rules-w3k-ca.yml=../../monitoring/prometheus/alert-rules-w3k-ca.yml
+  - name: swg-grafana-prov
+    files:
+      - datasources.yaml=config/grafana-datasources.yaml
+  - name: swg-sidecar-env
+    envs:
+      - config/sidecar.env
+  - name: swg-haproxy-config
+    files:
+      - haproxy.cfg=../../config/haproxy.cfg
+resources:
+  - namespace.yaml
+  - redis-sentinel-ha.yaml
+  - mongo-replicaset.yaml
+  - job-mongo-rs-init.yaml
+  - milvus-data-plane.yaml
+  - milvus-app.yaml
+  - otel-collector.yaml
+  - gateway-envoy.yaml
+  - sidecar-api.yaml
+  - database-statefulset.yaml
+  - envoy.yaml
+  - haproxy.yaml
+  - sidecar.yaml
+  - triton.yaml
+  - prometheus.yaml
+  - grafana.yaml
+  - networkpolicy.yaml
+  - ingress-grafana.yaml

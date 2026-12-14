@@ -1,0 +1,378 @@
+brand.name: AMASTAN
+brand.tagline: Passerelle Web Sécurisée IA
+
+frame.setup_title: " Configuration Amastan "
+frame.console_title: " Console Amastan "
+
+step.list_heading: Étapes
+step.optional_tag: opt
+step.welcome: Accueil
+step.language: Langue
+step.pack: Offre
+step.agreement: Contrat
+step.licence: Licence
+step.network: Réseau
+step.name_time: Nom et heure
+step.accounts: Comptes
+step.certificates: Certificats
+step.storage: Stockage et sauvegarde
+step.directory: Annuaire
+step.alerts: Alertes
+step.traffic: Trafic et politique
+step.review: Récapitulatif
+step.selftest: Auto-test
+step.done: Terminé
+
+footer.step_of: "Étape %d sur %d"
+footer.back: "‹ Retour  Échap"
+footer.next: "Suivant ›  Entrée"
+footer.next_blocked: "Suivant ›  étape à compléter"
+footer.keys.setup: " Entrée suivant · Tab champ · Échap retour "
+footer.keys.console: " Entrée choisir · ? aide · L verrou "
+
+welcome.placeholder: Choisissez une langue pour continuer.
+welcome.hardware: "Ce serveur : %d vCPU · %d Go RAM · %s · %s"
+welcome.hardware_disk_gb: "%d Go disque"
+welcome.hardware_disk_unknown: disque inconnu
+welcome.suggested_prefix: "Disposition proposée : "
+welcome.suggested_suffix: "Disposition proposée :  %s  (jusqu'à %s personnes)"
+welcome.hint: "Entrée passe à la langue."
+welcome.below_minimum_line1: "Ce serveur est en dessous du minimum"
+welcome.below_minimum_line2: "Community Lite (%d Go RAM)."
+
+hardware.gpu_no: pas de GPU
+hardware.gpu_yes: GPU présent
+
+layout.lite: Lite
+layout.standard: Standard
+layout.ha: HA
+
+language.title: Langue
+language.subtitle: "Configuration et messages sur cette console. Admin UI : EN/FR/AR."
+language.option_en: English
+language.option_fr: Français
+language.arabic_note: "العربية — disponible dans l'Admin UI"
+language.arabic_note_ascii: "Arabe — disponible dans l'Admin UI"
+
+pack.title: Choisissez votre offre
+pack.subtitle: Choisissez une offre pour cette installation. Le choix est enregistré sur ce serveur.
+pack.needs_row: "%d·%d·%d Go"
+pack.table_header: "  Offre           Pers  CPU·RAM·Disque"
+pack.table_needs_hint: "              (CPU · RAM · disque)"
+pack.needs_sized: sur mesure
+pack.needs_free_lite: "Gratuit  4 CPU · 12 Go"
+pack.needs_free_std: "Gratuit  6 CPU · 16 Go"
+pack.name.community-lite: Community Lite
+pack.name.community-standard: Community Standard
+pack.name.business-50: Business 50
+pack.name.business-100: Business 100
+pack.name.company-300: Company 300
+pack.name.company-500: Company 500
+pack.name.company-1000: Company 1000+
+pack.blurb.community-lite: Community Lite — filtrage de base pour une petite équipe. Gratuit pour 25 personnes, sans clé de licence.
+pack.blurb.community-standard: Community Standard — tous les modules, alertes fuites de données et apps cloud (One Story, ZTNA, SOAR en aperçu). Gratuit pour 25 personnes, sans clé.
+pack.blurb.business-50: Business 50 — offre payante avec options selon votre licence.
+pack.blurb.business-100: Business 100 — disposition standard pour 100 personnes.
+pack.blurb.company-300: Company 300 — disposition HA pour les grandes structures.
+pack.blurb.company-500: Company 500 — HA avec plus de marge.
+pack.blurb.company-1000: Company 1000+ — dimensionné avec Amastan avant installation.
+pack.warn.company-300: "⚠ Company 300 fonctionnerait, avec peu de marge."
+pack.fail.community-lite: "✗ Community Lite : CPU, RAM ou disque insuffisants."
+pack.fail.community-standard: "✗ Community Standard : CPU, RAM ou disque insuffisants."
+pack.fail.business-50: "✗ Business 50 : CPU, RAM ou disque insuffisants."
+pack.fail.business-100: "✗ Business 100 : CPU, RAM ou disque insuffisants."
+pack.fail.company-300: "✗ Company 300 : CPU, RAM ou disque insuffisants."
+pack.fail.company-500: "✗ Company 500 nécessite plus de mémoire que ce serveur."
+pack.fail.company-1000: "✗ Company 1000+ : dimensionné avec Amastan avant installation."
+pack.warn.community-lite: ""
+pack.warn.community-standard: ""
+pack.warn.business-50: ""
+pack.warn.business-100: ""
+pack.warn.company-500: ""
+pack.warn.company-1000: ""
+
+agreement.title: Contrat de licence
+agreement.subtitle: Lisez jusqu'à la fin pour continuer.
+agreement.eula_body: |-
+  CONTRAT DE LICENCE UTILISATEUR AMASTAN (résumé)
+  
+  1. Installez sur des serveurs que vous contrôlez,
+     pour le nombre de personnes de votre offre.
+  2. Trafic, journaux et rapports restent chez vous.
+     Amastan ne reçoit rien par défaut.
+  3. Offres gratuites : une par organisation, sans
+     engagement de support.
+  4. Pas de revente, copie ou ingénierie inverse.
+  5. Fourni tel quel, dans les limites de la loi.
+agreement.full_path: "Texte complet : /usr/share/amastan/EULA.%s.txt"
+agreement.accept_label: J'accepte le contrat
+agreement.continue: Continuer
+agreement.decline: Refuser et quitter
+agreement.scroll_gate: Faites défiler jusqu'à la fin avant de continuer.
+
+licence.title: Clé de licence
+licence.subtitle: Les offres payantes exigent un jeton éditeur. L'activation en ligne n'est pas encore disponible.
+licence.field_label: "  Coller la clé"
+licence.placeholder: "coller la clé (SWG-LIC-v2.…)"
+licence.usb_hint: Ou chargement depuis une clé USB lors de l'application.
+licence.community_skip: Aucune clé requise pour cette offre.
+licence.community_detail: Les offres Community sont gratuites jusqu'à 25 personnes sur vos serveurs.
+
+setup.not_implemented: Le récapitulatif n'est pas encore construit — aucun changement système.
+
+yn.yes: oui
+yn.no: non
+
+network.title: Réseau
+network.subtitle: Plans management et data. Isolated exige deux NIC. Rien n'est appliqué.
+network.mode_line: "Mode : %s   NIC : %d"
+network.mgmt_line: "Management  %s  %s"
+network.data_line: "Data        %s  %s"
+network.gw_dns: "Passerelle %s   DNS %s"
+network.internet: "Internet via %s"
+network.probe_line: "Passerelle %s  DNS %s  MAJ %s — %s"
+network.probe_line_short: "Passerelle %s  DNS %s  MAJ %s"
+network.probe_busy: Vérification réseau…
+network.probe_idle: "F5 ou Ctrl+P lance les tests quand les adresses sont saisies."
+network.probe_updates_offline: "non vérifié (hors ligne)"
+network.probe_ack_hint: "F5/Ctrl+P test · Ctrl+A acquitter les échecs"
+
+field.keys_hint: "Tab champ  Espace/fleches choix  Retour efface"
+field.hint.storage: "Haut/Bas disque  n=aucun  e=chiffrement"
+field.network.mode: "Mode"
+field.network.mgmt_nic: "NIC gestion"
+field.network.mgmt_addr: "Adresse gestion"
+field.network.data_nic: "NIC donnees"
+field.network.data_addr: "Adresse donnees"
+field.network.gateway: "Passerelle"
+field.network.dns: "DNS"
+field.network.internet: "Internet"
+field.network.proxy: "URL proxy"
+field.nametime.hostname: "Nom d'hote"
+field.nametime.fqdn: "Nom Admin UI"
+field.nametime.tz: "Fuseau"
+field.nametime.ntp: "NTP"
+field.accounts.admin: "Utilisateur admin"
+field.accounts.email: "Courriel alerte"
+field.accounts.pw_admin: "Mot de passe admin"
+field.accounts.pw_admin2: "Confirmer admin"
+field.accounts.pw_console: "Mot de passe console"
+field.accounts.pw_console2: "Confirmer console"
+field.accounts.console_user: "Utilisateur console"
+field.certs.inspection: "CA inspection"
+field.certs.admin_ui: "Certificat Admin UI"
+field.storage.disk: "Disque donnees"
+field.storage.none_row: "Pas de disque dedie"
+field.storage.none_value: "(aucun — donnees sur disque systeme)"
+field.storage.disk_nav: "Haut/Bas  n=aucun"
+
+nametime.title: Nom et heure
+nametime.subtitle: "Nom d'hôte, nom Admin UI (facultatif), fuseau, NTP. L'horloge n'est pas changée."
+nametime.host: "Nom d'hôte   %s"
+nametime.fqdn: "Admin UI     %s"
+nametime.fqdn_optional: "facultatif · vide = %s"
+nametime.fqdn_optional_dhcp: "facultatif · vide = IP de gestion"
+nametime.tz: "Fuseau       %s"
+nametime.ntp: "NTP          %s"
+
+accounts.title: Comptes
+accounts.subtitle: Le superadmin Admin UI n'est pas admin. L'utilisateur console est amastan. Mots de passe distincts.
+accounts.admin: "Utilisateur Admin UI  %s"
+accounts.email: "E-mail d'alerte       %s"
+accounts.console: "Console/SSH           %s"
+accounts.pw_admin: "Mot de passe Admin    %s  %s"
+accounts.pw_console: "Mot de passe console  %s  %s"
+accounts.differ_hint: Les mots de passe ne s'affichent jamais. Ils doivent différer.
+accounts.strength.strong: fort
+accounts.strength.ok: ok
+accounts.strength.weak: faible
+accounts.strength.empty: vide
+
+certs.title: Certificats
+certs.subtitle: AC d'inspection et HTTPS Admin UI. Le certificat UI est émis par l'AC de l'appareil ; faites confiance à ca.crt.
+certs.choice.ca_issued: émis par l'AC de l'appareil
+certs.inspection: "AC d'inspection  %s"
+certs.admin_ui: "Certificat Admin  %s"
+certs.usb_hint: Enregistrez ca.crt sur USB lors de l'application.
+
+storage.title: Stockage et sauvegarde
+storage.subtitle: Disque de données, rétention, cible de sauvegarde. Rien n'est formaté.
+storage.disk: "Disque       %s"
+storage.retention: "Rétention    %d jours"
+storage.backup: "Sauvegarde   %s  %s"
+storage.keep: "Conserver %d  %s"
+storage.enc_busy: En cours… le chiffrement disque peut prendre plusieurs minutes.
+storage.enc_start_hint: Touche e pour lancer le chiffrement disque et afficher le code de secours.
+storage.enc_done: Code de secours disque confirmé.
+storage.enc_title: Code de secours — chiffrement disque
+storage.enc_recovery_hint: Notez ce code. Il ne s'affiche qu'une fois et n'est pas stocké en clair.
+storage.enc_confirm_enter: Entrée quand vous l'avez noté.
+storage.enc_confirm_title: Confirmer le code de secours
+storage.enc_confirm_sub: Retapez le dernier groupe du code, puis Entrée.
+storage.enc_recovery_retype_title: Code de secours (reprise)
+storage.enc_recovery_retype_sub: Retapez le code complet, puis Entrée. R pour remplacer le slot (nouveau code).
+storage.enc_manual_pass_title: Phrase secrète disque (sans TPM)
+storage.enc_manual_pass_sub: Saisissez la phrase, Tab pour confirmer, Entrée deux fois (min. 12 caractères).
+
+directory.title: Annuaire
+directory.subtitle: Optionnel. Ignorez si vous connecterez plus tard depuis l'Admin UI.
+directory.skipped: Ignoré — connectez un annuaire plus tard depuis Personnes.
+directory.skip_hint: Touche s pour ignorer.
+
+alerts.title: Alertes
+alerts.subtitle: SMTP et SIEM optionnels. Ignorez si vous configurerez plus tard.
+alerts.skipped: Ignoré — configurez les alertes plus tard dans Paramètres.
+alerts.skip_hint: Touche s pour ignorer.
+alerts.smtp: "SMTP  %s"
+alerts.siem: "SIEM  %s"
+
+traffic.title: Trafic et politique
+traffic.subtitle: Comment les PC rejoignent la passerelle. Politique de départ enregistrée seulement.
+traffic.path: "Agent %s   proxy explicite %s"
+traffic.inspect: "Inspection HTTPS %s   jamais inspecter %s"
+traffic.fail: "Si la passerelle tombe : %s"
+traffic.fail_choose: "Touche c = fermé (recommandé), m = monitor_7d, o = ouvert (avertissement fail-open)."
+traffic.fail_open_warn: "Attention — ouvert autorise le contournement si l'appliance est indisponible."
+traffic.policy: "Politique de départ : %s"
+traffic.ssh: "SSH mgmt seul %s   support distant %s   mises à jour %s"
+traffic.no_apply: Revue et application non disponibles dans cet assistant — aucun changement système pour l'instant.
+traffic.advance_hint: Entrée pour passer au récapitulatif.
+
+review.title: Récapitulatif
+review.subtitle: Déploiement de la passerelle. Entrée deux fois pour confirmer.
+review.confirm_hint: "Première Entrée arme l'application ; la seconde l'exécute."
+review.applying: Application en cours — ne pas éteindre.
+
+done.title: Configuration terminée
+done.subtitle: "État de la pile et auto-test (réel)"
+done.next: "Entrée ouvre la console Amastan · R relance l'auto-test."
+
+console.menu_heading: Menu
+console.field.pack: Édition
+console.field.seats: Sièges
+console.field.admin_ui: Admin
+console.field.mgmt: IP mgmt
+console.field.data: IP data
+console.field.health: Santé
+console.field.selftest: Auto-test
+console.field.uptime: Charge
+console.locked.line1: Verrouillé — consultation. Tapez un numéro ou flèches.
+console.locked.line2: "Entrée ouvre · U mot de passe console · R code de secours · L verrouiller"
+console.locked.keys: "U mot de passe · R secours · L verrouiller"
+console.lockout: "Trop d'essais — attendre %d:%02d"
+console.unlocked.line1: Déverrouillé — actions privilégiées disponibles (menu 3).
+console.unlocked.line2: L'état reste visible. L reverrouille (inactivité ou maintenant).
+console.unlocked.keys: "L verrouiller"
+console.unlock.password_title: Mot de passe console
+console.unlock.password_hint: Le mot de passe console choisi dans l'installation (jamais affiché).
+console.unlock.recovery_title: Code de secours
+console.unlock.recovery_hint: Code à usage unique (jamais affiché).
+console.unlock.submit: Entrée valider · Échap annuler
+console.unlock.wrong: Incorrect — réessayez.
+console.unlock.lockout: Trop d'essais — pause de cinq minutes.
+console.unlock.unavailable: Déverrouillage non configuré sur ce système.
+console.unlock.error: Échec — voir les journaux système.
+console.readonly.hint: État en lecture seule (amastan status) ; accueil rafraîchi.
+console.keys.back: Échap retour · q quitter
+console.status_title_suffix: " · État"
+console.status.stale: (périmé)
+console.status.unavailable: État indisponible
+console.value.unavailable: indisponible
+
+console.health.unavailable: Services indisponibles
+console.health.none: Aucun service signalé
+console.health.ok: "%d services OK"
+console.health.restarting: "%d en redémarrage"
+console.health.bad: "%d malsains · %d redémarrage · %d arrêtés"
+
+console.selftest.missing: Pas de rapport auto-test
+console.selftest.empty: "Pas de résumé · %s"
+
+console.resources.unavailable: Métriques indisponibles
+console.resources.cpu: "CPU %.0f%%"
+console.resources.cpus: "%d CPU"
+console.resources.ram: "RAM %.0f%%"
+console.resources.disk: "Disque %.0f%%"
+
+console.uptime.unavailable: disponibilité inconnue
+console.uptime.days: "%d j %d h"
+console.uptime.hours: "%d h %d min"
+console.uptime.minutes: "%d min"
+
+console.menu.1.label: État et santé
+console.menu.1.slug: status
+console.menu.2.label: Lancer l'auto-test
+console.menu.2.slug: selftest
+console.menu.3.label: Nom Admin UI
+console.menu.3.slug: admin-ui
+console.admin_name.title_suffix: " · Nom Admin UI"
+console.admin_name.current: Actuel
+console.admin_name.address: Adresse
+console.admin_name.new: Nouveau nom
+console.admin_name.none: aucun, IP de gestion
+console.admin_name.hint1: "Facultatif. Laissez vide pour joindre l'Admin UI par son IP de gestion."
+console.admin_name.hint2: "Donnez un nom seulement si vos PC le trouvent (DNS ou fichier hosts) : l'Admin UI, son certificat et sa connexion passent à ce nom."
+console.admin_name.hint3: "Exemples : swg, swg.corp.example"
+console.admin_name.locked: "Déverrouillez d'abord la console : Échap, puis U (mot de passe console)."
+console.admin_name.invalid: "Lettres, chiffres et - entre des points, p. ex. swg ou swg.corp.example, ou laissez vide."
+console.admin_name.unchanged: C'est déjà le nom de l'Admin UI.
+console.admin_name.confirm: "Entrée à nouveau pour appliquer. L'Admin UI, sa connexion et Grafana redémarrent (environ 2 minutes) ; il faudra se reconnecter."
+console.admin_name.running: Application en cours — l'Admin UI redémarre. Ne pas éteindre.
+console.admin_name.done: "Fait. Admin UI : %s"
+console.admin_name.failed: "Non appliqué : %s"
+console.admin_name.keys: "Tapez le nom · Entrée appliquer · Retour arrière effacer"
+console.admin_name.back: "Échap retour · Ctrl+C quitter"
+console.menu.4.label: Accès support
+console.menu.4.slug: support
+console.support.title_suffix: " · Accès support"
+console.support.id: ID appliance
+console.support.id_none: pas encore créé (terminez d'abord la configuration)
+console.support.state: SSH support
+console.support.state_closed: Fermé
+console.support.state_open: "Ouvert jusqu'au %s"
+console.support.state_unknown: "Inconnu : %s"
+console.support.login: Connexion
+console.support.hint1: "Le support Amastan ne peut se connecter qu'avec un fichier signé pour cette appliance. Envoyez-lui l'ID ci-dessus ; il vous renvoie deux fichiers, <nom>.json et <nom>.sig."
+console.support.hint2: "Copiez les deux à la racine d'une clé USB, branchez-la ici et appuyez sur I. Le support accède alors à la machine en SSH, sur l'adresse de gestion uniquement, jusqu'à l'heure de fin."
+console.support.hint3: "Appuyez sur C pour fermer plus tôt. Chaque installation, connexion et fermeture est enregistrée."
+console.support.locked: "Déverrouillez d'abord la console : Échap, puis U (mot de passe console)."
+console.support.no_id: "Cette appliance n'a pas encore d'ID : terminez d'abord la configuration."
+console.support.already_open: "L'accès support est déjà ouvert. Fermez-le (C) avant d'installer un autre fichier."
+console.support.not_open: L'accès support est déjà fermé.
+console.support.confirm_install: "Appuyez sur Entrée pour lire la clé USB et ouvrir l'accès support, ou Échap pour annuler."
+console.support.confirm_close: "Appuyez sur Entrée pour fermer l'accès support maintenant (les sessions support se terminent), ou Échap pour annuler."
+console.support.running_install: Lecture de la clé USB et vérification de la signature…
+console.support.running_close: Fermeture de l'accès support…
+console.support.opened_done: "L'accès support est ouvert. Le support se connecte avec : ssh %s. Vous pouvez retirer la clé USB."
+console.support.closed_done: L'accès support est fermé.
+console.support.failed: "Non effectué : %s"
+console.support.keys: "I installer depuis la clé USB · C fermer l'accès · Entrée confirmer"
+console.support.back: "Échap retour · Ctrl+C quitter"
+console.menu.5.label: Contrôle IA
+console.menu.5.slug: modules
+console.guard.title_suffix: " · Contrôle IA"
+console.guard.on: Le contrôle IA est activé.
+console.guard.off: Le contrôle IA est désactivé.
+console.guard.lite: Le contrôle IA n'est pas inclus dans Amastan Lite.
+console.guard.hint_on: Appuyez sur T pour l'activer.
+console.guard.hint_off: Appuyez sur T pour le désactiver.
+console.guard.unknown: "Impossible de lire l'état du contrôle IA : %s"
+console.guard.locked: "Déverrouillez d'abord la console : Échap, puis U (mot de passe console)."
+console.guard.confirm: "Cela redémarre la pile et interrompt la navigation pendant environ une minute. Continuer ? [y/N]"
+console.guard.running: Application en cours — la pile redémarre. N'éteignez pas.
+console.guard.failed: "Non effectué : %s"
+console.guard.keys: "T activer ou désactiver · Y confirmer · toute autre touche annule"
+console.guard.back: "Échap retour · Ctrl+C quitter"
+
+console.selftest_title_suffix: " · Auto-test"
+console.selftest.running: Auto-test en cours… (mêmes contrôles que amastan selftest, une minute max.)
+console.selftest.not_saved: "Rapport non enregistré :"
+console.selftest.keys: ↑/↓ PgPréc/PgSuiv défiler · Entrée relancer
+console.seats.count: "%d sessions de navigation à distance"
+console.seats.licence: "jusqu'à %d sessions de navigation à distance"
+console.seats.none: 0 — mémoire insuffisante pour la navigation à distance
+network.linked_unused: "Lié : %s n'est pas configurée (tout sur %s)."
+done.selftest_running: "Auto-test en cours (amastan selftest)…"
+done.selftest_label: "Auto-test :"
+done.selftest_not_saved: "Rapport non enregistré :"
+welcome.edition_line: "%s · jusqu'à %s personnes"

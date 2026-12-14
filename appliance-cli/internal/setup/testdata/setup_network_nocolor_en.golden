@@ -1,0 +1,24 @@
+╭──────────────────────┬──────── Amastan Setup ────────────────────────────────╮
+│ Steps                │                                                       │
+│ ✓ Welcome            │ Network                                               │
+│ ✓ Language           │ Management and data planes. Isolated needs two NICs.  │
+│ ✓ Pack               │ Nothing is applied yet.                               │
+│ ✓ Agreement          │   Mode            linked                              │
+│ ✓ Licence            │ ▸ Mgmt NIC        ens3▏                               │
+│ ● Network            │   Mgmt address    192.0.2.10/24                       │
+│ ○ Name & time        │   Data NIC        ens3                                │
+│ ○ Accounts           │   Data address    192.0.2.11/24                       │
+│ ○ Certificates       │   Gateway         192.0.2.1                           │
+│ ○ Storage & backup   │   DNS             192.0.2.53                          │
+│ ○ Directory      opt │   Internet        direct                              │
+│ ○ Alerts         opt │                                                       │
+│ ○ Traffic & policy   │                                                       │
+│ ○ Review & apply     │ Linked: ens4 is left unconfigured (all on ens3).      │
+│ ○ Self-test          │ Gateway OK  DNS OK  updates not checked (offline)     │
+│ ○ Done               │ fixture                                               │
+│                      │                                                       │
+│                      │                                                       │
+│                      │                                                       │
+│                      │ F5/Ctrl+P probe · Ctrl+A acknowledge failed checks    │
+├─ Step 6 of 16 ───────┴─────────────────────[ ‹ Back  Esc ]─[ Next ›  Enter ]─┤
+╰──────────────────────────────────────────────────────────────────────────────╯

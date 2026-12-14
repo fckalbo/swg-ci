@@ -1,0 +1,17 @@
+[Unit]
+Description=Goblin appliance session egress firewall
+After=docker.service
+PartOf=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+EnvironmentFile=-/etc/goblin/appliance.env
+Environment=GOBLIN_HOME=/opt/goblin
+Environment=GOBLIN_FIREWALL_HOST_DIR=/run/goblin-fw
+ExecStart=/opt/goblin/deploy/appliance/goblin-appliance-firewall.sh
+ExecReload=/opt/goblin/deploy/appliance/goblin-appliance-firewall.sh
+ExecStop=/opt/goblin/deploy/appliance/goblin-appliance-firewall.sh --remove
+
+[Install]
+WantedBy=multi-user.target

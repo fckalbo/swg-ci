@@ -1,0 +1,17 @@
+{
+  "box_public_key_pem": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAp/s9gyE0uDhW5Mo+K1QYtHoJgSBgDqll1oDtauRE8u0=\n-----END PUBLIC KEY-----\n",
+  "kinds": {
+    "next": "swg-agent-trust-next-v1",
+    "trust": "swg-agent-trust-v1"
+  },
+  "trust": {
+    "ca_cert_pem": "-----BEGIN CERTIFICATE-----\nMIIBXTCCAQOgAwIBAgIURCvLOgLsIUSKKy+37mAJLzos/kgwCgYIKoZIzj0EAwIw\nJDEiMCAGA1UEAwwZRml4dHVyZSBMaXZlIEFwcGxpYW5jZSBDQTAeFw0yNjEyMDUw\nNzU2MTVaFw0zNjEyMDMwNzU2MTVaMCQxIjAgBgNVBAMMGUZpeHR1cmUgTGl2ZSBB\ncHBsaWFuY2UgQ0EwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAQcM1vm3Ev/kOiI\n9YIvNO/GFY7PA8rkDH9MzvvQ417XbS7gYaPpurgGleoqPHucJSjcseQtWV6eR1xS\njvpxBOqGoxMwETAPBgNVHRMBAf8EBTADAQH/MAoGCCqGSM49BAMCA0gAMEUCIQDB\nXlhqe80r8Ug1Gu6q7Yh6iMsqJ2hZPvjst33bVS81ZwIgc0MNU+a1whSFPE8az71h\ngOuiUZojpDN9KpYbI0tlUVg=\n-----END CERTIFICATE-----\n",
+    "ca_fingerprint": "",
+    "next_ca": {
+      "ca_cert_pem": "-----BEGIN CERTIFICATE-----\nMIIBYjCCAQegAwIBAgIUAbNDp8iA4TeDih6hkdMzUybFzK8wCgYIKoZIzj0EAwIw\nJjEkMCIGA1UEAwwbRml4dHVyZSBTdGFnZWQgQXBwbGlhbmNlIENBMB4XDTI2MTIw\nNTA3NTYxNVoXDTM2MTIwMzA3NTYxNVowJjEkMCIGA1UEAwwbRml4dHVyZSBTdGFn\nZWQgQXBwbGlhbmNlIENBMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEsYjfA/OY\nlSk9JtxEhUsyPQPm6X1F4zc3uztvlo35GdoASKuAHTWIHJlVfpJaMTmB+oapzo/P\nQiqc+6SYlo+yZqMTMBEwDwYDVR0TAQH/BAUwAwEB/zAKBggqhkjOPQQDAgNJADBG\nAiEAhMtnUrLJA8MzScXltMBr5o+STUpRAq7LfbTJOhbH4OcCIQC/lGAr5Kzg2ZbI\n7dWQl3+3jcQOEoAmD6zYHi0595Ocug==\n-----END CERTIFICATE-----\n",
+      "ca_sha256": "96bd8c318cf1a0e87802584de84be18425c674d6898dfb5f59a18c59a10efdb8",
+      "signature": "g2zhvI+Hy+uSUbY4x9kegy784ClK9CrfNws4ffyA80wfhY97/fKpJd1CZnQ4SyoE1Xp9a2OIuMdyYmppPmxsDw=="
+    },
+    "signature": "Z7BVnf8ylZbsa6TSQgTobdVwvgWuT6dPNzXs41JV95FJSXeTPbvuWScPE4XTv2MFJVDBJstmAqip/mWTJwKFAw=="
+  }
+}

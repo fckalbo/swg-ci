@@ -1,0 +1,11 @@
+[Unit]
+Description=Run Amastan self-test when /run/ai-swg/selftest.request changes
+Documentation=file:///opt/amastan/docs/audits/claude-desktop-founder-pack-2026-10-31/24-appliance-productization-plan.md
+
+[Path]
+PathModified=/run/ai-swg/selftest.request
+MakeDirectory=yes
+Unit=amastan-selftest.service
+
+[Install]
+WantedBy=multi-user.target

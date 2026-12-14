@@ -1,0 +1,24 @@
+╭──────────────────────┬──────── Amastan Setup ────────────────────────────────╮
+│ Steps                │                                                       │
+│ ✓ Welcome            │ Choose your pack                                      │
+│ ✓ Language           │ This server: 12 vCPU · 47 GB RAM · no GPU · 392 GB    │
+│ ● Pack               │ disk                                                  │
+│ ○ Agreement          │                                                       │
+│ ○ Licence            │   Pack            Ppl   CPU·RAM·Disk                  │
+│ ○ Network            │               (CPU · RAM · disk)                      │
+│ ○ Name & time        │   Community Lite    25  4·12·80 GB ✓                  │
+│ ○ Accounts           │ ▸ Community Standard  25  6·16·120 GB ✓               │
+│ ○ Certificates       │   Business 50       50  6·16·120 GB ✓                 │
+│ ○ Storage & backup   │   Business 100     100  8·32·160 GB ✓                 │
+│ ○ Directory      opt │   Company 300      300  12·48·300 GB ⚠                │
+│ ○ Alerts         opt │   Company 500      500  16·64·400 GB ✗                │
+│ ○ Traffic & policy   │ Community Standard — every module, incl. data-leak    │
+│ ○ Review & apply     │ alerts and cloud apps (One Story, ZTNA, SOAR as       │
+│ ○ Self-test          │ preview). Free for 25 people, no licence key.         │
+│ ○ Done               │                                                       │
+│                      │                                                       │
+│                      │                                                       │
+│                      │                                                       │
+│                      │                                                       │
+├─ Step 3 of 16 ───────┴─────────────────────[ ‹ Back  Esc ]─[ Next ›  Enter ]─┤
+╰──────────────────────────────────────────────────────────────────────────────╯

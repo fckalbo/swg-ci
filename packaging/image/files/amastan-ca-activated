@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# amastan-ca-activated (root; started by amastan-ca-activated.path when the certificate manager
+# writes its marker /opt/amastan/certs/.ca-rotate/activated after a CA activation or rollback).
+# W2-PF11 (proof attempt 4, K12): the certificate manager has no Docker socket (W2-K2), so this
+# is the narrow root-side step that brings the rest of the box to the live CA:
+#   1. re-sign Goblin's :4443 certificate under the live CA when it does not verify against it
+#      (prep_goblin_tls; also copies the CA Goblin and the sidecar pin);
+#   2. restart goblin-control and goblin-proxy when their certificate is newer than their start,
+#      reload HAProxy (:8443) when its certificate file changed since it last loaded it
+#      (prep_ca_followers).
+# It does nothing else. It takes no arguments and reads nothing from the marker or from any
+# folder a container can write except the CA certificate and key (regular files only, never
+# through a link: prep_safe_read). Idempotent. One line in the journal.
+set -euo pipefail
+ROOT=${AMASTAN_STACK_ROOT:-/opt/amastan}
+RUNTIME=${AMASTAN_STACK_RUNTIME:-/etc/amastan/runtime.env}
+DOCKER=${AMASTAN_STACK_DOCKER:-docker}
+LIB=${AMASTAN_STACK_PREPARE_LIB:-$ROOT/scripts/appliance/stack-prepare/lib-stack-prepare.sh}
+SAID=()
+log() { SAID+=("$*"); }
+die() { printf 'amastan-ca-activated: FAILED: %s\n' "$*" >&2; exit 1; }
+
+(($# == 0)) || die "takes no arguments"
+[[ -f $RUNTIME && ! -L $RUNTIME ]] || die "missing $RUNTIME — complete setup first"
+# The compose command of this box (root's file, written by Setup).
+SWG_COMPOSE_CMD=$(sed -n "s/^SWG_COMPOSE_CMD=//p" "$RUNTIME" | tail -n1 | sed "s/^'\(.*\)'$/\1/; s/^\"\(.*\)\"$/\1/")
+[[ -n $SWG_COMPOSE_CMD ]] || die "SWG_COMPOSE_CMD unset in $RUNTIME"
+read -r -a COMPOSE <<<"$SWG_COMPOSE_CMD"
+[[ ${COMPOSE[0]:-} == docker || ${COMPOSE[0]:-} == */docker ]] && [[ ${COMPOSE[1]:-} == compose ]] ||
+  die "SWG_COMPOSE_CMD must start with docker compose"
+cd "$ROOT"
+# shellcheck source=/opt/amastan/scripts/appliance/stack-prepare/lib-stack-prepare.sh
+source "$LIB"
+
+before=$(sha256sum -- "${GOBLIN_PROD_DIR:-/etc/amastan/goblin}/tls.crt" 2>/dev/null | cut -d' ' -f1 || true)
+prep_goblin_tls
+after=$(sha256sum -- "${GOBLIN_PROD_DIR:-/etc/amastan/goblin}/tls.crt" 2>/dev/null | cut -d' ' -f1 || true)
+prep_ca_followers
+errors=""
+for line in "${SAID[@]}"; do
+  [[ $line == ERROR:* ]] && errors+=" ${line}"
+done
+printf 'amastan-ca-activated: Goblin certificate %s; %s%s\n' \
+  "$([[ $before != "$after" ]] && echo "re-signed under the live CA" || echo "unchanged")" \
+  "$PREP_FOLLOWERS_SAID" "${errors:+;$errors}"
+[[ -z $errors ]]

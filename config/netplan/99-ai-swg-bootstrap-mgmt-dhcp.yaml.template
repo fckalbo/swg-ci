@@ -1,0 +1,13 @@
+# Management NIC bootstrap only — DHCP with link-local fallback (Phase 2).
+# Data NIC is not configured until host-agent commits production desired.json.
+# Placeholders replaced by scripts/runtime/appliance-bootstrap-network.sh
+
+network:
+  version: 2
+  renderer: networkd
+  ethernets:
+    __PRIMARY_NIC__:
+      dhcp4: true
+      dhcp6: false
+      # Do not block netplan apply / network-pre.target waiting for DHCP; script adds link-local fallback.
+      optional: true

@@ -1,0 +1,39 @@
+{
+  "integrations": {
+    "title": "SIEM forwarding",
+    "subtitle": "Forward block and audit events to your SIEM. Platform diagnostics are separate (superadmin only).",
+    "saved": "Saved log export settings.",
+    "testOk": "Test OK",
+    "consentRequired": "Consent required for support bundle.",
+    "circuitOpen": "Delivery circuit open",
+    "circuitOpenDefault": "Webhook delivery paused after repeated failures.",
+    "siemTitle": "SIEM destination",
+    "siemHint": "Webhook URL is masked on read — re-enter to change.",
+    "enableExport": "Enable customer log export",
+    "destination": "Destination",
+    "destinationNone": "None",
+    "destinationWebhook": "Webhook",
+    "destinationSyslog": "Syslog",
+    "webhookUrl": "Webhook URL",
+    "webhookPlaceholder": "https://siem.example.com/ingest",
+    "sendTestEvent": "Send test event",
+    "samplePayload": "Sample payload",
+    "supportBundle": "Support bundle",
+    "supportBundleHint": "Platform diagnostics only — no browsing history.",
+    "bundleConsent": "I consent to generating a diagnostic bundle",
+    "downloadBundle": "Download bundle"
+  },
+  "reports": {
+    "format_csv": "CSV",
+    "format_html": "HTML",
+    "format_pdf": "PDF",
+    "coverage_full": "Full",
+    "coverage_partial": "Partial",
+    "coverage_degraded": "Degraded",
+    "coverage_empty": "Empty"
+  },
+  "auditEvidence": {
+    "offTitle": "Evidence files are not enabled",
+    "offBody": "Evidence files are not enabled on this appliance"
+  }
+}

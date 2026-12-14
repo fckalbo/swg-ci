@@ -1,0 +1,38 @@
+[Unit]
+Description=Amastan host agent (Admin UI settings: Admin UI name, support access status)
+Documentation=file:///opt/amastan/docs/manuals/ADMIN-MANUAL.md
+# The socket must exist before compose bind-mounts /run/amastan-agent into sidecar-a.
+After=local-fs.target
+Before=amastan-stack.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/amastan-agent
+# /run/amastan-agent holds agent.sock and token (both 0600 root). Preserve the
+# directory across agent restarts: sidecar-a keeps a bind mount of it.
+RuntimeDirectory=amastan-agent
+RuntimeDirectoryMode=0750
+RuntimeDirectoryPreserve=yes
+UMask=0077
+Restart=on-failure
+RestartSec=3
+# Children (amastan-priv admin-name-set, break-glass close) inherit these.
+# /etc and /opt stay writable: the name change writes runtime.env and the stack .env.
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=true
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectKernelLogs=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target

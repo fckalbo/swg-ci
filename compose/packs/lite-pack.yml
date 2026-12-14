@@ -1,0 +1,51 @@
+# Lite free pack overlay (--pack lite). Firefox-only Goblin catalog; no AI: rules decide (plan D1).
+
+services:
+  goblin-volume-init:
+    mem_limit: 64m
+    network_mode: none
+
+  goblin-turn-render:
+    mem_limit: 64m
+    network_mode: none
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+  mongo-rs-init:
+    # mongosh needs ~150 MiB resident; at 64m every ping is OOM-killed and the
+    # replica set is never initiated.
+    mem_limit: 256m
+
+  keycloak-init:
+    mem_limit: 64m
+
+  sidecar-a:
+    environment:
+      # Lite has no AI service. Without this the sidecar still calls it and fails
+      # closed on every request (rc11: every website blocked).
+      - SWG_ML_DISABLED=1
+      # Sites the rules do not know: allow (and log) | block | rbi_then_allow.
+      - SWG_NO_AI_UNKNOWN_ACTION=${SWG_NO_AI_UNKNOWN_ACTION:-allow}
+    depends_on: !override
+      keycloak:
+        condition: service_started
+        required: false
+      redis-master:
+        condition: service_healthy
+      mongo-rs-0:
+        condition: service_healthy
+
+  goblin-runner:
+    environment:
+      GOBLIN_CATALOG_PATH: /catalog/free-pack/images.json
+    volumes:
+      - ${SWG_REPO_ROOT:-.}/config/packs/goblin-catalog-free.json:/catalog/free-pack/images.json:ro
+
+  goblin-control:
+    environment:
+      GOBLIN_CATALOG_PATH: /catalog/free-pack/images.json
+    volumes:
+      - ${SWG_REPO_ROOT:-.}/config/packs/goblin-catalog-free.json:/catalog/free-pack/images.json:ro

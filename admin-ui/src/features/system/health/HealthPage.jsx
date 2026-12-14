@@ -1,0 +1,384 @@
+import { useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { CopyIcon } from 'lucide-react'
+import { useAuth } from '@/app/AuthContext.jsx'
+import { Button } from '@/components/ksar/Button.jsx'
+import { Chip } from '@/components/ksar/Chip.jsx'
+import { Dialog } from '@/components/ksar/Dialog.jsx'
+import { MonoText } from '@/components/ksar/MonoText.jsx'
+import { Notice } from '@/components/ksar/Notice.jsx'
+import { StandardPage } from '@/components/ksar/StandardPage.jsx'
+import { State } from '@/components/ksar/State.jsx'
+import { Table, TableCell, TableFrame, TableHead, TableRow } from '@/components/ksar/Table.jsx'
+import { useToast } from '@/components/ksar/ToastProvider.jsx'
+import { Link } from 'react-router-dom'
+import { useEdition } from '@/app/EditionContext.jsx'
+import { useSystemHealth } from '@/features/overview/api/useSystemHealth.js'
+import { loadSignInOptions } from '@/shared/config/oidc.js'
+import { formatApiError } from '@/shared/lib/formatApiError.js'
+import { api } from '@/shared/lib/api.js'
+import { gatewayRedundancy, groupHealthComponents } from '../lib/healthPlainGroups.js'
+import { healthComponentLabel } from '../lib/healthComponentLabel.js'
+
+/** @param {string | undefined} status */
+function rowChip(status) {
+  if (status === 'healthy') return 'allow'
+  if (status === 'unhealthy' || status === 'proxy_down') return 'block'
+  if (status === 'unknown') return 'accent'
+  if (status === 'not_configured' || status === 'not_in_edition') return 'neutral'
+  return 'neutral'
+}
+
+function SelfTestCard() {
+  const { t } = useTranslation()
+  const { isSuperadmin } = useAuth()
+  const toast = useToast()
+  const qc = useQueryClient()
+  const lastQ = useQuery({
+    queryKey: ['admin', 'selftest', 'last'],
+    queryFn: async () => {
+      const { data } = await api.get('/admin/selftest/last')
+      return data
+    },
+    retry: false,
+  })
+  const runMut = useMutation({
+    mutationFn: async () => (await api.post('/admin/selftest/run')).data,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['admin', 'selftest', 'last'] })
+      toast(t('healthPage.selfTestStarted'))
+    },
+    onError: (err) => toast(t('healthPage.saveFailed', { detail: formatApiError(err) })),
+  })
+  const notAvailable = lastQ.isError && (lastQ.error?.response?.status === 404 || lastQ.error?.response?.status === 501)
+
+  if (notAvailable) {
+    return (
+      <Notice tone="info" title={t('healthPage.selfTestTitle')}>
+        {t('healthPage.selfTestNotAvailable')}
+      </Notice>
+    )
+  }
+
+  const failed = lastQ.data?.checks?.filter((c) => c.passed === false) ?? []
+  const neverRun = !lastQ.isPending && !lastQ.isError && !lastQ.data
+
+  return (
+    <section className="rounded-lg border border-seam bg-panel p-4">
+      <h2 className="font-heading text-base font-semibold text-ink">{t('healthPage.selfTestTitle')}</h2>
+      <p className="mt-1 text-sm text-ink-slate">{t('healthPage.selfTestHint')}</p>
+      {lastQ.isPending ? <State kind="skeleton" className="mt-3" /> : null}
+      {lastQ.isError ? (
+        <State kind="error" title={t('healthPage.selfTestLoadError')}>
+          {formatApiError(lastQ.error)}
+        </State>
+      ) : null}
+      {neverRun ? (
+        <p className="mt-3 text-sm text-ink-slate">
+          {t('healthPage.selfTestNeverRun', { defaultValue: 'Last run — never run' })}
+        </p>
+      ) : null}
+      {lastQ.data ? (
+        <div className="mt-3 space-y-2 text-sm">
+          <p>
+            {t('healthPage.selfTestLast', {
+              when: lastQ.data.finished_at ? new Date(lastQ.data.finished_at).toLocaleString() : t('common.emptyValue'),
+              outcome: lastQ.data.outcome || t('common.emptyValue'),
+            })}
+          </p>
+          {failed.length ? (
+            <ul className="list-disc ps-5 text-ink-slate">
+              {failed.map((c) => (
+                <li key={c.id}>
+                  <span className="font-medium text-ink">{c.label || c.id}</span>
+                  {c.proves ? <span className="text-ink-slate"> — {c.proves}</span> : null}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-ink-slate">{t('healthPage.selfTestAllPassed')}</p>
+          )}
+        </div>
+      ) : null}
+      {isSuperadmin ? (
+        <div className="mt-3">
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={runMut.isPending}
+            onClick={() => runMut.mutate()}
+          >
+            {runMut.isPending ? t('healthPage.selfTestRunning') : t('healthPage.selfTestRun')}
+          </Button>
+        </div>
+      ) : null}
+    </section>
+  )
+}
+
+/** Unfinished Admin Changes trail entries — superadmin can acknowledge on this page. */
+function AuditTrailIncompleteCard() {
+  const { t, i18n } = useTranslation()
+  const { isSuperadmin } = useAuth()
+  const toast = useToast()
+  const qc = useQueryClient()
+  const [confirmOpen, setConfirmOpen] = useState(false)
+
+  const verifyQ = useQuery({
+    queryKey: ['admin', 'audit', 'verify'],
+    queryFn: async () => {
+      const { data } = await api.get('/admin/audit/verify')
+      return data
+    },
+    retry: false,
+  })
+
+  const ackMut = useMutation({
+    mutationFn: async () => (await api.post('/admin/audit/incomplete/acknowledge')).data,
+    onSuccess: async () => {
+      setConfirmOpen(false)
+      toast(t('healthPage.auditTrail.ackSuccess'))
+      await qc.invalidateQueries({ queryKey: ['admin', 'audit', 'verify'] })
+      await verifyQ.refetch()
+    },
+    onError: (err) => {
+      toast(t('healthPage.auditTrail.ackFailed', { detail: formatApiError(err) }))
+    },
+  })
+
+  const status =
+    verifyQ.data?.status ||
+    (verifyQ.data?.issues || []).find((i) => i && i.reason === '_status')?.status
+  const entries = Array.isArray(verifyQ.data?.incomplete_started) ? verifyQ.data.incomplete_started : []
+  if (verifyQ.isPending || verifyQ.isError || status !== 'incomplete') return null
+
+  return (
+    <Notice tone="warning" title={t('health.auditTrail.incomplete.title')}>
+      <div className="space-y-3 text-sm">
+        <p>{t('health.auditTrail.incomplete.todo')}</p>
+        {entries.length ? (
+          <div>
+            <p className="font-medium text-ink">{t('healthPage.auditTrail.listTitle')}</p>
+            <ul className="mt-1 list-disc ps-5 text-ink-slate">
+              {entries.map((row) => {
+                const when = row?.at
+                  ? new Date(String(row.at)).toLocaleString(i18n.language)
+                  : t('common.emptyValue')
+                return (
+                  <li key={`seq-${row.seq}`}>
+                    {t('healthPage.auditTrail.entryLine', {
+                      seq: row.seq,
+                      action: row.action || t('common.emptyValue'),
+                      when,
+                    })}
+                  </li>
+                )
+              })}
+            </ul>
+          </div>
+        ) : null}
+        {isSuperadmin ? (
+          <div>
+            <Button type="button" variant="secondary" disabled={ackMut.isPending} onClick={() => setConfirmOpen(true)}>
+              {t('healthPage.auditTrail.ackButton')}
+            </Button>
+            <Dialog
+              open={confirmOpen}
+              title={t('healthPage.auditTrail.ackConfirmTitle')}
+              description={t('healthPage.auditTrail.ackConfirmBody')}
+              confirmLabel={t('healthPage.auditTrail.ackConfirmLabel')}
+              confirmDisabled={ackMut.isPending}
+              onClose={() => {
+                if (!ackMut.isPending) setConfirmOpen(false)
+              }}
+              onConfirm={() => ackMut.mutate()}
+            />
+          </div>
+        ) : (
+          <p className="text-ink-slate">{t('healthPage.auditTrail.needSuperadmin')}</p>
+        )}
+      </div>
+    </Notice>
+  )
+}
+
+/**
+ * Y01–Y02 Health — plain-language groups, gateway redundancy, self-test when API exists.
+ */
+export default function HealthPage() {
+  const { t } = useTranslation()
+  const healthQ = useSystemHealth()
+  const { isModuleOn } = useEdition()
+  const hasLogStore = isModuleOn('obs_full')
+  const ssoQ = useQuery({
+    queryKey: ['auth', 'sign-in-options', 'health'],
+    queryFn: () => loadSignInOptions(),
+    retry: false,
+    staleTime: 30_000,
+  })
+  const groups = useMemo(() => groupHealthComponents(healthQ.data), [healthQ.data])
+  const gw = useMemo(() => gatewayRedundancy(healthQ.data), [healthQ.data])
+  const ssoUnknown = ssoQ.data?.sso_unknown === true
+  const checkedAt = healthQ.data?.checked_at
+    ? new Date(healthQ.data.checked_at).toLocaleString()
+    : null
+  const nodeIds = useMemo(() => {
+    const comps = healthQ.data?.components ?? []
+    return ['envoy_a', 'envoy_b'].filter((id) => comps.some((c) => c.id === id))
+  }, [healthQ.data])
+
+  const actions = (
+    <Button type="button" variant="secondary" disabled title={t('healthPage.copyNotAvailable')}>
+      <CopyIcon className="size-4" aria-hidden />
+      {t('healthPage.copySupport')}
+    </Button>
+  )
+
+  return (
+    <StandardPage
+      title={t('healthPage.title')}
+      subtitle={t('healthPage.subtitle')}
+      honesty={t('healthPage.honesty')}
+      actions={actions}
+    >
+      {ssoUnknown ? (
+        <Notice tone="warning" title={t('healthPage.ssoUnknownTitle')}>
+          {t('healthPage.ssoUnknownBody')}
+        </Notice>
+      ) : null}
+
+      {healthQ.data && healthQ.data.models_ready === false ? (
+        <Notice tone="warning" title={t('health.modelsNotLoadedTitle')}>
+          {t('health.modelsNotLoadedDetail')}
+        </Notice>
+      ) : null}
+
+      {(healthQ.data?.settings_warnings?.length || healthQ.data?.warnings?.length) ? (
+        <Notice tone="warning" title={t('healthPage.settingsWarningsTitle')}>
+          <ul className="list-disc ps-5">
+            {(healthQ.data.settings_warnings || healthQ.data.warnings || []).map((w) => (
+              <li key={String(w)}>{String(w)}</li>
+            ))}
+          </ul>
+        </Notice>
+      ) : null}
+
+      {gw.singleGatewayDown ? (
+        <Notice tone="warning" title={t('healthPage.oneGatewayDownTitle')}>
+          {t('healthPage.oneGatewayDownBody')}
+        </Notice>
+      ) : null}
+
+      <AuditTrailIncompleteCard />
+
+      {healthQ.isPending ? <State kind="skeleton" /> : null}
+      {healthQ.isError ? (
+        <State kind="error" title={t('health.loadError')}>
+          {formatApiError(healthQ.error)}
+        </State>
+      ) : null}
+
+      {!healthQ.isPending && !healthQ.isError ? (
+        <div className="flex flex-col gap-6">
+          <section className="rounded-lg border border-seam bg-panel p-4">
+            <h2 className="font-heading text-base font-semibold text-ink">{t('healthPage.nodesTitle')}</h2>
+            <p className="mt-1 text-sm text-ink-slate">{t('healthPage.nodesHint')}</p>
+            {checkedAt ? (
+              <p className="mt-1 text-xs text-ink-slate">
+                {t('healthPage.checkedAt', { defaultValue: 'Checked at {{when}}', when: checkedAt })}
+              </p>
+            ) : null}
+            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              {nodeIds.map((id) => {
+                const row = (healthQ.data?.components ?? []).find((c) => c.id === id)
+                const tone = rowChip(row?.status)
+                return (
+                  <div
+                    key={id}
+                    className={`rounded-md border border-seam p-3 ${gw.singleGatewayDown && row?.status === 'unhealthy' ? 'ring-1 ring-block' : ''}`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-medium text-ink">{t(`healthPage.node.${id}`, id)}</span>
+                      <Chip tone={tone}>{t(`healthPage.status.${row?.status || 'unknown'}`)}</Chip>
+                    </div>
+                    {row?.status === 'unknown' && row?.detail ? (
+                      <p className="mt-1 text-xs text-ink-slate">
+                        {t('healthPage.unknownReason', { reason: row.detail })}
+                      </p>
+                    ) : null}
+                    <p className="mt-1 text-xs text-ink-slate">{t('healthPage.nodeRole')}</p>
+                    <MonoText className="mt-1 text-xs">{id}</MonoText>
+                  </div>
+                )
+              })}
+            </div>
+          </section>
+
+          {groups.map((g) => (
+            <section key={g.id} className="rounded-lg border border-seam bg-panel">
+              <div className="border-b border-seam px-4 py-3">
+                <h2 className="font-heading text-base font-semibold text-ink">{t(`healthPage.group.${g.id}.title`)}</h2>
+                <p className="text-sm text-ink-slate">{t(`healthPage.group.${g.id}.hint`)}</p>
+              </div>
+              {g.rows.length === 0 ? (
+                <p className="p-4 text-sm text-ink-slate">{t('healthPage.groupEmpty')}</p>
+              ) : (
+                <Table>
+                  <TableFrame label={t(`healthPage.group.${g.id}.title`)}>
+                    <TableHead>
+                      <tr>
+                        <TableCell header>{t('healthPage.colPlain')}</TableCell>
+                        <TableCell header>{t('healthPage.colState')}</TableCell>
+                        <TableCell header>{t('healthPage.colTechnical')}</TableCell>
+                      </tr>
+                    </TableHead>
+                    <tbody>
+                      {g.rows.map((row) => (
+                        <TableRow key={row.id}>
+                          <TableCell>
+                            <div className="flex flex-col gap-1">
+                              <span>{healthComponentLabel(String(row.id || ''), row.status, t)}</span>
+                              {hasLogStore ? (
+                                <Link
+                                  to={`/system/logs?service=${encodeURIComponent(String(row.id || ''))}`}
+                                  className="text-xs font-medium text-petrol hover:underline"
+                                >
+                                  {t('healthPage.openLogs', { defaultValue: 'Open logs' })}
+                                </Link>
+                              ) : null}
+                            </div>
+                          </TableCell>
+                          <TableCell>
+                            <div className="flex flex-col gap-1">
+                              <Chip tone={rowChip(row.status)}>{t(`healthPage.status.${row.status || 'unknown'}`)}</Chip>
+                              {row.status === 'unknown' && row.detail ? (
+                                <span className="text-xs text-ink-slate">
+                                  {t('healthPage.unknownReason', { reason: row.detail })}
+                                </span>
+                              ) : null}
+                              {checkedAt ? (
+                                <span className="text-xs text-ink-slate">
+                                  {t('healthPage.checkedAt', { defaultValue: 'Checked at {{when}}', when: checkedAt })}
+                                </span>
+                              ) : null}
+                            </div>
+                          </TableCell>
+                          <TableCell>
+                            <MonoText className="text-xs">{String(row.id)}</MonoText>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </tbody>
+                  </TableFrame>
+                </Table>
+              )}
+            </section>
+          ))}
+
+          <SelfTestCard />
+        </div>
+      ) : null}
+    </StandardPage>
+  )
+}

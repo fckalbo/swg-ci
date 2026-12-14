@@ -1,0 +1,278 @@
+# DEPRECATED (FA-047): Use docker-compose.lab-appliance.yml via deploy-lab-appliance-ha.sh
+# Appliance data plane overlay (Phase 9 lab VM).
+# Redis Sentinel HA — no legacy `redis` container when using profile `appliance`.
+# MongoDB: standalone `mongodb` service from base compose (not mongo-rs).
+#
+# Used with:
+#   docker compose -f docker-compose.yml -f docker-compose.no-gpu.local.yml \
+#     -f docker-compose.lab-appliance.yml -f docker-compose.appliance-data.yml \
+#     --profile appliance up -d
+
+name: swg-project
+
+volumes:
+  redis_master_data:
+  redis_replica_data:
+
+# Docker writes the ai.swg.logs label into every log line, so Promtail can keep only the product's
+# labelled services without the Docker socket (W2-K2). Same anchor as in docker-compose.yml.
+x-amastan-logging: &amastan-logging
+  driver: json-file
+  options:
+    labels: "ai.swg.logs"
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  redis:
+    profiles: ["single"]
+
+  redis-master:
+    profiles: ["appliance"]
+    image: redis:8-alpine
+    labels:
+      ai.swg.logs: "swg-redis"
+    logging: *amastan-logging
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      REDISCLI_AUTH: ${REDIS_PASSWORD}
+      REDIS_MAXMEMORY: ${SWG_REDIS_MAXMEMORY:-192mb}
+      REDIS_MAXMEMORY_POLICY: volatile-lru
+    volumes:
+      - redis_master_data:/data
+      - ./scripts/runtime/redis-with-requirepass.sh:/redis-with-requirepass.sh:ro
+      - ./scripts/appliance/stack-prepare/redis-with-maxmemory.sh:/redis-with-maxmemory.sh:ro
+    command: ["/bin/sh", "/redis-with-maxmemory.sh"]
+    networks:
+      swg-network:
+        aliases:
+          - redis-master
+          - swg-redis
+          - redis
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    mem_limit: 512m
+
+  redis-replica:
+    profiles: ["appliance"]
+    image: redis:8-alpine
+    labels:
+      ai.swg.logs: "swg-redis-replica"
+    logging: *amastan-logging
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      REDISCLI_AUTH: ${REDIS_PASSWORD}
+      REDIS_REPLICAOF: redis-master 6379
+      REDIS_MAXMEMORY: ${SWG_REDIS_MAXMEMORY:-192mb}
+      REDIS_MAXMEMORY_POLICY: volatile-lru
+    volumes:
+      - redis_replica_data:/data
+      - ./scripts/runtime/redis-with-requirepass.sh:/redis-with-requirepass.sh:ro
+      - ./scripts/appliance/stack-prepare/redis-with-maxmemory.sh:/redis-with-maxmemory.sh:ro
+    command: ["/bin/sh", "/redis-with-maxmemory.sh"]
+    depends_on:
+      redis-master:
+        condition: service_healthy
+    networks:
+      swg-network:
+        aliases:
+          - redis-replica
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    mem_limit: 512m
+
+  redis-sentinel-1:
+    profiles: ["appliance"]
+    image: redis:8-alpine
+    labels:
+      ai.swg.logs: "swg-redis-sentinel"
+    logging: *amastan-logging
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    entrypoint: ["/bin/sh", "/etc/redis/sentinel-entrypoint.sh"]
+    volumes:
+      - ./config/redis/sentinel-compose.conf:/etc/redis/sentinel.conf:ro
+      - ./config/redis/sentinel-entrypoint.sh:/etc/redis/sentinel-entrypoint.sh:ro
+    depends_on:
+      redis-master:
+        condition: service_healthy
+      redis-replica:
+        condition: service_healthy
+    networks:
+      swg-network:
+        aliases:
+          - redis-sentinel-1
+    restart: unless-stopped
+    mem_limit: 128m
+
+  redis-sentinel-2:
+    profiles: ["appliance"]
+    image: redis:8-alpine
+    labels:
+      ai.swg.logs: "swg-redis-sentinel"
+    logging: *amastan-logging
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    entrypoint: ["/bin/sh", "/etc/redis/sentinel-entrypoint.sh"]
+    volumes:
+      - ./config/redis/sentinel-compose.conf:/etc/redis/sentinel.conf:ro
+      - ./config/redis/sentinel-entrypoint.sh:/etc/redis/sentinel-entrypoint.sh:ro
+    depends_on:
+      redis-master:
+        condition: service_healthy
+      redis-replica:
+        condition: service_healthy
+    networks:
+      swg-network:
+        aliases:
+          - redis-sentinel-2
+    restart: unless-stopped
+    mem_limit: 128m
+
+  redis-sentinel-3:
+    profiles: ["appliance"]
+    image: redis:8-alpine
+    labels:
+      ai.swg.logs: "swg-redis-sentinel"
+    logging: *amastan-logging
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    entrypoint: ["/bin/sh", "/etc/redis/sentinel-entrypoint.sh"]
+    volumes:
+      - ./config/redis/sentinel-compose.conf:/etc/redis/sentinel.conf:ro
+      - ./config/redis/sentinel-entrypoint.sh:/etc/redis/sentinel-entrypoint.sh:ro
+    depends_on:
+      redis-master:
+        condition: service_healthy
+      redis-replica:
+        condition: service_healthy
+    networks:
+      swg-network:
+        aliases:
+          - redis-sentinel-3
+    restart: unless-stopped
+    mem_limit: 128m
+
+  dlp-worker:
+    environment:
+      - REDIS_SENTINEL_HOSTS=redis-sentinel-1:26379,redis-sentinel-2:26379,redis-sentinel-3:26379
+      - REDIS_SENTINEL_MASTER=mymaster
+      - REDIS_PASSWORD=${REDIS_PASSWORD}
+    depends_on: !reset
+      redis-master:
+        condition: service_healthy
+      redis-sentinel-1:
+        condition: service_started
+      mongodb:
+        condition: service_healthy
+      # W3-K r7: !reset must not drop the lab-appliance wait on mongo-rs-init (content accounts).
+      mongo-rs-init:
+        condition: service_completed_successfully
+
+  sidecar-a:
+    environment:
+      - APPEAL_BASE_URL=${APPEAL_BASE_URL:-http://${SWG_DATA_IP:-127.0.0.1}}
+      - REDIS_SENTINEL_HOSTS=redis-sentinel-1:26379,redis-sentinel-2:26379,redis-sentinel-3:26379
+      - REDIS_SENTINEL_MASTER=mymaster
+      - REDIS_PASSWORD=${REDIS_PASSWORD}
+    depends_on: !reset
+      keycloak:
+        condition: service_started
+        required: false
+      redis-master:
+        condition: service_healthy
+      redis-sentinel-1:
+        condition: service_started
+      mongodb:
+        condition: service_healthy
+      triton:
+        condition: service_healthy
+      milvus:
+        condition: service_healthy
+      loki:
+        condition: service_healthy
+      otel-collector:
+        condition: service_started
+      dlp-worker:
+        condition: service_started
+
+  sidecar-b:
+    environment:
+      - APPEAL_BASE_URL=${APPEAL_BASE_URL:-http://${SWG_DATA_IP:-127.0.0.1}}
+      - REDIS_SENTINEL_HOSTS=redis-sentinel-1:26379,redis-sentinel-2:26379,redis-sentinel-3:26379
+      - REDIS_SENTINEL_MASTER=mymaster
+      - REDIS_PASSWORD=${REDIS_PASSWORD}
+    depends_on: !reset
+      keycloak:
+        condition: service_started
+        required: false
+      redis-master:
+        condition: service_healthy
+      redis-sentinel-1:
+        condition: service_started
+      mongodb:
+        condition: service_healthy
+      triton:
+        condition: service_healthy
+      milvus:
+        condition: service_healthy
+      loki:
+        condition: service_healthy
+      otel-collector:
+        condition: service_started
+
+  sidecar-c:
+    environment:
+      - REDIS_SENTINEL_HOSTS=redis-sentinel-1:26379,redis-sentinel-2:26379,redis-sentinel-3:26379
+      - REDIS_SENTINEL_MASTER=mymaster
+      - REDIS_PASSWORD=${REDIS_PASSWORD}
+    depends_on: !reset
+      keycloak:
+        condition: service_started
+        required: false
+      redis-master:
+        condition: service_healthy
+      redis-sentinel-1:
+        condition: service_started
+      mongodb:
+        condition: service_healthy
+      triton:
+        condition: service_healthy
+      milvus:
+        condition: service_healthy
+      loki:
+        condition: service_healthy
+      otel-collector:
+        condition: service_started
+
+  sidecar-d:
+    environment:
+      - REDIS_SENTINEL_HOSTS=redis-sentinel-1:26379,redis-sentinel-2:26379,redis-sentinel-3:26379
+      - REDIS_SENTINEL_MASTER=mymaster
+      - REDIS_PASSWORD=${REDIS_PASSWORD}
+    depends_on: !reset
+      keycloak:
+        condition: service_started
+        required: false
+      redis-master:
+        condition: service_healthy
+      redis-sentinel-1:
+        condition: service_started
+      mongodb:
+        condition: service_healthy
+      triton:
+        condition: service_healthy
+      milvus:
+        condition: service_healthy
+      loki:
+        condition: service_healthy
+      otel-collector:
+        condition: service_started

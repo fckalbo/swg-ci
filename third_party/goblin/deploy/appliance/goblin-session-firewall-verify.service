@@ -1,0 +1,10 @@
+[Unit]
+Description=Verify Goblin appliance session firewall and refresh status
+After=docker.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/etc/goblin/appliance.env
+Environment=GOBLIN_HOME=/opt/goblin
+Environment=GOBLIN_FIREWALL_HOST_DIR=/run/goblin-fw
+ExecStart=/opt/goblin/deploy/appliance/goblin-appliance-firewall.sh --verify

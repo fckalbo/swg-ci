@@ -1,0 +1,212 @@
+package tlsbump
+
+import (
+	"container/list"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"errors"
+	"fmt"
+	"math/big"
+	"net/netip"
+	"strings"
+	"sync"
+	"time"
+)
+
+// DefaultCacheSize bounds the number of cached leaves.
+const DefaultCacheSize = 4096
+
+// remintBefore: a cached leaf with less validity left than this is re-minted.
+const remintBefore = 24 * time.Hour
+
+// Minter issues and caches per-SNI leaf certificates signed by the CA.
+type Minter struct {
+	ca       *CA
+	leafKey  *ecdsa.PrivateKey
+	validity time.Duration
+	maxSize  int
+	now      func() time.Time
+
+	mu    sync.Mutex
+	lru   *list.List // front = most recently used; values are *cacheEntry
+	items map[string]*list.Element
+}
+
+type cacheEntry struct {
+	name string
+	cert *tls.Certificate
+}
+
+// NewMinter creates a Minter with one fresh ECDSA P-256 key shared by every leaf.
+func NewMinter(ca *CA, leafDays, cacheSize int) (*Minter, error) {
+	if ca == nil {
+		return nil, errors.New("nil CA")
+	}
+	if leafDays < 1 {
+		return nil, fmt.Errorf("leaf validity must be >= 1 day, got %d", leafDays)
+	}
+	if cacheSize < 1 {
+		cacheSize = DefaultCacheSize
+	}
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return nil, fmt.Errorf("generate leaf key: %w", err)
+	}
+	return &Minter{
+		ca:       ca,
+		leafKey:  key,
+		validity: time.Duration(leafDays) * 24 * time.Hour,
+		maxSize:  cacheSize,
+		now:      time.Now,
+		lru:      list.New(),
+		items:    make(map[string]*list.Element),
+	}, nil
+}
+
+// GetCertificate is the tls.Config hook.
+func (m *Minter) GetCertificate(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
+	return m.Certificate(hello.ServerName)
+}
+
+// Certificate returns a cached or freshly minted leaf+CA chain for serverName.
+func (m *Minter) Certificate(serverName string) (*tls.Certificate, error) {
+	name, err := NormalizeSNI(serverName)
+	if err != nil {
+		return nil, err
+	}
+	now := m.now()
+	m.mu.Lock()
+	if el, ok := m.items[name]; ok {
+		e := el.Value.(*cacheEntry)
+		if e.cert.Leaf.NotAfter.Sub(now) >= remintBefore {
+			m.lru.MoveToFront(el)
+			m.mu.Unlock()
+			return e.cert, nil
+		}
+	}
+	m.mu.Unlock()
+
+	// Mint outside the lock: an RSA-4096 signature is slow and names are
+	// independent. Two racing mints for one name are harmless; last one wins.
+	cert, err := m.mint(name, now)
+	if err != nil {
+		return nil, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if el, ok := m.items[name]; ok {
+		el.Value.(*cacheEntry).cert = cert
+		m.lru.MoveToFront(el)
+	} else {
+		m.items[name] = m.lru.PushFront(&cacheEntry{name: name, cert: cert})
+		for m.lru.Len() > m.maxSize {
+			old := m.lru.Back()
+			m.lru.Remove(old)
+			delete(m.items, old.Value.(*cacheEntry).name)
+		}
+	}
+	return cert, nil
+}
+
+// ReloadCA swaps the signing CA and drops cached leaves (no process restart).
+func (m *Minter) ReloadCA(ca *CA) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.ca = ca
+	m.lru.Init()
+	m.items = make(map[string]*list.Element)
+}
+
+// CacheLen reports the number of cached leaves.
+func (m *Minter) CacheLen() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.lru.Len()
+}
+
+func (m *Minter) mint(name string, now time.Time) (*tls.Certificate, error) {
+	caCert := m.ca.Cert
+	notAfter := now.Add(m.validity)
+	if caCert.NotAfter.Before(notAfter) {
+		notAfter = caCert.NotAfter
+	}
+	if !notAfter.After(now) {
+		return nil, fmt.Errorf("CA certificate expired at %s", caCert.NotAfter.UTC().Format(time.RFC3339))
+	}
+	notBefore := now.Add(-time.Hour)
+	if notBefore.Before(caCert.NotBefore) {
+		notBefore = caCert.NotBefore
+	}
+	serial, err := randomSerial()
+	if err != nil {
+		return nil, err
+	}
+	tmpl := &x509.Certificate{
+		SerialNumber:          serial,
+		Subject:               pkix.Name{CommonName: name},
+		DNSNames:              []string{name},
+		NotBefore:             notBefore,
+		NotAfter:              notAfter,
+		KeyUsage:              x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		BasicConstraintsValid: true,
+		IsCA:                  false,
+		AuthorityKeyId:        m.ca.KeyID,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, caCert, &m.leafKey.PublicKey, m.ca.Signer)
+	if err != nil {
+		return nil, fmt.Errorf("sign leaf for %s: %w", name, err)
+	}
+	leaf, err := x509.ParseCertificate(der)
+	if err != nil {
+		return nil, fmt.Errorf("parse minted leaf: %w", err)
+	}
+	return &tls.Certificate{
+		Certificate: [][]byte{der, caCert.Raw},
+		PrivateKey:  m.leafKey,
+		Leaf:        leaf,
+	}, nil
+}
+
+func randomSerial() (*big.Int, error) {
+	var b [16]byte
+	for {
+		if _, err := rand.Read(b[:]); err != nil {
+			return nil, fmt.Errorf("serial: %w", err)
+		}
+		if s := new(big.Int).SetBytes(b[:]); s.Sign() > 0 {
+			return s, nil
+		}
+	}
+}
+
+// NormalizeSNI lower-cases and validates a TLS server name. Empty names and
+// IP literals are rejected: a leaf is only ever minted for a DNS name.
+func NormalizeSNI(serverName string) (string, error) {
+	name := strings.ToLower(strings.TrimSuffix(serverName, "."))
+	if name == "" {
+		return "", errors.New("client sent no SNI")
+	}
+	if _, err := netip.ParseAddr(strings.Trim(name, "[]")); err == nil {
+		return "", fmt.Errorf("SNI %q is an IP literal", serverName)
+	}
+	if len(name) > 253 {
+		return "", errors.New("SNI longer than 253 bytes")
+	}
+	for _, label := range strings.Split(name, ".") {
+		if label == "" || len(label) > 63 {
+			return "", fmt.Errorf("SNI %q has an invalid label", serverName)
+		}
+		for i := 0; i < len(label); i++ {
+			c := label[i]
+			if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-' || c == '_') {
+				return "", fmt.Errorf("SNI %q contains invalid characters", serverName)
+			}
+		}
+	}
+	return name, nil
+}

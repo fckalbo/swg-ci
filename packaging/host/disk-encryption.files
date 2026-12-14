@@ -1,0 +1,8 @@
+# Files installed under /opt/amastan/ for production first-boot-enrol (resume + priv steps).
+# Format: <repo-relative-path> [<mode>, default 0644; use 755 for executable shell scripts>]
+# Used by G2 image build notes and CI (see scripts/productization/lib-install-disk-encryption-tree.sh).
+
+scripts/productization/disk-encryption/first-boot-enrol.sh 755
+scripts/productization/lib-disposable-vm-guard.sh 644
+scripts/productization/amastan-test-env.sh 644
+appliance-cli/internal/diskencrypt/amastan-test-env-vars.list 644

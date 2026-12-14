@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# systemd-networkd-wait-online for the appliance (W1-I): wait for the management interface after
+# Setup, otherwise for any one link. Reads only what Setup already wrote: SWG_MGMT_IP in
+# /etc/amastan/runtime.env, and the networkd files netplan generates before networkd starts
+# (/run/systemd/network/*.network: [Match] Name=<if>, [Network] Address=<ip>/<len>).
+set -euo pipefail
+RUNTIME_ENV=${AMASTAN_RUNTIME_ENV:-/etc/amastan/runtime.env}
+NETWORKD_DIR=${AMASTAN_NETWORKD_DIR:-/run/systemd/network}
+WAIT_ONLINE=${AMASTAN_WAIT_ONLINE_BIN:-/usr/lib/systemd/systemd-networkd-wait-online}
+MGMT_TIMEOUT=30
+
+mgmt=""
+if [[ -r $RUNTIME_ENV ]]; then
+  mgmt=$(grep -E '^SWG_MGMT_IP=' "$RUNTIME_ENV" | tail -n 1 | cut -d= -f2- | tr -d "'\"" || true)
+fi
+ifc=""
+if [[ $mgmt =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]; then
+  for f in "$NETWORKD_DIR"/*.network; do
+    [[ -r $f ]] || continue
+    if grep -qE "^Address=${mgmt//./\\.}/[0-9]+\$" "$f"; then
+      ifc=$(awk -F= '/^Name=/{print $2; exit}' "$f")
+      break
+    fi
+  done
+fi
+if [[ -n $ifc && $ifc =~ ^[A-Za-z0-9._:-]+$ ]]; then
+  exec "$WAIT_ONLINE" -i "$ifc:routable" --timeout=$MGMT_TIMEOUT
+fi
+exec "$WAIT_ONLINE" --any --timeout=$MGMT_TIMEOUT

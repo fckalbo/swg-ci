@@ -1,0 +1,129 @@
+# KVM lab appliance — load-test RAM caps (52 GiB VM target; Envoy 4 GiB each).
+name: swg-project
+
+services:
+  haproxy:
+    profiles: ["ha"]
+    mem_limit: ${SWG_HAPROXY_MEM_LIMIT:-768m}
+
+  envoy-a:
+    profiles: ["ha"]
+    mem_limit: ${SWG_ENVOY_MEM_LIMIT:-4g}
+    command: ["envoy", "-c", "/etc/envoy/envoy.yaml", "--disable-hot-restart"]
+
+  envoy-b:
+    profiles: ["ha"]
+    mem_limit: ${SWG_ENVOY_MEM_LIMIT:-4g}
+    command: ["envoy", "-c", "/etc/envoy/envoy.yaml", "--disable-hot-restart"]
+
+  sidecar-a:
+    profiles: ["ha"]
+    mem_limit: ${SWG_SIDECAR_MEM_LIMIT:-8g}
+    environment:
+      - LAB_BENCHMARK_UPLOAD=1
+      - DLP_TAP_REDIS_STREAM=1
+    command: gunicorn main:app -w 3 -k uvicorn.workers.UvicornWorker --bind 0.0.0.0:8000 --timeout 120 --backlog 4096 --max-requests 10000
+
+  sidecar-b:
+    profiles: ["ha"]
+    mem_limit: ${SWG_SIDECAR_MEM_LIMIT:-8g}
+    environment:
+      - LAB_BENCHMARK_UPLOAD=1
+      - DLP_TAP_REDIS_STREAM=1
+    command: gunicorn main:app -w 3 -k uvicorn.workers.UvicornWorker --bind 0.0.0.0:8000 --timeout 120 --backlog 4096 --max-requests 10000
+
+  sidecar-c:
+    profiles: ["ha"]
+    mem_limit: ${SWG_SIDECAR_MEM_LIMIT:-8g}
+    environment:
+      - LAB_BENCHMARK_UPLOAD=1
+      - DLP_TAP_REDIS_STREAM=1
+    command: gunicorn main:app -w 3 -k uvicorn.workers.UvicornWorker --bind 0.0.0.0:8000 --timeout 120 --backlog 4096 --max-requests 10000
+
+  sidecar-d:
+    profiles: ["ha"]
+    mem_limit: ${SWG_SIDECAR_MEM_LIMIT:-8g}
+    environment:
+      - LAB_BENCHMARK_UPLOAD=1
+      - DLP_TAP_REDIS_STREAM=1
+    command: gunicorn main:app -w 3 -k uvicorn.workers.UvicornWorker --bind 0.0.0.0:8000 --timeout 120 --backlog 4096 --max-requests 10000
+
+  redis:
+    profiles: ["single", "ha-sp"]
+    mem_limit: ${SWG_REDIS_MEM_LIMIT:-2560m}
+
+  mongodb:
+    profiles: ["single", "ha-sp"]
+    mem_limit: ${SWG_MONGO_MEM_LIMIT:-5g}
+    command: ["mongod", "--bind_ip_all", "--wiredTigerCacheSizeGB", "1.5"]
+
+  etcd:
+    profiles: ["single", "ha"]
+    mem_limit: ${SWG_ETCD_MEM_LIMIT:-2g}
+
+  minio:
+    profiles: ["single", "ha"]
+    mem_limit: ${SWG_MINIO_MEM_LIMIT:-1g}
+
+  triton:
+    profiles: ["single", "ha"]
+    mem_limit: ${SWG_TRITON_MEM_LIMIT:-5g}
+
+  milvus:
+    profiles: ["single", "ha"]
+    mem_limit: ${SWG_MILVUS_MEM_LIMIT:-4g}
+
+  loki:
+    profiles: ["single", "ha"]
+    mem_limit: ${LOKI_MEM_LIMIT:-2560m}
+
+  promtail:
+    profiles: ["ha"]
+    mem_limit: ${SWG_PROMTAIL_MEM_LIMIT:-768m}
+
+  keycloak:
+    profiles: ["single", "ha"]
+    mem_limit: ${SWG_KEYCLOAK_MEM_LIMIT:-2g}
+
+  openldap:
+    profiles: ["single", "ha"]
+    mem_limit: ${SWG_OPENLDAP_MEM_LIMIT:-768m}
+
+  kasm:
+    profiles: ["single", "ha"]
+    mem_limit: ${SWG_KASM_MEM_LIMIT:-2g}
+
+  tempo:
+    profiles: ["single", "ha"]
+    mem_limit: ${SWG_TEMPO_MEM_LIMIT:-1g}
+
+  otel-collector:
+    profiles: ["single", "ha"]
+    mem_limit: ${SWG_OTEL_MEM_LIMIT:-768m}
+
+  cadvisor:
+    profiles: ["ha"]
+    mem_limit: ${SWG_CADVISOR_MEM_LIMIT:-768m}
+
+  alertmanager:
+    profiles: ["single", "ha"]
+    mem_limit: ${SWG_ALERTMANAGER_MEM_LIMIT:-384m}
+
+  cert-rotator:
+    profiles: ["ha"]
+    mem_limit: ${SWG_CERT_ROTATOR_MEM_LIMIT:-512m}
+
+  grafana_ha:
+    profiles: ["ha"]
+    mem_limit: ${SWG_GRAFANA_MEM_LIMIT:-1536m}
+
+  prometheus_ha:
+    profiles: ["ha"]
+    mem_limit: ${SWG_PROMETHEUS_MEM_LIMIT:-2g}
+
+  mail-processing-sidecar:
+    profiles: ["single", "ha"]
+    deploy:
+      resources:
+        limits:
+          memory: 384M

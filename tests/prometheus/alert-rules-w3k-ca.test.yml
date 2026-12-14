@@ -1,0 +1,33 @@
+# promtool unit tests for the W3-K CA expiry rule (F-147).
+# Copied next to alert-rules-w3k-ca.yml by tests/scripts/test_w3_k_ca_alert_promtool.py
+# (the shared promtool runner only copies alert-rules.yml).
+rule_files:
+  - alert-rules-w3k-ca.yml
+evaluation_interval: 1m
+tests:
+  - name: CA at 20% of a 1825-day lifetime warns (30% band)
+    interval: 1m
+    input_series:
+      - series: 'swg_ca_days_to_expiry{instance="rot:9099",job="cert-rotator"}'
+        values: '365x20'
+      - series: 'amastan_ca_cert_lifetime_days{instance="rot:9099",job="cert-rotator"}'
+        values: '1825x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: CACertificateExpiryWarning
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "Appliance CA certificate expiry warning"
+  - name: fresh CA at 1800 of 1825 days is quiet
+    interval: 1m
+    input_series:
+      - series: 'swg_ca_days_to_expiry{instance="rot:9099",job="cert-rotator"}'
+        values: '1800x20'
+      - series: 'amastan_ca_cert_lifetime_days{instance="rot:9099",job="cert-rotator"}'
+        values: '1825x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: CACertificateExpiryWarning
+        exp_alerts: []

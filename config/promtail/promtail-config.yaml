@@ -1,0 +1,38 @@
+server:
+  http_listen_port: 9080
+positions:
+  filename: /tmp/promtail-positions.yaml
+clients:
+  - url: http://loki:3100/loki/api/v1/push
+scrape_configs:
+  # W2-K2 / F-070: read Docker JSON logs from the host path (no container engine socket).
+  # Compose sets logging.options.labels="ai.swg.logs" so Docker writes the product label
+  # into each line's attrs. We set `service` from that attribute (same label as before)
+  # and drop every line that has no such attribute.
+  - job_name: containers
+    static_configs:
+      - targets:
+          - localhost
+        labels:
+          job: docker
+          __path__: /var/lib/docker/containers/*/*-json.log
+    pipeline_stages:
+      - docker: {}
+      - json:
+          expressions:
+            attrs: attrs
+      - json:
+          expressions:
+            ai_swg_logs: '"ai.swg.logs"'
+          source: attrs
+      - labels:
+          service: ai_swg_logs
+      - drop:
+          source: ai_swg_logs
+          expression: ^$
+          drop_counter_reason: missing_ai_swg_logs
+      - drop:
+          older_than: 6h
+          drop_counter_reason: backlog_too_old
+      - static_labels:
+          job: docker

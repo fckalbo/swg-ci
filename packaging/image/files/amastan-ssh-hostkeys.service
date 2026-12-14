@@ -1,0 +1,16 @@
+[Unit]
+Description=Generate OpenSSH host keys on first customer boot (breakglass policy)
+ConditionPathExists=/etc/amastan/image-policy
+ConditionPathExists=!/etc/ssh/ssh_host_ed25519_key
+After=systemd-remount-fs.service local-fs.target
+RequiresMountsFor=/etc/ssh
+Before=ssh.service ssh.socket
+DefaultDependencies=no
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/ssh-keygen -A
+
+[Install]
+WantedBy=multi-user.target

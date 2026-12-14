@@ -1,0 +1,28 @@
+# Secondary guard for paths inside the G2 allowlist (packaging/image/amastan-source-paths.txt).
+# Primary ship set is the allowlist manifest, not full-tree archive + export-ignore.
+config/lab/** export-ignore
+config/pomerium/** export-ignore
+config/pilot-connect/** export-ignore
+config/license/vendor_ed25519.pub export-ignore
+config/license/vendor_ed25519.pem export-ignore
+appliance-cli/**/*_test.go export-ignore
+appliance-cli/**/testdata/** export-ignore
+scripts/identity/keycloak_configure_pomerium.py export-ignore
+scripts/productization/accept-hide-ubuntu.sh export-ignore
+admin-ui/e2e/** export-ignore
+admin-ui/**/*.test.js export-ignore
+admin-ui/**/*.spec.ts export-ignore
+admin-ui/scripts/** export-ignore
+.cursor/** export-ignore
+.claude/** export-ignore
+.github/** export-ignore
+tests/** export-ignore
+sidecar/tests/** export-ignore
+host-agent/tests/** export-ignore
+scripts/archive/** export-ignore
+lab-share/** export-ignore
+website/** export-ignore
+docs/** export-ignore
+design/** export-ignore
+admin-ui/** export-ignore
+packaging/image/artifacts/** export-ignore

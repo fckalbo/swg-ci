@@ -1,0 +1,29 @@
+# Optional: 8 workers + worker connection cap for sidecar-a/b (no image rebuild). Stack after profiler env if desired.
+#
+#   docker compose -f docker-compose.ha.yml -f docker-compose.sidecar-profiler.override.yml -f docker-compose.sidecar-gunicorn8.override.yml --profile ha up -d
+#
+services:
+  sidecar-a:
+    command:
+      - gunicorn
+      - main:app
+      - -w
+      - "8"
+      - -k
+      - uvicorn.workers.UvicornWorker
+      - --worker-connections
+      - "1000"
+      - --bind
+      - 0.0.0.0:8000
+  sidecar-b:
+    command:
+      - gunicorn
+      - main:app
+      - -w
+      - "8"
+      - -k
+      - uvicorn.workers.UvicornWorker
+      - --worker-connections
+      - "1000"
+      - --bind
+      - 0.0.0.0:8000

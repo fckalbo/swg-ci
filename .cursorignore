@@ -1,0 +1,48 @@
+# VM images / disk dumps (hundreds of GB)
+*.qcow2
+*.qcow2.*
+*.sha256
+
+# Logs and gate run artifacts
+*.log
+benchmark-results/
+fresh-*-gate*/
+phase*-*.log
+p1-*.log
+deploy*.log
+ensure-*.log
+swg-*-serial*.log
+
+# Python / Node build & venv noise
+.venv*/
+**/.venv*/
+**/.montage-venv/
+**/node_modules/
+**/__pycache__/
+**/*.pyc
+**/htmlcov/
+**/.pytest_cache/
+**/target/
+**/dist/
+**/build/
+*.egg-info/
+
+# Docs media / generated HTML deps
+docs/video/
+docs/client-guide/html/
+docs/client-guide/screenshots/
+
+# Temp / patch scratch / backups
+tmp/
+tmp-*/
+**/archive/
+**/*.bak
+**/*.bak.*
+certs.bak.*
+
+# Large binary / unrelated
+*.iso
+*.img
+*.vmdk
+logo-animation/
+website/downloads/

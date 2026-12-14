@@ -1,0 +1,527 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-07T13:04:37.522262+00:00",
+  "title": "Design System: Amastan Admin UI",
+  "extensions": {
+    "colorMeta": {
+      "petrol": {
+        "role": "primary",
+        "displayName": "Petrol",
+        "tonalRamp": [
+          "oklch(15% 0.027 215)",
+          "oklch(25% 0.04 215)",
+          "oklch(35% 0.053 215)",
+          "oklch(45% 0.067 215)",
+          "oklch(58% 0.076 215)",
+          "oklch(72% 0.057 215)",
+          "oklch(85% 0.04 215)",
+          "oklch(95% 0.027 215)"
+        ]
+      },
+      "petrol-deep": {
+        "role": "primary",
+        "displayName": "Petrol Deep",
+        "tonalRamp": [
+          "oklch(15% 0.023 215)",
+          "oklch(25% 0.035 215)",
+          "oklch(35% 0.047 215)",
+          "oklch(45% 0.058 215)",
+          "oklch(58% 0.067 215)",
+          "oklch(72% 0.05 215)",
+          "oklch(85% 0.035 215)",
+          "oklch(95% 0.023 215)"
+        ]
+      },
+      "petrol-wash": {
+        "role": "primary",
+        "displayName": "Petrol Wash",
+        "tonalRamp": [
+          "oklch(15% 0.007 210)",
+          "oklch(25% 0.01 210)",
+          "oklch(35% 0.013 210)",
+          "oklch(45% 0.017 210)",
+          "oklch(58% 0.019 210)",
+          "oklch(72% 0.014 210)",
+          "oklch(85% 0.01 210)",
+          "oklch(95% 0.007 210)"
+        ]
+      },
+      "slate-ground": {
+        "role": "neutral",
+        "displayName": "Slate Ground",
+        "tonalRamp": [
+          "oklch(15% 0.002 230)",
+          "oklch(25% 0.003 230)",
+          "oklch(35% 0.004 230)",
+          "oklch(45% 0.005 230)",
+          "oklch(58% 0.006 230)",
+          "oklch(72% 0.004 230)",
+          "oklch(85% 0.003 230)",
+          "oklch(95% 0.002 230)"
+        ]
+      },
+      "panel-white": {
+        "role": "neutral",
+        "displayName": "Panel White",
+        "tonalRamp": [
+          "oklch(15% 0.0 0)",
+          "oklch(25% 0.0 0)",
+          "oklch(35% 0.0 0)",
+          "oklch(45% 0.0 0)",
+          "oklch(58% 0.0 0)",
+          "oklch(72% 0.0 0)",
+          "oklch(85% 0.0 0)",
+          "oklch(95% 0.0 0)"
+        ]
+      },
+      "panel-sunk": {
+        "role": "neutral",
+        "displayName": "Panel Sunk",
+        "tonalRamp": [
+          "oklch(15% 0.001 230)",
+          "oklch(25% 0.002 230)",
+          "oklch(35% 0.003 230)",
+          "oklch(45% 0.003 230)",
+          "oklch(58% 0.004 230)",
+          "oklch(72% 0.003 230)",
+          "oklch(85% 0.002 230)",
+          "oklch(95% 0.001 230)"
+        ]
+      },
+      "seam": {
+        "role": "neutral",
+        "displayName": "Seam",
+        "tonalRamp": [
+          "oklch(15% 0.003 230)",
+          "oklch(25% 0.005 230)",
+          "oklch(35% 0.007 230)",
+          "oklch(45% 0.008 230)",
+          "oklch(58% 0.009 230)",
+          "oklch(72% 0.007 230)",
+          "oklch(85% 0.005 230)",
+          "oklch(95% 0.003 230)"
+        ]
+      },
+      "seam-strong": {
+        "role": "neutral",
+        "displayName": "Seam Strong",
+        "tonalRamp": [
+          "oklch(15% 0.005 230)",
+          "oklch(25% 0.007 230)",
+          "oklch(35% 0.01 230)",
+          "oklch(45% 0.013 230)",
+          "oklch(58% 0.014 230)",
+          "oklch(72% 0.011 230)",
+          "oklch(85% 0.007 230)",
+          "oklch(95% 0.005 230)"
+        ]
+      },
+      "rail-seam": {
+        "role": "neutral",
+        "displayName": "Rail Seam",
+        "tonalRamp": [
+          "oklch(15% 0.003 230)",
+          "oklch(25% 0.004 230)",
+          "oklch(35% 0.005 230)",
+          "oklch(45% 0.007 230)",
+          "oklch(58% 0.008 230)",
+          "oklch(72% 0.006 230)",
+          "oklch(85% 0.004 230)",
+          "oklch(95% 0.003 230)"
+        ]
+      },
+      "ink-night": {
+        "role": "neutral",
+        "displayName": "Ink Night",
+        "tonalRamp": [
+          "oklch(15% 0.013 245)",
+          "oklch(25% 0.02 245)",
+          "oklch(35% 0.027 245)",
+          "oklch(45% 0.033 245)",
+          "oklch(58% 0.038 245)",
+          "oklch(72% 0.029 245)",
+          "oklch(85% 0.02 245)",
+          "oklch(95% 0.013 245)"
+        ]
+      },
+      "ink-slate": {
+        "role": "neutral",
+        "displayName": "Ink Slate",
+        "tonalRamp": [
+          "oklch(15% 0.01 240)",
+          "oklch(25% 0.015 240)",
+          "oklch(35% 0.02 240)",
+          "oklch(45% 0.025 240)",
+          "oklch(58% 0.028 240)",
+          "oklch(72% 0.021 240)",
+          "oklch(85% 0.015 240)",
+          "oklch(95% 0.01 240)"
+        ]
+      },
+      "ink-faint": {
+        "role": "neutral",
+        "displayName": "Ink Faint",
+        "tonalRamp": [
+          "oklch(15% 0.008 240)",
+          "oklch(25% 0.013 240)",
+          "oklch(35% 0.017 240)",
+          "oklch(45% 0.021 240)",
+          "oklch(58% 0.024 240)",
+          "oklch(72% 0.018 240)",
+          "oklch(85% 0.013 240)",
+          "oklch(95% 0.008 240)"
+        ]
+      },
+      "verdict-allow": {
+        "role": "semantic",
+        "displayName": "Allow",
+        "tonalRamp": [
+          "oklch(15% 0.04 150)",
+          "oklch(25% 0.06 150)",
+          "oklch(35% 0.08 150)",
+          "oklch(45% 0.1 150)",
+          "oklch(58% 0.114 150)",
+          "oklch(72% 0.086 150)",
+          "oklch(85% 0.06 150)",
+          "oklch(95% 0.04 150)"
+        ]
+      },
+      "verdict-allow-wash": {
+        "role": "semantic",
+        "displayName": "Allow Wash",
+        "tonalRamp": [
+          "oklch(15% 0.01 150)",
+          "oklch(25% 0.015 150)",
+          "oklch(35% 0.02 150)",
+          "oklch(45% 0.025 150)",
+          "oklch(58% 0.028 150)",
+          "oklch(72% 0.021 150)",
+          "oklch(85% 0.015 150)",
+          "oklch(95% 0.01 150)"
+        ]
+      },
+      "verdict-block": {
+        "role": "semantic",
+        "displayName": "Block",
+        "tonalRamp": [
+          "oklch(15% 0.06 27)",
+          "oklch(25% 0.09 27)",
+          "oklch(35% 0.12 27)",
+          "oklch(45% 0.15 27)",
+          "oklch(58% 0.171 27)",
+          "oklch(72% 0.129 27)",
+          "oklch(85% 0.09 27)",
+          "oklch(95% 0.06 27)"
+        ]
+      },
+      "verdict-block-wash": {
+        "role": "semantic",
+        "displayName": "Block Wash",
+        "tonalRamp": [
+          "oklch(15% 0.01 27)",
+          "oklch(25% 0.015 27)",
+          "oklch(35% 0.02 27)",
+          "oklch(45% 0.025 27)",
+          "oklch(58% 0.028 27)",
+          "oklch(72% 0.021 27)",
+          "oklch(85% 0.015 27)",
+          "oklch(95% 0.01 27)"
+        ]
+      },
+      "verdict-safe": {
+        "role": "semantic",
+        "displayName": "Safe / warning",
+        "tonalRamp": [
+          "oklch(15% 0.043 65)",
+          "oklch(25% 0.065 65)",
+          "oklch(35% 0.087 65)",
+          "oklch(45% 0.108 65)",
+          "oklch(58% 0.123 65)",
+          "oklch(72% 0.093 65)",
+          "oklch(85% 0.065 65)",
+          "oklch(95% 0.043 65)"
+        ]
+      },
+      "verdict-safe-wash": {
+        "role": "semantic",
+        "displayName": "Safe Wash",
+        "tonalRamp": [
+          "oklch(15% 0.013 80)",
+          "oklch(25% 0.02 80)",
+          "oklch(35% 0.027 80)",
+          "oklch(45% 0.033 80)",
+          "oklch(58% 0.038 80)",
+          "oklch(72% 0.029 80)",
+          "oklch(85% 0.02 80)",
+          "oklch(95% 0.013 80)"
+        ]
+      },
+      "night-ground": {
+        "role": "neutral",
+        "displayName": "Night Ground"
+      },
+      "night-panel": {
+        "role": "neutral",
+        "displayName": "Night Panel"
+      },
+      "night-panel-sunk": {
+        "role": "neutral",
+        "displayName": "Night Panel Sunk"
+      },
+      "night-seam": {
+        "role": "neutral",
+        "displayName": "Night Seam"
+      },
+      "night-seam-strong": {
+        "role": "neutral",
+        "displayName": "Night Seam Strong"
+      },
+      "night-rail-seam": {
+        "role": "neutral",
+        "displayName": "Night Rail Seam"
+      },
+      "night-ink": {
+        "role": "neutral",
+        "displayName": "Night Ink"
+      },
+      "night-ink-slate": {
+        "role": "neutral",
+        "displayName": "Night Ink Slate"
+      },
+      "night-ink-faint": {
+        "role": "neutral",
+        "displayName": "Night Ink Faint"
+      },
+      "night-petrol-text": {
+        "role": "primary",
+        "displayName": "Night Petrol Text"
+      },
+      "night-petrol-fill": {
+        "role": "primary",
+        "displayName": "Night Petrol Fill"
+      },
+      "night-petrol-wash": {
+        "role": "primary",
+        "displayName": "Night Petrol Wash"
+      },
+      "night-allow": {
+        "role": "semantic",
+        "displayName": "Night Allow"
+      },
+      "night-block": {
+        "role": "semantic",
+        "displayName": "Night Block"
+      },
+      "night-block-fill": {
+        "role": "semantic",
+        "displayName": "Night Block Fill"
+      },
+      "night-safe": {
+        "role": "semantic",
+        "displayName": "Night Safe"
+      }
+    },
+    "typographyMeta": {
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Page titles."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Drawer, dialog and detail titles."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Descriptions, forms, navigation."
+      },
+      "table": {
+        "displayName": "Table",
+        "purpose": "Table cells and metadata."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Group headings inside panels."
+      },
+      "caption": {
+        "displayName": "Caption",
+        "purpose": "Hints, column headers, chips."
+      },
+      "host": {
+        "displayName": "Host",
+        "purpose": "Hostnames and patterns only."
+      }
+    },
+    "shadows": [
+      {
+        "name": "drawer",
+        "value": "-8px 0 32px rgba(15,30,44,0.20)",
+        "purpose": "Side panel."
+      },
+      {
+        "name": "dialog",
+        "value": "0 12px 40px rgba(15,30,44,0.25)",
+        "purpose": "Confirmation dialogs."
+      },
+      {
+        "name": "toast",
+        "value": "0 8px 24px rgba(15,30,44,0.25)",
+        "purpose": "Undo toasts."
+      },
+      {
+        "name": "segment",
+        "value": "0 1px 3px rgba(15,30,44,0.12)",
+        "purpose": "Selected segment."
+      }
+    ],
+    "motion": [
+      {
+        "name": "state",
+        "value": "150ms ease-out",
+        "purpose": "Hover, selection and focus changes."
+      },
+      {
+        "name": "drawer",
+        "value": "220ms cubic-bezier(0.16,1,0.3,1)",
+        "purpose": "Side panel slides in from the inline-end edge."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "md",
+        "value": "768px"
+      },
+      {
+        "name": "lg",
+        "value": "1024px"
+      },
+      {
+        "name": "xl",
+        "value": "1280px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "One per decision area.",
+      "html": "<button class=\"ds-btn-primary\">Add a rule</button>",
+      "css": ".ds-btn-primary{font-family:'Readex Pro',system-ui,sans-serif;font-size:14px;font-weight:500;padding:9px 14px;border-radius:6px;border:1px solid transparent;background:#0E5A6E;color:#FFFFFF;cursor:pointer;transition:background .15s}.ds-btn-primary:hover{background:#0A4757}.ds-btn-primary:focus-visible{outline:2px solid #0E5A6E;outline-offset:2px}"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Next to a primary.",
+      "html": "<button class=\"ds-btn-secondary\">Import a list</button>",
+      "css": ".ds-btn-secondary{font-family:'Readex Pro',system-ui,sans-serif;font-size:14px;font-weight:500;padding:9px 14px;border-radius:6px;border:1px solid #C3CDD5;background:#FFFFFF;color:#0F1E2C;cursor:pointer;transition:background .15s}.ds-btn-secondary:hover{background:#F7F9FA}.ds-btn-secondary:focus-visible{outline:2px solid #0E5A6E;outline-offset:2px}"
+    },
+    {
+      "name": "Danger Outline Button",
+      "kind": "button",
+      "refersTo": "button-danger-outline",
+      "description": "Deny / remove in lists; solid red only inside the confirm dialog.",
+      "html": "<button class=\"ds-btn-danger\">Deny</button>",
+      "css": ".ds-btn-danger{font-family:'Readex Pro',system-ui,sans-serif;font-size:14px;font-weight:500;padding:9px 14px;border-radius:6px;border:1px solid #B3261E;background:#FFFFFF;color:#B3261E;cursor:pointer;transition:background .15s}.ds-btn-danger:hover{background:#FBE6E4}.ds-btn-danger:focus-visible{outline:2px solid #0E5A6E;outline-offset:2px}"
+    },
+    {
+      "name": "Text Input",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "White field, petrol focus.",
+      "html": "<input class=\"ds-input\" placeholder=\"example.com\">",
+      "css": ".ds-input{font-family:'JetBrains Mono',monospace;font-size:13px;width:260px;padding:9px 12px;border:1px solid #C3CDD5;border-radius:6px;background:#fff;color:#0F1E2C}.ds-input::placeholder{color:#5E6E7C}.ds-input:focus-visible{outline:none;border:2px solid #0E5A6E;padding:8px 11px}"
+    },
+    {
+      "name": "Verdict Chips",
+      "kind": "chip",
+      "refersTo": "chip-allow",
+      "description": "Rule and verdict chips.",
+      "html": "<span class=\"ds-chip ds-allow\"><i></i>Always allow</span> <span class=\"ds-chip ds-block\"><i></i>Always block</span> <span class=\"ds-chip ds-safe\"><i></i>Open safely</span> <span class=\"ds-chip ds-forced\"><i></i>Forced · Allow</span>",
+      "css": ".ds-chip{font-family:'Readex Pro',system-ui,sans-serif;display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:4px;font-size:12px;font-weight:500}.ds-chip i{width:7px;height:7px;border-radius:50%;background:currentColor}.ds-allow{background:#E4F2E9;color:#1B7340}.ds-block{background:#FBE6E4;color:#B3261E}.ds-safe{background:#FCEFD8;color:#925A00}.ds-forced{background:#E3F0F3;color:#0E5A6E}"
+    },
+    {
+      "name": "Rail Navigation",
+      "kind": "nav",
+      "refersTo": "rail",
+      "description": "Same plane as the page; open section on a guide line.",
+      "html": "<nav class=\"ds-rail\"><a class=\"ds-item\" href=\"#\">Overview</a><a class=\"ds-item\" href=\"#\">Protect web ▾</a><div class=\"ds-sub\"><a class=\"ds-subitem ds-on\" href=\"#\">Rules</a><a class=\"ds-subitem\" href=\"#\">Access requests <b>7</b></a><a class=\"ds-subitem\" href=\"#\">Test a site</a></div><a class=\"ds-item\" href=\"#\">People &amp; devices</a></nav>",
+      "css": ".ds-rail{font-family:'Readex Pro',system-ui,sans-serif;width:220px;background:#F2F5F7;border-inline-end:1px solid #E1E7EB;padding:12px;display:flex;flex-direction:column;gap:2px}.ds-item,.ds-subitem{display:flex;justify-content:space-between;padding:8px 10px;border-radius:6px;color:#0F1E2C;text-decoration:none;font-size:14px}.ds-item:hover,.ds-subitem:hover{background:#E9EEF1}.ds-sub{margin-inline-start:18px;border-inline-start:1px solid #DCE3E8;display:flex;flex-direction:column}.ds-subitem{border-radius:0 6px 6px 0;padding-inline-start:14px}.ds-on{background:#E3F0F3;color:#0E5A6E;font-weight:600;box-shadow:inset 3px 0 0 #0E5A6E}.ds-subitem b{background:#0E5A6E;color:#fff;border-radius:10px;padding:0 7px;font-size:12px}.ds-item:focus-visible,.ds-subitem:focus-visible{outline:2px solid #0E5A6E}"
+    },
+    {
+      "name": "Panel",
+      "kind": "card",
+      "refersTo": "panel",
+      "description": "Flat white panel with a seam.",
+      "html": "<div class=\"ds-panel\"><b>Before you import</b><p>1,240 will be added · 3 can't be read</p></div>",
+      "css": ".ds-panel{font-family:'Readex Pro',system-ui,sans-serif;width:300px;background:#fff;border:1px solid #DCE3E8;border-radius:8px;padding:16px;color:#0F1E2C}.ds-panel p{margin:6px 0 0;font-size:13px;color:#4A5A69}"
+    },
+    {
+      "name": "Gate Passage",
+      "kind": "custom",
+      "refersTo": "gate-arch",
+      "description": "Signature: how a verdict was reached.",
+      "html": "<div class=\"ds-pass\"><div class=\"ds-g\"><span class=\"ds-a\">✓</span><b>Your lists</b><small>No rule</small></div><i></i><div class=\"ds-g\"><span class=\"ds-a\">✓</span><b>Categories</b><small>Not blocked</small></div><i></i><div class=\"ds-g\"><span class=\"ds-a ds-dec\">✕</span><b>AI check</b><small>Risk 0.91</small></div><i></i><div class=\"ds-g\"><span class=\"ds-a ds-ver\">⛨</span><b>Verdict: Block</b><small>Block page</small></div></div>",
+      "css": ".ds-pass{font-family:'Readex Pro',system-ui,sans-serif;display:flex;align-items:flex-start;width:620px}.ds-pass>i{flex:1;height:2px;background:#C3CDD5;margin-top:26px}.ds-g{width:120px;display:flex;flex-direction:column;align-items:center;gap:4px;text-align:center}.ds-g b{font-size:13px;color:#0F1E2C}.ds-g small{font-size:12px;color:#4A5A69}.ds-a{width:72px;height:52px;border-radius:36px 36px 3px 3px;background:#F7F9FA;border:1.5px solid #C3CDD5;display:flex;align-items:center;justify-content:center;color:#4A5A69;padding-top:8px;box-sizing:border-box}.ds-dec{background:#FBE6E4;border:2px solid #B3261E;color:#B3261E}.ds-ver{background:#B3261E;border-color:#B3261E;color:#fff}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Sovereign Console, Ksar edition",
+    "overview": "Amastan means \"protector\". The console is a ksar seen from the inside: one calm slate plane carries the navigation, the top bar and the page, and the work happens on white panels set into it. A single dark petrol signal marks what is primary, selected or focused. Verdicts keep their own three colours, so an IT admin who is not a security specialist reads \"allowed, blocked, opened safely\" before reading any words. Depth is available for the SOC analyst one click away, never on the first screen.\n\nDensity is medium: 36px controls, 14px body, 13px tables, 28/36px page padding. Corners are softly squared (6px controls, 8px panels). Depth is flat: tone and a 1px seam separate surfaces, and shadows appear only on things that float above the page (drawers, dialogs, toasts). One family, Readex Pro, carries Latin and Arabic; JetBrains Mono is used only for hostnames and patterns.\n\nThe signature is the **gate passage**: every verdict is drawn as four arches (Your lists → Categories → AI check → Verdict), and the arch that decided is filled in its verdict colour. It appears wherever the admin has to understand or predict a decision.\n\nRejected on purpose: the dark navy rail and bright cyan of the old theme, which echoed Cisco Umbrella; a sidebar that contrasts with the page; section headings and chevrons in the navigation; eyebrow labels above page titles.",
+    "keyCharacteristics": [
+      "One slate plane for rail, top bar and page; white panels are the only raised surfaces.",
+      "One accent, dark petrol, for primary action, selection and focus.",
+      "Green, red and amber mean verdicts and health, nothing else.",
+      "Gate-shaped arches explain every verdict.",
+      "Light and dark from the same tokens; Arabic right-to-left is first-class."
+    ],
+    "rules": [
+      {
+        "name": "The One Signal Rule",
+        "body": "Petrol means \"primary, selected or focused\". It never fills a large area and never decorates.",
+        "section": "colors"
+      },
+      {
+        "name": "The Verdict Is Sacred Rule",
+        "body": "Green, red and amber belong to verdicts and health. Petrol is never used for a verdict, and verdict colours are never used for decoration.",
+        "section": "colors"
+      },
+      {
+        "name": "The One Plane Rule",
+        "body": "Rail, top bar and page share Slate Ground; only a 1px Rail Seam divides them. Contrast between the navigation and the page is a defect, not a feature.",
+        "section": "colors"
+      },
+      {
+        "name": "The Hostname Is Mono Rule",
+        "body": "Domains, URLs and patterns are always set in mono; nothing else is.",
+        "section": "typography"
+      },
+      {
+        "name": "The Numbers Align Rule",
+        "body": "Counts, scores and times use tabular figures.",
+        "section": "typography"
+      },
+      {
+        "name": "The Flat-By-Default Rule",
+        "body": "Panels, tables and the rail never cast shadows. If something needs to stand out, change its tone or its position, not its elevation.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "**Do** keep rail, top bar and page on Slate Ground, separated only by a 1px Rail Seam.",
+      "**Do** show the gate passage wherever an admin approves, tests or predicts a verdict.",
+      "**Do** set every hostname and pattern in JetBrains Mono.",
+      "**Do** say what keeps working when something fails or is not licensed.",
+      "**Do** use logical inline-start/end so the shell mirrors for Arabic."
+    ],
+    "donts": [
+      "**Don't** bring back the dark rail, the cyan `#00bceb` or `umbrella-*` names.",
+      "**Don't** use green, red or amber for anything but verdicts and health, or petrol for a verdict.",
+      "**Don't** put an eyebrow or kicker above a page title, or section headings in the rail.",
+      "**Don't** put shadows on panels, tables or the rail.",
+      "**Don't** show engine internals (Redis, Wasm, Mongo, HTTP codes) to the admin; name the effect instead.",
+      "**Don't** hard-code hex values in components; use the tokens so dark mode and RTL work."
+    ]
+  }
+}

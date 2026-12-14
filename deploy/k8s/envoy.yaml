@@ -1,0 +1,113 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: envoy
+spec:
+  # North-south entrypoint is HAProxy in this k8s topology.
+  type: ClusterIP
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+    - name: https
+      port: 443
+      targetPort: https
+    # Admin/metrics exposed on LB for lab; tighten with NetworkPolicy or split Service in production.
+    - name: admin
+      port: 9901
+      targetPort: admin
+  selector:
+    app: envoy
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: envoy
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: envoy
+  template:
+    metadata:
+      labels:
+        app: envoy
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9901"
+        prometheus.io/path: "/stats/prometheus"
+    spec:
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 80
+              podAffinityTerm:
+                labelSelector:
+                  matchExpressions:
+                    - key: app
+                      operator: In
+                      values: [envoy]
+                topologyKey: kubernetes.io/hostname
+      containers:
+        - name: envoy
+          image: envoyproxy/envoy:v1.30-latest
+          args:
+            - "--config-path"
+            - "/etc/envoy/envoy.yaml"
+          ports:
+            - name: http
+              containerPort: 80
+            - name: https
+              containerPort: 443
+            - name: admin
+              containerPort: 9901
+          resources:
+            requests:
+              cpu: "50m"
+              memory: 128Mi
+            limits:
+              memory: 256Mi
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: admin
+              scheme: HTTP
+            initialDelaySeconds: 25
+            periodSeconds: 10
+          livenessProbe:
+            exec:
+              command:
+                ["envoy", "--mode", "validate", "--config-path", "/etc/envoy/envoy.yaml"]
+            initialDelaySeconds: 60
+            periodSeconds: 30
+          volumeMounts:
+            - name: envoy-static
+              mountPath: /etc/envoy/envoy.yaml
+              subPath: envoy.yaml
+              readOnly: true
+            - name: envoy-static
+              mountPath: /etc/envoy/dynamic/listeners.yaml
+              subPath: dynamic-listeners.yaml
+              readOnly: true
+            - name: wasm
+              mountPath: /etc/envoy/my_wasm_filter.wasm
+              subPath: my_wasm_filter.wasm
+              readOnly: true
+            - name: tls-dynamic
+              mountPath: /etc/envoy/certs/dynamic/localhost.crt
+              subPath: localhost.crt
+              readOnly: true
+            - name: tls-dynamic
+              mountPath: /etc/envoy/certs/dynamic/localhost.key
+              subPath: localhost.key
+              readOnly: true
+      volumes:
+        - name: envoy-static
+          configMap:
+            name: swg-envoy-files
+        - name: wasm
+          secret:
+            secretName: swg-envoy-wasm
+        - name: tls-dynamic
+          secret:
+            secretName: swg-envoy-tls-dynamic

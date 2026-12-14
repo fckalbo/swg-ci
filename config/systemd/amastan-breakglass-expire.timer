@@ -1,0 +1,10 @@
+[Unit]
+Description=Run Amastan breakglass expiry check at end of support window
+
+[Timer]
+OnBootSec=2min
+# not-after.conf drop-in (written at install) sets OnCalendar for the active window.
+Persistent=true
+
+[Install]
+WantedBy=timers.target

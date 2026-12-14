@@ -1,0 +1,24 @@
+╭──────────────────────┬──────── Amastan Setup ────────────────────────────────╮
+│ Steps                │                                                       │
+│ ✓ Welcome            │ Alerts                                                │
+│ ✓ Language           │ Optional SMTP and SIEM. Skip if you will set this     │
+│ ✓ Pack               │ later.                                                │
+│ ✓ Agreement          │                                                       │
+│ ✓ Licence            │ Skipped — set alerts later from Settings.             │
+│ ✓ Network            │                                                       │
+│ ✓ Name & time        │                                                       │
+│ ✓ Accounts           │                                                       │
+│ ✓ Certificates       │ Press s to skip.                                      │
+│ ✓ Storage & backup   │                                                       │
+│ ✓ Directory      opt │                                                       │
+│ ● Alerts         opt │                                                       │
+│ ○ Traffic & policy   │                                                       │
+│ ○ Review & apply     │                                                       │
+│ ○ Self-test          │                                                       │
+│ ○ Done               │                                                       │
+│                      │                                                       │
+│                      │                                                       │
+│                      │                                                       │
+│                      │                                                       │
+├─ Step 12 of 16 ──────┴─────────────────────[ ‹ Back  Esc ]─[ Next ›  Enter ]─┤
+╰──────────────────────────────────────────────────────────────────────────────╯

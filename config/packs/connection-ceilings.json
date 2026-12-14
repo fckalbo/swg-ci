@@ -1,0 +1,10 @@
+{
+  "_comment": "W3-P F-025: HAProxy maxconn from named-seat ceilings × connections_per_user. Envoy breakers stay in render-envoy-configs.py (W3-E); this file sizes HAProxy only.",
+  "connections_per_user": 40,
+  "packs": {
+    "lite": {"named_seats": 25, "haproxy_maxconn": 1000, "haproxy_config": "config/haproxy/haproxy-standard.cfg"},
+    "community": {"named_seats": 25, "haproxy_maxconn": 1000, "haproxy_config": "config/haproxy/haproxy-standard.cfg"},
+    "business": {"named_seats": 100, "haproxy_maxconn": 4000, "haproxy_config": "config/haproxy.cfg"},
+    "company": {"named_seats": 500, "haproxy_maxconn": 20000, "haproxy_config": null}
+  }
+}

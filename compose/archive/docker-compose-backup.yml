@@ -1,0 +1,229 @@
+networks:
+  swg_net:
+    driver: bridge
+
+volumes:
+  redis_data:
+  mongodb_data:
+  milvus_data:
+  etcd_data:
+  minio_data:
+  profiles_data:
+
+services:
+  # ---------- Core Proxy ----------
+  envoy:
+    image: envoyproxy/envoy:v1.25-latest
+    container_name: swg-envoy
+    ports:
+      - "8080:80"
+      - "8443:443"
+      - "9901:9901"
+    volumes:
+      - ./config/generated/envoy.yaml:/etc/envoy/envoy.yaml:ro
+      - ./scripts/runtime/envoy-entrypoint.sh:/usr/local/bin/amastan-envoy-entrypoint.sh:ro
+      - ./certs:/etc/envoy/certs
+      - ./config/my_wasm_filter.wasm:/etc/envoy/my_wasm_filter.wasm
+      - ./config/dynamic:/etc/envoy/dynamic
+    networks:
+      - swg_net
+    depends_on:
+      - redis
+      - triton
+      - milvus
+    restart: unless-stopped
+    mem_limit: 256m
+    cpus: '0.5'
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9901/server_info"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # ---------- Fast Path Cache ----------
+  redis:
+    image: redis:alpine
+    container_name: swg-redis
+    volumes:
+      - redis_data:/data
+    networks:
+      - swg_net
+    command: redis-server --appendonly yes
+    restart: unless-stopped
+    mem_limit: 256m
+    cpus: '0.5'
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # ---------- Logging Database ----------
+  mongodb:
+    image: mongo:latest
+    container_name: swg-mongo
+    volumes:
+      - mongodb_data:/data/db
+    networks:
+      - swg_net
+    restart: unless-stopped
+    mem_limit: 512m
+    cpus: '0.5'
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # ---------- AI Inference Server (GPU accelerated) ----------
+  triton:
+    image: my-triton
+    container_name: swg-triton
+    volumes:
+      - ./models:/models
+     # - ./model-cache:/root/.cache/huggingface
+    networks:
+      - swg_net
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    command: tritonserver --model-repository=/models --log-verbose=1
+    restart: unless-stopped
+    mem_limit: 4g
+    cpus: '2'
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/v2/health/ready"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # ---------- Vector Database (Milvus) ----------
+  etcd:
+    container_name: milvus-etcd
+    image: quay.io/coreos/etcd:v3.5.5
+    environment:
+      - ETCD_AUTO_COMPACTION_MODE=revision
+      - ETCD_AUTO_COMPACTION_RETENTION=1000
+      - ETCD_QUOTA_BACKEND_BYTES=4294967296
+      - ETCD_SNAPSHOT_COUNT=50000
+    volumes:
+      - etcd_data:/etcd
+    command: etcd --advertise-client-urls=http://etcd:2379 --listen-client-urls http://0.0.0.0:2379 --data-dir /etcd
+    networks:
+      - swg_net
+    restart: unless-stopped
+    mem_limit: 256m
+    cpus: '0.5'
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  minio:
+    container_name: milvus-minio
+    image: minio/minio:RELEASE.2023-03-20T20-16-18Z
+    environment:
+      - MINIO_ROOT_USER=minioadmin
+      - MINIO_ROOT_PASSWORD=minioadmin
+    volumes:
+      - minio_data:/minio_data
+    command: minio server /minio_data --console-address ":9001"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 30s
+      timeout: 20s
+      retries: 3
+    networks:
+      - swg_net
+    restart: unless-stopped
+    mem_limit: 512m
+    cpus: '0.5'
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  milvus:
+    container_name: milvus-standalone
+    image: milvusdb/milvus:v2.3.3
+    command: ["milvus", "run", "standalone"]
+    environment:
+      - ETCD_ENDPOINTS=etcd:2379
+      - MINIO_ADDRESS=minio:9000
+    volumes:
+      - milvus_data:/var/lib/milvus
+    networks:
+      - swg_net
+    depends_on:
+      - etcd
+      - minio
+    restart: unless-stopped
+    mem_limit: 2g
+    cpus: '1'
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9091/api/v1/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # ---------- Sidecar ----------
+  sidecar:
+    build: ./sidecar
+    container_name: swg-sidecar
+    ports:
+      - "8000:8000"
+    networks:
+      - swg_net
+    environment:
+      - LISTENERS_YAML_PATH=/etc/envoy/dynamic/listeners.yaml
+      - ENVOY_ADMIN_URLS=http://envoy:9901
+    volumes:
+      - ./sidecar-cache:/root/.cache/huggingface
+      - ./config/dynamic:/etc/envoy/dynamic
+    depends_on:
+      - redis
+      - triton
+    restart: unless-stopped
+    mem_limit: 2g
+    cpus: '1'
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"

@@ -1,0 +1,8 @@
+# Install: sudo mkdir -p /etc/swg && sudo cp scripts/ops/swg-system-shell.rc /etc/swg/swg-system-shell.rc
+# Create password hash: python3 -c "import crypt,getpass; print(crypt.crypt(getpass.getpass(), crypt.METHOD_SHA512))" | sudo tee /etc/swg/shell-gate
+
+swg-cli() {
+  exit 0
+}
+export -f swg-cli
+echo "Type 'swg-cli' to return to operator CLI."

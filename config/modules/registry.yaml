@@ -1,0 +1,207 @@
+# Amastan optional modules (doc 24 §B1). Deploy reads this; sidecar loads a copy at runtime.
+# compose_profile: docker compose --profile value (mod-* for stack services; legacy names kept where noted).
+# default: layout defaults when operator does not pass --modules (ha | standard).
+# pack_defaults: free-tier packs when --layout lite --pack lite|community (both use lite sizing overlay).
+
+pack_defaults:
+  lite:
+    core: on
+    rbi: on
+    # ai-edge off (founder decision 2026-11-22, plan D1): Lite decides by rules only
+    # (allow / block / remote browser). The Lite pack sets SWG_ML_DISABLED=1 so the
+    # sidecar never calls the AI; unknown sites follow SWG_NO_AI_UNKNOWN_ACTION.
+    ai-edge: off
+    ai-heavy: off
+    filescan: off
+    dlp: off
+    casb: off
+    mail: off
+    dns: off
+    ztna: off
+    onestory: off
+    soar: off
+    genai_report: off
+    obs_full: off
+    ai_guard: off
+  community:
+    core: on
+    rbi: on
+    ai-edge: on
+    ai-heavy: off
+    filescan: on
+    dlp: on
+    casb: on
+    mail: on
+    dns: off
+    ztna: off
+    onestory: on
+    soar: off
+    genai_report: off
+    obs_full: off
+    ai_guard: off
+
+modules:
+  core:
+    description: Core filtering, admin, pilot, identity (always on)
+    services: []
+    ram_mib: 0
+    pack_needed: null
+    default: {lite: true, standard: true, ha: true}
+
+  ai-edge:
+    description: Edge AI classification (ai-lite Triton HTTP v2 subset)
+    services: [triton]
+    compose_profile: mod-ai-edge
+    ram_mib: 1536
+    pack_needed: Community and above
+    default: {lite: off, standard: on, ha: on}
+    flags_on:
+      SWG_ML_DISABLED: "0"
+    flags_off:
+      SWG_ML_DISABLED: "1"
+
+  ai-heavy:
+    description: Heavy AI vector store (Milvus + etcd; off until heavy_ai is trained)
+    services: [milvus, etcd]
+    compose_profile: mod-ai-heavy
+    ram_mib: 1884
+    pack_needed: Business / Company when heavy_ai is production-ready
+    default: {lite: off, standard: on, ha: on}
+
+  rbi:
+    description: Remote browser isolation (Goblin hop)
+    services:
+      - goblin-volume-init
+      - goblin-control
+      - goblin-runner
+      - goblin-proxy
+      - goblin-turn-render
+      - goblin-turn
+    compose_profile: mod-rbi
+    ram_mib: 1800
+    pack_needed: null
+    default: {lite: off, standard: on, ha: on}
+
+  filescan:
+    description: ClamAV file scanning
+    services: [clamav]
+    compose_profile: mod-filescan
+    ram_mib: 1024
+    pack_needed: null
+    default: {lite: off, standard: on, ha: on}
+    flags_on:
+      FF_FILE_SCAN_ENABLED: "1"
+    flags_off:
+      FF_FILE_SCAN_ENABLED: "0"
+
+  dlp:
+    description: Data leak detection workers (detect and alert only)
+    services: [dlp-worker, dlp-engine]
+    depends_on: [minio]
+    compose_profile: mod-dlp
+    ram_mib: 512
+    pack_needed: Business / Company (dlp_scanning)
+    licence: dlp_scanning
+    default: {lite: off, standard: on, ha: on}
+    flags_on:
+      FF_DLP_QUEUE: "1"
+    flags_off:
+      FF_DLP_QUEUE: "0"
+
+  casb:
+    description: Cloud app posture and shadow IT analytics
+    services: [saas-posture-worker]
+    compose_profile: mod-casb
+    ram_mib: 256
+    pack_needed: Business / Company (shadow_it_analytics)
+    licence: shadow_it_analytics
+    default: {lite: off, standard: on, ha: on}
+
+  mail:
+    description: Mail engine and ingesters (email-link classify, notifications)
+    services: [mail-engine, email-ingester, mail-processing-sidecar]
+    compose_profile: mail
+    ram_mib: 576
+    pack_needed: Business / Company (email_filtering)
+    licence: email_filtering
+    default: {lite: off, standard: on, ha: off}
+    flags_on:
+      FF_MAIL_ENGINE_ENABLED: "true"
+    flags_off:
+      FF_MAIL_ENGINE_ENABLED: "false"
+
+  dns:
+    description: DNS blocking via Blocky on the data plane
+    services: [blocky]
+    compose_profile: dns
+    ram_mib: 256
+    pack_needed: null
+    default: {lite: off, standard: off, ha: off}
+    flags_on:
+      FF_DNS_BLOCKING_ENABLED: "true"
+    flags_off:
+      FF_DNS_BLOCKING_ENABLED: "false"
+
+  ztna:
+    description: Zero-trust network access (preview)
+    services: [pomerium, ztna-demo-app]
+    compose_profile: ztna
+    ram_mib: 320
+    pack_needed: null
+    preview: true
+    default: {lite: off, standard: off, ha: off}
+    flags_on:
+      FF_ZTNA_ENABLED: "1"
+    flags_off:
+      FF_ZTNA_ENABLED: "0"
+
+  onestory:
+    description: Investigation cases correlator (preview)
+    services: []
+    ram_mib: 0
+    pack_needed: null
+    preview: true
+    default: {lite: off, standard: on, ha: on}
+    flags_on:
+      FF_CORRELATOR_ENABLED: "true"
+    flags_off:
+      FF_CORRELATOR_ENABLED: "false"
+
+  soar:
+    description: SOAR inbound webhooks (preview)
+    services: []
+    ram_mib: 0
+    pack_needed: null
+    preview: true
+    default: {lite: off, standard: off, ha: off}
+    flags_on:
+      FF_SOAR_INBOUND: "1"
+    flags_off:
+      FF_SOAR_INBOUND: "0"
+
+  genai_report:
+    description: Gen-AI usage reporting
+    services: []
+    ram_mib: 0
+    pack_needed: Company add-on (genai_usage_report)
+    licence: genai_usage_report
+    default: {lite: off, standard: off, ha: on}
+
+  obs_full:
+    description: Full observability (Loki, Tempo, Grafana, cAdvisor)
+    services: [loki-init, loki, promtail, tempo, otel-collector, grafana_ha, cadvisor]
+    compose_profile: mod-obs_full
+    ram_mib: 2048
+    pack_needed: null
+    default: {lite: off, standard: off, ha: on}
+
+  ai_guard:
+    description: Checks what is sent to AI tools, on the appliance (ai-guard)
+    # services stays empty in this plan: the ai-guard service lives in the conditional overlay
+    # compose/community/appliance-ai-guard.yml (Task 13). Naming a service the base compose lacks
+    # would make `compose rm -s -f <prune list>` fail as a whole (lib-modules.sh).
+    services: []
+    compose_profile: mod-ai-guard
+    ram_mib: 1024
+    pack_needed: Community and above
+    default: {lite: off, standard: off, ha: off}

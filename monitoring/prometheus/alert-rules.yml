@@ -1,0 +1,471 @@
+groups:
+  - name: swg-dataplane
+    rules:
+      # FA-058: detect the exact silent-outage class the audit found (HAProxy pinned
+      # to stale Envoy IPs; Wasm classify JWT stale => every request 503).
+      - alert: SyntheticGatewayDown
+        expr: min(swg_synthetic_gateway_up) == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Synthetic gateway probe failing"
+          description: "An end-to-end probe through the proxy (:80) is not returning the expected verdict (allow 2xx/3xx or block 403) for 2m. The data plane is likely down. Check HAProxy backends, Envoy classify JWT, and sidecar health."
+
+      - alert: SyntheticGatewayProbeStale
+        expr: time() - max(swg_synthetic_gateway_probe_timestamp) > 300
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Synthetic gateway probe not reporting"
+          description: "No fresh swg_synthetic_gateway_probe_timestamp in >5m. The probe cron may be stopped, so gateway outages would go undetected."
+
+      - alert: GatewayHigh5xxRatio
+        expr: |
+          (
+            sum(rate(envoy_http_downstream_rq_xx{envoy_http_conn_manager_prefix=~"ingress_.*",envoy_response_code_class="5"}[5m]))
+            /
+            clamp_min(sum(rate(envoy_http_downstream_rq_xx{envoy_http_conn_manager_prefix=~"ingress_.*"}[5m])), 0.0001)
+          ) > 0.30
+        for: 3m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Gateway returning mostly 5xx"
+          description: "More than 30% of ingress requests through Envoy are 5xx over 5m. Classic symptom of a stale classify JWT (fail-closed 503) or unhealthy sidecar pool."
+
+  - name: swg-critical
+    rules:
+      - alert: HighBlockRate
+        expr: |
+          (
+            sum(rate(swg_verdicts_total{verdict="block"}[10m]))
+            /
+            clamp_min(sum(rate(http_requests_total[10m])), 0.0001)
+          ) > 0.70
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High block rate detected"
+          description: "Block verdicts exceeded 70% of total request rate over the last 10 minutes. Open Grafana AI-SWG Overview (http://localhost:3000) and compare verdict mix; review admin audit and threat-feed ingestion."
+
+      # W2-PF18: blocks among all decided requests (same counter family). Stay
+      # silent unless at least 50 decided requests fall in the 5-minute window.
+      - alert: HighBlockRateSurge
+        expr: |
+          (
+            sum(rate(swg_verdicts_total{verdict=~"block.*"}[10m]))
+            /
+            clamp_min(sum(rate(swg_verdicts_total[10m])), 0.0001)
+          ) > 0.30
+          and
+          sum(increase(swg_verdicts_total[5m])) >= 50
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Elevated block rate vs classify traffic"
+          description: "More than 30% of decided requests are block-family verdicts for 5m — possible attack traffic, list poisoning, or false-positive campaign. See RUNBOOK section “High block rate anomaly”."
+
+      # W2-PF18: same sample gate and counter family as HighBlockRateSurge.
+      - alert: HighBlockRateSpike
+        expr: |
+          (
+            sum(rate(swg_verdicts_total{verdict=~"block.*"}[5m]))
+            /
+            clamp_min(sum(rate(swg_verdicts_total[5m])), 0.0001)
+          ) > 0.50
+          and
+          sum(increase(swg_verdicts_total[5m])) >= 50
+        for: 3m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Severe block-rate spike on classify path"
+          description: "Block-family verdicts exceed 50% of decided requests for 3m — treat as incident; sample recent verdicts and Redis policy keys per RUNBOOK."
+
+      - alert: SidecarDown
+        expr: up{job="sidecar"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Sidecar scrape target is down"
+          description: "A single Prometheus sidecar target has been down for more than 1 minute. Check docker compose / pod status and sidecar logs; see RUNBOOK “Sidecar crash”."
+
+      # W2-PF20 / N8: an OOM kill or crash-restart of Envoy is a proxy outage (HAProxy 503
+      # until it is back). Lite has no cAdvisor, so scrape ``up`` is the signal; 15 s catches
+      # a restart that recovers inside a minute (SidecarDown's window) but still reaches the
+      # operator via Alertmanager → the bell (inbox GUIDANCE "EnvoyDown").
+      - alert: EnvoyDown
+        expr: up{job="envoy"} == 0
+        for: 15s
+        labels:
+          severity: critical
+        annotations:
+          summary: "Envoy proxy scrape target is down"
+          description: "Envoy has been unreachable for more than 15 seconds (restart, OOM kill, or crash). Users may see 503 until it is back. Check the envoy container, Health, and the kernel log for a memory cgroup kill."
+
+      # W2-PF20 r2 / N8: Docker restarts an OOM-killed Envoy at once. Prometheus scrapes every
+      # 15 s, so a restart that is back within one or two scrapes never holds up==0 for 15 s and
+      # EnvoyDown stays quiet (QA attempt 7: three kills, no alert). Envoy's own gauge
+      # server.uptime → envoy_server_uptime on /stats/prometheus drops on restart; compare it
+      # with its recent maximum per instance. First start has no prior maximum (diff ≈ 0).
+      - alert: EnvoyRestarted
+        expr: |
+          (
+            max_over_time(envoy_server_uptime{job="envoy"}[5m])
+            -
+            envoy_server_uptime{job="envoy"}
+          ) > 15
+        labels:
+          severity: critical
+        annotations:
+          summary: "Envoy proxy restarted"
+          description: "Envoy uptime dropped below its recent maximum on this instance (OOM kill or crash-restart). Users may have seen 503s. Check the envoy container, Health, and the kernel log for a memory cgroup kill."
+
+      - alert: NoHealthySidecar
+        expr: sum(up{job="sidecar"}) == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "No healthy sidecar scrape targets"
+          description: "All sidecar instances are down or unreachable for more than 1 minute. Traffic will fail at Envoy/HAProxy until at least one replica is healthy."
+
+      - alert: HighLatency
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum(rate(swg_request_duration_seconds_bucket[5m])) by (le)
+          ) > 2
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High sidecar latency"
+          description: "p95 request duration exceeded 2 seconds over a 5 minute window. Correlate with Triton timeout and Redis circuit metrics in Grafana."
+
+      - alert: CircuitBreakerOpen
+        expr: max(swg_redis_circuit_breaker_state) == 1
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "Redis circuit breaker OPEN"
+          description: "swg_redis_circuit_breaker_state has been OPEN (1) for more than 30s — Redis is likely unhealthy; classify may return degraded allow responses with header x-swg-degraded: redis_open. See RUNBOOK “Redis failure”."
+
+      - alert: AiClassificationDown
+        # W2-J: fire only when AI is in the edition (gauge==1) and down (incl. absent
+        # availability series). Never on an absent module gauge — see ModuleEditionGaugesAbsent.
+        expr: |
+          (min(swg_ai_available) == 0 or absent(swg_ai_available))
+          and on() (max(amastan_ai_module_enabled) == 1)
+        for: 2m
+        labels:
+          severity: critical
+          module: ai-edge
+        annotations:
+          summary: "AI classification is down"
+          description: "The sidecar cannot reach the AI service (Triton) while AI is in this edition. Allow, block and remote-browser rules still apply; sites the rules do not know get the degraded verdict until the AI is back. Check the triton container."
+
+      - alert: ModuleEditionGaugesAbsent
+        expr: |
+          absent(amastan_ai_module_enabled) or absent(amastan_filescan_module_enabled)
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Appliance is not reporting which modules it has"
+          description: "Module-enabled gauges absent for 5m. Edition-gated sensor alerts cannot decide. Check sidecar metrics scrape."
+
+      - alert: HighTritonTimeoutRate
+        expr: |
+          (
+            sum(rate(swg_triton_timeout_total[2m]))
+            /
+            clamp_min(sum(rate(http_requests_total{endpoint="/classify"}[2m])), 0.0001)
+          ) > 0.10
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High Triton timeout ratio"
+          description: "Triton timeouts exceed 10% of /classify request rate over a 2m window for 2m — GPU OOM, model overload, or Triton unresponsive. See RUNBOOK section “Triton OOM / unresponsive”."
+
+      - alert: RbiHopUnreachable
+        expr: increase(swg_rbi_unreachable_total[5m]) > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Goblin RBI hop unreachable"
+          description: "The Goblin isolation hop has been unreachable in the last 5 minutes. Check GOBLIN_HOP_URL and hop credentials."
+
+      - alert: HighClassifyErrorRate
+        expr: |
+          (
+            sum(rate(swg_unhandled_errors_total[5m]))
+            + sum(rate(swg_triton_timeout_total[5m]))
+          )
+          / clamp_min(sum(rate(http_requests_total{endpoint="/classify"}[5m])), 1) > 0.01
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Classify error rate exceeds 1%"
+          description: "Unhandled classify errors plus Triton timeouts exceed 1% of /classify traffic for 5m. Check sidecar logs, Triton health, and AI-SWG Overview System Health."
+
+      - alert: HighTritonP99Latency
+        expr: |
+          histogram_quantile(
+            0.99,
+            sum(rate(swg_request_duration_seconds_bucket[5m])) by (le)
+          ) > 0.2
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Triton p99 latency above 200ms"
+          description: "p99 swg_request_duration_seconds exceeded 200ms for 5m. Correlate with GPU utilization and Triton timeout counters."
+
+      - alert: HighCircuitBreakerOpenRate
+        expr: rate(swg_redis_circuit_breaker_open_total[5m]) > 0.1
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Redis circuit breaker opening frequently"
+          description: "swg_redis_circuit_breaker_open_total is increasing faster than 0.1/s for 2m. Redis may be flapping; expect degraded allow (x-swg-degraded: redis_open)."
+
+      - alert: HighLeaderLockRenewalFailures
+        expr: increase(swg_leader_lock_renewal_failures_total[1h]) > 3
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Leader lock renewal failures high"
+          description: "More than three leader lock renewal failures in the last hour. Background workers may stall; check Redis and sidecar leader logs."
+
+      - alert: HostMemoryHigh
+        expr: (1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100 > 80
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Host memory above 80%"
+          description: "Node memory utilization exceeded 80% for 10m. Review container memory on SWG Resources and consider scaling or eviction."
+
+      # 2026-11-01 incident: / filled up, all three mongo-rs members crashed (WiredTiger
+      # ENOSPC on the journal) and nothing alerted. Root filesystem only; tmpfs excluded.
+      - alert: HostDiskSpaceLow
+        expr: (1 - node_filesystem_avail_bytes{mountpoint="/",fstype!~"tmpfs|overlay"} / node_filesystem_size_bytes{mountpoint="/",fstype!~"tmpfs|overlay"}) * 100 > 85
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Appliance disk above 85%"
+          description: "Root filesystem is {{ $value | printf \"%.0f\" }}% full. MongoDB and Redis stop writing when it fills. Free space (old images, logs, artefacts) before it reaches 95%."
+
+      - alert: HostDiskSpaceCritical
+        expr: (1 - node_filesystem_avail_bytes{mountpoint="/",fstype!~"tmpfs|overlay"} / node_filesystem_size_bytes{mountpoint="/",fstype!~"tmpfs|overlay"}) * 100 > 93
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Appliance disk almost full"
+          description: "Root filesystem is {{ $value | printf \"%.0f\" }}% full. MongoDB will crash on the next journal write when it reaches 100%. Act now."
+
+      - alert: HostDiskWillFillIn6h
+        expr: predict_linear(node_filesystem_avail_bytes{mountpoint="/",fstype!~"tmpfs|overlay"}[2h], 6 * 3600) < 0
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Appliance disk will be full within 6 hours"
+          description: "At the current write rate the root filesystem fills in under 6 hours."
+
+      - alert: EdgePolicySnapshotStale
+        # max without (pid): under Gunicorn multiproc each sample carries a pid label;
+        # collapse so a dead-worker series cannot keep the alert up on its own.
+        expr: max without (pid) (swg_edge_snapshot_age_seconds) > 300
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Edge policy snapshot is stale"
+          description: "On-disk edge policy snapshot age exceeded 300s for 5m. Check leader edge_policy_snapshot worker and Redis list feeds."
+
+      # W2-PF26 / F-331: a list or override change must reach the edge. When builds cannot
+      # run (lost Redis build lock, etc.) the change-lag gauge rises; alert past 60s.
+      - alert: EdgePolicyChangeLag
+        expr: max without (pid) (swg_edge_snapshot_change_lag_seconds) > 60
+        for: 0s
+        labels:
+          severity: warning
+        annotations:
+          summary: "Edge policy snapshot lags a list or override change"
+          description: "A block/allow/override change is more than 60 seconds ahead of the edge snapshot. Check the Redis build lock (swg:edge_snapshot:build:*) and sidecar edge_policy rebuild logs."
+
+  - name: swg-cert-rotation
+    rules:
+      # W2-J: Admin UI bands follow sidecar companion gauges (cert-rotator owns days series).
+      # Auto-renewed (amastan_admin_ui_cert_auto_renewed==1): overdue floor 6.979… / critical ≤3.
+      # Imported / unknown source (auto_renewed==0): 30% / 10% of amastan_admin_ui_cert_lifetime_days.
+      - alert: AdminUICertificateExpiryWarning
+        # Any Admin UI certificate this close to expiry (whoever renews it, and also while the
+        # sidecar's companion gauges are missing), or an imported one at 30 % of its lifetime.
+        # scalar(): the lifetime gauge comes from the sidecar and the days series from the
+        # certificate manager, so the two sides share no labels.
+        expr: |
+          (swg_admin_ui_cert_days_to_expiry >= 0 and swg_admin_ui_cert_days_to_expiry < 6.979166666666667)
+          or
+          (
+            swg_admin_ui_cert_days_to_expiry >= 0
+            and swg_admin_ui_cert_days_to_expiry <= scalar(max(amastan_admin_ui_cert_lifetime_days)) * 0.30
+            and on() (max(amastan_admin_ui_cert_auto_renewed) == 0)
+          )
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Admin UI HTTPS certificate expiring soon"
+          description: "Admin UI certificate is past the renew overdue floor (auto) or at/below 30% of its lifetime (imported). Confirm cert-rotator or import a replacement."
+
+      - alert: AdminUICertificateExpiryCritical
+        # Any Admin UI certificate this close to expiry (whoever renews it, and also while the
+        # sidecar's companion gauges are missing), or an imported one at 10 % of its lifetime.
+        # scalar(): the lifetime gauge comes from the sidecar and the days series from the
+        # certificate manager, so the two sides share no labels.
+        expr: |
+          (swg_admin_ui_cert_days_to_expiry >= 0 and swg_admin_ui_cert_days_to_expiry <= 3)
+          or
+          (
+            swg_admin_ui_cert_days_to_expiry >= 0
+            and swg_admin_ui_cert_days_to_expiry <= scalar(max(amastan_admin_ui_cert_lifetime_days)) * 0.10
+            and on() (max(amastan_admin_ui_cert_auto_renewed) == 0)
+          )
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Admin UI HTTPS certificate expiry critical"
+          description: "Admin UI certificate is at or below 3 days (auto) or 10% of its lifetime (imported). Rotate or import immediately."
+
+      - alert: CertificateExpiryWarning
+        expr: swg_cert_days_to_expiry >= 0 and swg_cert_days_to_expiry < 6.979166666666667
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "TLS leaf certificate renewal overdue"
+          description: "swg_cert_days_to_expiry is below the auto-renew overdue floor (ROTATE_BEFORE_DAYS=7 minus CHECK_INTERVAL_SECONDS=1800). Confirm cert-rotator is running and review Envoy cert mounts. See RUNBOOK section “Certificate Rotation”."
+
+      - alert: CertificateExpiryCritical
+        # W2-PF7: -1 = unknown (missing/unreadable leaf) is InspectionCertificateUnreadable's job;
+        # an expired leaf exports 0 and fires here.
+        expr: swg_cert_days_to_expiry >= 0 and swg_cert_days_to_expiry <= 3
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "TLS leaf certificate expiry critical"
+          description: "swg_cert_days_to_expiry is at or below 3 days. Rotate immediately or verify CA and rotator logs."
+
+      - alert: InspectionCertificateUnreadable
+        # W2-PF7: the certificate manager exports -1 when it cannot read TARGET_CERT (missing or
+        # unreadable). It reads the file once per check (CHECK_INTERVAL_SECONDS=1800): `for: 35m`
+        # needs two checks in a row, so a leaf placed after the first check of a fresh box is quiet.
+        expr: swg_cert_days_to_expiry < 0
+        for: 35m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Inspection TLS certificate missing or unreadable"
+          description: "cert-rotator cannot read the inspection leaf (TARGET_CERT) at two checks in a row, so its expiry is unknown and it is not renewed. Check certs/envoy and the cert-rotator logs; see System › Certificates."
+
+      - alert: CertRotationFailed
+        expr: increase(swg_cert_rotation_failure_total[5m]) > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Certificate rotation failure observed"
+          description: "swg_cert_rotation_failure_total increased in the last 5 minutes. Inspect swg-cert-rotator logs and consider rollback per RUNBOOK."
+
+  - name: mongo_replica_set
+    rules:
+      - alert: MongoReplicaSetMemberDown
+        expr: mongodb_rs_members_state != 1 and mongodb_rs_members_state != 2
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "MongoDB replica set member unhealthy"
+          description: "Member {{ $labels.member }} state={{ $value }} (expected PRIMARY=1 or SECONDARY=2)"
+      - alert: MongoReplicaSetNoPrimary
+        # W2-PF7: was count(... == 1) < 1, which never fires (count of an empty vector is empty).
+        # 0 when series exist and none is PRIMARY; silent when there are no series at all.
+        expr: max(mongodb_rs_members_state == bool 1) == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "MongoDB replica set has no PRIMARY"
+      # MISSING SOURCE (W2-PF7, registered for Wave 3: "no MongoDB replica-set health source on any
+      # layout"). The two rules above read mongodb_rs_members_state from a MongoDB exporter, but no
+      # layout deploys or scrapes one (prometheus.yml, prometheus-standard.yml and prometheus-ha.yml
+      # have no Mongo job; compose has no Mongo exporter). Until it exists, replica-set health is NOT
+      # monitored and the two rules above stay silent.
+      # MongoReplicaSetMetricsMissing (absent(mongodb_rs_members_state)) was removed here: with no
+      # source on any layout it fired on every healthy box (F-075 class), and there is no scrape job
+      # to make it depend on. When the exporter lands, add with it a rule on that job, e.g.
+      # `up{job="<its job>"} == 0 or absent(up{job="<its job>"})`, and a promtool test.
+
+  # M1 PR5 — ClamAV / Blocky / threat intel sensors (fail-open honesty; never claim /ready)
+  - name: swg-m1-security-sensors
+    rules:
+      - alert: ClamAVDown
+        # W2-J: fire only when filescan is in the edition (gauge==1) and ClamAV is down
+        # (incl. absent up series). Never on an absent module gauge — see ModuleEditionGaugesAbsent.
+        expr: |
+          (max(amastan_clamav_up) == 0 or absent(amastan_clamav_up))
+          and on() (max(amastan_filescan_module_enabled) == 1)
+        for: 5m
+        labels:
+          severity: warning
+          module: filescan
+        annotations:
+          summary: "ClamAV sensor down (fail-open)"
+          description: "amastan_clamav_up is 0 for 5m while filescan is enabled. File scans return skipped/fail-open; /ready must stay independent. Check clamav container and Admin → Security › File scanning."
+
+      - alert: BlockyDown
+        # S8: only when DNS blocking is on — Blocky is intentionally not running otherwise.
+        expr: max(amastan_blocky_up) == 0 and on() max(amastan_dns_blocking_enabled) == 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Blocky DNS sensor unavailable"
+          description: "amastan_blocky_up is 0 for 5m. Name blocking may not be enforced. Check blocky on DATA_IP:53 and Admin → Security → DNS blocks."
+
+      - alert: IntelFeedsStale
+        expr: max(amastan_intel_sync_age_seconds) > 86400
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Threat intel feeds stale (>24h)"
+          description: "Last intel sync age exceeds 24h. Run `swg-admin configure intel refresh --confirm` or Admin → Security → Threat intel Sync Now."
+
+      - alert: ScanFailOpenSurge
+        expr: sum(rate(amastan_scan_fail_open_total[10m])) > 0.5
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Elevated file-scan fail-open rate"
+          description: "amastan_scan_fail_open_total rate >0.5/s for 10m (clamav_unavailable / oversize / disabled). Investigate ClamAV health and FF_FILE_SCAN_ENABLED."
+

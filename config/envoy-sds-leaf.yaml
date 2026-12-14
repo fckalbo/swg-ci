@@ -1,0 +1,12 @@
+# SDS secret for the Envoy leaf (server.crt / server.key).
+# Static configuration — lives under config/, mounted read-only at /etc/envoy/sds/leaf.yaml
+# (outside /etc/envoy/certs). watched_directory is /etc/envoy/certs so leaf rotation reloads
+# without rewriting this file. The rotator never writes here.
+resources:
+- "@type": type.googleapis.com/envoy.extensions.transport_sockets.tls.v3.Secret
+  name: amastan-envoy-leaf
+  tls_certificate:
+    certificate_chain:
+      filename: /etc/envoy/certs/server.crt
+    private_key:
+      filename: /etc/envoy/certs/server.key

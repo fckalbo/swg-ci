@@ -1,0 +1,32 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+rule_files:
+  - /etc/prometheus/alert-rules.yml
+  - /etc/prometheus/alert-rules-w3k-ca.yml
+  - /etc/prometheus/alert-rules-w3p-redis.yml
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ['alertmanager:9093']
+      timeout: 10s
+
+scrape_configs:
+  - job_name: 'envoy'
+    static_configs:
+      - targets: ['swg-envoy:9901']
+    metrics_path: /stats/prometheus
+
+  - job_name: 'triton'
+    static_configs:
+      - targets: ['swg-triton:8002']
+    metrics_path: /metrics
+
+  - job_name: 'sidecar'
+    static_configs:
+      - targets: ['swg-sidecar:8000']
+    metrics_path: /metrics
+    authorization:
+      credentials_file: /etc/prometheus/secrets/sidecar_metrics_bearer_token

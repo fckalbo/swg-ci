@@ -1,0 +1,12 @@
+pack_id: lab-demo
+name: Lab demo pack
+version: "0.1.0"
+sector: general
+description: Minimal M3 policy pack for import smoke.
+casb_rules:
+  - host: drive.google.com
+    action: allow_view
+  - host: dropbox.com
+    path_prefix: /upload
+    action: block_upload
+opa_notes: "Readable rules compile to Rego later; this pack seeds CASB-lite only."

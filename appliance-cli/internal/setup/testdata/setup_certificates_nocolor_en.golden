@@ -1,0 +1,24 @@
+╭──────────────────────┬──────── Amastan Setup ────────────────────────────────╮
+│ Steps                │                                                       │
+│ ✓ Welcome            │ Certificates                                          │
+│ ✓ Language           │ Inspection CA and Admin UI HTTPS. The UI cert is      │
+│ ✓ Pack               │ issued by this appliance's CA; browsers must trust    │
+│ ✓ Agreement          │   Inspection CA   generate                            │
+│ ✓ Licence            │ ▸ Admin UI cert   issued by appliance CA▏             │
+│ ✓ Network            │                                                       │
+│ ✓ Name & time        │                                                       │
+│ ✓ Accounts           │                                                       │
+│ ● Certificates       │                                                       │
+│ ○ Storage & backup   │                                                       │
+│ ○ Directory      opt │                                                       │
+│ ○ Alerts         opt │                                                       │
+│ ○ Traffic & policy   │                                                       │
+│ ○ Review & apply     │                                                       │
+│ ○ Self-test          │                                                       │
+│ ○ Done               │                                                       │
+│                      │                                                       │
+│                      │                                                       │
+│                      │                                                       │
+│                      │ Tab field  Space/arrows choice  Backspace delete      │
+├─ Step 9 of 16 ───────┴─────────────────────[ ‹ Back  Esc ]─[ Next ›  Enter ]─┤
+╰──────────────────────────────────────────────────────────────────────────────╯

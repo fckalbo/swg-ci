@@ -1,0 +1,30 @@
+# R28-A sector pack — education hardened (CASB-lite seed only).
+# Honesty: starter template deepen — NOT compliance-certified / regulator-approved.
+# Does not flip Community SCAN_FAIL_MODE. Not full SaaS API CASB.
+pack_id: sector-edu-hardened
+name: Education sector pack (hardened)
+version: "1.0.0"
+sector: edu
+tier: hardened
+description: >-
+  Hardened education starter — tighter upload blocks on consumer drives plus
+  block_download on attachment-style cloud share paths. Starter template only;
+  not a compliance certification.
+casb_rules:
+  - host: classroom.google.com
+    action: allow_view
+  - host: docs.google.com
+    action: allow_view
+  - host: drive.google.com
+    path_prefix: /uc
+    action: block_download
+  - host: drive.google.com
+    path_prefix: /upload
+    action: block_upload
+  - host: dropbox.com
+    path_prefix: /upload
+    action: block_upload
+  - host: dropbox.com
+    path_prefix: /s/
+    action: block_download
+opa_notes: "Readable Rego preview is separate (ff_21); this pack seeds CASB-lite only."

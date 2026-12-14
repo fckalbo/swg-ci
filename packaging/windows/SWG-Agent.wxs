@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Amastan Windows agent MSI (P7). Built on Linux with wixl (msitools): scripts/pilot/build-swg-agent-msi.sh
+  The MSI stages the package and runs the existing, tested Install-SWG-Agent.ps1 (frozen baseline
+  untouched). Silent enrolment when ENROLLCODE + SERVER are passed:
+    msiexec /i Amastan-Agent.msi /qn ENROLLCODE=<deployment code> SERVER=http://<data IP>:8010
+  ENROLLCODE is a hidden property (kept out of msiexec logs).
+-->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="Amastan Agent" Language="1033" Version="$(var.Version)"
+           Manufacturer="Amastan" UpgradeCode="6F1E6C1A-3B7E-4C3D-9C9A-2D6B1A6E5A01">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine" Platform="x64"
+             Description="Amastan Secure Web Gateway agent" Comments="Installs the agent; optional silent enrolment" />
+    <Media Id="1" Cabinet="agent.cab" EmbedCab="yes" />
+    <MajorUpgrade DowngradeErrorMessage="A newer Amastan Agent is already installed." />
+
+    <!-- wixl ignores Secure= / Hidden=; the build script sets SecureCustomProperties (ENROLLCODE;SERVER). -->
+    <Property Id="MsiHiddenProperties" Value="ENROLLCODE" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="AMASTANROOT" Name="Amastan">
+          <Directory Id="INSTALLDIR" Name="AgentPackage">
+<!--FILES-->
+          </Directory>
+        </Directory>
+      </Directory>
+      <Directory Id="System64Folder" />
+    </Directory>
+
+    <Feature Id="Main" Title="Amastan Agent" Level="1">
+<!--REFS-->
+    </Feature>
+
+    <!-- wixl has no Directory= on CustomAction: set the PowerShell path in a property (type 51), then run
+         deferred, elevated (Impersonate="no") commands from it (type 50). -->
+    <CustomAction Id="SetPsPath" Property="SWGPS" Value="[System64Folder]WindowsPowerShell\v1.0\powershell.exe" />
+    <CustomAction Id="SwgInstall" Property="SWGPS" Execute="deferred" Impersonate="no" Return="check"
+                  ExeCommand="-NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[INSTALLDIR]Install-SWG-Agent.ps1&quot; -Source &quot;[INSTALLDIR]&quot;" />
+    <CustomAction Id="SwgEnroll" Property="SWGPS" Execute="deferred" Impersonate="no" Return="check"
+                  ExeCommand="-NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[INSTALLDIR]Enroll-SWG-Agent.ps1&quot; -Code &quot;[ENROLLCODE]&quot; -Server &quot;[SERVER]&quot;" />
+    <CustomAction Id="SwgUninstall" Property="SWGPS" Execute="deferred" Impersonate="no" Return="ignore"
+                  ExeCommand="-NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[INSTALLDIR]Uninstall-SWG-Agent.ps1&quot;" />
+
+    <InstallExecuteSequence>
+      <!-- wixl mis-places these; the build script rewrites them with msibuild: SetPsPath 1001,
+           SwgUninstall 3490 (before RemoveFiles 3500), SwgInstall 4010, SwgEnroll 4020 (after InstallFiles 4000). -->
+      <Custom Action="SetPsPath" Sequence="1001" />
+      <Custom Action="SwgUninstall" Sequence="3490">REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
+      <Custom Action="SwgInstall" Sequence="4010">NOT REMOVE</Custom>
+      <Custom Action="SwgEnroll" Sequence="4020">NOT REMOVE AND ENROLLCODE AND SERVER</Custom>
+    </InstallExecuteSequence>
+  </Product>
+</Wix>

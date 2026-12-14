@@ -1,0 +1,25 @@
+# Argo CD – sync AI-SWG Kustomize root from Git (deployment only).
+#
+# Apply to cluster: kubectl apply -n argocd -f deploy/argocd/application.yaml
+#
+# Replace repo URL / branch before use.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: ai-swg-stack
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/ORG/swg-project.git
+    targetRevision: main
+    path: deploy/k8s
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: ai-swg
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: false
+    syncOptions:
+      - CreateNamespace=true

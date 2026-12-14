@@ -1,0 +1,358 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"os"
+	"sync"
+	"time"
+
+	"github.com/Kabdi-Kalboddine/swg-project/pilot-connector/internal/config"
+	"github.com/Kabdi-Kalboddine/swg-project/pilot-connector/internal/controlplane"
+	"github.com/Kabdi-Kalboddine/swg-project/pilot-connector/internal/dlp"
+	"github.com/Kabdi-Kalboddine/swg-project/pilot-connector/internal/dlp/decision"
+	"github.com/Kabdi-Kalboddine/swg-project/pilot-connector/internal/domain"
+	"github.com/Kabdi-Kalboddine/swg-project/pilot-connector/internal/engine/browser"
+	enginedlp "github.com/Kabdi-Kalboddine/swg-project/pilot-connector/internal/engine/dlp"
+	"github.com/Kabdi-Kalboddine/swg-project/pilot-connector/internal/engine/dns"
+	"github.com/Kabdi-Kalboddine/swg-project/pilot-connector/internal/engine/firewall"
+	"github.com/Kabdi-Kalboddine/swg-project/pilot-connector/internal/engine/health"
+	"github.com/Kabdi-Kalboddine/swg-project/pilot-connector/internal/engine/network"
+	"github.com/Kabdi-Kalboddine/swg-project/pilot-connector/internal/engine/software"
+	"github.com/Kabdi-Kalboddine/swg-project/pilot-connector/internal/engine/telemetry"
+	"github.com/Kabdi-Kalboddine/swg-project/pilot-connector/internal/engine/trust"
+	"github.com/Kabdi-Kalboddine/swg-project/pilot-connector/internal/identity"
+	"github.com/Kabdi-Kalboddine/swg-project/pilot-connector/internal/ipc"
+	"github.com/Kabdi-Kalboddine/swg-project/pilot-connector/internal/pin"
+	"github.com/Kabdi-Kalboddine/swg-project/pilot-connector/internal/ports"
+	"github.com/Kabdi-Kalboddine/swg-project/pilot-connector/internal/state"
+	"github.com/Kabdi-Kalboddine/swg-project/pilot-connector/internal/transport"
+)
+
+// App is the composition root for the SWG Agent service.
+type App struct {
+	Cfg        config.Config
+	Store      *identity.Store
+	Clients    *ClientProvider
+	Reconciler *health.Reconciler
+	Health     *telemetry.HealthBus
+	DLP        *enginedlp.Engine
+	IPC        *ipc.Server
+
+	trust *trust.Enforcer // CA files and the trust store (CA rotation, W2-PF15)
+
+	justifyMu sync.Mutex
+	justifyCh map[string]chan decision.JustifyResponse
+
+	jobMu sync.Mutex
+	job   ipc.SoftwareJob
+}
+
+// New wires adapters for an enrolled device (server from identity store).
+func New(cfg config.Config) (*App, error) {
+	store := identity.NewStore()
+	// "Pinned" includes a pin that is lost: such an agent never gets the never-pinned rules
+	// (skip-verify, the system roots, unsigned sections over its CA file) back (F-002).
+	transport.AppliancePinned = func() bool {
+		_, err := store.LoadPin(context.Background())
+		return !errors.Is(err, identity.ErrNoPin)
+	}
+	// Control-plane TLS is anchored in the pinned CA, not in whatever the CA file holds (F-002).
+	transport.PinnedCA = func() (string, bool) {
+		p, err := store.LoadPin(context.Background())
+		if err != nil {
+			return "", !errors.Is(err, identity.ErrNoPin)
+		}
+		return p.CASHA256, true
+	}
+	// During a CA rotation :8443 also trusts the pin's next CA (W2-PF15). A lost pin has none.
+	transport.NextCA = func() []byte {
+		p, err := store.LoadPin(context.Background())
+		if err != nil || p.NextCAPEM == "" {
+			return nil
+		}
+		return []byte(p.NextCAPEM)
+	}
+	id, err := store.Load(context.Background())
+	if err != nil {
+		return nil, err
+	}
+	caPath := cfg.CACertPath
+	if caPath == "" {
+		caPath = id.CACertPath
+	}
+	// Before the client is built: an agent that takes its pin now gets the pinned channel now.
+	ensurePin(context.Background(), store, installDir())
+	var policy *controlplane.Client
+	if id.Server != "" {
+		policy, err = controlplane.New(id.Server, caPath)
+		if err != nil {
+			return nil, err
+		}
+	}
+	loadPin := func() (pin.Pin, error) { return store.LoadPin(context.Background()) }
+	clients := NewClientProvider(policy)
+	bus := telemetry.NewHealthBus()
+	journal := telemetry.NewJournal()
+	dlpEng := enginedlp.NewEngine(store, clients)
+
+	a := &App{
+		Cfg:       cfg,
+		Store:     store,
+		Clients:   clients,
+		Health:    bus,
+		DLP:       dlpEng,
+		justifyCh: map[string]chan decision.JustifyResponse{},
+	}
+
+	dlpEng.SetPrompt(a.promptJustify)
+
+	soft := software.NewEnforcer(func(ctx context.Context, token, rawURL, dest string) error {
+		live := a.Clients.Live()
+		if live == nil {
+			return fmt.Errorf("not enrolled")
+		}
+		return live.DownloadPackage(ctx, token, rawURL, dest)
+	})
+	soft.OnProgress = a.onSoftwareProgress
+	soft.Pin = loadPin
+	trustEnf := trust.NewEnforcer(caPath)
+	trustEnf.Pin = loadPin
+	trustEnf.Stage = a.stageNextCA
+	trustEnf.Unstage = a.unstageNextCA
+	a.trust = trustEnf
+
+	rec := &health.Reconciler{
+		Clients:             clients,
+		Identity:            store,
+		Network:             network.NewEnforcer(),
+		Trust:               trustEnf,
+		DNS:                 dns.NewEnforcer(),
+		Firewall:            firewall.NewEnforcer(),
+		Browser:             browser.NewEnforcer(),
+		Software:            soft,
+		DLP:                 dlpEng,
+		Journal:             journal,
+		Health:              bus,
+		Interval:            cfg.ReconcileEvery,
+		MigrateControlPlane: a.MigrateControlPlane,
+		Pin:                 loadPin,
+		PromoteCA:           a.promoteNextCA,
+		SyncClient:          a.ensureLiveClientMatchesPin,
+	}
+	a.Reconciler = rec
+	if policy != nil {
+		policy.OnDownloadProgress = a.onDownloadProgress
+	}
+	a.IPC = ipc.NewServer(ipc.DefaultPipeName, a.handleIPC)
+	return a, nil
+}
+
+func (a *App) promptJustify(ctx context.Context, req decision.JustifyRequest) (decision.JustifyResponse, error) {
+	ch := make(chan decision.JustifyResponse, 1)
+	a.justifyMu.Lock()
+	a.justifyCh[req.CorrelationID] = ch
+	a.justifyMu.Unlock()
+	defer func() {
+		a.justifyMu.Lock()
+		delete(a.justifyCh, req.CorrelationID)
+		a.justifyMu.Unlock()
+	}()
+
+	body, _ := json.Marshal(ipc.JustifyReq{
+		CorrelationID: req.CorrelationID,
+		Path:          req.Path,
+		DestClass:     req.DestClass,
+		PolicyAction:  req.PolicyAction,
+		Message:       req.Message,
+	})
+	if a.IPC != nil {
+		a.IPC.Broadcast(ipc.Message{Type: ipc.TypeDLPJustifyReq, Body: body})
+	}
+
+	select {
+	case <-ctx.Done():
+		return decision.JustifyResponse{}, ctx.Err()
+	case <-time.After(2 * time.Minute):
+		return decision.JustifyResponse{Approved: false, Method: ipc.JustifyMethodAutoUnattended}, nil
+	case resp := <-ch:
+		return resp, nil
+	}
+}
+
+func (a *App) handleIPC(msg ipc.Message) (*ipc.Message, error) {
+	switch msg.Type {
+	case ipc.TypePing:
+		return &ipc.Message{Type: ipc.TypePong, ID: msg.ID}, nil
+	case ipc.TypeHealthGet:
+		body, _ := json.Marshal(a.healthBody())
+		return &ipc.Message{Type: ipc.TypeHealth, ID: msg.ID, Body: body}, nil
+	case ipc.TypeSoftwareGet:
+		snap, err := a.SoftwareSnapshot(context.Background())
+		if err != nil {
+			return nil, err
+		}
+		return &ipc.Message{Type: ipc.TypeSoftware, ID: msg.ID, Body: softwareRowsJSON(snap)}, nil
+	case ipc.TypeSoftwareInstall:
+		var req ipc.SoftwareInstallBody
+		if err := json.Unmarshal(msg.Body, &req); err != nil {
+			return nil, err
+		}
+		if err := a.StartSoftwareInstall(req.ID); err != nil {
+			return nil, err
+		}
+		return &ipc.Message{Type: ipc.TypeStatus, ID: msg.ID, Body: []byte(`{"ok":true}`)}, nil
+	case ipc.TypeSoftwareJobGet:
+		body, _ := json.Marshal(a.SoftwareJob())
+		return &ipc.Message{Type: ipc.TypeSoftwareProgress, ID: msg.ID, Body: body}, nil
+	case ipc.TypeDLPEvent:
+		var ev dlp.Event
+		if err := json.Unmarshal(msg.Body, &ev); err != nil {
+			return nil, err
+		}
+		a.DLP.IngestSessionEvent(ev)
+		return &ipc.Message{Type: ipc.TypeStatus, ID: msg.ID, Body: []byte(`{"ok":true}`)}, nil
+	case ipc.TypeDLPInlineReq:
+		// W8: test-sign IPC harness — log-only allow. Never deny until WHQL claim gate.
+		var req ipc.InlineReq
+		if err := json.Unmarshal(msg.Body, &req); err != nil {
+			return nil, err
+		}
+		log.Printf(
+			"dlp.inline.req log-only allow corr=%s dest=%s path=%s pid=%d (kernel USB claim gated)",
+			req.CorrelationID, req.DestClass, req.Path, req.PID,
+		)
+		body, _ := json.Marshal(ipc.InlineResp{
+			CorrelationID: req.CorrelationID,
+			Verdict:       "allow",
+			PolicyAction:  "log",
+			Note:          "kernel_usb_claim_gated",
+		})
+		return &ipc.Message{Type: ipc.TypeDLPInlineResp, ID: msg.ID, Body: body}, nil
+	case ipc.TypeDLPJustifyResp:
+		var resp ipc.JustifyResp
+		if err := json.Unmarshal(msg.Body, &resp); err != nil {
+			return nil, err
+		}
+		a.justifyMu.Lock()
+		ch := a.justifyCh[resp.CorrelationID]
+		a.justifyMu.Unlock()
+		if ch != nil {
+			ch <- decision.JustifyResponse{
+				Justification: resp.Justification,
+				Approved:      resp.Approved,
+				Method:        resp.Method,
+			}
+		}
+		return &ipc.Message{Type: ipc.TypeStatus, ID: msg.ID, Body: []byte(`{"ok":true}`)}, nil
+	default:
+		return &ipc.Message{Type: ipc.TypeError, ID: msg.ID, Body: []byte(`{"error":"unknown type"}`)}, nil
+	}
+}
+
+func (a *App) healthBody() ipc.HealthBody {
+	id, _ := a.Store.Load(context.Background())
+	depth, _ := a.DLP.SpoolDepth(context.Background())
+	snap := a.Health.Latest()
+	rs, _ := state.LoadRuntimeStatus()
+	return ipc.HealthBody{
+		DeviceID:        id.DeviceID,
+		Server:          id.Server,
+		ProxyOK:         snap.ProxyOK,
+		CAOK:            snap.CAOK,
+		DNSOK:           snap.DNSOK,
+		BrowserOK:       snap.BrowserOK,
+		DLPSpoolDepth:   depth,
+		LastDrift:       snap.LastDrift,
+		Overall:         "ok",
+		LastHeartbeat:   rs.LastHeartbeat,
+		HeartbeatSource: "pipe",
+	}
+}
+
+// RunService starts IPC + reconcile loop until ctx is cancelled.
+func (a *App) RunService(ctx context.Context) error {
+	if a.Clients == nil || a.Clients.Get() == nil {
+		return fmt.Errorf("not enrolled — run swg-agent-cli enroll first")
+	}
+	go func() {
+		if err := a.IPC.Run(ctx); err != nil {
+			log.Printf("ipc server: %v", err)
+		}
+	}()
+	go a.broadcastProxyIntent(ctx)
+	a.resumeInflightSoftware()
+
+	log.Printf("swg-agent service starting reconcile every %s", a.Cfg.ReconcileEvery)
+	a.Reconciler.Start(ctx)
+	<-ctx.Done()
+	a.Reconciler.Stop()
+	_ = a.DLP.StopSensors(context.Background())
+	return nil
+}
+
+func (a *App) resumeInflightSoftware() {
+	job, ok := loadSoftwareJob()
+	if !ok || !inflightSoftwarePhase(job.Phase) {
+		return
+	}
+	a.setJob(job)
+	go func() {
+		if err := a.InstallSoftware(context.Background(), job.ID); err != nil {
+			a.setJobError(job.ID, err.Error())
+			return
+		}
+		a.finishJob(job.ID)
+	}()
+}
+
+func (a *App) broadcastProxyIntent(ctx context.Context) {
+	push := func() {
+		intent, ok := a.proxyIntent()
+		if a.IPC == nil || !ok {
+			return
+		}
+		body, _ := json.Marshal(intent)
+		a.IPC.Broadcast(ipc.Message{Type: ipc.TypeProxyApplyUser, Body: body})
+	}
+	push()
+	ticker := time.NewTicker(30 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			push()
+		}
+	}
+}
+
+// proxyIntent is the proxy.apply.user payload, and false while no authenticated answer has been
+// taken in this run: an empty intent would make the tray clear the user's AutoConfigURL on the word
+// of nobody (F-002). The tray still gets its intent only from this pipe payload.
+func (a *App) proxyIntent() (ipc.ProxyApplyBody, bool) {
+	if a.Reconciler == nil || !a.Reconciler.Admitted() {
+		return ipc.ProxyApplyBody{}, false
+	}
+	return proxyApplyFromDesired(a.Reconciler.LastDesired()), true
+}
+
+// HealthSnapshot returns the latest identity for tray UI.
+func (a *App) HealthSnapshot() ports.Identity {
+	id, _ := a.Store.Load(context.Background())
+	return id
+}
+
+// EnsureDefaultEnv documents service mode for Windows SCM.
+func EnsureDefaultEnv() {
+	if os.Getenv("SWG_AGENT_SERVICE") == "" {
+		_ = os.Setenv("SWG_AGENT_SERVICE", "1")
+	}
+}
+
+// Silence unused domain import if health bus typing changes.
+var _ = domain.TelemetrySummary{}

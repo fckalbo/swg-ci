@@ -1,0 +1,39 @@
+{
+  "integrations": {
+    "title": "Encaminhamento SIEM",
+    "subtitle": "Encaminhe eventos de bloqueio e auditoria para seu SIEM. Os diagnósticos da plataforma são separados (somente superadmin).",
+    "saved": "Configurações de exportação de log salvas.",
+    "testOk": "Teste OK",
+    "consentRequired": "Consentimento necessário para pacote de suporte.",
+    "circuitOpen": "Circuito de entrega aberto",
+    "circuitOpenDefault": "A entrega do webhook foi pausada após repetidas falhas.",
+    "siemTitle": "Destino SIEM",
+    "siemHint": "O URL do Webhook é mascarado na leitura – digite novamente para alterar.",
+    "enableExport": "Habilitar exportação de registros de clientes",
+    "destination": "Destino",
+    "destinationNone": "Nenhum",
+    "destinationWebhook": "Webhook",
+    "destinationSyslog": "Registro de sistema",
+    "webhookUrl": "URL do webhook",
+    "webhookPlaceholder": "https://siem.example.com/ingest",
+    "sendTestEvent": "Enviar evento de teste",
+    "samplePayload": "Exemplo de carga útil",
+    "supportBundle": "Pacote de suporte",
+    "supportBundleHint": "Apenas diagnóstico da plataforma – sem histórico de navegação.",
+    "bundleConsent": "Concordo em gerar um pacote de diagnóstico",
+    "downloadBundle": "Baixar pacote"
+  },
+  "reports": {
+    "format_csv": "CSV",
+    "format_html": "HTML",
+    "format_pdf": "PDF",
+    "coverage_full": "Full",
+    "coverage_partial": "Partial",
+    "coverage_degraded": "Degraded",
+    "coverage_empty": "Empty"
+  },
+  "auditEvidence": {
+    "offTitle": "Evidence files are not enabled",
+    "offBody": "Evidence files are not enabled on this appliance"
+  }
+}

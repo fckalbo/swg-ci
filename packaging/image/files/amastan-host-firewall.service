@@ -1,0 +1,27 @@
+[Unit]
+Description=Amastan host firewall (default-deny inbound per interface)
+Documentation=file:///opt/amastan/packaging/host/firewall/amastan-host-firewall.sh
+# Baseline before any network and before Docker restores a container (W1-D review P1, P2-1):
+# INPUT policy DROP and every Docker-published port dropped, whatever addresses exist yet.
+# Docker and the stack refuse to start without it (drop-ins: ExecStartPre=... verify --baseline).
+# Planes whose address appears later are opened by amastan-host-firewall-check.timer.
+DefaultDependencies=no
+# After systemd-tmpfiles-setup: it empties /tmp at boot (the script uses none, W1-I) and
+# creates /run directories; nothing races it.
+After=local-fs.target systemd-modules-load.service systemd-tmpfiles-setup.service
+Before=network-pre.target docker.service amastan-stack.service shutdown.target
+Wants=network-pre.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/opt/amastan/packaging/host/firewall/amastan-host-firewall.sh apply --boot
+ExecReload=/opt/amastan/packaging/host/firewall/amastan-host-firewall.sh apply --boot
+# 3: a plane is waiting (closed); 2: runtime env invalid, baseline only. Both leave the box
+# closed, not open, so the unit is up and the check timer reports the plane. 1 = not loaded.
+SuccessExitStatus=2 3
+# No ExecStop: stopping the unit must never open the firewall.
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "default_image_id": "firefox",
+  "max_sessions": 100,
+  "note": "Free packs (Lite, Community): Firefox only — Google Chrome binary redistribution forbidden in free images.",
+  "images": [
+    {
+      "id": "firefox",
+      "label": "Firefox",
+      "repo": "ghcr.io/m1k1o/neko/firefox",
+      "ref": "ghcr.io/m1k1o/neko/firefox:latest",
+      "digest": "sha256:415730ef9e3c35d850fdbbb95aa150cb9eda0b9c260c61d1974fb3af39cb71c3",
+      "off_path": false,
+      "shm_size": "2gb",
+      "ram_class": "firefox",
+      "default": true
+    }
+  ]
+}

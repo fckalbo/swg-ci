@@ -1,0 +1,10 @@
+[Unit]
+Description=Amastan breakglass SSH window expiry
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/amastan-breakglass expire-check
+
+[Install]
+WantedBy=multi-user.target

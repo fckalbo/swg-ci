@@ -1,0 +1,186 @@
+{
+  "annotations": {
+    "list": [
+      {
+        "builtIn": 1,
+        "datasource": { "type": "grafana", "uid": "-- Grafana --" },
+        "enable": true,
+        "hide": true,
+        "iconColor": "rgba(0, 211, 255, 1)",
+        "name": "Annotations & Alerts",
+        "type": "dashboard"
+      }
+    ]
+  },
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 1,
+  "id": null,
+  "links": [],
+  "panels": [
+    {
+      "datasource": "Prometheus",
+      "gridPos": { "h": 6, "w": 12, "x": 0, "y": 0 },
+      "id": 1,
+      "fieldConfig": { "defaults": { "unit": "short" } },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "orientation": "horizontal", "displayMode": "gradient" },
+      "targets": [{ "expr": "sum(up{job=\"sidecar\"})", "legendFormat": "up sidecars", "refId": "A" }],
+      "title": "Sidecar Instances Up",
+      "type": "stat"
+    },
+    {
+      "datasource": "Prometheus",
+      "gridPos": { "h": 6, "w": 12, "x": 12, "y": 0 },
+      "id": 2,
+      "fieldConfig": { "defaults": { "unit": "short" } },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "orientation": "horizontal", "displayMode": "gradient" },
+      "targets": [
+        {
+          "expr": "sum(up{job=\"envoy\"})",
+          "legendFormat": "up envoys",
+          "refId": "A"
+        }
+      ],
+      "title": "Envoy Instances Up",
+      "type": "stat"
+    },
+    {
+      "datasource": "Prometheus",
+      "gridPos": { "h": 6, "w": 12, "x": 0, "y": 6 },
+      "id": 3,
+      "fieldConfig": { "defaults": { "unit": "ops" } },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        {
+          "expr": "sum(rate(envoy_http_downstream_cx_total[5m])) by (envoy_http_conn_manager_prefix)",
+          "legendFormat": "{{envoy_http_conn_manager_prefix}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Envoy Downstream Connections/s",
+      "type": "timeseries"
+    },
+    {
+      "datasource": "Prometheus",
+      "description": "Per-classify-path Redis failures. For live connection counts add redis_exporter.",
+      "gridPos": { "h": 6, "w": 12, "x": 12, "y": 6 },
+      "id": 4,
+      "fieldConfig": { "defaults": { "unit": "ops" } },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        {
+          "expr": "sum(rate(envoy_http_downstream_cx_destroy[5m])) by (envoy_http_conn_manager_prefix)",
+          "legendFormat": "{{envoy_http_conn_manager_prefix}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Envoy Downstream Connection Close/s",
+      "type": "timeseries"
+    },
+    {
+      "datasource": "Prometheus",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 12 },
+      "id": 9,
+      "fieldConfig": { "defaults": { "unit": "bytes" } },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        {
+          "expr": "process_resident_memory_bytes{job=\"loki\"}",
+          "legendFormat": "Loki process RSS",
+          "refId": "A"
+        },
+        {
+          "expr": "container_memory_usage_bytes{container_label_com_docker_compose_service=\"loki\"}",
+          "legendFormat": "Loki container (cAdvisor)",
+          "refId": "B"
+        }
+      ],
+      "title": "Loki memory",
+      "type": "timeseries"
+    },
+    {
+      "datasource": "Prometheus",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 12 },
+      "id": 10,
+      "fieldConfig": { "defaults": { "unit": "Bps" } },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        {
+          "expr": "sum(rate(loki_distributor_bytes_received_total{job=\"loki\"}[5m]))",
+          "legendFormat": "ingest B/s",
+          "refId": "A"
+        }
+      ],
+      "title": "Loki ingest rate",
+      "type": "timeseries"
+    },
+    {
+      "datasource": "Prometheus",
+      "gridPos": { "h": 6, "w": 24, "x": 0, "y": 20 },
+      "id": 5,
+      "options": {
+        "content": "### Container CPU/Memory\n\nPer-container CPU, memory, disk, and network metrics are on the **SWG Resources** dashboard (cAdvisor + node-exporter). Optional GPU: **dcgm-exporter** with `--profile gpu-metrics`.\n\nRedis/Mongo connection exporters are not yet deployed in HA mode.",
+        "mode": "markdown"
+      },
+      "title": "Exporter Coverage Note",
+      "type": "text"
+    },
+    {
+      "datasource": "Prometheus",
+      "gridPos": { "h": 9, "w": 12, "x": 0, "y": 26 },
+      "id": 6,
+      "fieldConfig": { "defaults": { "unit": "ops" } },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        {
+          "expr": "sum(rate(envoy_cluster_upstream_rq_total[5m])) by (envoy_cluster_name)",
+          "legendFormat": "{{envoy_cluster_name}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Envoy Upstream Requests/s",
+      "type": "timeseries"
+    },
+    {
+      "datasource": "Prometheus",
+      "gridPos": { "h": 9, "w": 12, "x": 12, "y": 26 },
+      "id": 7,
+      "fieldConfig": { "defaults": { "unit": "ops" } },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        {
+          "expr": "sum(rate(envoy_cluster_upstream_cx_total[5m])) by (envoy_cluster_name)",
+          "legendFormat": "cx {{envoy_cluster_name}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Envoy New Upstream Connections/s",
+      "type": "timeseries"
+    },
+    {
+      "datasource": "Prometheus",
+      "gridPos": { "h": 9, "w": 24, "x": 0, "y": 35 },
+      "id": 8,
+      "fieldConfig": { "defaults": { "unit": "ops" } },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        {
+          "expr": "sum(rate(swg_redis_errors_total[5m]))",
+          "legendFormat": "redis errors/s",
+          "refId": "A"
+        }
+      ],
+      "title": "Redis Error Rate (classify path)",
+      "type": "timeseries"
+    }
+  ],
+  "refresh": "30s",
+  "schemaVersion": 39,
+  "tags": ["swg", "infra"],
+  "templating": { "list": [] },
+  "time": { "from": "now-6h", "to": "now" },
+  "timezone": "",
+  "title": "Infrastructure",
+  "uid": "swg-infrastructure",
+  "version": 1
+}

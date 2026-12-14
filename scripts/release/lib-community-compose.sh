@@ -1,0 +1,100 @@
+#!/usr/bin/env bash
+# Community image compose argv — lite + pack modules; product overlays only (compose/community/*).
+set -euo pipefail
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+SKU_FILE="${AMASTAN_COMMUNITY_SKU_FILE:-$REPO_ROOT/config/sku/community.env}"
+
+die() { printf 'lib-community-compose: %s\n' "$*" >&2; exit 1; }
+
+[[ -f "$SKU_FILE" ]] || die "missing Community SKU file: $SKU_FILE"
+
+# shellcheck disable=SC1090
+set -a
+# shellcheck source=/dev/null
+source "$SKU_FILE"
+set +a
+
+[[ "${SWG_LAYOUT:-}" == "lite" ]] || die "Community SKU requires SWG_LAYOUT=lite (got ${SWG_LAYOUT:-empty})"
+case "${SWG_SKU:-}" in
+  community|community-lite|community-standard|sku-25) ;;
+  *)
+    die "not a Community SKU: SWG_SKU=${SWG_SKU:-empty} (expected community or community-lite)"
+    ;;
+esac
+
+# shellcheck disable=SC1091
+source "$REPO_ROOT/scripts/appliance/lib-modules.sh"
+# shellcheck disable=SC1091
+source "$REPO_ROOT/scripts/appliance/lib-runtime-env.sh"
+
+community_compose_base_for_layout() {
+  local pack="${1:?}"
+  printf '%s' "docker compose -p amastan-community -f docker-compose.yml -f docker-compose.no-gpu.local.yml -f docker-compose.stabilization.yml -f compose/archive/docker-compose.ha-data.yml -f compose/community/appliance-services.yml -f compose/community/appliance-ha-deps.yml -f compose/community/appliance-mail.yml -f compose/community/appliance-scan.yml -f compose/layout/standard.yml -f compose/layout/lite.yml -f compose/packs/${pack}-pack.yml --profile appliance --profile ha-redundant"
+}
+
+amastan_community_compose_argv() {
+  local layout="lite"
+  local pack="${AMASTAN_COMMUNITY_PACK:-community}"
+  case "${pack}" in
+    lite|community) ;;
+    *) die "invalid AMASTAN_COMMUNITY_PACK=${pack} (want lite|community)" ;;
+  esac
+  export SWG_LAYOUT="${layout}"
+  export SWG_PACK="${pack}"
+  # Not `local ADMIN_UI_SCHEME`: that hides the exported value Setup apply passes
+  # (amastan_read_public_env_key reads ${!key} first), so a stale http in .env won
+  # and the HTTPS overlay (Admin UI cert mount) was left out on rc10.
+  local ui_scheme
+  ui_scheme="$(amastan_admin_ui_scheme)"
+  HA_COMPOSE="$(community_compose_base_for_layout "${pack}")"
+  amastan_apply_modules_to_compose "${layout}" "${AMASTAN_COMMUNITY_MODULES:-}"
+  # After compose/modules/profiles.yml — Community-specific profile clamps (e.g. drop MinIO).
+  HA_COMPOSE="${HA_COMPOSE} -f compose/community/appliance-product-profiles.yml"
+  # ai-guard overlay only on the Community pack and only when the RESOLVED module set holds
+  # mod-ai-guard (registry defaults plus any operator list; services stay []). It is not keyed
+  # on SWG_MODULES_ENABLED, which is set only when the operator names modules. Lite never gets
+  # it: the Lite image does not ship amastan/ai-guard (resolve_modules.py also forces the module
+  # and its profile off for Lite).
+  if [[ "${pack}" == "community" ]]; then
+    local prof
+    for prof in "${AMASTAN_MODULE_PROFILES[@]:-}"; do
+      if [[ "${prof}" == "mod-ai-guard" ]]; then
+        HA_COMPOSE="${HA_COMPOSE} -f compose/community/appliance-ai-guard.yml"
+        break
+      fi
+    done
+  fi
+  HA_COMPOSE="$(amastan_compose_for_admin_ui_scheme "${HA_COMPOSE}" "${ui_scheme}")"
+  # W2-L: append --profile sso only when SWG_SSO_ENABLED is exactly 1 after trim.
+  # shellcheck source=/dev/null
+  source "$REPO_ROOT/scripts/appliance/lib-sso-enabled.sh"
+  # The environment when it sets the switch, else the stack .env (its last line: the shared reader).
+  amastan_sso_enabled_resolve "${AMASTAN_STACK_ROOT:-$REPO_ROOT}/.env"
+  local sso="$AMASTAN_SSO_RAW"
+  if amastan_sso_enabled_is_on "$sso"; then
+    case " $HA_COMPOSE " in
+      *" --profile sso "*) ;;
+      *) HA_COMPOSE="${HA_COMPOSE} --profile sso" ;;
+    esac
+  fi
+  printf '%s' "$HA_COMPOSE"
+}
+
+amastan_community_layout_line() {
+  printf 'layout: lite pack=%s SWG_SKU=%s\n' "${SWG_PACK:-community}" "${SWG_SKU:-unknown}"
+}
+# The resolved module list (core included), comma separated, for AMASTAN_COMMUNITY_PACK and
+# AMASTAN_COMMUNITY_MODULES (empty = the pack's defaults). Same resolver as the compose argv.
+amastan_community_modules_enabled() {
+  local pack="${AMASTAN_COMMUNITY_PACK:-community}"
+  case "${pack}" in
+    lite|community) ;;
+    *) die "invalid AMASTAN_COMMUNITY_PACK=${pack} (want lite|community)" ;;
+  esac
+  local reg=()
+  [[ -n "${AMASTAN_MODULES_REGISTRY:-}" ]] && reg=(--registry "${AMASTAN_MODULES_REGISTRY}")
+  python3 "${REPO_ROOT}/scripts/appliance/resolve_modules.py" --layout lite --pack "${pack}" \
+    --modules "${AMASTAN_COMMUNITY_MODULES:-}" "${reg[@]}" --format json |
+    python3 -I -c 'import json,sys; ids=json.load(sys.stdin).get("env_enabled_ids") or []; print(",".join(["core"]+[i for i in ids if i!="core"]))'
+}

@@ -1,0 +1,24 @@
+╭──────────────────────┬──────── Amastan Setup ────────────────────────────────╮
+│ Steps                │                                                       │
+│ ✓ Welcome            │ Language                                              │
+│ ● Language           │ Setup and messages on this console. Admin UI:         │
+│ ○ Pack               │ EN/FR/AR.                                             │
+│ ○ Agreement          │                                                       │
+│ ○ Licence            │ ◉ English                                             │
+│ ○ Network            │                                                       │
+│ ○ Name & time        │ ○ Français                                            │
+│ ○ Accounts           │                                                       │
+│ ○ Certificates       │                                                       │
+│ ○ Storage & backup   │ العربية — available in the Admin UI                   │
+│ ○ Directory      opt │                                                       │
+│ ○ Alerts         opt │                                                       │
+│ ○ Traffic & policy   │                                                       │
+│ ○ Review & apply     │                                                       │
+│ ○ Self-test          │                                                       │
+│ ○ Done               │                                                       │
+│                      │                                                       │
+│                      │                                                       │
+│                      │                                                       │
+│                      │                                                       │
+├─ Step 2 of 16 ───────┴─────────────────────[ ‹ Back  Esc ]─[ Next ›  Enter ]─┤
+╰──────────────────────────────────────────────────────────────────────────────╯

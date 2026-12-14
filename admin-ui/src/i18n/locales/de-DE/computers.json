@@ -1,0 +1,15 @@
+{
+  "gatewayProfile": {
+    "hostUnknownTitle": "Datenadresse unbekannt",
+    "hostUnknownBody": "Geben Sie die Adresse ein, über die Mitarbeiter-PCs das Gerät erreichen: seine Datenadresse oder einen Namen, der darauf zeigt. Die Konsole konnte sie nicht vom Gerät lesen.",
+    "hostUnknownHelp": "Für Techniker: Wenn SWG_DATA_IP auf dem Gerät gesetzt ist, wird dieses Feld daraus gefüllt.",
+    "hostLoopback": "{{host}} meint den PC selbst. Geben Sie stattdessen die Datenadresse des Geräts ein.",
+    "prefilledTitle": "Aus der Datenadresse des Geräts vorausgefüllt",
+    "prefilledBody": "{{host}} ist noch nicht gespeichert. Speichern Sie das Profil, um es zu veröffentlichen.",
+    "saveFailed": "Speichern fehlgeschlagen"
+  },
+  "addressChange": {
+    "hostExternalTitle": "Host-Netzwerk wird extern verwaltet",
+    "hostExternalBody": "Adressänderungen erfolgen über das Support-Menü dieser Edition (change-mgmt-address / change-data-address). Client-Gateway und DNS gelten hier weiterhin."
+  }
+}

@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+# SSH ForceCommand for amastan: console or audited amastan-priv verbs (no shell).
+#
+# Parsing: SSH_ORIGINAL_COMMAND is split on whitespace only (read -a). Arguments
+# cannot contain spaces; quoting is not supported and " ' \ are rejected.
+set -euo pipefail
+
+readonly AMASTAN_CONSOLE=/usr/local/bin/amastan
+readonly AMASTAN_PRIV=/usr/local/sbin/amastan-priv
+readonly SUDO=/usr/bin/sudo
+readonly LOGGER=/usr/bin/logger
+
+# Must match appliance-cli/internal/priv/verbs.go (Verb* constants), except the console-only verbs:
+# stack-restart is reached as root by the appliance console (`amastan modules`), never over SSH.
+# The parity tests list that exception (priv/verbs_gate_test.go, test_ssh_gate_verb_sync.sh).
+readonly -a AMASTAN_PRIV_VERBS=(
+  set-hostname
+  set-timezone
+  set-ntp
+  runtime-set
+  netplan-write
+  netplan-apply
+  netplan-rollback
+  apply-rollback
+  probe-gateway
+  user-ensure
+  disk-enrol-step
+  disk-status
+  mark-disk-encryption-required
+  stack-dotenv-install
+  goblin-render-env
+  goblin-install-firewall
+  setup-finish
+  console-password-install
+  admin-name-set
+)
+
+refuse() {
+  # Do not log the raw SSH command (may contain sensitive tokens).
+  "$LOGGER" -t amastan-ssh-gate -- "$1"
+  printf '%s\n' "$1" >&2
+  exit 1
+}
+
+contains_metachar() {
+  local s=$1
+  case $s in
+    *';'*|*'|'*|*'&'*|*'$'*|*'`'*|*'"'*|*"'"*|*'\'*|*$'\n'*|*$'\r'*) return 0 ;;
+  esac
+  local i c
+  for ((i = 0; i < ${#s}; i++)); do
+    c=${s:i:1}
+    printf '%s' "$c" | grep -q '[[:cntrl:]]' && return 0
+  done
+  return 1
+}
+
+verb_allowed() {
+  local v=$1 k
+  for k in "${AMASTAN_PRIV_VERBS[@]}"; do
+    [[ "$k" == "$v" ]] && return 0
+  done
+  return 1
+}
+
+cmd=${SSH_ORIGINAL_COMMAND:-}
+if [[ -z $cmd ]]; then
+  exec "$AMASTAN_CONSOLE" console
+fi
+
+if contains_metachar "$cmd"; then
+  refuse "ssh-gate: rejected command (quoting/shell metacharacters not allowed; whitespace-separated words only)"
+fi
+
+# Split into words without shell evaluation; spaces cannot appear inside arguments.
+read -r -a words <<<"$cmd"
+if ((${#words[@]} < 1)); then
+  exec "$AMASTAN_CONSOLE" console
+fi
+
+verb=${words[0]}
+args=("${words[@]:1}")
+
+for w in "${words[@]}"; do
+  if contains_metachar "$w"; then
+    refuse "ssh-gate: rejected command (quoting/shell metacharacters not allowed; whitespace-separated words only)"
+  fi
+done
+
+if ! verb_allowed "$verb"; then
+  refuse "ssh-gate: unknown verb"
+fi
+
+exec "$SUDO" -n "$AMASTAN_PRIV" "$verb" "${args[@]}"

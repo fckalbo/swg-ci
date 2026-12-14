@@ -1,0 +1,24 @@
+╭──────────────────────┬──────── Amastan Setup ────────────────────────────────╮
+│ Steps                │                                                       │
+│ ✓ Welcome            │ Storage and backup                                    │
+│ ✓ Language           │ Data disk, log retention, backup target. Nothing is   │
+│ ✓ Pack               │ formatted yet.                                        │
+│ ✓ Agreement          │   No data disk                                        │
+│ ✓ Licence            │ ▸                     /dev/sdb  200 GiB  VDISK▏       │
+│ ✓ Network            │ Up/Down move  n=none                                  │
+│ ✓ Name & time        │                                                       │
+│ ✓ Accounts           │                                                       │
+│ ✓ Certificates       │                                                       │
+│ ● Storage & backup   │                                                       │
+│ ○ Directory      opt │                                                       │
+│ ○ Alerts         opt │ Retention   90 days                                   │
+│ ○ Traffic & policy   │ Press e to run disk encryption enrolment and show th… │
+│ ○ Review & apply     │                                                       │
+│ ○ Self-test          │ confirm disk recovery code (press e on this step)     │
+│ ○ Done               │                                                       │
+│                      │                                                       │
+│                      │                                                       │
+│                      │                                                       │
+│                      │ Up/Down disk  n=none  e=encrypt                       │
+├─ Step 10 of 16 ──────┴────────[ ‹ Back  Esc ]─[ Next ›  complete this step ]─┤
+╰──────────────────────────────────────────────────────────────────────────────╯

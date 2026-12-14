@@ -1,0 +1,8 @@
+{
+  "policy_dir": "/etc/envoy/policy",
+  "enforce": true,
+  "shadow": false,
+  "fail_open": false,
+  "appeal_bypass_host": "127.0.0.1",
+  "policy_bundle": "{\"version\":0,\"suffix_b64\":\"U1dHU1VGMQABAA0AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACgACAAoAAAANAAIAFwAAAA4AAgAlAAAACgACAC8AAAAJAAAAOAAAAAkAAgBBAAAADgAAAE8AAAAVAAAAZAAAAA8AAABzAAAACwAAAH4AAAAJAAIAhwAAAAsAAgCSAAAACQAAAGFrYW1haS5uZXRhenVyZWVkZ2UubmV0Y2xvdWRmcm9udC5uZXRmYXN0bHkubmV0Z2dwaHQuY29tZ2l0aHViLmlvZ29vZ2xlYXBpcy5jb21nb29nbGV1c2VyY29udGVudC5jb21nb29nbGV2aWRlby5jb21nc3RhdGljLmNvbXBhZ2VzLmRldndvcmtlcnMuZGV2eXRpbWcuY29t\"}"
+}

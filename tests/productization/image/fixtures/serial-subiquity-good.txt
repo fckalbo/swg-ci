@@ -1,0 +1,13 @@
+BdsDxe: loading Boot0001 "UEFI Misc Device" from PciRoot(0x0)/Pci(0x3,0x0)
+start: subiquity/Early/run/command_0
+finish: subiquity/Early/run/command_0
+start: subiquity/Error/load_autoinstall_data
+finish: subiquity/Error/load_autoinstall_data
+start: subiquity/Error/apply_autoinstall_config
+finish: subiquity/Error/apply_autoinstall_config
+autoinstall: nocloud seed URL is http://10.0.2.2:8043/
+finish: subiquity/Network/apply_autoinstall_config
+finish: subiquity/Mirror/apply_autoinstall_config
+finish: subiquity/Curtin/ConfigApply/curtin apt-config
+start: subiquity/Install/install
+finish: subiquity/Install/install

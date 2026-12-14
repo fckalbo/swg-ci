@@ -1,0 +1,141 @@
+# W2-PF7 (F-075 class): Admin UI certificate alerts on a fresh box. Run by
+# tests/scripts/test_alert_rules_promtool_live.py. Labels are the real ones (cert-rotator job).
+# Exporter contract: -1 = unknown (HTTP mode, missing or unreadable certificate), 0 = expired.
+rule_files: [alert-rules.yml]
+evaluation_interval: 1m
+tests:
+  - name: fresh box, certificate issued after the first check (-1 then 396.979) raises nothing
+    interval: 1m
+    input_series:
+      - series: 'swg_admin_ui_cert_days_to_expiry{instance="cert-rotator:9099",job="cert-rotator"}'
+        values: '-1x7 396.979x40'
+      - series: 'amastan_admin_ui_cert_auto_renewed{instance="sidecar-a:8000",job="sidecar"}'
+        values: '1x47'
+      - series: 'amastan_admin_ui_cert_lifetime_days{instance="sidecar-a:8000",job="sidecar"}'
+        values: '397x47'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname=~"AdminUICertificateExpiry.*"}) or vector(0)
+        eval_time: 6m
+        exp_samples: [{labels: '{}', value: 0}]
+      - expr: count(ALERTS{alertname=~"AdminUICertificateExpiry.*"}) or vector(0)
+        eval_time: 30m
+        exp_samples: [{labels: '{}', value: 0}]
+  - name: certificate unknown for a long time (-1, sidecar companions absent) raises no expiry alert
+    interval: 1m
+    input_series:
+      - series: 'swg_admin_ui_cert_days_to_expiry{instance="cert-rotator:9099",job="cert-rotator"}'
+        values: '-1x60'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname=~"AdminUICertificateExpiry.*"}) or vector(0)
+        eval_time: 60m
+        exp_samples: [{labels: '{}', value: 0}]
+  - name: the attempt-3 value (0 for missing) fires critical, which is why the exporter must never send 0 for missing
+    interval: 1m
+    input_series:
+      - series: 'swg_admin_ui_cert_days_to_expiry{instance="cert-rotator:9099",job="cert-rotator"}'
+        values: '0x30 396.979x10'
+      - series: 'amastan_admin_ui_cert_auto_renewed{instance="sidecar-a:8000",job="sidecar"}'
+        values: '1x40'
+      - series: 'amastan_admin_ui_cert_lifetime_days{instance="sidecar-a:8000",job="sidecar"}'
+        values: '397x40'
+    alert_rule_test:
+      - alertname: AdminUICertificateExpiryCritical
+        eval_time: 10m
+        exp_alerts:
+          - exp_labels: {severity: critical, instance: cert-rotator:9099, job: cert-rotator}
+            exp_annotations:
+              summary: "Admin UI HTTPS certificate expiry critical"
+              description: "Admin UI certificate is at or below 3 days (auto) or 10% of its lifetime (imported). Rotate or import immediately."
+      - alertname: AdminUICertificateExpiryCritical
+        eval_time: 35m
+        exp_alerts: []
+  - name: an expired certificate (exported as 0) is critical and warning
+    interval: 1m
+    input_series:
+      - series: 'swg_admin_ui_cert_days_to_expiry{instance="cert-rotator:9099",job="cert-rotator"}'
+        values: '0x20'
+      - series: 'amastan_admin_ui_cert_auto_renewed{instance="sidecar-a:8000",job="sidecar"}'
+        values: '1x20'
+      - series: 'amastan_admin_ui_cert_lifetime_days{instance="sidecar-a:8000",job="sidecar"}'
+        values: '397x20'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="AdminUICertificateExpiryCritical",alertstate="firing"})
+        eval_time: 15m
+        exp_samples: [{labels: '{}', value: 1}]
+      - expr: count(ALERTS{alertname="AdminUICertificateExpiryWarning",alertstate="firing"})
+        eval_time: 15m
+        exp_samples: [{labels: '{}', value: 1}]
+  - name: a self-renewing certificate really expiring (2.5 days) is critical
+    interval: 1m
+    input_series:
+      - series: 'swg_admin_ui_cert_days_to_expiry{instance="cert-rotator:9099",job="cert-rotator"}'
+        values: '2.5x20'
+      - series: 'amastan_admin_ui_cert_auto_renewed{instance="sidecar-a:8000",job="sidecar"}'
+        values: '1x20'
+      - series: 'amastan_admin_ui_cert_lifetime_days{instance="sidecar-a:8000",job="sidecar"}'
+        values: '397x20'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="AdminUICertificateExpiryCritical",alertstate="firing"})
+        eval_time: 15m
+        exp_samples: [{labels: '{}', value: 1}]
+  # --- Round 2: the inspection leaf (swg_cert_days_to_expiry): -1 = unknown, 0 = expired ---------
+  - name: inspection leaf unreadable (-1) raises no expiry alert, and InspectionCertificateUnreadable after two checks
+    interval: 1m
+    input_series:
+      - series: 'swg_cert_days_to_expiry{instance="cert-rotator:9099",job="cert-rotator"}'
+        values: '-1x60'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname=~"CertificateExpiry.*"}) or vector(0)
+        eval_time: 50m
+        exp_samples: [{labels: '{}', value: 0}]
+      - expr: count(ALERTS{alertname="InspectionCertificateUnreadable"}) or vector(0)
+        eval_time: 30m
+        exp_samples: [{labels: '{}', value: 1}]
+      - expr: count(ALERTS{alertname="InspectionCertificateUnreadable",alertstate="firing"})
+        eval_time: 50m
+        exp_samples: [{labels: '{}', value: 1}]
+  - name: inspection leaf unknown for one check only (placed before the next check) raises nothing
+    interval: 1m
+    input_series:
+      - series: 'swg_cert_days_to_expiry{instance="cert-rotator:9099",job="cert-rotator"}'
+        values: '-1x30 29.99x30'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname=~"CertificateExpiry.*|InspectionCertificateUnreadable",alertstate="firing"}) or vector(0)
+        eval_time: 59m
+        exp_samples: [{labels: '{}', value: 0}]
+  - name: inspection leaf expired (0) and really expiring (2.5) are critical
+    interval: 1m
+    input_series:
+      - series: 'swg_cert_days_to_expiry{instance="cert-rotator:9099",job="cert-rotator"}'
+        values: '0x20'
+      - series: 'swg_cert_days_to_expiry{instance="cert-rotator-b:9099",job="cert-rotator"}'
+        values: '2.5x20'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="CertificateExpiryCritical",alertstate="firing"})
+        eval_time: 15m
+        exp_samples: [{labels: '{}', value: 2}]
+      - expr: count(ALERTS{alertname="InspectionCertificateUnreadable"}) or vector(0)
+        eval_time: 15m
+        exp_samples: [{labels: '{}', value: 0}]
+  # --- Round 2: MongoDB replica-set rules judge only a deployed source ---------------------------
+  - name: no MongoDB exporter on the box (every layout today) raises no Mongo alert
+    interval: 1m
+    input_series:
+      - series: 'up{instance="cert-rotator:9099",job="cert-rotator"}'
+        values: '1x60'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname=~"MongoReplicaSet.*"}) or vector(0)
+        eval_time: 60m
+        exp_samples: [{labels: '{}', value: 0}]
+  - name: when a replica-set source exists, an unhealthy member and a lost primary still fire
+    interval: 1m
+    input_series:
+      - series: 'mongodb_rs_members_state{instance="mongo-exporter:9216",job="mongodb",member="mongo-rs-0:27017"}'
+        values: '8x20'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="MongoReplicaSetMemberDown",alertstate="firing"})
+        eval_time: 15m
+        exp_samples: [{labels: '{}', value: 1}]
+      - expr: count(ALERTS{alertname="MongoReplicaSetNoPrimary",alertstate="firing"})
+        eval_time: 15m
+        exp_samples: [{labels: '{}', value: 1}]

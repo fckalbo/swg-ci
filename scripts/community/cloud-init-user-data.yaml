@@ -1,0 +1,13 @@
+#cloud-config
+# FB-A-008 — Community image. Do not use default swg/swg with NOPASSWD.
+ssh_pwauth: false
+users:
+  - name: swg
+    groups: [sudo]
+    lock_passwd: false
+    sudo: ALL=(ALL) ALL
+    shell: /bin/bash
+chpasswd:
+  expire: true
+runcmd:
+  - [bash, /home/swg/swg-project/scripts/community/first-boot.sh]

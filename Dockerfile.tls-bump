@@ -1,0 +1,19 @@
+# amastan-tls-bump: HTTPS inspection terminator (appliance-cli/cmd/amastan-tls-bump).
+# Build from the repo root:  docker build -f Dockerfile.tls-bump -t amastan/tls-bump:<sha> .
+# Static Go binary (stdlib only, no module downloads) on distroless static; runs as
+# uid/gid 10003, needs no shell, writes nothing to disk (read-only rootfs is fine).
+
+FROM golang:1.23-alpine@sha256:383395b794dffa5b53012a212365d40c8e37109a626ca30d6151c8348d380b5f AS build
+WORKDIR /src
+COPY appliance-cli/ ./
+# GOPROXY=off: the binary imports only the standard library and this module.
+RUN CGO_ENABLED=0 GOOS=linux GOFLAGS=-mod=readonly GOPROXY=off \
+    go build -trimpath -ldflags="-s -w -buildid=" -o /out/amastan-tls-bump ./cmd/amastan-tls-bump
+
+FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
+COPY --from=build /out/amastan-tls-bump /amastan-tls-bump
+USER 10003:10003
+EXPOSE 8444 8445
+HEALTHCHECK --interval=15s --timeout=5s --start-period=5s --retries=3 \
+  CMD ["/amastan-tls-bump", "-healthcheck"]
+ENTRYPOINT ["/amastan-tls-bump"]

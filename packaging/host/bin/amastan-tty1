@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Launched from getty@tty1: setup until first boot completes, then console.
+set -euo pipefail
+
+readonly AMASTAN=/usr/local/bin/amastan
+
+if [[ ! -f /etc/amastan/setup.done ]]; then
+  exec "$AMASTAN" setup
+fi
+exec "$AMASTAN" console

@@ -1,0 +1,20 @@
+# First verification — whitelist (hostnames only, lowercase).
+# Confirms /classify returns allow for these hosts via policy (before ML scoring).
+# Keep disjoint from verification_blocklist_domains.txt.
+#
+# Load: python3 scripts/load_verification_policy_lists.py --whitelist-only
+#   or: python3 scripts/load_verification_policy_lists.py
+#
+# Note: sidecar startup also seeds INITIAL_WHITELIST in main.py (YouTube/Google set);
+# this file is a small, explicit starter for operator checks.
+
+# Certificate transparency / PKI (common “must work” checks)
+crt.sh
+letsencrypt.org
+
+# Package / update infrastructure (examples; extend for your org)
+pypi.org
+packages.microsoft.com
+
+# DNS-over-HTTPS example (adjust if your policy forbids DoH)
+cloudflare-dns.com

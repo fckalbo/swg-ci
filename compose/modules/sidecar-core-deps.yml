@@ -1,0 +1,68 @@
+# HA layout: sidecars start without optional module containers (doc 24 §B2).
+# Standard/lite use compose/modules/sidecar-core-deps-standard.yml instead.
+
+services:
+  sidecar-a:
+    depends_on: !override
+      keycloak:
+        condition: service_started
+        required: false
+      redis-master:
+        condition: service_healthy
+      redis-sentinel-1:
+        condition: service_started
+      mongo-rs-init:
+        condition: service_completed_successfully
+
+  sidecar-b:
+    depends_on: !override
+      keycloak:
+        condition: service_started
+        required: false
+      redis-master:
+        condition: service_healthy
+      redis-sentinel-1:
+        condition: service_started
+      mongo-rs-init:
+        condition: service_completed_successfully
+
+  sidecar-c:
+    depends_on: !override
+      keycloak:
+        condition: service_started
+        required: false
+      redis-master:
+        condition: service_healthy
+
+  sidecar-d:
+    depends_on: !override
+      keycloak:
+        condition: service_started
+        required: false
+      redis-master:
+        condition: service_healthy
+
+  envoy-a:
+    depends_on: !override
+      sidecar-a:
+        condition: service_healthy
+      sidecar-b:
+        condition: service_healthy
+
+  envoy-b:
+    depends_on: !override
+      sidecar-a:
+        condition: service_healthy
+      sidecar-b:
+        condition: service_healthy
+
+  prometheus_ha:
+    depends_on: !override
+      alertmanager:
+        condition: service_healthy
+      node-exporter:
+        condition: service_started
+      envoy-a:
+        condition: service_started
+      sidecar-a:
+        condition: service_started

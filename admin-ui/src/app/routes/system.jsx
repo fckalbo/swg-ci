@@ -1,0 +1,53 @@
+import { Navigate, Route, useLocation } from 'react-router-dom'
+import { RequireRole } from '@/app/RequireRole.jsx'
+import { lazyPage } from './lazy.jsx'
+import { systemRedirectTarget } from '@/features/system/lib/redirects.js'
+
+const HealthPage = lazyPage(() => import('@/features/system/health/HealthPage.jsx'))
+const CertificatesPage = lazyPage(() => import('@/features/system/certificates/CertificatesPage.jsx'))
+const NetworkPage = lazyPage(() => import('@/features/system/network/NetworkPage.jsx'))
+const BackupPage = lazyPage(() => import('@/features/system/backup/BackupPage.jsx'))
+const LogsPage = lazyPage(() => import('@/features/system/logs/LogsPage.jsx'))
+const AlertsPage = lazyPage(() => import('@/features/system/alerts/AlertsPage.jsx'))
+const SettingsHubPage = lazyPage(() => import('@/features/system/settings/SettingsHubPage.jsx'))
+const AppearancePage = lazyPage(() => import('@/features/system/settings/AppearancePage.jsx'))
+const EmailPage = lazyPage(() => import('@/features/system/settings/EmailPage.jsx'))
+const RemoteAccessPage = lazyPage(() => import('@/features/system/settings/RemoteAccessPage.jsx'))
+const LicencePage = lazyPage(() => import('@/features/system/settings/LicencePage.jsx'))
+const AboutEditionPage = lazyPage(() => import('@/features/edition/AboutEditionPage.jsx'))
+
+function SettingsLegacyRedirect() {
+  const { search } = useLocation()
+  const target = systemRedirectTarget('/settings', search.startsWith('?') ? search.slice(1) : search)
+  if (target && target !== '/settings') return <Navigate to={target} replace />
+  return <SettingsHubPage />
+}
+
+export const systemRoutes = (
+  <>
+    <Route path="/health" element={<HealthPage />} />
+    <Route path="/about-edition" element={<AboutEditionPage />} />
+    <Route path="/system-health" element={<Navigate to="/health" replace />} />
+    <Route path="/alerts" element={<AlertsPage />} />
+    <Route path="/notifications" element={<Navigate to="/alerts" replace />} />
+    <Route path="/settings" element={<SettingsLegacyRedirect />} />
+    <Route path="/settings/appearance" element={<AppearancePage />} />
+    <Route path="/settings/email" element={<EmailPage />} />
+    <Route path="/settings/remote-access" element={<RemoteAccessPage />} />
+    <Route path="/settings/licence" element={<LicencePage />} />
+    <Route path="/settings/billing" element={<Navigate to="/settings/licence" replace />} />
+    <Route path="/billing" element={<Navigate to="/settings/licence" replace />} />
+    <Route path="/preferences" element={<Navigate to="/settings/appearance" replace />} />
+    <Route element={<RequireRole need="audit_reader" />}>
+      <Route path="/logs" element={<LogsPage />} />
+    </Route>
+    <Route element={<RequireRole need="admin" />}>
+      <Route path="/certificates" element={<CertificatesPage />} />
+      <Route path="/network" element={<NetworkPage />} />
+      <Route path="/network/dns" element={<Navigate to="/network?tab=name-servers" replace />} />
+    </Route>
+    <Route element={<RequireRole need="superadmin" />}>
+      <Route path="/backup" element={<BackupPage />} />
+    </Route>
+  </>
+)

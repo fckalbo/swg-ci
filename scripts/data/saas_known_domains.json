@@ -1,0 +1,890 @@
+[
+  {
+    "url": "https://login.microsoftonline.com/",
+    "expect": "allow",
+    "label": "login_microsoftonline_com",
+    "host": "login.microsoftonline.com"
+  },
+  {
+    "url": "https://login.microsoft.com/",
+    "expect": "allow",
+    "label": "login_microsoft_com",
+    "host": "login.microsoft.com"
+  },
+  {
+    "url": "https://login.live.com/",
+    "expect": "allow",
+    "label": "login_live_com",
+    "host": "login.live.com"
+  },
+  {
+    "url": "https://microsoftonline.com/",
+    "expect": "allow",
+    "label": "microsoftonline_com",
+    "host": "microsoftonline.com"
+  },
+  {
+    "url": "https://microsoft.com/",
+    "expect": "allow",
+    "label": "microsoft_com",
+    "host": "microsoft.com"
+  },
+  {
+    "url": "https://office.com/",
+    "expect": "allow",
+    "label": "office_com",
+    "host": "office.com"
+  },
+  {
+    "url": "https://office365.com/",
+    "expect": "allow",
+    "label": "office365_com",
+    "host": "office365.com"
+  },
+  {
+    "url": "https://outlook.com/",
+    "expect": "allow",
+    "label": "outlook_com",
+    "host": "outlook.com"
+  },
+  {
+    "url": "https://outlook.office.com/mail/",
+    "expect": "allow",
+    "label": "outlook_office_com",
+    "host": "outlook.office.com"
+  },
+  {
+    "url": "https://outlook.office365.com/",
+    "expect": "allow",
+    "label": "outlook_office365_com",
+    "host": "outlook.office365.com"
+  },
+  {
+    "url": "https://live.com/",
+    "expect": "allow",
+    "label": "live_com",
+    "host": "live.com"
+  },
+  {
+    "url": "https://microsoftonline-p.com/",
+    "expect": "allow",
+    "label": "microsoftonline-p_com",
+    "host": "microsoftonline-p.com"
+  },
+  {
+    "url": "https://msauth.net/",
+    "expect": "allow",
+    "label": "msauth_net",
+    "host": "msauth.net"
+  },
+  {
+    "url": "https://msftauth.net/",
+    "expect": "allow",
+    "label": "msftauth_net",
+    "host": "msftauth.net"
+  },
+  {
+    "url": "https://sharepoint.com/",
+    "expect": "allow",
+    "label": "sharepoint_com",
+    "host": "sharepoint.com"
+  },
+  {
+    "url": "https://sharepointonline.com/",
+    "expect": "allow",
+    "label": "sharepointonline_com",
+    "host": "sharepointonline.com"
+  },
+  {
+    "url": "https://onedrive.com/",
+    "expect": "allow",
+    "label": "onedrive_com",
+    "host": "onedrive.com"
+  },
+  {
+    "url": "https://onedrive.live.com/",
+    "expect": "allow",
+    "label": "onedrive_live_com",
+    "host": "onedrive.live.com"
+  },
+  {
+    "url": "https://teams.microsoft.com/",
+    "expect": "allow",
+    "label": "teams_microsoft_com",
+    "host": "teams.microsoft.com"
+  },
+  {
+    "url": "https://skype.com/",
+    "expect": "allow",
+    "label": "skype_com",
+    "host": "skype.com"
+  },
+  {
+    "url": "https://azure.com/",
+    "expect": "allow",
+    "label": "azure_com",
+    "host": "azure.com"
+  },
+  {
+    "url": "https://azureedge.net/",
+    "expect": "allow",
+    "label": "azureedge_net",
+    "host": "azureedge.net"
+  },
+  {
+    "url": "https://windows.net/",
+    "expect": "allow",
+    "label": "windows_net",
+    "host": "windows.net"
+  },
+  {
+    "url": "https://windows.com/",
+    "expect": "allow",
+    "label": "windows_com",
+    "host": "windows.com"
+  },
+  {
+    "url": "https://graph.microsoft.com/",
+    "expect": "allow",
+    "label": "graph_microsoft_com",
+    "host": "graph.microsoft.com"
+  },
+  {
+    "url": "https://office.net/",
+    "expect": "allow",
+    "label": "office_net",
+    "host": "office.net"
+  },
+  {
+    "url": "https://officeapps.live.com/",
+    "expect": "allow",
+    "label": "officeapps_live_com",
+    "host": "officeapps.live.com"
+  },
+  {
+    "url": "https://google.com/",
+    "expect": "allow",
+    "label": "google_com",
+    "host": "google.com"
+  },
+  {
+    "url": "https://googleapis.com/",
+    "expect": "allow",
+    "label": "googleapis_com",
+    "host": "googleapis.com"
+  },
+  {
+    "url": "https://gstatic.com/",
+    "expect": "allow",
+    "label": "gstatic_com",
+    "host": "gstatic.com"
+  },
+  {
+    "url": "https://googleusercontent.com/",
+    "expect": "allow",
+    "label": "googleusercontent_com",
+    "host": "googleusercontent.com"
+  },
+  {
+    "url": "https://gmail.com/",
+    "expect": "allow",
+    "label": "gmail_com",
+    "host": "gmail.com"
+  },
+  {
+    "url": "https://googlemail.com/",
+    "expect": "allow",
+    "label": "googlemail_com",
+    "host": "googlemail.com"
+  },
+  {
+    "url": "https://workspace.google.com/",
+    "expect": "allow",
+    "label": "workspace_google_com",
+    "host": "workspace.google.com"
+  },
+  {
+    "url": "https://accounts.google.com/",
+    "expect": "allow",
+    "label": "accounts_google_com",
+    "host": "accounts.google.com"
+  },
+  {
+    "url": "https://docs.google.com/",
+    "expect": "allow",
+    "label": "docs_google_com",
+    "host": "docs.google.com"
+  },
+  {
+    "url": "https://drive.google.com/",
+    "expect": "allow",
+    "label": "drive_google_com",
+    "host": "drive.google.com"
+  },
+  {
+    "url": "https://calendar.google.com/",
+    "expect": "allow",
+    "label": "calendar_google_com",
+    "host": "calendar.google.com"
+  },
+  {
+    "url": "https://meet.google.com/",
+    "expect": "allow",
+    "label": "meet_google_com",
+    "host": "meet.google.com"
+  },
+  {
+    "url": "https://hangouts.google.com/",
+    "expect": "allow",
+    "label": "hangouts_google_com",
+    "host": "hangouts.google.com"
+  },
+  {
+    "url": "https://youtube.com/",
+    "expect": "allow",
+    "label": "youtube_com",
+    "host": "youtube.com"
+  },
+  {
+    "url": "https://youtu.be/",
+    "expect": "allow",
+    "label": "youtu_be",
+    "host": "youtu.be"
+  },
+  {
+    "url": "https://googlevideo.com/",
+    "expect": "allow",
+    "label": "googlevideo_com",
+    "host": "googlevideo.com"
+  },
+  {
+    "url": "https://ytimg.com/",
+    "expect": "allow",
+    "label": "ytimg_com",
+    "host": "ytimg.com"
+  },
+  {
+    "url": "https://ggpht.com/",
+    "expect": "allow",
+    "label": "ggpht_com",
+    "host": "ggpht.com"
+  },
+  {
+    "url": "https://salesforce.com/",
+    "expect": "allow",
+    "label": "salesforce_com",
+    "host": "salesforce.com"
+  },
+  {
+    "url": "https://force.com/",
+    "expect": "allow",
+    "label": "force_com",
+    "host": "force.com"
+  },
+  {
+    "url": "https://salesforceliveagent.com/",
+    "expect": "allow",
+    "label": "salesforceliveagent_com",
+    "host": "salesforceliveagent.com"
+  },
+  {
+    "url": "https://lightning.force.com/",
+    "expect": "allow",
+    "label": "lightning_force_com",
+    "host": "lightning.force.com"
+  },
+  {
+    "url": "https://visualforce.com/",
+    "expect": "allow",
+    "label": "visualforce_com",
+    "host": "visualforce.com"
+  },
+  {
+    "url": "https://site.com/",
+    "expect": "allow",
+    "label": "site_com",
+    "host": "site.com"
+  },
+  {
+    "url": "https://zoom.us/",
+    "expect": "allow",
+    "label": "zoom_us",
+    "host": "zoom.us"
+  },
+  {
+    "url": "https://zoom.com/",
+    "expect": "allow",
+    "label": "zoom_com",
+    "host": "zoom.com"
+  },
+  {
+    "url": "https://zoomgov.com/",
+    "expect": "allow",
+    "label": "zoomgov_com",
+    "host": "zoomgov.com"
+  },
+  {
+    "url": "https://slack.com/",
+    "expect": "allow",
+    "label": "slack_com",
+    "host": "slack.com"
+  },
+  {
+    "url": "https://slack-edge.com/",
+    "expect": "allow",
+    "label": "slack-edge_com",
+    "host": "slack-edge.com"
+  },
+  {
+    "url": "https://slack-msgs.com/",
+    "expect": "allow",
+    "label": "slack-msgs_com",
+    "host": "slack-msgs.com"
+  },
+  {
+    "url": "https://slack-imgs.com/",
+    "expect": "allow",
+    "label": "slack-imgs_com",
+    "host": "slack-imgs.com"
+  },
+  {
+    "url": "https://slack-files.com/",
+    "expect": "allow",
+    "label": "slack-files_com",
+    "host": "slack-files.com"
+  },
+  {
+    "url": "https://atlassian.com/",
+    "expect": "allow",
+    "label": "atlassian_com",
+    "host": "atlassian.com"
+  },
+  {
+    "url": "https://atlassian.net/",
+    "expect": "allow",
+    "label": "atlassian_net",
+    "host": "atlassian.net"
+  },
+  {
+    "url": "https://jira.com/",
+    "expect": "allow",
+    "label": "jira_com",
+    "host": "jira.com"
+  },
+  {
+    "url": "https://confluence.com/",
+    "expect": "allow",
+    "label": "confluence_com",
+    "host": "confluence.com"
+  },
+  {
+    "url": "https://bitbucket.org/",
+    "expect": "allow",
+    "label": "bitbucket_org",
+    "host": "bitbucket.org"
+  },
+  {
+    "url": "https://trello.com/",
+    "expect": "allow",
+    "label": "trello_com",
+    "host": "trello.com"
+  },
+  {
+    "url": "https://statuspage.io/",
+    "expect": "allow",
+    "label": "statuspage_io",
+    "host": "statuspage.io"
+  },
+  {
+    "url": "https://amazonaws.com/",
+    "expect": "allow",
+    "label": "amazonaws_com",
+    "host": "amazonaws.com"
+  },
+  {
+    "url": "https://aws.amazon.com/",
+    "expect": "allow",
+    "label": "aws_amazon_com",
+    "host": "aws.amazon.com"
+  },
+  {
+    "url": "https://cloudfront.net/",
+    "expect": "allow",
+    "label": "cloudfront_net",
+    "host": "cloudfront.net"
+  },
+  {
+    "url": "https://s3.amazonaws.com/",
+    "expect": "allow",
+    "label": "s3_amazonaws_com",
+    "host": "s3.amazonaws.com"
+  },
+  {
+    "url": "https://okta.com/",
+    "expect": "allow",
+    "label": "okta_com",
+    "host": "okta.com"
+  },
+  {
+    "url": "https://oktacdn.com/",
+    "expect": "allow",
+    "label": "oktacdn_com",
+    "host": "oktacdn.com"
+  },
+  {
+    "url": "https://oktapreview.com/",
+    "expect": "allow",
+    "label": "oktapreview_com",
+    "host": "oktapreview.com"
+  },
+  {
+    "url": "https://servicenow.com/",
+    "expect": "allow",
+    "label": "servicenow_com",
+    "host": "servicenow.com"
+  },
+  {
+    "url": "https://service-now.com/",
+    "expect": "allow",
+    "label": "service-now_com",
+    "host": "service-now.com"
+  },
+  {
+    "url": "https://workday.com/",
+    "expect": "allow",
+    "label": "workday_com",
+    "host": "workday.com"
+  },
+  {
+    "url": "https://myworkday.com/",
+    "expect": "allow",
+    "label": "myworkday_com",
+    "host": "myworkday.com"
+  },
+  {
+    "url": "https://workdaycdn.com/",
+    "expect": "allow",
+    "label": "workdaycdn_com",
+    "host": "workdaycdn.com"
+  },
+  {
+    "url": "https://zendesk.com/",
+    "expect": "allow",
+    "label": "zendesk_com",
+    "host": "zendesk.com"
+  },
+  {
+    "url": "https://zdassets.com/",
+    "expect": "allow",
+    "label": "zdassets_com",
+    "host": "zdassets.com"
+  },
+  {
+    "url": "https://zopim.com/",
+    "expect": "allow",
+    "label": "zopim_com",
+    "host": "zopim.com"
+  },
+  {
+    "url": "https://dropbox.com/",
+    "expect": "allow",
+    "label": "dropbox_com",
+    "host": "dropbox.com"
+  },
+  {
+    "url": "https://dropboxapi.com/",
+    "expect": "allow",
+    "label": "dropboxapi_com",
+    "host": "dropboxapi.com"
+  },
+  {
+    "url": "https://dropboxusercontent.com/",
+    "expect": "allow",
+    "label": "dropboxusercontent_com",
+    "host": "dropboxusercontent.com"
+  },
+  {
+    "url": "https://box.com/",
+    "expect": "allow",
+    "label": "box_com",
+    "host": "box.com"
+  },
+  {
+    "url": "https://boxcdn.net/",
+    "expect": "allow",
+    "label": "boxcdn_net",
+    "host": "boxcdn.net"
+  },
+  {
+    "url": "https://github.com/",
+    "expect": "allow",
+    "label": "github_com",
+    "host": "github.com"
+  },
+  {
+    "url": "https://githubusercontent.com/",
+    "expect": "allow",
+    "label": "githubusercontent_com",
+    "host": "githubusercontent.com"
+  },
+  {
+    "url": "https://gitlab.com/",
+    "expect": "allow",
+    "label": "gitlab_com",
+    "host": "gitlab.com"
+  },
+  {
+    "url": "https://gitlab.io/",
+    "expect": "allow",
+    "label": "gitlab_io",
+    "host": "gitlab.io"
+  },
+  {
+    "url": "https://adobe.com/",
+    "expect": "allow",
+    "label": "adobe_com",
+    "host": "adobe.com"
+  },
+  {
+    "url": "https://adobe.io/",
+    "expect": "allow",
+    "label": "adobe_io",
+    "host": "adobe.io"
+  },
+  {
+    "url": "https://adobelogin.com/",
+    "expect": "allow",
+    "label": "adobelogin_com",
+    "host": "adobelogin.com"
+  },
+  {
+    "url": "https://typekit.net/",
+    "expect": "allow",
+    "label": "typekit_net",
+    "host": "typekit.net"
+  },
+  {
+    "url": "https://docusign.com/",
+    "expect": "allow",
+    "label": "docusign_com",
+    "host": "docusign.com"
+  },
+  {
+    "url": "https://docusign.net/",
+    "expect": "allow",
+    "label": "docusign_net",
+    "host": "docusign.net"
+  },
+  {
+    "url": "https://hubspot.com/",
+    "expect": "allow",
+    "label": "hubspot_com",
+    "host": "hubspot.com"
+  },
+  {
+    "url": "https://hubspot.net/",
+    "expect": "allow",
+    "label": "hubspot_net",
+    "host": "hubspot.net"
+  },
+  {
+    "url": "https://hsforms.com/",
+    "expect": "allow",
+    "label": "hsforms_com",
+    "host": "hsforms.com"
+  },
+  {
+    "url": "https://stripe.com/",
+    "expect": "allow",
+    "label": "stripe_com",
+    "host": "stripe.com"
+  },
+  {
+    "url": "https://twilio.com/",
+    "expect": "allow",
+    "label": "twilio_com",
+    "host": "twilio.com"
+  },
+  {
+    "url": "https://linkedin.com/",
+    "expect": "allow",
+    "label": "linkedin_com",
+    "host": "linkedin.com"
+  },
+  {
+    "url": "https://licdn.com/",
+    "expect": "allow",
+    "label": "licdn_com",
+    "host": "licdn.com"
+  },
+  {
+    "url": "https://webex.com/",
+    "expect": "allow",
+    "label": "webex_com",
+    "host": "webex.com"
+  },
+  {
+    "url": "https://ciscospark.com/",
+    "expect": "allow",
+    "label": "ciscospark_com",
+    "host": "ciscospark.com"
+  },
+  {
+    "url": "https://notion.so/",
+    "expect": "allow",
+    "label": "notion_so",
+    "host": "notion.so"
+  },
+  {
+    "url": "https://notion.com/",
+    "expect": "allow",
+    "label": "notion_com",
+    "host": "notion.com"
+  },
+  {
+    "url": "https://airtable.com/",
+    "expect": "allow",
+    "label": "airtable_com",
+    "host": "airtable.com"
+  },
+  {
+    "url": "https://monday.com/",
+    "expect": "allow",
+    "label": "monday_com",
+    "host": "monday.com"
+  },
+  {
+    "url": "https://asana.com/",
+    "expect": "allow",
+    "label": "asana_com",
+    "host": "asana.com"
+  },
+  {
+    "url": "https://smartsheet.com/",
+    "expect": "allow",
+    "label": "smartsheet_com",
+    "host": "smartsheet.com"
+  },
+  {
+    "url": "https://datadoghq.com/",
+    "expect": "allow",
+    "label": "datadoghq_com",
+    "host": "datadoghq.com"
+  },
+  {
+    "url": "https://newrelic.com/",
+    "expect": "allow",
+    "label": "newrelic_com",
+    "host": "newrelic.com"
+  },
+  {
+    "url": "https://splunk.com/",
+    "expect": "allow",
+    "label": "splunk_com",
+    "host": "splunk.com"
+  },
+  {
+    "url": "https://pagerduty.com/",
+    "expect": "allow",
+    "label": "pagerduty_com",
+    "host": "pagerduty.com"
+  },
+  {
+    "url": "https://cloudflare.com/",
+    "expect": "allow",
+    "label": "cloudflare_com",
+    "host": "cloudflare.com"
+  },
+  {
+    "url": "https://fastly.net/",
+    "expect": "allow",
+    "label": "fastly_net",
+    "host": "fastly.net"
+  },
+  {
+    "url": "https://akamai.net/",
+    "expect": "allow",
+    "label": "akamai_net",
+    "host": "akamai.net"
+  },
+  {
+    "url": "https://akamaized.net/",
+    "expect": "allow",
+    "label": "akamaized_net",
+    "host": "akamaized.net"
+  },
+  {
+    "url": "https://edgekey.net/",
+    "expect": "allow",
+    "label": "edgekey_net",
+    "host": "edgekey.net"
+  },
+  {
+    "url": "https://apple.com/",
+    "expect": "allow",
+    "label": "apple_com",
+    "host": "apple.com"
+  },
+  {
+    "url": "https://icloud.com/",
+    "expect": "allow",
+    "label": "icloud_com",
+    "host": "icloud.com"
+  },
+  {
+    "url": "https://mzstatic.com/",
+    "expect": "allow",
+    "label": "mzstatic_com",
+    "host": "mzstatic.com"
+  },
+  {
+    "url": "https://facebook.com/",
+    "expect": "allow",
+    "label": "facebook_com",
+    "host": "facebook.com"
+  },
+  {
+    "url": "https://fbcdn.net/",
+    "expect": "allow",
+    "label": "fbcdn_net",
+    "host": "fbcdn.net"
+  },
+  {
+    "url": "https://instagram.com/",
+    "expect": "allow",
+    "label": "instagram_com",
+    "host": "instagram.com"
+  },
+  {
+    "url": "https://whatsapp.com/",
+    "expect": "allow",
+    "label": "whatsapp_com",
+    "host": "whatsapp.com"
+  },
+  {
+    "url": "https://whatsapp.net/",
+    "expect": "allow",
+    "label": "whatsapp_net",
+    "host": "whatsapp.net"
+  },
+  {
+    "url": "https://twitter.com/",
+    "expect": "allow",
+    "label": "twitter_com",
+    "host": "twitter.com"
+  },
+  {
+    "url": "https://twimg.com/",
+    "expect": "allow",
+    "label": "twimg_com",
+    "host": "twimg.com"
+  },
+  {
+    "url": "https://x.com/",
+    "expect": "allow",
+    "label": "x_com",
+    "host": "x.com"
+  },
+  {
+    "url": "https://sap.com/",
+    "expect": "allow",
+    "label": "sap_com",
+    "host": "sap.com"
+  },
+  {
+    "url": "https://hana.ondemand.com/",
+    "expect": "allow",
+    "label": "hana_ondemand_com",
+    "host": "hana.ondemand.com"
+  },
+  {
+    "url": "https://oracle.com/",
+    "expect": "allow",
+    "label": "oracle_com",
+    "host": "oracle.com"
+  },
+  {
+    "url": "https://oraclecloud.com/",
+    "expect": "allow",
+    "label": "oraclecloud_com",
+    "host": "oraclecloud.com"
+  },
+  {
+    "url": "https://vmware.com/",
+    "expect": "allow",
+    "label": "vmware_com",
+    "host": "vmware.com"
+  },
+  {
+    "url": "https://intuit.com/",
+    "expect": "allow",
+    "label": "intuit_com",
+    "host": "intuit.com"
+  },
+  {
+    "url": "https://quickbooks.com/",
+    "expect": "allow",
+    "label": "quickbooks_com",
+    "host": "quickbooks.com"
+  },
+  {
+    "url": "https://squareup.com/",
+    "expect": "allow",
+    "label": "squareup_com",
+    "host": "squareup.com"
+  },
+  {
+    "url": "https://shopify.com/",
+    "expect": "allow",
+    "label": "shopify_com",
+    "host": "shopify.com"
+  },
+  {
+    "url": "https://shopifycdn.com/",
+    "expect": "allow",
+    "label": "shopifycdn_com",
+    "host": "shopifycdn.com"
+  },
+  {
+    "url": "https://cloudflareaccess.com/",
+    "expect": "allow",
+    "label": "cloudflareaccess_com",
+    "host": "cloudflareaccess.com"
+  },
+  {
+    "url": "https://1password.com/",
+    "expect": "allow",
+    "label": "1password_com",
+    "host": "1password.com"
+  },
+  {
+    "url": "https://lastpass.com/",
+    "expect": "allow",
+    "label": "lastpass_com",
+    "host": "lastpass.com"
+  },
+  {
+    "url": "https://crowdstrike.com/",
+    "expect": "allow",
+    "label": "crowdstrike_com",
+    "host": "crowdstrike.com"
+  },
+  {
+    "url": "https://zscaler.com/",
+    "expect": "allow",
+    "label": "zscaler_com",
+    "host": "zscaler.com"
+  },
+  {
+    "url": "https://zscaler.net/",
+    "expect": "allow",
+    "label": "zscaler_net",
+    "host": "zscaler.net"
+  },
+  {
+    "url": "https://zscalerthree.net/",
+    "expect": "allow",
+    "label": "zscalerthree_net",
+    "host": "zscalerthree.net"
+  }
+]

@@ -1,0 +1,19 @@
+# W3-P F-031: Redis used memory above 80% of maxmemory.
+# Series come from a Redis exporter (or equivalent INFO scrape). Loaded via
+# rule_files in prometheus.yml / prometheus-standard.yml / prometheus-ha.yml;
+# do not edit alert-rules.yml (W2-PF26).
+groups:
+  - name: amastan-redis-memory
+    rules:
+      - alert: RedisMemoryHigh
+        expr: |
+          redis_memory_max_bytes > 0
+          and
+          (redis_memory_used_bytes / redis_memory_max_bytes) > 0.8
+          and on() (max(redis_memory_scrape_ok) == 1)
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Redis memory above 80% of maxmemory"
+          description: "Redis used memory is above 80% of the configured maxmemory cap (volatile-lru). Policy keys have no TTL and are never evicted; caches with TTLs may be reclaimed."

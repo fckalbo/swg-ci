@@ -1,0 +1,20 @@
+[Unit]
+Description=Amastan appliance self-test (amastan selftest)
+Documentation=https://amastansolution.com
+After=docker.service amastan-stack.service
+ConditionPathExists=/etc/amastan/setup.done
+
+[Service]
+Type=oneshot
+RemainAfterExit=no
+WorkingDirectory=/opt/amastan
+Environment=HOME=/root
+Environment=AMASTAN_ROOT=/opt/amastan
+EnvironmentFile=-/etc/amastan/runtime.env
+StateDirectory=amastan/selftest
+StateDirectoryMode=0750
+# Exit status reflects the checks; the report is always written to last.json.
+ExecStart=/usr/local/bin/amastan selftest --json --state-dir /var/lib/amastan/selftest
+StandardOutput=journal
+StandardError=journal
+TimeoutStartSec=600

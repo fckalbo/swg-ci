@@ -1,0 +1,25 @@
+# L1 allow — identity / productivity SaaS that must not fail-closed on Triton timeout.
+# Exact host or suffix (host == name or host ends with .name). Operator blocklist still wins.
+login.microsoft.com
+login.microsoftonline.com
+login.live.com
+accounts.google.com
+accounts.google.dz
+myaccount.google.com
+accounts.youtube.com
+outlook.office.com
+outlook.office365.com
+onedrive.live.com
+teams.microsoft.com
+officeapps.live.com
+graph.microsoft.com
+docs.google.com
+drive.google.com
+calendar.google.com
+meet.google.com
+hangouts.google.com
+workspace.google.com
+aws.amazon.com
+s3.amazonaws.com
+lightning.force.com
+hana.ondemand.com

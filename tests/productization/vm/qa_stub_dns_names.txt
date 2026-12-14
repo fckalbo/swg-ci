@@ -1,0 +1,14 @@
+# Names the QA stub resolver must map to --host-from-guest (the sink).
+# Consumed by tools/stub_dns.py and by audit_regressions.ALLOWED_BASELINE_HOSTS.
+#
+# sink.qa.test — R29 counting origin (Community AI may warn this fabricated name).
+# The remaining names are well-known benign domains used as R28/R30 allowed baselines
+# when a fresh regress-*.example host is not allowed by the edition (Community AI warn).
+#
+# Never list the default --block-host (example.com): R07/R08/R15 share that name, and the
+# harness refuses at start if --block-host is an allowed-baseline name (pf28).
+sink.qa.test
+example.org
+example.net
+www.iana.org
+neverssl.com

@@ -1,0 +1,191 @@
+server {
+    listen 8080;
+    absolute_redirect off;
+    server_name _;
+    return 308 https://${ADMIN_UI_PUBLIC_HOST}:8443$request_uri;
+}
+
+server {
+    listen 8443 ssl;
+    # Relative redirects stay relative: the browser keeps the host and port it used (review P4-5).
+    absolute_redirect off;
+    http2 on;
+    server_name _;
+    root /usr/share/nginx/html;
+    index index.html;
+
+    ssl_certificate /certs/admin-ui.crt;
+    ssl_certificate_key /certs/admin-ui.key;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_prefer_server_ciphers off;
+    ssl_ciphers ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305;
+    ssl_session_cache shared:SSL:10m;
+    ssl_session_timeout 1d;
+    ssl_session_tickets off;
+
+    resolver 127.0.0.11 valid=10s ipv6=off;
+    resolver_timeout 5s;
+    set $sidecar_upstream http://sidecar-a:8000;
+    set $grafana_upstream http://swg-grafana:3000;
+    set $keycloak_upstream http://keycloak:8080;
+
+    gzip on;
+    gzip_types text/plain text/css application/json application/javascript text/xml application/xml image/svg+xml;
+    gzip_min_length 256;
+
+    location /config.json {
+        include /etc/nginx/conf.d/security-headers.inc;
+        include /etc/nginx/conf.d/security-csp-default.inc;
+        alias /usr/share/nginx/html/config.json;
+        default_type application/json;
+        add_header Cache-Control "no-cache" always;
+    }
+
+    location /api/ {
+        include /etc/nginx/conf.d/security-headers.inc;
+        include /etc/nginx/conf.d/security-csp-default.inc;
+        proxy_pass $sidecar_upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_read_timeout 120s;
+        client_max_body_size 60m;
+    }
+
+    location /admin/ {
+        include /etc/nginx/conf.d/security-headers.inc;
+        include /etc/nginx/conf.d/security-csp-default.inc;
+        proxy_pass $sidecar_upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_read_timeout 120s;
+        client_max_body_size 400m;
+    }
+
+    location = /ready {
+        include /etc/nginx/conf.d/security-headers.inc;
+        include /etc/nginx/conf.d/security-csp-default.inc;
+        proxy_pass $sidecar_upstream/ready;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_read_timeout 10s;
+    }
+
+    location /classify {
+        include /etc/nginx/conf.d/security-headers.inc;
+        include /etc/nginx/conf.d/security-csp-default.inc;
+        proxy_pass $sidecar_upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;
+    }
+
+    # F-061: Grafana (anonymous Viewer inside the compose network) answers only to an
+    # Admin UI session with role admin or superadmin: 204 passes, 401 / 403 refuse.
+    location = /_amastan_session_check {
+        internal;
+        proxy_pass $sidecar_upstream/api/auth/session-check;
+        proxy_method GET;
+        proxy_pass_request_body off;
+        proxy_set_header Content-Length "";
+        proxy_set_header Cookie $http_cookie;
+        proxy_set_header Host $host;
+        proxy_set_header X-Original-URI $request_uri;
+        proxy_connect_timeout 3s;
+        proxy_read_timeout 5s;
+    }
+
+    # Browser navigations (Accept: text/html) go to sign-in; API calls, WebSockets and clients
+    # without an Accept header get a plain 401. A signed-in user without the admin role gets the
+    # check's 403 as is (no redirect, so no sign-in loop).
+    location @amastan_login {
+        if ($http_accept ~* "text/html") { return 302 /login; }
+        return 401;
+    }
+
+    location ^~ /grafana/ {
+        include /etc/nginx/conf.d/security-headers.inc;
+        auth_request /_amastan_session_check;
+        error_page 401 = @amastan_login;
+        proxy_pass $grafana_upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Forwarded-Host $http_host;
+        proxy_read_timeout 120s;
+        add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-eval' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self' data:; frame-src 'self'; base-uri 'self'; form-action 'self'" always;
+    }
+
+    # R5: only the Admin UI SSO realm. Its discovery and public keys stay public by design;
+    # master (and its token endpoint) is not reachable on the Admin UI port.
+    location ^~ /realms/ai-swg/ {
+        # P4-1: nginx forwards the raw URI; refuse ';', '..', a backslash or an encoded '.', '/', ';'
+        # or backslash in the path (the query is not checked: redirect_uri carries %2F).
+        if ($request_uri ~ "^[^?]*(;|\.\.|\x5c|%2[eEfF]|%3[bB]|%5[cC])") { return 404; }
+        include /etc/nginx/conf.d/security-headers.inc;
+        proxy_pass $keycloak_upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Forwarded-Host $http_host;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    }
+
+    location ^~ /realms/ {
+        return 404;
+    }
+
+    location ^~ /resources/ {
+        # P4-1: nginx forwards the raw URI; refuse ';', '..', a backslash or an encoded '.', '/', ';'
+        # or backslash in the path (the query is not checked: redirect_uri carries %2F).
+        if ($request_uri ~ "^[^?]*(;|\.\.|\x5c|%2[eEfF]|%3[bB]|%5[cC])") { return 404; }
+        include /etc/nginx/conf.d/security-headers.inc;
+        proxy_pass $keycloak_upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Forwarded-Host $http_host;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    }
+
+    location ^~ /js/ {
+        # P4-1: nginx forwards the raw URI; refuse ';', '..', a backslash or an encoded '.', '/', ';'
+        # or backslash in the path (the query is not checked: redirect_uri carries %2F).
+        if ($request_uri ~ "^[^?]*(;|\.\.|\x5c|%2[eEfF]|%3[bB]|%5[cC])") { return 404; }
+        include /etc/nginx/conf.d/security-headers.inc;
+        proxy_pass $keycloak_upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Forwarded-Host $http_host;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    }
+
+    location / {
+        include /etc/nginx/conf.d/security-headers.inc;
+        include /etc/nginx/conf.d/security-csp-default.inc;
+        try_files $uri $uri/ /index.html;
+    }
+
+    location = /index.html {
+        include /etc/nginx/conf.d/security-headers.inc;
+        include /etc/nginx/conf.d/security-csp-default.inc;
+        add_header Cache-Control "no-cache" always;
+    }
+
+    location ~* \.(?:js|css|woff2?|png|jpg|svg|ico)$ {
+        include /etc/nginx/conf.d/security-headers.inc;
+        include /etc/nginx/conf.d/security-csp-default.inc;
+        expires 7d;
+        add_header Cache-Control "public, immutable" always;
+    }
+}

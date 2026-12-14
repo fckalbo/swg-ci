@@ -1,0 +1,110 @@
+# VMware Workstation enterprise staging overlay — single-box SWG + Edge AI appliance.
+#
+# RAM footprint: 16–48 GiB (set SWG_STAGING_RAM_GIB or use deploy-vmware-staging.sh tier presets).
+# Merges on top of docker-compose.yml + docker-compose.ai.yml — omit for local lab (unchanged).
+#
+# Launch:  ./scripts/archive/eval-staging/deploy-vmware-staging.sh up
+# Validate: ./scripts/archive/eval-staging/validate-vmware-staging-compose.sh
+#
+# Orchestrator comparison (objective): docs/staging/VMWARE_STAGING_PLAYBOOK.md
+
+name: swg-project
+
+volumes:
+  # Shared tmpfs IPC — host-agent UDS, AI classifier UDS, DLP spool (sidecar ↔ classifier).
+  ai_swg_run:
+    driver: local
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: "size=${SWG_AI_RUN_TMPFS_SIZE:-768m},mode=0755,uid=0,gid=0"
+
+services:
+  haproxy:
+    profiles: ["ha"]
+    # Wildcard bind in config/haproxy.cfg (*:80, *:443) — data-plane intercept.
+    oom_score_adj: -500
+    mem_limit: ${SWG_HAPROXY_MEM_LIMIT:-128m}
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+    sysctls:
+      net.core.somaxconn: 4096
+    environment:
+      - SWG_STAGING_TIER=vmware
+
+  envoy-a:
+    profiles: ["ha"]
+    oom_score_adj: -400
+    mem_limit: ${SWG_ENVOY_MEM_LIMIT:-384m}
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+
+  envoy-b:
+    profiles: ["ha"]
+    oom_score_adj: -400
+    mem_limit: ${SWG_ENVOY_MEM_LIMIT:-384m}
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+
+  sidecar-a:
+    profiles: ["ha"]
+    mem_limit: ${SWG_SIDECAR_MEM_LIMIT:-2048m}
+    oom_score_adj: 0
+    environment:
+      - SWG_APPLIANCE_MODE=${SWG_APPLIANCE_MODE:-1}
+      - SWG_HOST_AGENT_SOCKET=/run/ai-swg/host-agent.sock
+      - SWG_HOST_AGENT_TOKEN=${SWG_HOST_AGENT_TOKEN:-}
+      - ENVIRONMENT=${ENVIRONMENT:-production}
+      - DEV_MODE=${DEV_MODE:-false}
+    volumes:
+      - /run/ai-swg:/run/ai-swg
+
+  sidecar-b:
+    profiles: ["ha"]
+    mem_limit: ${SWG_SIDECAR_MEM_LIMIT:-2048m}
+    oom_score_adj: 0
+    environment:
+      - SWG_APPLIANCE_MODE=${SWG_APPLIANCE_MODE:-1}
+      - SWG_HOST_AGENT_SOCKET=/run/ai-swg/host-agent.sock
+      - SWG_HOST_AGENT_TOKEN=${SWG_HOST_AGENT_TOKEN:-}
+      - ENVIRONMENT=${ENVIRONMENT:-production}
+      - DEV_MODE=${DEV_MODE:-false}
+    volumes:
+      - /run/ai-swg:/run/ai-swg
+
+  redis:
+    profiles: ["single", "ha-sp"]
+    mem_limit: ${SWG_REDIS_MEM_LIMIT:-512m}
+    oom_score_adj: -200
+
+  mongodb:
+    profiles: ["single", "ha-sp"]
+    mem_limit: ${SWG_MONGO_MEM_LIMIT:-2048m}
+    oom_score_adj: 100
+
+  swg-ai-classifier:
+    profiles: ["edge-ai"]
+    # Asymmetric OOM: classifier sacrificed first (+500) — HAProxy protected (-500).
+    mem_limit: ${SWG_AI_CLASSIFIER_MEM_LIMIT:-6g}
+    memswap_limit: ${SWG_AI_CLASSIFIER_MEM_LIMIT:-6g}
+    shm_size: ${SWG_AI_CLASSIFIER_SHM_SIZE:-2g}
+    oom_score_adj: 500
+    environment:
+      - NVIDIA_VISIBLE_DEVICES=${SWG_AI_GPU_DEVICES:-0}
+      - NVIDIA_DRIVER_CAPABILITIES=compute,utility
+    volumes:
+      - /run/ai-swg:/run/ai-swg
+      - ./models:/models:ro
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: ${SWG_AI_GPU_COUNT:-1}
+              capabilities: [gpu]

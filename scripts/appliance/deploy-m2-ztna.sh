@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+# ForceCommand-safe: M2 PR8 Pomerium private apps (sidecar + admin-ui + pomerium).
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+cd "${ROOT}"
+
+./scripts/appliance/ensure-admin-dev-password-env.sh
+if [[ -f config/dynamic/appliance-lan-ip.env ]]; then
+  set -a
+  # shellcheck disable=SC1091
+  source config/dynamic/appliance-lan-ip.env
+  set +a
+fi
+
+export FF_ZTNA_ENABLED="${FF_ZTNA_ENABLED:-true}"
+export FF_CORRELATOR_ENABLED="${FF_CORRELATOR_ENABLED:-true}"
+DATA_IP="${SWG_DATA_IP:-192.168.122.79}"
+MGMT_IP="${SWG_MGMT_IP:-192.168.122.78}"
+
+mkdir -p data/pomerium config/pomerium/tls
+if [[ ! -f config/pomerium/tls/tls.crt || ! -f config/pomerium/tls/tls.key ]]; then
+  echo "==> generate lab self-signed Pomerium TLS"
+  openssl req -x509 -newkey rsa:2048 -nodes \
+    -keyout config/pomerium/tls/tls.key \
+    -out config/pomerium/tls/tls.crt \
+    -days 825 \
+    -subj "/CN=amastan-pomerium-lab/O=Amastan Lab" \
+    -addext "subjectAltName=IP:${DATA_IP},DNS:localhost"
+  chmod 600 config/pomerium/tls/tls.key
+fi
+echo "==> seed data/pomerium/config.yaml from template"
+TMP_CFG="$(mktemp)"
+sed "s/192.168.122.79/${DATA_IP}/g" config/pomerium/config.yaml > "${TMP_CFG}"
+if ! cp -f "${TMP_CFG}" data/pomerium/config.yaml 2>/dev/null; then
+  # File may be root-owned after container write — replace via docker alpine.
+  docker run --rm -v "${ROOT}/data/pomerium:/out" -v "${TMP_CFG}:/in/config.yaml:ro" alpine \
+    sh -c 'cp /in/config.yaml /out/config.yaml && chmod 644 /out/config.yaml'
+fi
+rm -f "${TMP_CFG}"
+
+HA_COMPOSE=(
+  docker compose -p swg-project
+  -f docker-compose.yml
+  -f docker-compose.no-gpu.local.yml
+  -f docker-compose.stabilization.yml
+  -f compose/archive/docker-compose.email.yml
+  -f compose/archive/docker-compose.ha-data.yml
+  -f docker-compose.lab-appliance.yml
+  --profile appliance --profile ha --profile ha-redundant --profile email
+)
+
+echo "==> Keycloak Pomerium OIDC client (best-effort)"
+KC_PASS="${KEYCLOAK_ADMIN_PASSWORD:-${KEYCLOAK_MASTER_PASSWORD:-}}"
+if [[ -n "${KC_PASS}" ]]; then
+  # F-133: Keycloak admin password via env (never --master-password on argv).
+  export KEYCLOAK_ADMIN_PASSWORD="${KC_PASS}"
+  python3 ./scripts/identity/keycloak_configure_pomerium.py \
+    --base-url "http://127.0.0.1:8090" \
+    --data-ip "${DATA_IP}" || echo "WARN: Keycloak pomerium client configure failed (retry later)"
+else
+  echo "WARN: KEYCLOAK_ADMIN_PASSWORD unset — skipping OIDC client; using template secret"
+  if [[ ! -f config/pomerium/oidc-client-secret ]]; then
+    printf '%s\n' 'lab-pomerium-change-me' > config/pomerium/oidc-client-secret
+    chmod 600 config/pomerium/oidc-client-secret || true
+  fi
+fi
+
+# Inject secret into live config if present
+if [[ -f config/pomerium/oidc-client-secret ]]; then
+  export POMERIUM_OIDC_SECRET="$(tr -d '\n' < config/pomerium/oidc-client-secret)"
+  export SWG_DATA_IP="${DATA_IP}"
+  python3 - <<'PY'
+from pathlib import Path
+import os, re
+p = Path("data/pomerium/config.yaml")
+t = p.read_text(encoding="utf-8") if p.is_file() else Path("config/pomerium/config.yaml").read_text(encoding="utf-8")
+sec = os.environ.get("POMERIUM_OIDC_SECRET", "lab-pomerium-change-me")
+data_ip = os.environ.get("SWG_DATA_IP", "192.168.122.79")
+mgmt_ip = os.environ.get("SWG_MGMT_IP", "192.168.122.78")
+issuer = f"http://{mgmt_ip}:8090/realms/ai-swg"
+t = re.sub(r'(?m)^idp_client_secret:\s*.*$', f'idp_client_secret: "{sec}"', t)
+t = re.sub(r'(?m)^idp_provider_url:\s*.*$', f'idp_provider_url: "{issuer}"', t)
+t = t.replace("192.168.122.79", data_ip)
+p.write_text(t, encoding="utf-8")
+print("updated", p, "issuer", issuer)
+PY
+fi
+
+echo "==> build sidecar-a + admin-ui (M2 ztna)"
+"${HA_COMPOSE[@]}" build sidecar-a admin-ui
+
+echo "==> up ztna-demo-app + pomerium"
+"${HA_COMPOSE[@]}" up -d --no-deps --force-recreate ztna-demo-app
+"${HA_COMPOSE[@]}" up -d --no-deps --force-recreate pomerium
+
+echo "==> recreate sidecars + admin-ui"
+"${HA_COMPOSE[@]}" up -d --no-deps --force-recreate sidecar-a
+"${HA_COMPOSE[@]}" up -d --no-deps --force-recreate admin-ui
+"${HA_COMPOSE[@]}" up -d --no-deps --force-recreate sidecar-b sidecar-c sidecar-d || true
+
+echo "deploy-m2-ztna: done (FF_ZTNA_ENABLED=${FF_ZTNA_ENABLED} DATA=${DATA_IP} MGMT=${MGMT_IP})"

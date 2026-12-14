@@ -1,0 +1,4 @@
+# build outputs and evidence logs never go into git (the logs hold a PC host name and user name)
+/f002-rogue
+/f002-rogue.exe
+*.jsonl

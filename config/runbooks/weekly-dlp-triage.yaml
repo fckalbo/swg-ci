@@ -1,0 +1,13 @@
+name: weekly-dlp-triage
+title: Weekly DLP triage (read-only)
+description: >
+  Static YAML paper-trail for weekly DLP queue triage.
+  Records show.dlp.queue.status + honesty reads. Not shell; not SOAR.
+  Does not mutate agent proxy/PAC/enroll.
+steps:
+  - verb: show.dlp.queue.status
+    detail: Read DLP compliance to-do queue status
+  - verb: show.honesty
+    detail: Read honesty pack
+  - verb: noop
+    detail: Audit row close

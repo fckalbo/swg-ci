@@ -1,0 +1,651 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master, appliance-current, "prod/**"]
+  pull_request:
+
+jobs:
+  envoy-config-secrets:
+    name: Envoy config secret check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check tracked config files for embedded credentials
+        run: python3 scripts/security/check-tracked-config-secrets.py
+
+      - name: Test Envoy config rendering and secret guard
+        run: python3 -m unittest tests/scripts/test_envoy_config_rendering.py -v
+
+      - name: Static checks for the public website
+        run: python3 -m unittest tests/scripts/test_website_static.py -v
+
+  sidecar-pytest:
+    name: Sidecar pytest
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dev JWT keys for pytest
+        run: |
+          test -f config/jwt/private.pem.example || { openssl genrsa -out config/jwt/private.pem.example 2048 && openssl rsa -in config/jwt/private.pem.example -pubout -out config/jwt/public.pem.example; }; cp config/jwt/private.pem.example config/jwt/private.pem
+          cp config/jwt/public.pem.example config/jwt/public.pem
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r sidecar/requirements-dev.txt
+
+      - name: Run pytest with coverage ratchet
+        env:
+          PYTHONPATH: ${{ github.workspace }}
+        run: |
+          # Ratchet at today's measured floor (~59% → fail-under 58). Raise only after
+          # coverage climbs; do not restore the stale 70% until .coveragerc matches surface.
+          python -m pytest sidecar/tests -q -o addopts= \
+            --cov=sidecar \
+            --cov-config=.coveragerc \
+            --cov-report=term \
+            --cov-fail-under=58 \
+            -m "not integration"
+
+  sidecar-route-contract:
+    name: Sidecar route contract (X4)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dev JWT keys for pytest
+        run: |
+          test -f config/jwt/private.pem.example || { openssl genrsa -out config/jwt/private.pem.example 2048 && openssl rsa -in config/jwt/private.pem.example -pubout -out config/jwt/public.pem.example; }; cp config/jwt/private.pem.example config/jwt/private.pem
+          cp config/jwt/public.pem.example config/jwt/public.pem
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r sidecar/requirements-dev.txt
+
+      - name: Route contract test
+        env:
+          PYTHONPATH: ${{ github.workspace }}
+        # Clear pytest.ini addopts (global --cov-fail-under) — this job is a contract gate, not coverage.
+        run: python -m pytest sidecar/tests/test_sidecar_route_contract_x4.py -q -o addopts=
+
+  sidecar-pytest-perfile:
+    name: Sidecar pytest per-file (isolation smoke)
+    runs-on: ubuntu-latest
+    # Full tree (~200 files) is for local / PERFILE_FULL=1; CI smokes the runner on critical files.
+    # Merge gate remains sidecar-pytest.
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dev JWT keys for pytest
+        run: |
+          test -f config/jwt/private.pem.example || { openssl genrsa -out config/jwt/private.pem.example 2048 && openssl rsa -in config/jwt/private.pem.example -pubout -out config/jwt/public.pem.example; }; cp config/jwt/private.pem.example config/jwt/private.pem
+          cp config/jwt/public.pem.example config/jwt/public.pem
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r sidecar/requirements-dev.txt
+
+      - name: Per-file runner smoke
+        env:
+          PYTHONPATH: ${{ github.workspace }}
+        run: |
+          chmod +x scripts/ci/sidecar-pytest-perfile.sh
+          if [[ "${PERFILE_FULL:-0}" == "1" ]]; then
+            bash scripts/ci/sidecar-pytest-perfile.sh
+          else
+            bash scripts/ci/sidecar-pytest-perfile.sh \
+              sidecar/tests/test_sidecar_route_contract_x4.py \
+              sidecar/tests/test_sidecar_role_x4.py \
+              sidecar/tests/test_data_plane_guard.py
+          fi
+
+  wasm-check:
+    name: Wasm cargo check + unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: cargo check (Wasm filter)
+        working-directory: my-wasm-filter
+        run: cargo check --target wasm32-unknown-unknown
+
+      - name: cargo test (Wasm filter)
+        working-directory: my-wasm-filter
+        run: cargo test
+
+  pilot-connect:
+    name: Go pilot connector tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.23"
+
+      - name: go test
+        working-directory: pilot-connector
+        run: go test ./...
+
+      - name: go test race (portable packages)
+        working-directory: pilot-connector
+        run: go test -race ./internal/domain/ ./internal/controlplane/ ./internal/engine/health/ ./internal/pac/ ./internal/state/ ./internal/agent/
+
+      - name: Windows agent cross-build (CGO_ENABLED=0)
+        working-directory: pilot-connector
+        run: |
+          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -o /tmp/SWG-Agent-Service.exe ./cmd/swg-agent
+          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -o /tmp/SWG-Agent-CLI.exe ./cmd/swg-agent-cli
+          # Tray needs CGO + mingw on Linux; skip unless the cross-compiler is present.
+          if command -v x86_64-w64-mingw32-gcc >/dev/null 2>&1; then
+            GOOS=windows GOARCH=amd64 CGO_ENABLED=1 CC=x86_64-w64-mingw32-gcc \
+              go build -ldflags="-H windowsgui" -o /tmp/SWG-Agent.exe ./cmd/swg-agent-tray
+          else
+            echo "SKIP tray: mingw-w64 not installed on runner (CLI + service built)"
+          fi
+
+  appliance-cli:
+    name: Appliance CLI Go tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Go
+        if: hashFiles('appliance-cli/go.mod') != ''
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.23"
+
+      - name: go test (skip until appliance-cli exists)
+        if: hashFiles('appliance-cli/go.mod') != ''
+        working-directory: appliance-cli
+        run: go test ./...
+
+      - name: Skip note
+        if: hashFiles('appliance-cli/go.mod') == ''
+        run: echo "SKIP appliance-cli — module not in tree yet (Phase D)"
+
+  admin-ui-build:
+    name: Admin UI build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: admin-ui/package-lock.json
+
+      - name: Install and build
+        working-directory: admin-ui
+        run: |
+          npm ci
+          npm run build
+
+      - name: ESLint
+        working-directory: admin-ui
+        run: npm run lint
+
+      - name: Vitest (formatApiError)
+        working-directory: admin-ui
+        run: npm run test
+
+  compose-validate:
+    name: Compose config validate
+    runs-on: ubuntu-latest
+    env:
+      # Interpolation only — compose config reads every service. Not a live password.
+      ADMIN_DEV_PASSWORD: ci-placeholder-not-for-production
+      ADMIN_PASSWORD_HASH: "$2b$12$ciplaceholderhashnotforproduction00000000000000000000"
+      REDIS_PASSWORD: ci-placeholder
+      MONGODB_ROOT_USER: ci
+      MONGODB_ROOT_PASSWORD: ci-placeholder
+      KEYCLOAK_ADMIN_USER: ci
+      KEYCLOAK_ADMIN_PASSWORD: ci-placeholder
+      MINIO_ROOT_USER: ci
+      MINIO_ROOT_PASSWORD: ci-placeholder
+      GF_SECURITY_ADMIN_PASSWORD: ci-placeholder
+      DLP_ENGINE_INTERNAL_TOKEN: ci-placeholder-not-a-real-secret
+    steps:
+      - uses: actions/checkout@v4
+
+      # Newer compose treats a missing env_file:.env as fatal (ubuntu-latest runners).
+      - name: Stub .env for compose interpolation
+        run: |
+          cat > .env <<'EOF'
+          # CI-only placeholders — not secrets, never used at runtime
+          REDIS_PASSWORD=ci-placeholder
+          MONGODB_ROOT_USER=ci
+          MONGODB_ROOT_PASSWORD=ci-placeholder
+          KEYCLOAK_ADMIN_USER=ci
+          KEYCLOAK_ADMIN_PASSWORD=ci-placeholder
+          MINIO_ROOT_USER=ci
+          MINIO_ROOT_PASSWORD=ci-placeholder
+          GF_SECURITY_ADMIN_PASSWORD=ci-placeholder
+          DLP_ENGINE_INTERNAL_TOKEN=ci-placeholder-not-a-real-secret
+          ADMIN_DEV_PASSWORD=ci-placeholder-not-for-production
+          ADMIN_PASSWORD_HASH=$2b$12$ciplaceholderhashnotforproduction00000000000000000000
+          SWG_MGMT_IP=192.0.2.10
+          SWG_DATA_IP=192.0.2.11
+          EOF
+          # Strip leading indent from heredoc body
+          sed -i 's/^          //' .env
+
+      - name: Validate single-profile compose
+        run: docker compose -f docker-compose.yml --profile single config --quiet
+
+      - name: Validate HA compose
+        run: docker compose -f docker-compose.yml --profile ha --profile ha-sp config --quiet
+
+      - name: Validate HA + redundant data overlay
+        run: |
+          docker compose -f docker-compose.yml -f compose/archive/docker-compose.ha-data.yml \
+            --profile ha --profile ha-sp --profile ha-redundant config --quiet
+
+      # Phase A layouts — argv comes from deploy-appliance.sh --print-compose (includes ha-data).
+      - name: Goblin vendor PIN verify
+        run: |
+          chmod +x scripts/goblin/verify-pin.sh scripts/goblin/vendor.sh
+          bash -n scripts/goblin/vendor.sh scripts/goblin/verify-pin.sh
+          scripts/goblin/verify-pin.sh
+
+      - name: Goblin session cap unit tests
+        run: python3 -m pytest tests/scripts/test_goblin_max_sessions.py -q
+
+      - name: Goblin compose lock tests (Docker)
+        run: |
+          chmod +x scripts/goblin/test-compose-locks.sh scripts/goblin/render-appliance-env.sh
+          bash scripts/goblin/test-compose-locks.sh
+
+      - name: Validate layout overlays via deploy-appliance --print-compose
+        run: |
+          set -euo pipefail
+          chmod +x scripts/appliance/deploy-appliance.sh scripts/appliance/lib-runtime-env.sh
+          export SWG_MGMT_IP=192.0.2.10 SWG_DATA_IP=192.0.2.11
+          for layout in standard lite ha; do
+            echo "Validating layout=${layout}"
+            cmd="$(./scripts/appliance/deploy-appliance.sh --layout "${layout}" --print-compose | tr -d '\n')"
+            # shellcheck disable=SC2086
+            ${cmd} config --quiet
+          done
+
+      - name: Render Admin UI HTTP and HTTPS modes
+        run: |
+          set -euo pipefail
+          export SWG_MGMT_IP=192.0.2.10 SWG_DATA_IP=192.0.2.11
+          for scheme in http https; do
+            export ADMIN_UI_SCHEME="${scheme}"
+            cmd="$(./scripts/appliance/deploy-appliance.sh --layout ha --print-compose)"
+            read -r -a compose_cmd <<<"${cmd}"
+            "${compose_cmd[@]}" config --format json >"/tmp/admin-ui-${scheme}.json"
+          done
+          jq -e '
+            .services["admin-ui"].environment.ADMIN_UI_SCHEME == "http" and
+            .services["admin-ui"].build.args.VITE_OIDC_AUTHORITY == "http://192.0.2.10:8090/realms/ai-swg" and
+            (.services["admin-ui"].ports | length == 1 and .[0].host_ip == "192.0.2.10" and .[0].published == "8080") and
+            any(.services.haproxy.ports[]; .host_ip == "192.0.2.11" and .published == "8443") and
+            any(.services["sidecar-a"].ports[]; .host_ip == "192.0.2.11" and .published == "8010" and .target == 8001) and
+            .services.grafana_ha.environment.GF_SERVER_ROOT_URL == "http://192.0.2.10:8080/grafana/" and
+            .services.keycloak.environment.KC_HOSTNAME == "http://192.0.2.10:8090" and
+            .services["keycloak-init"].environment.ADMIN_UI_ORIGIN == "http://192.0.2.10:8080" and
+            .services["sidecar-a"].environment.ADMIN_SESSION_COOKIE_SECURE == "false" and
+            .services["sidecar-b"].environment.ADMIN_SESSION_COOKIE_SECURE == "false"
+          ' /tmp/admin-ui-http.json
+          jq -e '
+            .services["admin-ui"].environment.ADMIN_UI_SCHEME == "https" and
+            (.services["admin-ui"].build.args.VITE_OIDC_AUTHORITY == "" or .services["admin-ui"].build.args.VITE_OIDC_AUTHORITY == "https://192.0.2.10:8443/realms/ai-swg") and
+            (.services.keycloak.ports | length == 1 and .[0].host_ip == "127.0.0.1" and .[0].published == "8090") and
+            (.services["admin-ui"].ports | length == 2 and any(.[]; .host_ip == "192.0.2.10" and .published == "8080") and any(.[]; .host_ip == "192.0.2.10" and .published == "8443")) and
+            any(.services.haproxy.ports[]; .host_ip == "192.0.2.11" and .published == "8443") and
+            any(.services["sidecar-a"].ports[]; .host_ip == "192.0.2.11" and .published == "8010" and .target == 8001) and
+            .services.grafana_ha.environment.GF_SERVER_ROOT_URL == "https://192.0.2.10:8443/grafana/" and
+            .services.keycloak.environment.KC_HOSTNAME == "https://192.0.2.10:8443" and
+            .services.keycloak.environment.KC_HOSTNAME_ADMIN == "http://127.0.0.1:8090" and
+            .services["keycloak-init"].environment.ADMIN_UI_ORIGIN == "https://192.0.2.10:8443" and
+            .services["keycloak-init"].environment.SWG_MGMT_IP == "192.0.2.10" and
+            .services["sidecar-a"].environment.OIDC_ISSUER_URL == "https://192.0.2.10:8443/realms/ai-swg" and
+            .services["sidecar-a"].environment.ADMIN_SESSION_COOKIE_SECURE == "true" and
+            .services["sidecar-b"].environment.ADMIN_SESSION_COOKIE_SECURE == "true"
+          ' /tmp/admin-ui-https.json
+
+      - name: runtime.env roundtrip (quoted values, mode 600)
+        run: |
+          chmod +x scripts/ci/test-runtime-env-roundtrip.sh scripts/appliance/lib-runtime-env.sh
+          ./scripts/ci/test-runtime-env-roundtrip.sh
+
+      - name: ai-lite Triton v2 subset unit tests
+        run: |
+          python -m pip install -q 'fastapi>=0.115,<0.116' 'httpx>=0.27' 'numpy>=1.26' 'pytest>=8' 'uvicorn>=0.32'
+          # Triton v2 subset + train helpers; skip onnxruntime (weights not in CI).
+          (cd ai-lite && python -m pytest -q -c pytest.ini \
+            tests/test_v2_api.py tests/test_domain_split.py tests/test_page_features.py \
+            tests/test_url_normalize.py tests/test_threshold.py)
+
+  ai-guard-pytest:
+    name: ai-guard pytest
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      # Two pip runs: hash-checking mode is all-or-nothing per run, so the hashed runtime pins
+      # (same command as ai-guard/Dockerfile) cannot share a run with the unhashed test tools.
+      - name: Install ai-guard runtime dependencies (hash-checked)
+        run: python -m pip install -q --require-hashes -r ai-guard/requirements.txt
+
+      - name: Install ai-guard test tools
+        run: python -m pip install -q -r ai-guard/requirements-dev.txt
+
+      - name: ai-guard unit tests
+        run: (cd ai-guard && python -m pytest -q -c pytest.ini)
+
+  production-gate:
+    name: Production hardening gate
+    runs-on: ubuntu-latest
+    env:
+      ADMIN_DEV_PASSWORD: ci-placeholder-not-for-production
+      ADMIN_PASSWORD_HASH: "$2b$12$ciplaceholderhashnotforproduction00000000000000000000"
+      REDIS_PASSWORD: ci-placeholder
+      MONGODB_ROOT_USER: ci
+      MONGODB_ROOT_PASSWORD: ci-placeholder
+      KEYCLOAK_ADMIN_USER: ci
+      KEYCLOAK_ADMIN_PASSWORD: ci-placeholder
+      MINIO_ROOT_USER: ci
+      MINIO_ROOT_PASSWORD: ci-placeholder
+      GF_SECURITY_ADMIN_PASSWORD: ci-placeholder
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Stub .env for compose validate inside production-gate
+        run: |
+          # Dollar signs in the bcrypt stub must be escaped for compose interpolation.
+          cat > .env <<'EOF'
+          REDIS_PASSWORD=ci-placeholder
+          MONGODB_ROOT_USER=ci
+          MONGODB_ROOT_PASSWORD=ci-placeholder
+          KEYCLOAK_ADMIN_USER=ci
+          KEYCLOAK_ADMIN_PASSWORD=ci-placeholder
+          MINIO_ROOT_USER=ci
+          MINIO_ROOT_PASSWORD=ci-placeholder
+          GF_SECURITY_ADMIN_PASSWORD=ci-placeholder
+          ADMIN_DEV_PASSWORD=ci-placeholder-not-for-production
+          ADMIN_PASSWORD_HASH=$$2b$$12$$ciplaceholderhashnotforproduction00000000000000000000
+          MONGODB_URI=mongodb://ci:ci-placeholder@localhost:27017
+          EOF
+          sed -i 's/^          //' .env
+
+      - name: Install dev JWT keys for gate
+        run: |
+          test -f config/jwt/private.pem.example || { openssl genrsa -out config/jwt/private.pem.example 2048 && openssl rsa -in config/jwt/private.pem.example -pubout -out config/jwt/public.pem.example; }; cp config/jwt/private.pem.example config/jwt/private.pem
+          cp config/jwt/public.pem.example config/jwt/public.pem
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Create venv and install sidecar dev deps
+        run: |
+          python -m pip install --upgrade pip
+          python -m venv .venv
+          .venv/bin/pip install -r sidecar/requirements-dev.txt
+
+      - name: Install Rust (Wasm tests in production-gate)
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Run make production-gate
+        run: make production-gate
+
+  admin-ui-e2e:
+    name: Admin UI Playwright smoke
+    # Pin 24.04: ubuntu-latest is 26.04 and Playwright 1.60 cannot install Chromium there.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Playwright smoke (skip without sidecar)
+        working-directory: admin-ui
+        run: |
+          if curl -sf --max-time 3 "${E2E_SIDECAR_URL:-http://127.0.0.1:8010}/health"; then
+            npm ci
+            npm run build
+            npx playwright install --with-deps chromium
+            npm run test:e2e
+          else
+            echo "Sidecar not running on CI runner; Playwright smoke is appliance-only. Skipping."
+          fi
+
+  govulncheck-report:
+    name: govulncheck (report-only)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.23"
+
+      - name: Scan appliance-cli dependencies
+        working-directory: appliance-cli
+        shell: bash
+        run: |
+          set +e
+          go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./... > "$RUNNER_TEMP/govulncheck.txt" 2>&1
+          scan_status=$?
+          {
+            echo "### govulncheck — appliance-cli"
+            echo "Exit status: ${scan_status} (report-only; does not gate CI)"
+            echo '```text'
+            tail -n 120 "$RUNNER_TEMP/govulncheck.txt"
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          exit 0
+
+  cargo-audit-report:
+    name: cargo audit (report-only)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Scan Wasm dependencies
+        working-directory: my-wasm-filter
+        shell: bash
+        run: |
+          set +e
+          cargo install cargo-audit --locked > "$RUNNER_TEMP/cargo-audit.txt" 2>&1
+          install_status=$?
+          if [[ "$install_status" -eq 0 ]]; then
+            cargo audit >> "$RUNNER_TEMP/cargo-audit.txt" 2>&1
+            scan_status=$?
+          else
+            scan_status="$install_status"
+          fi
+          {
+            echo "### cargo audit — my-wasm-filter"
+            echo "Exit status: ${scan_status} (report-only; does not gate CI)"
+            echo '```text'
+            tail -n 120 "$RUNNER_TEMP/cargo-audit.txt"
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          exit 0
+
+  disk-encryption-loop:
+    name: Disk encryption loop test
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install cryptsetup, clevis, shellcheck
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
+            cryptsetup clevis clevis-luks clevis-tpm2 jq shellcheck
+
+      - name: bash -n productization scripts
+        run: |
+          bash -n scripts/productization/disk-encryption/first-boot-enrol.sh
+          bash -n scripts/productization/lib-disposable-vm-guard.sh
+          bash -n tests/productization/luks-loop-test.sh
+          bash -n tests/productization/test_first_boot_enrol.sh
+          bash -n tests/productization/test_enrol_state_idempotent.sh
+          bash -n tests/productization/test_resume_reencrypt_gate.sh
+          bash -n tests/productization/test_reencrypt_baseline_state.sh
+          bash -n tests/productization/test_shell_test_gated_env.sh
+          bash -n tests/productization/test_enrol_test_env_harness.sh
+          bash -n tests/productization/test_disposable_marker_valid.sh
+          bash -n tests/productization/test_mark_disk_encryption_required.sh
+          bash -n tests/productization/test_ssh_gate_verb_sync.sh
+          bash -n tests/productization/test_image_source_allowlist.sh
+          bash -n tests/productization/test_compose_bind_sources.sh
+          bash -n tests/productization/image/test_amastan_stack_prepare.sh
+          bash -n tests/productization/image/test_build_ai_weights.sh
+          bash -n tests/productization/image/test_amastan_grow_root.sh
+          bash -n packaging/image/files/amastan-grow-root
+          bash -n scripts/goblin/test_render_secret_group.sh
+          bash -n scripts/appliance/stack-prepare/lib-stack-prepare.sh
+          bash -n packaging/image/files/amastan-stack-up
+          bash -n tests/productization/test_install_host_branding.sh
+          bash -n scripts/productization/lib-install-disk-encryption-tree.sh
+          bash -n tests/productization/lib_install_disk_encryption_tree.sh
+
+      - name: shellcheck productization scripts (warning+)
+        run: |
+          shellcheck -S warning scripts/productization/disk-encryption/first-boot-enrol.sh
+          shellcheck -S warning scripts/productization/lib-disposable-vm-guard.sh
+          shellcheck -S warning scripts/productization/install-host-branding.sh
+          shellcheck -S warning tests/productization/luks-loop-test.sh
+          shellcheck -S warning tests/productization/*.sh
+
+      - name: SSH gate verb list sync
+        run: bash tests/productization/test_ssh_gate_verb_sync.sh
+
+      - name: Image source allowlist ships Goblin render helpers
+        run: bash tests/productization/test_image_source_allowlist.sh
+
+      - name: Compose bind-mount sources ship or are created before compose up
+        run: bash tests/productization/test_compose_bind_sources.sh
+
+      - name: Stack-up prepare step (stubbed docker)
+        run: bash tests/productization/image/test_amastan_stack_prepare.sh
+      - name: Image build ships ai-lite weights
+        run: bash tests/productization/image/test_build_ai_weights.sh
+      - name: First-boot root grow
+        run: bash tests/productization/image/test_amastan_grow_root.sh
+
+      - name: Goblin render gives secrets to the container group
+        run: bash scripts/goblin/test_render_secret_group.sh
+
+      - name: Shell test-gated env strip unit
+        run: bash tests/productization/test_shell_test_gated_env.sh
+
+      - name: Marker path env ignored without disposable marker
+        run: bash tests/productization/test_marker_path_env_ignored.sh
+
+      - name: Test-env harness (marker + production priv path)
+        run: sudo bash tests/productization/test_enrol_test_env_harness.sh
+
+      - name: install-host-branding fixture
+        run: sudo bash tests/productization/test_install_host_branding.sh
+
+      - name: Disposable marker validation cases
+        run: sudo bash tests/productization/test_disposable_marker_valid.sh
+
+      - name: Fixture enrolment (stub cryptsetup)
+        run: sudo bash tests/productization/test_first_boot_enrol.sh
+
+      - name: Enrolment state merge + idempotent rerun
+        run: sudo bash tests/productization/test_enrol_state_idempotent.sh
+
+      - name: Resume-reencrypt gate smoke
+        run: sudo bash tests/productization/test_resume_reencrypt_gate.sh
+
+      - name: Reencrypt baseline state + resume idempotency
+        run: sudo bash tests/productization/test_reencrypt_baseline_state.sh
+
+      - name: mark-disk-encryption-required (root)
+        run: sudo bash tests/productization/test_mark_disk_encryption_required.sh
+
+      - name: Wizard recovery pending (Go)
+        run: |
+          chmod +x tests/productization/test_wizard_recovery_path.sh
+          tests/productization/test_wizard_recovery_path.sh
+
+      - name: LUKS loop-device enrolment (root)
+        run: sudo env AMASTAN_FORCE_TPM_ABSENT=1 bash tests/productization/luks-loop-test.sh
+
+  appliance-cli-diskencrypt:
+    name: Appliance CLI disk encryption unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.23"
+      - name: go test diskencrypt + priv
+        working-directory: appliance-cli
+        run: go test ./internal/diskencrypt/... ./internal/selftest/... -count=1
+
+  npm-audit-report:
+    name: npm audit production dependencies (report-only)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Scan Admin UI production dependencies
+        working-directory: admin-ui
+        shell: bash
+        run: |
+          set +e
+          npm audit --omit=dev > "$RUNNER_TEMP/npm-audit.txt" 2>&1
+          scan_status=$?
+          {
+            echo "### npm audit --omit=dev — admin-ui"
+            echo "Exit status: ${scan_status} (report-only; does not gate CI)"
+            echo '```text'
+            tail -n 120 "$RUNNER_TEMP/npm-audit.txt"
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          exit 0

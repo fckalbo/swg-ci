@@ -1,0 +1,7 @@
+# Ubuntu 24.04 (noble) packages for G1 LUKS + TPM (verify with apt-cache policy before image build).
+clevis
+clevis-luks
+clevis-tpm2
+clevis-initramfs
+tpm2-tools
+cryptsetup

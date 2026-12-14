@@ -1,0 +1,146 @@
+# AI-SWG VMware Workstation staging appliance — sizing manifest
+# Canonical machine-readable budget; see docs/staging/VMWARE_STAGING_PLAYBOOK.md
+schema_version: "1.0"
+target: vmware-workstation-single-node
+host_os: ubuntu-24.04-lts
+orchestrator: docker-compose-profiles
+
+vmware_guest:
+  vcpus: 12
+  vcpu_topology: "6 cores x 2 threads"
+  ram_gib_min: 16
+  ram_gib_recommended: 48
+  disk_gib: 200
+  disk_type: nvme
+  virtualization:
+    - nested_virtualization: false
+    - hv_mode: hv_support
+    - iommu: passthrough_ready  # required for PCI GPU passthrough to guest
+  nic_topology:
+    management:
+      adapter: vmxnet3
+      role: admin_ssh_keycloak_grafana
+      example_linux_name: ens160
+      addressing: host_only_or_nat
+    data_plane:
+      adapter: vmxnet3
+      role: user_proxy_intercept_haproxy_80_443
+      example_linux_name: ens192
+      addressing: bridged_lab_vlan
+
+cpu_affinity_targets:
+  haproxy: "0-1"
+  envoy_a: "2-3"
+  envoy_b: "4-5"
+  sidecar_a: "6-7"
+  sidecar_b: "8-9"
+  swg_ai_classifier: "10-11"
+  note: "Apply via systemd slice / taskset on host; compose cpuset optional via SWG_STAGING_* env"
+
+memory_budget_gib:
+  host_os_reserved: 4
+  docker_engine: 1
+  data_plane:
+    haproxy_mib: 128
+    envoy_a_mib: 384
+    envoy_b_mib: 384
+    sidecar_a_mib: 2048
+    sidecar_b_mib: 2048
+    redis_mib: 512
+    mongodb_mib: 2048
+  edge_ai:
+    swg_ai_classifier_mem_limit: 6g
+    swg_ai_classifier_shm_size: 2g
+    swg_ai_classifier_oom_score_adj: 500
+  observability:
+    prometheus_mib: 512
+    grafana_mib: 256
+    loki_mib: 512
+  headroom_gib: 8
+
+ipc_tmpfs:
+  mount_path: /run/ai-swg
+  compose_volume: ai_swg_run
+  staging_size: 768m
+  contents:
+    - host-agent.sock
+    - ai-classifier.sock
+    - spool/
+
+gpu:
+  passthrough_mode: pci_passthrough  # VMware: enable passthrough for NVIDIA device
+  container_reservation:
+    driver: nvidia
+    count: 1
+    capabilities: [gpu]
+  privileged: false
+
+compose_stack:
+  files:
+    - docker-compose.yml
+    - compose/archive/docker-compose.ai.yml
+    - compose/archive/docker-compose.vmware-staging.yml
+  profiles:
+    - ha
+    - ha-sp
+    - edge-ai
+
+# Appliance sizing tiers (KVM / VMware single-VM pilot — static topology, not K8s HPA).
+# Tier M is the blessed pilot default (Phase 9: ~99% upload @ 2000 realistic concurrent users).
+# Named-seat capacity packs (sku-25 OSS … sku-500): docs/ops/capacity-packs.md + config/sku/sku-*.env
+appliance_tiers:
+  schema_version: "1.0"
+  scaling_model: tiered_static  # resize VM + redeploy; no live autoscaling on appliance
+  kubernetes_note: "Enterprise multi-node HPA deferred to Phase 2; appliance stays Compose."
+
+  tier_s:
+    label: "Pilot / eval"
+    vcpus: 8
+    ram_gib: 32
+    disk_gib: 200
+    envoy_replicas: 1
+    sidecar_replicas: 2
+    gunicorn_workers_per_sidecar: 2
+    concurrent_users_target: 500
+    compose_profiles: ["appliance", "ha"]
+    env_overrides:
+      SWG_ENVOY_MEM_LIMIT: 2g
+      SWG_SIDECAR_MEM_LIMIT: 4g
+
+  tier_m:
+    label: "Pilot production (blessed default)"
+    vcpus: 12
+    ram_gib: 48
+    disk_gib: 200
+    envoy_replicas: 2
+    sidecar_replicas: 4
+    gunicorn_workers_per_sidecar: 3
+    concurrent_users_target: 2000
+    compose_profiles: ["appliance", "ha", "ha-sp", "ha-redundant"]
+    env_overrides:
+      SWG_HAPROXY_MEM_LIMIT: 768m
+      SWG_ENVOY_MEM_LIMIT: 4g
+      SWG_SIDECAR_MEM_LIMIT: 6g
+      SWG_REDIS_MEM_LIMIT: 2560m
+      SWG_MONGO_MEM_LIMIT: 5g
+    gate_reference: "docsV2/lab-classify-optimization/PHASE-9-SCALE-OUT.md"
+
+  tier_l:
+    label: "High load single-node"
+    vcpus: 24
+    ram_gib: 64
+    disk_gib: 300
+    envoy_replicas: 2
+    sidecar_replicas: 4
+    gunicorn_workers_per_sidecar: 4
+    concurrent_users_target: 3000
+    compose_profiles: ["appliance", "ha", "ha-sp", "ha-redundant"]
+    notes:
+      - "Prefer Triton on separate host above this tier (Gemini Phase 8 recommendation)."
+      - "Use expand-lab-appliance-resources.sh for disk + mem_limit bumps."
+
+  tier_xl:
+    label: "Enterprise multi-node (future)"
+    orchestrator: kubernetes
+    notes:
+      - "HPA on stateless sidecars; Triton/Milvus off-node; not required for pilot handoff."

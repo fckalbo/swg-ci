@@ -1,0 +1,12 @@
+name: lab-honesty-check
+title: Lab honesty + preflight read-only check
+description: >
+  Records a paper-trail run of read-only honesty/preflight verbs.
+  Does not mutate agent, PAC, or FF flags. Not arbitrary shell.
+steps:
+  - verb: show.honesty
+    detail: Read honesty pack
+  - verb: show.preflight
+    detail: Preflight doctor informational
+  - verb: noop
+    detail: Audit row close

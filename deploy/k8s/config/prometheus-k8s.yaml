@@ -1,0 +1,53 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+rule_files:
+  - /etc/prometheus/alert-rules.yml
+  - /etc/prometheus/alert-rules-w3k-ca.yml
+
+scrape_configs:
+  # In-namespace pod discovery via prometheus.io annotations
+  - job_name: kubernetes-pods
+    kubernetes_sd_configs:
+      - role: pod
+        namespaces:
+          names:
+            - ai-swg
+    relabel_configs:
+      - action: keep
+        source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_scrape]
+        regex: "true"
+      - action: replace
+        source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_path]
+        regex: (.+)
+        target_label: __metrics_path__
+        replacement: "$1"
+      - action: replace
+        source_labels:
+          [
+            __address__,
+            __meta_kubernetes_pod_annotation_prometheus_io_port,
+          ]
+        regex: ([^:]+)(?::.*)?;([0-9]+)
+        replacement: "$1:$2"
+        target_label: __address__
+      - action: labelmap
+        regex: __meta_kubernetes_pod_label_(.+)
+
+  # Fallback static targets inside the ai-swg namespace (same scrape paths as Compose)
+  - job_name: envoy-static
+    metrics_path: /stats/prometheus
+    static_configs:
+      - targets:
+          - envoy:9901
+  - job_name: sidecar-static
+    metrics_path: /metrics
+    static_configs:
+      - targets:
+          - swg-sidecar:8000
+  - job_name: triton-static
+    metrics_path: /metrics
+    static_configs:
+      - targets:
+          - triton:8002

@@ -1,0 +1,24 @@
+# Temporary overlay for formal mixed load tests (enables /lab/benchmark/* routes).
+# Usage (on appliance):
+#   docker compose -p swg-project \
+#     -f docker-compose.yml -f docker-compose.no-gpu.local.yml \
+#     -f docker-compose.lab-appliance.yml -f docker-compose.stabilization.yml \
+#     -f compose/archive/docker-compose.email.yml -f compose/archive/docker-compose.ha-data.yml \
+#     -f docker-compose.load-test.yml \
+#     --profile appliance --profile ha --profile ha-redundant --profile email \
+#     up -d sidecar-a sidecar-b sidecar-c sidecar-d
+#
+# Revert: omit -f docker-compose.load-test.yml and recreate sidecars (LAB_BENCHMARK_UPLOAD=0).
+services:
+  sidecar-a:
+    environment:
+      - LAB_BENCHMARK_UPLOAD=1
+  sidecar-b:
+    environment:
+      - LAB_BENCHMARK_UPLOAD=1
+  sidecar-c:
+    environment:
+      - LAB_BENCHMARK_UPLOAD=1
+  sidecar-d:
+    environment:
+      - LAB_BENCHMARK_UPLOAD=1

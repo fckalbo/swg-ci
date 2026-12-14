@@ -1,0 +1,148 @@
+#cloud-config
+autoinstall:
+  version: 1
+  refresh-installer:
+    update: false
+  locale: en_US.UTF-8
+  keyboard:
+    layout: us
+  identity:
+    hostname: amastan
+    username: packer
+    # Build-only user; removed in 99-sanitize.sh. Password: packer
+    password: "$6$Nby8MnVXfECpQlYx$h5YlPjIvQ62hVhZpeBh5452Yqsbsd/mu1KGZ0qaeDYC/jxtUT5w0Gaya/oIUMTrZ0vt78G6MSALrmw5EC/.Lf1"
+  ssh:
+    install-server: true
+    allow-pw: true
+  early-commands:
+    - |
+      set -eux
+      SEED=
+      for param in $(cat /proc/cmdline); do
+        case "$param" in
+          amastan.seed=*)
+            SEED=${param#amastan.seed=}
+            ;;
+          ds=nocloud-net*)
+            rest=${param#ds=nocloud-net}
+            if [ "${rest#\\;s=}" != "$rest" ]; then
+              SEED=${rest#\\;s=}
+            elif [ "${rest#\\;\\;s=}" != "$rest" ]; then
+              SEED=${rest#\\;\\;s=}
+            elif [ "${rest#;s=}" != "$rest" ]; then
+              SEED=${rest#;s=}
+            fi
+            ;;
+        esac
+      done
+      case "$SEED" in
+        http://*|https://*) ;;
+        *)
+          echo "autoinstall: no nocloud seed URL (amastan.seed= or ds=nocloud-net;s=)" >&2
+          exit 1
+          ;;
+      esac
+      echo "autoinstall: nocloud seed URL is ${SEED}"
+      printf "%s\n" "$SEED" > /var/tmp/amastan-seed-url
+      url="${SEED%/}/bootstrap-luks.key"
+      if command -v curl >/dev/null 2>&1; then
+        curl -fsSL "$url" -o /var/tmp/bootstrap-luks.key
+      elif command -v wget >/dev/null 2>&1; then
+        wget -qO /var/tmp/bootstrap-luks.key "$url"
+      elif command -v python3 >/dev/null 2>&1; then
+        python3 -c "import sys,urllib.request; urllib.request.urlretrieve(sys.argv[1], sys.argv[2])" "$url" /var/tmp/bootstrap-luks.key
+      else
+        echo "autoinstall: no HTTP client (curl, wget, or python3)" >&2
+        exit 1
+      fi
+      chmod 0600 /var/tmp/bootstrap-luks.key
+  storage:
+    version: 1
+    config:
+      - {type: disk, id: disk-main, match: {size: largest}, ptable: gpt, wipe: superblock-recursive}
+      - {type: partition, id: partition-efi, device: disk-main, size: 512M, flag: boot, grub_device: true}
+      - {type: format, id: format-efi, volume: partition-efi, fstype: fat32}
+      - {type: mount, id: mount-efi, device: format-efi, path: /boot/efi}
+      - {type: partition, id: partition-boot, device: disk-main, size: 2G, wipe: superblock}
+      - {type: format, id: format-boot, volume: partition-boot, fstype: ext4}
+      - {type: mount, id: mount-boot, device: format-boot, path: /boot}
+      - {type: partition, id: partition-root, device: disk-main, size: -1, wipe: superblock}
+      - type: dm_crypt
+        id: dm-root
+        volume: partition-root
+        dm_name: cryptroot
+        keyfile: /var/tmp/bootstrap-luks.key
+      - {type: format, id: format-root, volume: dm-root, fstype: ext4}
+      - {type: mount, id: mount-root, device: format-root, path: /}
+  packages:
+    - cryptsetup
+    - clevis
+    - clevis-luks
+    - clevis-tpm2
+    - clevis-initramfs
+    - tpm2-tools
+    - plymouth
+    - plymouth-theme-spinner
+    - chrony
+    - ufw
+  late-commands:
+    - |
+      set -eux
+      test -r /var/tmp/bootstrap-luks.key
+      install -d -m 0755 /target/etc/amastan /target/opt/amastan /target/var/lib/amastan /target/run/amastan
+    - |
+      set -eux
+      LUKS_PART=$(blkid -t TYPE=crypto_LUKS -o device | head -1)
+      test -n "$LUKS_PART"
+      cryptsetup open --test-passphrase --key-file /var/tmp/bootstrap-luks.key "$LUKS_PART"
+      echo "autoinstall: bootstrap key opens ${LUKS_PART}"
+      cryptsetup luksDump "$LUKS_PART"
+    - |
+      set -eux
+      LUKS_PART=$(blkid -t TYPE=crypto_LUKS -o device | head -1)
+      test -n "$LUKS_PART"
+      UUID=$(blkid -s UUID -o value "$LUKS_PART")
+      test -n "$UUID"
+      printf "cryptroot UUID=%s /etc/cryptsetup-initramfs/cryptroot.key luks,discard\n" \
+        "$UUID" > /target/etc/crypttab
+    - |
+      set -eux
+      install -d -m 0700 /target/etc/amastan
+      install -m 0600 /var/tmp/bootstrap-luks.key /target/etc/amastan/bootstrap-luks.key
+    - |
+      set -eux
+      install -d -m 0700 /target/etc/cryptsetup-initramfs
+      install -m 0600 /var/tmp/bootstrap-luks.key /target/etc/cryptsetup-initramfs/cryptroot.key
+    - |
+      set -eux
+      printf "CRYPTSETUP=y\nUMASK=0077\n" > /target/etc/cryptsetup-initramfs/conf-hook
+      echo "KEYFILE_PATTERN=/etc/cryptsetup-initramfs/*.key" >> /target/etc/cryptsetup-initramfs/conf-hook
+    - |
+      set -eux
+      if grep -q 'amastan.dev=1' /proc/cmdline; then
+        GRUB_LINE='GRUB_CMDLINE_LINUX="console=tty1 console=ttyS0,115200n8"'
+        if grep -q '^GRUB_CMDLINE_LINUX=' /target/etc/default/grub; then
+          sed -i "s|^GRUB_CMDLINE_LINUX=.*|${GRUB_LINE}|" /target/etc/default/grub
+        else
+          printf '%s\n' "$GRUB_LINE" >> /target/etc/default/grub
+        fi
+        curtin in-target --target=/target -- update-grub
+      fi
+    - |
+      set -eux
+      curtin in-target --target=/target -- update-initramfs -u -k all
+    - |
+      set -eux
+      INITRD=$(ls /target/boot/initrd.img-* 2>/dev/null | sort -V | tail -1)
+      test -n "$INITRD"
+      lsinitramfs "$INITRD" | grep -q 'cryptroot.key'
+      lsinitramfs "$INITRD" | grep -q 'cryptroot'
+      grep -q cryptroot /target/etc/crypttab
+      echo "autoinstall: initramfs contains cryptroot key and crypttab"
+    - |
+      set -eux
+      rm -f /target/root/.ssh/authorized_keys
+      rmdir /target/root/.ssh 2>/dev/null || true
+      echo "autoinstall: no root authorized_keys in target image"
+#cloud-init on first boot: do not seed /root/.ssh/authorized_keys (Subiquity ssh.install-server).
+disable_root: true

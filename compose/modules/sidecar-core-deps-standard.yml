@@ -1,0 +1,12 @@
+# Standard / lite layouts: core sidecar deps only (no HA sentinels).
+
+services:
+  sidecar-a:
+    depends_on: !override
+      keycloak:
+        condition: service_started
+        required: false
+      redis-master:
+        condition: service_healthy
+      mongo-rs-0:
+        condition: service_healthy

@@ -1,0 +1,90 @@
+AI Secure Web Gateway (AI-SWG) — Proprietary Software License
+Copyright (c) 2026 OdinZero. All Rights Reserved.
+
+This software and its documentation (the "Software") are proprietary and
+confidential. The Software is NOT open source and is NOT licensed under MIT,
+Apache, GPL, or any other permissive or copyleft license.
+
+By accessing, cloning, building, or running the Software you agree to the
+terms below. If you do not agree, do not use the Software.
+
+1. GRANT OF LICENSE
+
+   OdinZero grants you a limited, non-exclusive, non-transferable, revocable
+   license to use the Software only under one of the following packs:
+
+   (a) Free Trial Pack — time-limited evaluation for internal lab, proof-of-
+       concept, and non-production testing only. No production use.
+       Trial licenses are issued as signed SWG-LIC-v2 tokens with expiry and
+       feature limits enforced at runtime. Trial tokens may not be used to
+       process live production, regulated, or revenue-bearing traffic.
+
+   (b) Pilot Pack — paid or approved pilot deployment for a defined customer,
+       seat count, endpoint count, and feature set as encoded in the license
+       token. Unless your written Pilot agreement explicitly authorizes
+       production traffic, Pilot tokens are restricted to non-commercial
+       evaluation and controlled pilot environments only.
+
+   (c) Enterprise Pack — production deployment with a signed enterprise license
+       covering users, tenants, endpoints, premium features (e.g. DLP, email
+       filtering, shadow IT analytics), and support terms agreed in writing.
+
+   No other use is permitted without a separate written agreement with OdinZero.
+
+2. RESTRICTIONS
+
+   You may NOT, without prior written consent from OdinZero:
+
+   - Use the Software in production without a valid Pilot or Enterprise Pack
+   - Redistribute, sublicense, sell, or host the Software as a service for third
+     parties (except as expressly allowed under your pack)
+   - Remove or alter copyright notices, license checks, or audit controls
+   - Reverse engineer the Software except where applicable law expressly permits
+     and only after giving OdinZero prior notice
+
+3. FREE TRIAL AND EVALUATION — NO PRODUCTION USE
+
+   Free Trial and evaluation-tier Pilot licenses are provided at OdinZero's
+   discretion. Trials may be revoked at any time.
+
+   Evaluation and Free Trial licenses expire after ninety (90) days unless
+   otherwise stated in the signed token.
+
+   No production use: Software operated under a Free Trial Pack, or under a
+   Pilot Pack where production use is not expressly authorized in writing,
+   must not be used for production, regulated, or commercial traffic.
+
+   Evaluators must not bypass license or network setup gates (including
+   appliance SETUP_REQUIRED controls) to run the data plane before the
+   appliance is properly licensed and network-configured.
+
+4. LICENSE ACTIVATION AND DATA-PLANE ENFORCEMENT
+
+   Runtime feature gates, seat limits, and expiry are enforced via signed
+   license tokens activated in the Admin UI (Settings → Billing) or via
+   SWG_LICENSE_KEY at appliance bootstrap.
+
+   Unsigned, expired, or invalid tokens do not grant production rights. When
+   a license is missing, expired, or not renewed, the Software may refuse
+   premium features and may block or degrade data-plane classification
+   (including proxy `/classify` traffic) until a valid token is activated in
+   the Billing panel or via `SWG_LICENSE_KEY`.
+
+5. THIRD-PARTY COMPONENTS
+
+   The Software incorporates third-party open-source components (Envoy, Redis,
+   MongoDB, Grafana, Prometheus, Triton, Milvus, Keycloak, and others). Those
+   components remain subject to their respective licenses. This file governs
+   only the AI-SWG proprietary application code, configuration, and branding.
+
+6. DISCLAIMER
+
+   THE SOFTWARE IS PROVIDED "AS IS" WITHOUT WARRANTY OF ANY KIND. ODINZERO
+   DISCLAIMS ALL WARRANTIES, EXPRESS OR IMPLIED, INCLUDING MERCHANTABILITY
+   AND FITNESS FOR A PARTICULAR PURPOSE. IN NO EVENT SHALL ODINZERO BE LIABLE
+   FOR ANY CLAIM, DAMAGES, OR OTHER LIABILITY ARISING FROM USE OF THE SOFTWARE.
+
+7. CONTACT
+
+   For Pilot Pack, Enterprise Pack, or license key requests:
+   https://github.com/Kabdi-Kalboddine/swg-project

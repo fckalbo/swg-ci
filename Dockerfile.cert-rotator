@@ -1,0 +1,16 @@
+FROM python:3.11-slim
+
+RUN pip install --no-cache-dir \
+    cryptography==42.0.8 \
+    pyopenssl==24.1.0 \
+    prometheus-client==0.20.0
+
+# Application scripts are mounted read-only at /scripts (see compose).
+WORKDIR /opt/swg
+ENV PYTHONUNBUFFERED=1
+EXPOSE 9099
+
+# W2-K2 / F-066: non-root (uid 10004). No Docker socket; Envoy reloads via SDS.
+USER 10004
+
+CMD ["python", "/scripts/runtime/cert_rotation_daemon.py"]

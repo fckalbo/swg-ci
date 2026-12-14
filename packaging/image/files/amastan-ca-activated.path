@@ -1,0 +1,21 @@
+[Unit]
+Description=Bring Goblin and HAProxy to the live appliance CA after a CA activation (W2-PF11)
+# The certificate manager (cert-rotator, uid 10004, no Docker socket) writes this marker after a
+# CA activation or rollback; it is the only container that writes certs/. The service it starts
+# runs one fixed program and reads nothing from the marker.
+# Same OR form as amastan-stack.service (W2-PF16 / proof attempt 5 finding 28): before Setup
+# neither file exists, so the path unit stays down; during Setup's first stack start the /run
+# marker is enough for amastan-stack.service's Wants= to pull this unit in; after Setup and on
+# every later boot setup.done keeps it active. The oneshot still requires setup.done alone.
+ConditionPathExists=|/etc/amastan/setup.done
+ConditionPathExists=|/run/amastan/setup-stack-start
+
+[Path]
+PathChanged=/opt/amastan/certs/.ca-rotate/activated
+Unit=amastan-ca-activated.service
+# A burst of changes is one run; a misbehaving writer cannot make it run without end.
+TriggerLimitIntervalSec=60
+TriggerLimitBurst=10
+
+[Install]
+WantedBy=multi-user.target

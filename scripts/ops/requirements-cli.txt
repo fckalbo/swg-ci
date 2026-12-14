@@ -1,0 +1,3 @@
+# Optional dependencies for swg-admin.py interactive REPL (tab completion, idle timeout).
+# Install: pip install --user --break-system-packages -r scripts/ops/requirements-cli.txt
+prompt_toolkit>=3.0.0

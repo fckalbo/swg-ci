@@ -1,0 +1,205 @@
+name: G2 image pipeline (offline gates)
+
+on:
+  push:
+    branches: [appliance-current, "prod/**"]
+    paths:
+      - "packaging/image/**"
+      - "scripts/release/export-images.sh"
+      - "scripts/release/lib-docker-image-bundle.sh"
+      - "scripts/release/lib-verify-preloaded-images.sh"
+      - "scripts/productization/scan-image-secrets.sh"
+      - "scripts/productization/image/**"
+      - "tests/productization/image/**"
+      - ".github/workflows/image-g2.yml"
+  pull_request:
+    paths:
+      - "packaging/image/**"
+      - "scripts/release/export-images.sh"
+      - "scripts/release/lib-docker-image-bundle.sh"
+      - "scripts/release/lib-verify-preloaded-images.sh"
+      - "scripts/productization/scan-image-secrets.sh"
+      - "scripts/productization/image/**"
+      - "tests/productization/image/**"
+      - ".github/workflows/image-g2.yml"
+
+jobs:
+  image-g2-offline:
+    name: G2 sanitizer + packer validate
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Require GitHub runner Docker Compose
+        run: |
+          set -euo pipefail
+          if ! command -v docker >/dev/null 2>&1; then
+            echo "G2 CI: docker binary missing on runner" >&2
+            exit 1
+          fi
+          docker compose version
+
+      - name: Install shellcheck (Ubuntu)
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq shellcheck
+
+      - name: Install packer and zstd (HashiCorp apt)
+        env:
+          # HashiCorp Package Signing (security+packaging@hashicorp.com), 2026-09-09
+          HASHICORP_GPG_FINGERPRINT: D55C0D1AC78A8D8126CB631CFC9CA96ACA026560
+        run: |
+          set -euo pipefail
+          curl -fsSL https://apt.releases.hashicorp.com/gpg | sudo gpg --dearmor -o /usr/share/keyrings/hashicorp-archive-keyring.gpg
+          got_fp=$(gpg --no-default-keyring --keyring /usr/share/keyrings/hashicorp-archive-keyring.gpg --with-colons --fingerprint 2>/dev/null | awk -F: '/^fpr:/ {print toupper($10); exit}')
+          if [[ "${got_fp}" != "${HASHICORP_GPG_FINGERPRINT}" ]]; then
+            echo "G2 CI: HashiCorp archive key fingerprint mismatch (got ${got_fp:-none})" >&2
+            exit 1
+          fi
+          echo "HashiCorp apt key fingerprint OK: ${got_fp}"
+          echo "deb [signed-by=/usr/share/keyrings/hashicorp-archive-keyring.gpg] https://apt.releases.hashicorp.com $(. /etc/os-release && echo "$VERSION_CODENAME") main" | sudo tee /etc/apt/sources.list.d/hashicorp.list
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq packer zstd
+          packer version
+
+      - name: bash -n image scripts
+        run: |
+          set -euo pipefail
+          for s in packaging/image/scripts/*.sh scripts/release/export-images.sh \
+            scripts/release/build-images.sh \
+            scripts/release/check-compose-image-pins.sh \
+            scripts/release/verify-image-digests.sh \
+            scripts/release/lib-goblin-catalog.sh \
+            scripts/release/lib-image-pin-check.sh \
+            scripts/release/lib-export-compose-env.sh \
+            scripts/release/lib-community-compose.sh \
+            scripts/productization/scan-image-secrets.sh \
+            scripts/productization/image/build-qcow2.sh \
+            scripts/productization/image/lib-packer-build.sh \
+            scripts/productization/image/collect-install-logs.sh \
+            tests/productization/image/*.sh; do
+            bash -n "$s"
+          done
+
+      - name: shellcheck (warning+)
+        run: |
+          shellcheck -S warning scripts/productization/scan-image-secrets.sh
+          shellcheck -S warning scripts/release/export-images.sh
+          shellcheck -S warning scripts/release/build-images.sh
+          shellcheck -S warning scripts/release/check-compose-image-pins.sh
+          shellcheck -S warning scripts/release/verify-image-digests.sh
+          shellcheck -S warning scripts/release/lib-goblin-catalog.sh
+          shellcheck -S warning scripts/release/lib-image-pin-check.sh
+          shellcheck -S warning scripts/release/lib-community-compose.sh
+          shellcheck -S warning scripts/productization/image/build-qcow2.sh
+          shellcheck -S warning packaging/image/scripts/*.sh
+          shellcheck -S warning packaging/image/scripts/lib-provision.sh
+          shellcheck -S warning packaging/image/scripts/000-image-build-mode.sh
+          shellcheck -S warning tests/productization/image/*.sh
+
+      - name: packer fmt -check
+        run: packer fmt -check packaging/image/packer.pkr.hcl
+
+      - name: prepare packer upload fixture dirs
+        run: |
+          mkdir -p packaging/image/artifacts/amastan-payload/bin packaging/image/artifacts/images
+          printf '#!/bin/sh\n' > packaging/image/artifacts/amastan-payload/bin/amastan
+          cp packaging/image/artifacts/amastan-payload/bin/amastan \
+            packaging/image/artifacts/amastan-payload/bin/amastan-priv
+          chmod 0755 packaging/image/artifacts/amastan-payload/bin/amastan \
+            packaging/image/artifacts/amastan-payload/bin/amastan-priv
+          : > packaging/image/artifacts/amastan-payload/community.token
+          : > packaging/image/artifacts/amastan-payload/vendor_breakglass_ed25519.pub
+
+      - name: packer validate
+        run: |
+          packer init packaging/image/packer.pkr.hcl
+          packer validate \
+            -var 'amastan_version=ci' \
+            -var 'image_dev=true' \
+            -var 'ssh_policy=breakglass' \
+            -var 'git_ref=ci' \
+            -var 'bootstrap_luks_key=/dev/null' \
+            -var 'amastan_payload_dir=packaging/image/artifacts/amastan-payload' \
+            -var 'amastan_image_bundle_dir=packaging/image/artifacts/images' \
+            -var 'amastan_source_archive=/dev/null' \
+            -var 'packer_output_directory=packaging/image/artifacts/qcow2' \
+            packaging/image/packer.pkr.hcl
+
+      - name: scan-image-secrets fixture tests
+        run: bash tests/productization/image/test_scan_image_secrets.sh
+
+      - name: amastan-ssh-hostkeys unit ordering
+        run: bash tests/productization/image/test_amastan_ssh_hostkeys_unit.sh
+
+      - name: scan live build-user exemption
+        run: bash tests/productization/image/test_scan_live_build_user.sh
+
+      - name: scan find -xdev safety
+        run: bash tests/productization/image/test_scan_image_secrets_find_safe.sh
+
+      - name: scan lab-ip many hits (pipefail)
+        run: bash tests/productization/image/test_scan_lab_ip_many_hits.sh
+
+      - name: scan grep pipefail gate patterns
+        run: bash tests/productization/image/test_scan_grep_pipefail_gates.sh
+
+      - name: source archive export-ignore
+        run: bash tests/productization/image/test_source_archive_excludes.sh
+
+      - name: source archive scan gate
+        run: bash tests/productization/image/test_source_archive_scan.sh
+
+      - name: export-images print smoke
+        run: bash tests/productization/image/test_export_images_print.sh
+
+      - name: export-images no repo dotenv
+        run: bash tests/productization/image/test_export_no_repo_dotenv.sh
+
+      - name: docker bundle digest load regression
+        run: bash tests/productization/image/test_docker_bundle_digest_load.sh
+
+      - name: export-images goblin catalog smoke
+        run: bash tests/productization/image/test_export_images_goblin_catalog.sh
+
+      - name: goblin control image matches config
+        run: bash tests/productization/image/test_goblin_control_image_config.sh
+
+      - name: compose image pin gate
+        run: bash tests/productization/image/test_check_compose_image_pins.sh
+
+      - name: release scripts from a pristine export (no secrets stubs)
+        run: bash tests/productization/image/test_release_scripts_clean_checkout.sh
+
+      - name: SSO images are in the image whatever the switch
+        run: bash tests/productization/image/test_preloaded_images_sso.sh
+
+      - name: verify pinned image digests
+        run: bash tests/productization/image/test_verify_image_digests.sh
+
+      - name: Community export excludes ML data plane
+        run: bash tests/productization/image/test_community_export_no_ml_data_plane.sh
+
+      - name: autoinstall user-data command syntax
+        run: bash tests/productization/image/test_autoinstall_user_data.sh
+
+      - name: serial fail-fast patterns
+        run: bash tests/productization/image/test_serial_fail_patterns.sh
+
+      - name: image-build guard
+        run: bash tests/productization/image/test_image_build_guard.sh
+
+      - name: packer provisioner uploads
+        run: bash tests/productization/image/test_packer_provision_uploads.sh
+
+      - name: initramfs hook scripts
+        run: bash tests/productization/image/test_initramfs_hooks.sh
+
+      - name: packer guest env paths
+        run: bash tests/productization/image/test_packer_guest_env_paths.sh
+
+      - name: packer build-user sanitize policy
+        run: bash tests/productization/image/test_packer_build_user_sanitize.sh
+
+      - name: build-qcow2 print (artifacts layout)
+        run: bash tests/productization/image/test_build_qcow2_print.sh

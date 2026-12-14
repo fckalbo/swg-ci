@@ -1,0 +1,195 @@
+"""Admin notification APIs: read view, routing policy, and the acknowledge-able inbox (P6b)."""
+
+from __future__ import annotations
+
+import httpx
+from fastapi import APIRouter, Body, Depends, HTTPException, Query
+
+from ..auth import Identity
+from ..rbac import require_role
+from .policy import load_routing_policy
+from . import inbox, preferences
+from .query import _alertmanager_url, collect_notifications
+from .service import get_notification_service
+
+router = APIRouter(prefix="/admin/notifications", tags=["notifications"])
+
+
+@router.get("")
+async def list_notifications(principal: Identity = Depends(require_role("auditor"))):
+    """Firing AM alerts + cert days + Health banner. Read-only."""
+    _ = principal
+    policy = get_notification_service().policy
+    return await collect_notifications(policy)
+
+
+@router.get("/policy")
+async def notification_policy(principal: Identity = Depends(require_role("auditor"))):
+    """Sidecar-side channel routing (not a second AM rule syntax)."""
+    _ = principal
+    return load_routing_policy().as_dict()
+
+
+@router.get("/inbox")
+async def notification_inbox(
+    state: str = Query("open,acknowledged", description="comma list: open, acknowledged, resolved"),
+    principal: Identity = Depends(require_role("auditor")),
+):
+    """Problems the admin can act on: open / acknowledged / resolved, with what to do."""
+    _ = principal
+    states = [s for s in (x.strip() for x in state.split(",")) if s in (inbox.OPEN, inbox.ACKED, inbox.RESOLVED)]
+    async with httpx.AsyncClient(timeout=3.0) as client:
+        await inbox.sync_if_due(client, _alertmanager_url())
+    return await inbox.list_items(states=states or [inbox.OPEN, inbox.ACKED])
+
+
+@router.post("/inbox/{item_id}/ack")
+async def acknowledge_notification(item_id: str, principal: Identity = Depends(require_role("admin"))):
+    """Acknowledge an open item (recorded in the admin audit chain). It stays listed until closed (P-l)."""
+    user = str(getattr(principal, "user_id", "") or "admin")
+    if not await inbox.acknowledge(item_id, user_id=user):
+        raise HTTPException(status_code=404, detail="no open notification with this id")
+    try:
+        from .. import database
+        from ..admin_audit_chain import append_admin_audit_entry
+
+        if database.admin_audit_collection is not None and database.admin_audit_meta_collection is not None:
+            await append_admin_audit_entry(
+                database.admin_audit_collection, meta_coll=database.admin_audit_meta_collection,
+                user_id=user, tenant_id="global", action="notification.acknowledged", details={"id": item_id},
+            )
+    except Exception:
+        pass
+    return {"id": item_id, "state": inbox.ACKED}
+
+
+@router.post("/inbox/{item_id}/close")
+async def close_notification(
+    item_id: str,
+    body: dict = Body(...),
+    principal: Identity = Depends(require_role("admin")),
+):
+    """Close an open or acknowledged item with a required reason (P-l). Acknowledge stays unchanged."""
+    user = str(getattr(principal, "user_id", "") or "admin")
+    reason = str((body or {}).get("reason") or "")
+    try:
+        ok = await inbox.close(item_id, user_id=user, reason=reason)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if not ok:
+        raise HTTPException(status_code=404, detail="no open or acknowledged notification with this id")
+    await _audit(user, "notification.closed", {"id": item_id, "reason": reason.strip()})
+    return {"id": item_id, "state": inbox.RESOLVED, "close_reason": reason.strip()}
+
+
+def _user_id(principal: Identity) -> str:
+    uid = str(getattr(principal, "user_id", "") or "")
+    # "anonymous" would make every session without a subject share one preferences row.
+    return "" if uid in ("", "anonymous") else uid
+
+
+def _email_of(principal: Identity) -> str:
+    claims = getattr(principal, "claims", None) or {}
+    v = str(claims.get("email") or claims.get("preferred_username") or "")
+    return v if "@" in v else ""
+
+
+@router.get("/preferences")
+async def get_notification_preferences(principal: Identity = Depends(require_role("auditor"))):
+    """This admin's own notification preferences. System is always immediate (locked)."""
+    uid = _user_id(principal)
+    if not uid:
+        raise HTTPException(status_code=403, detail="no user id on this session")
+    prefs_ = await preferences.get_prefs(uid, email_fallback=_email_of(principal))
+    return {
+        **prefs_,
+        "frequencies": list(preferences.FREQUENCIES),
+        "category_order": list(preferences.CATEGORIES),
+    }
+
+
+@router.put("/preferences")
+async def put_notification_preferences(
+    body: dict = Body(...), principal: Identity = Depends(require_role("auditor"))
+):
+    """Save this admin's preferences. The server re-applies the System lock whatever is sent.
+
+    P-g: an auditor may only keep their own email address (admins may set any).
+    """
+    uid = _user_id(principal)
+    if not uid:
+        raise HTTPException(status_code=403, detail="no user id on this session")
+    payload = dict(body or {})
+    own = _email_of(principal).strip().lower()
+    roles = {str(r).strip() for r in (getattr(principal, "roles", None) or []) if str(r).strip()}
+    is_elevated = bool(roles & {"admin", "superadmin"})
+    if not is_elevated:
+        # Auditor / policy_editor: coerce or refuse a foreign address.
+        wanted = str(payload.get("email") or "").strip()
+        if wanted and own and wanted.lower() != own:
+            raise HTTPException(
+                status_code=422,
+                detail="auditors may only use their own email address for alert mail",
+            )
+        if own:
+            payload["email"] = own
+        elif wanted:
+            # No usable claim: refuse any client-supplied email (never store an unowned address).
+            raise HTTPException(
+                status_code=422,
+                detail="no email claim on this session; cannot set alert mail address",
+            )
+    try:
+        saved = await preferences.save_prefs(
+            uid,
+            payload,
+            email_fallback=_email_of(principal),
+            lock_email_to_fallback=bool(own) and not is_elevated,
+        )
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return saved
+
+
+@router.get("/shared")
+async def list_shared_recipients(principal: Identity = Depends(require_role("admin"))):
+    """Team mailboxes that receive notifications (e.g. it-alerts@customer.com)."""
+    _ = principal
+    return {"items": await preferences.list_shared()}
+
+
+@router.put("/shared")
+async def put_shared_recipient(body: dict = Body(...), principal: Identity = Depends(require_role("superadmin"))):
+    """Add or update a shared recipient. System stays immediate (same lock as personal preferences)."""
+    user = _user_id(principal) or "superadmin"
+    try:
+        saved = await preferences.save_shared(body, actor=user)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    await _audit(user, "notification.shared_recipient_saved", {"email": saved["email"]})
+    return saved
+
+
+@router.delete("/shared/{doc_id:path}")
+async def delete_shared_recipient(doc_id: str, principal: Identity = Depends(require_role("superadmin"))):
+    user = _user_id(principal) or "superadmin"
+    if not await preferences.delete_shared(doc_id):
+        raise HTTPException(status_code=404, detail="no such shared recipient")
+    await _audit(user, "notification.shared_recipient_removed", {"id": doc_id})
+    return {"deleted": doc_id}
+
+
+async def _audit(user: str, action: str, details: dict) -> None:
+    try:
+        from .. import database
+        from ..admin_audit_chain import append_admin_audit_entry
+
+        if database.admin_audit_collection is not None and database.admin_audit_meta_collection is not None:
+            await append_admin_audit_entry(
+                database.admin_audit_collection, meta_coll=database.admin_audit_meta_collection,
+                user_id=user, tenant_id="global", action=action, details=details,
+            )
+    except Exception:
+        pass

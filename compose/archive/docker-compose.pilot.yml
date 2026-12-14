@@ -1,0 +1,27 @@
+# Pilot profile overlay — email ingester + quarantine (not eval default).
+#
+# Usage with staging appliance:
+#   docker compose -f docker-compose.yml -f docker-compose.ai.yml \
+#     -f docker-compose.vmware-staging.yml -f docker-compose.pilot.yml \
+#     --profile ha --profile ha-sp --profile email up -d
+#
+# Requires EMAIL_FILTERING license feature and reachable sidecar.
+
+include:
+  - docker-compose.email.yml
+
+services:
+  email-ingester:
+    profiles: ["email"]
+    environment:
+      - EMAIL_CLASSIFY_URL=http://sidecar-a:8000/classify
+      - EMAIL_QUARANTINE_DIR=/var/lib/ai-swg/quarantine
+    depends_on:
+      sidecar-a:
+        condition: service_healthy
+    volumes:
+      - email-eml-inbox:/data/eml-inbox
+      - email-eml-outbox:/data/eml-outbox
+      - email-quarantine:/var/lib/ai-swg/quarantine
+      - email-archive:/var/lib/ai-swg/email-archive
+      - email-dead-letter:/var/lib/ai-swg/email-dead-letter

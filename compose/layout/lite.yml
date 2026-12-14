@@ -1,0 +1,134 @@
+# Lite layout overlay (doc 24 §A1). Builds on standard.yml — apply BOTH:
+#   -f compose/layout/standard.yml -f compose/layout/lite.yml
+#
+# Free packs (L1) size for 25 users on 8–16 GiB hosts. Community adds ai-lite via community-pack.yml.
+
+services:
+  triton:
+    build: !override
+      context: ./ai-lite
+      dockerfile: Dockerfile
+    image: !override amastan/ai-lite:${AMASTAN_PRODUCT_IMAGE_TAG:?set AMASTAN_PRODUCT_IMAGE_TAG at image build}
+    runtime: !override runc
+    environment: !override
+      - AI_LITE_WEIGHTS=/models
+      - AI_LITE_ORT_THREADS=${AI_LITE_ORT_THREADS:-2}
+      - NVIDIA_VISIBLE_DEVICES=
+      - NVIDIA_DRIVER_CAPABILITIES=
+    volumes: !override
+      - ${AI_LITE_WEIGHTS_HOST:-./var/ai-lite-weights}:/models:ro
+    command: !override
+      - uvicorn
+      - app.main:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+      - --workers
+      - "1"
+    mem_limit: ${SWG_TRITON_MEM_LIMIT:-1536m}
+    healthcheck: !override
+      test:
+        [
+          "CMD-SHELL",
+          "curl -sf http://localhost:8000/v2/health/ready && curl -sf http://localhost:8000/v2/models/edge_ai/ready",
+        ]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 90s
+
+  grafana_ha:
+    profiles: !override ["ha-only"]
+
+  admin-ui:
+    mem_limit: ${SWG_ADMIN_UI_MEM_LIMIT:-128m}
+    depends_on: !override
+      sidecar-a:
+        condition: service_healthy
+
+  sidecar-a:
+    environment:
+      - SWG_LAYOUT=lite
+      - GUNICORN_WORKERS=${GUNICORN_WORKERS:-2}
+    mem_limit: ${SWG_SIDECAR_MEM_LIMIT:-1792m}
+
+  envoy-a:
+    mem_limit: ${SWG_ENVOY_MEM_LIMIT:-512m}
+    command: !override
+      - envoy
+      - -c
+      - /etc/envoy/envoy.yaml
+      - --disable-hot-restart
+      - --concurrency
+      - "2"
+
+  haproxy:
+    mem_limit: ${SWG_HAPROXY_MEM_LIMIT:-128m}
+
+  keycloak:
+    mem_limit: ${SWG_KEYCLOAK_MEM_LIMIT:-1024m}
+    environment:
+      - JAVA_OPTS_KC_HEAP=${JAVA_OPTS_KC_HEAP:--Xms256m -Xmx384m}
+    # W2-L: production `start` + Postgres (keycloak-db) behind compose profile sso / SWG_SSO_ENABLED.
+
+  keycloak-db:
+    mem_limit: ${SWG_KEYCLOAK_DB_MEM_LIMIT:-512m}
+
+  mongo-rs-0:
+    mem_limit: ${SWG_MONGO_MEM_LIMIT:-768m}
+
+  redis-master:
+    mem_limit: ${SWG_REDIS_MEM_LIMIT:-256m}
+
+  prometheus_ha:
+    mem_limit: ${SWG_PROMETHEUS_MEM_LIMIT:-512m}
+    # F-060: no lifecycle API (no login on Prometheus) and no remote write (no Tempo on
+    # Lite). A config change loads on container restart or SIGHUP.
+    command: !override
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=7d
+
+  alertmanager:
+    mem_limit: ${SWG_ALERTMANAGER_MEM_LIMIT:-128m}
+
+  cert-rotator:
+    mem_limit: ${SWG_CERT_ROTATOR_MEM_LIMIT:-128m}
+
+  node-exporter:
+    mem_limit: 64m
+
+  milvus:
+    mem_limit: ${SWG_MILVUS_MEM_LIMIT:-1500m}
+
+  etcd:
+    mem_limit: ${SWG_ETCD_MEM_LIMIT:-384m}
+
+  minio:
+    mem_limit: ${SWG_MINIO_MEM_LIMIT:-256m}
+
+  clamav:
+    mem_limit: ${SWG_CLAMAV_MEM_LIMIT:-1536m}
+
+  dlp-engine:
+    mem_limit: ${SWG_DLP_ENGINE_MEM_LIMIT:-384m}
+
+  dlp-worker:
+    mem_limit: ${SWG_DLP_WORKER_MEM_LIMIT:-384m}
+
+  saas-posture-worker:
+    mem_limit: ${SWG_SAAS_POSTURE_WORKER_MEM_LIMIT:-256m}
+
+  mail-engine:
+    mem_limit: ${SWG_MAIL_ENGINE_MEM_LIMIT:-256m}
+
+  email-ingester:
+    mem_limit: 256m
+    # Plan WP6 / F5: without a policy it stayed down after a crash.
+    restart: unless-stopped
+
+  mail-processing-sidecar:
+    deploy: !override
+      resources:
+        limits:
+          memory: 64M

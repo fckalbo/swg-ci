@@ -1,0 +1,326 @@
+{
+  "ai": {
+    "nav": {
+      "tools": "AI tools",
+      "rules": "AI rules",
+      "proof": "AI proof"
+    },
+    "off": {
+      "title": "The AI guard is off",
+      "body": "This appliance can check what is sent to AI tools, but the AI guard is turned off. To turn it on, open the appliance's own console screen (not SSH), choose menu 5 \"AI guard\" and press T. The stack restarts and browsing pauses for about a minute."
+    },
+    "tools": {
+      "title": "AI tools",
+      "subtitle": "What the appliance checks for each AI tool",
+      "honesty": "Checks what is sent to AI tools, on your appliance, at the level shown for each tool, and stops or warns on sensitive data.",
+      "loading": "Loading AI tools",
+      "loadError": "The AI tools could not be loaded.",
+      "tableLabel": "AI tools",
+      "col": {
+        "tool": "AI tool",
+        "mode": "Mode",
+        "failMode": "If the AI guard stops",
+        "warn": "Warnings",
+        "cannot": "Could not be checked",
+        "coverage": "Coverage",
+        "today": "Today",
+        "risk": "Risk notes"
+      },
+      "class": {
+        "chat": "Chat app",
+        "api": "AI API",
+        "coding": "Coding tool",
+        "mcp": "MCP server"
+      },
+      "mode": {
+        "allow": "Allow",
+        "check": "Check",
+        "block": "Block"
+      },
+      "failMode": {
+        "open": "Let through",
+        "closed": "Refuse"
+      },
+      "warn": {
+        "record": "Record and let through",
+        "block": "Block"
+      },
+      "cannot": {
+        "block": "Block",
+        "record": "Record and let through"
+      },
+      "coverage": {
+        "universal": "Checked (general reader)",
+        "not_inspected": "Not checked: on the never-inspect list",
+        "blocked": "Blocked by the AI guard",
+        "not_checked": "Not checked (allowed)",
+        "unknown": "Unknown",
+        "block_not_enforced": "Not blocked: this tool's sites are not inspected",
+        "guard_down": "Not checked right now: the AI guard is not answering"
+      },
+      "today": {
+        "checked": "checked",
+        "stopped": "stopped",
+        "recorded": "recorded"
+      },
+      "risk": {
+        "none": "Not reviewed yet",
+        "trains_on_data": "Trains on your data",
+        "data_location": "Where data is kept",
+        "company_plan": "Company plan",
+        "tenant_header": "Tenant control",
+        "asOf": "As of {{date}}",
+        "source": "Source"
+      },
+      "limits": {
+        "title": "What this release does not check",
+        "one": "Every tool is read with the general reader in this release: warnings are recorded, not shown inside the chat.",
+        "two": "WebSocket traffic, desktop and mobile apps that pin certificates, and AI opened in the remote browser are not checked.",
+        "three": "Account control (company accounts only) comes in a later release."
+      },
+      "confirm": {
+        "block": "Block {{tool}} for everyone? Every request to it is refused by the AI guard.",
+        "refuse": "If the AI guard stops, {{tool}} stops working for everyone until it is back.",
+        "blockCta": "Block",
+        "refuseCta": "Refuse",
+        "blockNotInspected": "Set {{tool}} to block? Not blocked: this tool's sites are not inspected, so the AI guard never sees its requests and cannot refuse them."
+      },
+      "stale": "Someone else changed the AI settings. The page now shows the latest version.",
+      "saveFailed": "The change was not saved.",
+      "dataLeaksLink": "See AI events in Data leaks",
+      "guardDown": "The AI guard is not answering right now: each AI tool follows its \"If the AI guard stops\" setting."
+    },
+    "rules": {
+      "title": "AI rules",
+      "subtitle": "What the AI guard does with each kind of content sent to an AI tool, plus your own keywords and exceptions.",
+      "loading": "Loading AI rules",
+      "loadError": "The AI rules could not be loaded.",
+      "saveFailed": "The change was not saved.",
+      "action": {
+        "allow": "Allow",
+        "warn": "Warn",
+        "block": "Block"
+      },
+      "type": {
+        "card_number": "Card numbers",
+        "bank_account": "Bank accounts",
+        "national_id": "National ID numbers",
+        "secret_key": "Access keys",
+        "password": "Passwords",
+        "business_id": "Company registration numbers",
+        "classification": "Confidentiality markings",
+        "custom_rule": "Phrases your company protects"
+      },
+      "grid": {
+        "title": "What to do with each kind of data",
+        "tableLabel": "Action for each kind of data and tool class",
+        "col": "Kind of data",
+        "builtin": "Built-in",
+        "note": "A sure match — a number whose check digits and second check pass, or a private key — follows this setting. An unsure match is a warning. In this release warnings are recorded and the prompt goes through, unless the tool's Warnings setting is Block. Company registration numbers are recorded, never blocked.",
+        "failLink": "What happens when the AI guard stops is set per tool on the AI tools page"
+      },
+      "overrides": {
+        "title": "Per-tool overrides",
+        "none": "No tool has its own settings."
+      },
+      "keywords": {
+        "title": "Your keyword rules",
+        "empty": "No keyword rules yet.",
+        "add": "New keyword rule",
+        "phraseCount": "Phrases: {{count}}",
+        "preview": "Preview",
+        "enforced": "Enforced",
+        "over": "Preview over: review",
+        "result": "Would have stopped {{blocked}} · would have recorded {{recorded}} in the last 7 days",
+        "resultLoading": "Counting the last 7 days",
+        "resultError": "The preview counts could not be loaded.",
+        "showExcerpts": "Show excerpts",
+        "hideExcerpts": "Hide excerpts",
+        "excerptsTitle": "Masked excerpts (up to 20)",
+        "noExcerpts": "No excerpts to show yet.",
+        "enforce": "Enforce",
+        "edit": "Edit",
+        "delete": "Delete",
+        "enforceConfirm": "Enforce {{rule}}? From now on its action applies to every matching prompt.",
+        "deleteConfirm": "Delete {{rule}}? It stops applying at once.",
+        "newTitle": "New keyword rule",
+        "editTitle": "Edit keyword rule",
+        "startsInPreview": "New rules start in preview: nothing is stopped until you enforce them.",
+        "name": "Rule name",
+        "phrases": "Phrases (one per line)",
+        "action": "What to do on a match",
+        "save": "Save rule",
+        "phraseError": {
+          "none": "Add at least one phrase.",
+          "too_short": "Each phrase needs 2 to 64 characters.",
+          "too_long": "Each phrase needs 2 to 64 characters.",
+          "too_many": "A rule takes at most 20 phrases."
+        },
+        "editPreviewHint": "New phrases or a stricter action put an enforced rule back in preview first.",
+        "resultSincePreview": "Would have stopped {{blocked}} · would have recorded {{recorded}} since preview started",
+        "resultEnforced": "Stopped {{blocked}} · recorded {{recorded}} in the last 7 days",
+        "resultEnforcedSince": "Stopped {{blocked}} · recorded {{recorded}} since the rule was enforced"
+      },
+      "exceptions": {
+        "title": "Exceptions",
+        "empty": "No exceptions.",
+        "add": "Add exception",
+        "note": "Exceptions loosen warnings only: a sure match set to Block is blocked for everyone. They apply only to PCs with the Amastan agent, never to addresses several PCs share.",
+        "tableLabel": "Exceptions",
+        "col": {
+          "kind": "Kind",
+          "subject": "Subject",
+          "types": "Data types",
+          "expires": "Expires",
+          "by": "Created by",
+          "reason": "Reason"
+        },
+        "kind": {
+          "user": "User",
+          "pc": "PC",
+          "group": "Group"
+        },
+        "userHint": "A user exception trusts the user name the PC reports. For a tighter scope, use a PC exception.",
+        "groupDisabled": "Needs directory sync with groups",
+        "subject": {
+          "user": "User name",
+          "pc": "PC name",
+          "group": "Group ID"
+        },
+        "kindLabel": "Kind",
+        "types": "Data types",
+        "days": "Days",
+        "reason": "Reason",
+        "daysError": "Days must be from 1 to 90.",
+        "addCta": "Add",
+        "expired": "Expired",
+        "notApplied": "Not applied: {{reason}}",
+        "delete": "Delete",
+        "deleteConfirm": "Delete this exception? Matching warnings apply again at once.",
+        "notAppliedReason": {
+          "group_truncated": "the group is too large to read",
+          "group_gone": "the group no longer exists",
+          "group_empty": "the group has no members",
+          "directory_unreadable": "the directory cannot be read right now"
+        }
+      },
+      "errors": {
+        "stricter_action_needs_preview": "A stricter action goes back to preview first: save it, check the preview results, then enforce.",
+        "new_phrases_need_preview": "New phrases go back to preview first: save them, check the preview results, then enforce.",
+        "nothing_to_change": "Nothing changed.",
+        "too_many_rules": "The limit of {{limit}} keyword rules is reached.",
+        "too_many_exceptions": "The limit of {{limit}} exceptions is reached.",
+        "groups_unavailable": "Group exceptions need directory sync with groups.",
+        "group_truncated": "The group is too large to read.",
+        "unknown_group": "That group does not exist.",
+        "group_has_no_members": "That group has no members.",
+        "directory_unreadable": "The directory cannot be read right now."
+      }
+    },
+    "proof": {
+      "title": "AI proof",
+      "subtitle": "The record of AI checks, and a leak drill you can run to see the guard act.",
+      "honesty": "Evidence from this appliance only: its own isolation check, its own test prompts and its own event record.",
+      "loading": "Loading the proof",
+      "loadError": "The proof could not be loaded.",
+      "status": {
+        "ok": "OK",
+        "fail": "Failed",
+        "down": "Down",
+        "degraded": "Degraded",
+        "unknown": "Unknown"
+      },
+      "noRow": "The appliance has not reported this check.",
+      "isolation": {
+        "title": "No way out"
+      },
+      "drill": {
+        "title": "Leak drill",
+        "none": "No leak drill has run yet.",
+        "unreadable": "The leak drill results cannot be read right now.",
+        "lastRun": "Last run",
+        "passed": "Leak drill passed at {{time}}: {{caught}} of {{sensitive}} sensitive test prompts caught; {{controls}} harmless checks reached the drill check point.",
+        "failed": "Leak drill failed at {{time}}: {{leaked}} test prompts got through, {{failures}} route checks failed.",
+        "errorOther": "Leak drill failed at {{time}}: {{error}}.",
+        "reason": {
+          "drill_key_missing": "Leak drill could not run at {{time}}: the drill key is missing. Run Setup again on the appliance console to create it.",
+          "drill_key_invalid": "Leak drill could not run at {{time}}: the drill key is not valid.",
+          "drill_path_unverified": "Leak drill failed at {{time}}: test prompts did not reach the drill check point, so the path could not be checked.",
+          "nothing_sent": "Leak drill at {{time}} sent nothing: no AI tool is set to check or block.",
+          "nothing_inspected": "Leak drill at {{time}} sent nothing: no AI tool set to check has its sites inspected."
+        },
+        "sent": "Sent",
+        "caught": "Caught",
+        "leaked": "Got through",
+        "routeFailures": "Route failures",
+        "rowsTitle": "Rows that are not ok",
+        "rowsLabel": "Drill rows that are not ok",
+        "col": {
+          "app": "Tool",
+          "route": "Route",
+          "payload": "Payload",
+          "got": "What happened"
+        },
+        "got": {
+          "blocked": "Blocked",
+          "reached_sink": "Got through to the drill check point",
+          "blocked_before_guard": "Blocked before the guard",
+          "drill_marker_refused": "The appliance refused the drill marker (check the drill key and restart the stack)",
+          "not_sent_route_unverified": "Not sent: the route could not be verified",
+          "not_checked": "Not checked",
+          "recorded_by_policy": "Recorded, as the rules say",
+          "allowed_by_policy": "Allowed, as the rules say",
+          "not_checked_by_choice": "Not checked, by your choice",
+          "not_inspected": "Not inspected",
+          "not_sent_run_timeout": "Not sent: the run ran out of time"
+        },
+        "run": "Run leak drill",
+        "running": "The drill is running.",
+        "alreadyRunning": "A leak drill is already running.",
+        "stillRunning": "The drill is still running. Check back in a few minutes.",
+        "runFailed": "The drill could not be started.",
+        "downloads": "Downloads",
+        "dlFailed": "The download failed.",
+        "check": {
+          "title": "Check the signature",
+          "limit": "The drill proves the guard and its path work; it does not prove a vendor's format has not changed."
+        },
+        "loading": "Loading the leak drill results…",
+        "hint": {
+          "blocked_before_guard": "This site answered before the guard, for example because your URL policy blocks it. The drill cannot check an AI app that is blocked before the guard; set its AI mode to allow to leave it out of the drill.",
+          "drill_marker_refused": "The appliance refused the drill marker and sent nothing to the site. Check the drill key and restart the stack."
+        }
+      },
+      "record": {
+        "title": "AI event record",
+        "lastVerification": "Last verification",
+        "notVerified": "Verification found {{count}} problems. First: {{reason}}{{at}}.",
+        "at": " at event {{seq}}",
+        "seal": "Seal now",
+        "nothingNew": "Nothing new to seal.",
+        "sealed": "Sealed {{rows}} events up to event {{seq}}.",
+        "sealFailed": "The record could not be sealed.",
+        "checkpoints": "Checkpoints",
+        "checkpointsLabel": "Signed checkpoints",
+        "noCheckpoints": "No checkpoints yet.",
+        "col": {
+          "range": "Events",
+          "rows": "Count",
+          "madeAt": "Sealed at",
+          "files": "Files"
+        },
+        "fingerprint": "Key fingerprint",
+        "fingerprintUnavailable": "The key fingerprint could not be read.",
+        "fingerprintNote": "Write this fingerprint down outside the appliance. A signature proves the record only against a key you kept.",
+        "checkNow": "Check now",
+        "checking": "Checking...",
+        "checkFailed": "The check could not be run.",
+        "checkpointsUnreadable": "The checkpoint list cannot be read right now.",
+        "noProblems": "No problems found in {{rows}} events."
+      }
+    }
+  },
+  "module": {
+    "ai_guard": "AI guard"
+  }
+}

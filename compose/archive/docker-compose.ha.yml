@@ -1,0 +1,15 @@
+# HA stack is defined in docker-compose.yml with profile "ha".
+# Use either file; this shim keeps existing `-f docker-compose.ha.yml` workflows working.
+#
+#   docker compose -f docker-compose.ha.yml --profile ha up -d
+#   docker compose --profile ha up -d
+#
+# Optional JSON classify timing (no image rebuild):
+#   docker compose -f docker-compose.ha.yml -f docker-compose.sidecar-profiler.override.yml --profile ha up -d
+# Optional Gunicorn -w 8 (stack a second -f):
+#   ... -f docker-compose.sidecar-gunicorn8.override.yml
+#
+# Do not combine --profile single and --profile ha in one up.
+
+include:
+  - docker-compose.yml

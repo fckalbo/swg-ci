@@ -1,0 +1,42 @@
+# Buyer-gated optional pack profiles (BG-4 / BG-11).
+# OFF by default — do NOT add --profile mail|urlvet to the HA appliance path.
+# Named buyer enables via compose profile + FF_MAIL_PACK / FF_URLVET_PACK + accept.
+# Honesty: not on-box mail; not Mailcow; not a mail gateway; not Safe Browsing;
+# not every-risky-browse absolute. Thin classify webhook remains the default path.
+#
+# Example (lab only, never Community default):
+#   docker compose -f docker-compose.yml -f docker-compose.pack-profiles.yml \
+#     --profile mail --profile urlvet config
+#
+# Services are placeholders that document the profile surface. They are not started
+# by deploy-lab-appliance-ha.sh. Never add Mailcow.
+
+services:
+  rspamd-pack:
+    profiles: ["mail"]
+    image: alpine:3.20
+    # Placeholder — real Rspamd image is a named-buyer follow-on; this profile only
+    # proves the compose opt-in surface exists without defaulting on.
+    command: ["true"]
+    networks:
+      - swg-network
+    restart: "no"
+    labels:
+      amastan.pack: "rspamd"
+      amastan.honesty: "optional mail pack profile; not on-box mail; not mail gateway"
+
+  urlvet-pack:
+    profiles: ["urlvet"]
+    image: alpine:3.20
+    command: ["true"]
+    networks:
+      - swg-network
+    restart: "no"
+    labels:
+      amastan.pack: "urlvet"
+      amastan.honesty: "optional url.vet pack profile; not Safe Browsing; not every risky browse"
+
+networks:
+  swg-network:
+    external: true
+    name: swg-project_swg-network

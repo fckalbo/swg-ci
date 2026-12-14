@@ -1,0 +1,48 @@
+# Day-1 Windows agent DLP smoke (run on Windows VM after building dist/*.exe).
+# Usage:
+#   .\smoke-dlp-day1.ps1 -Server http://192.168.122.244:8000 -Code <enroll-code>
+param(
+  [Parameter(Mandatory = $true)][string]$Server,
+  [Parameter(Mandatory = $true)][string]$Code,
+  [string]$Dist = ".\dist"
+)
+
+$ErrorActionPreference = "Stop"
+$cli = Join-Path $Dist "swg-agent-cli.exe"
+$svc = Join-Path $Dist "SWG-Agent-Service.exe"
+$tray = Join-Path $Dist "SWG-Agent.exe"
+
+foreach ($b in @($cli, $svc, $tray)) {
+  if (-not (Test-Path $b)) { throw "Missing $b — build Windows binaries first" }
+}
+
+Write-Host "==> Enroll"
+& $cli enroll --code $Code --server $Server
+
+Write-Host "==> Start service (foreground for lab)"
+$svcProc = Start-Process -FilePath $svc -PassThru -WindowStyle Hidden
+Start-Sleep -Seconds 3
+
+Write-Host "==> Start tray (clipboard/print bridges)"
+$trayProc = Start-Process -FilePath $tray -PassThru
+Start-Sleep -Seconds 2
+
+Write-Host "==> Status / reconcile"
+& $cli status
+& $cli reconcile-once
+
+Write-Host @"
+
+Manual checks:
+  1) Copy a USB file → expect spool flush / dlp_events channel=endpoint dest_class=usb
+  2) Copy text with a test PAN (4111...) → clipboard bridge may clear if SWG_DLP_ENFORCE=1
+  3) Print to Microsoft Print to PDF → dest_class=print event
+  4) Disconnect network, copy again, reconnect → dlp-flush clears spool (batches <=100)
+
+Press Enter to stop service/tray…
+"@
+[void][System.Console]::ReadLine()
+
+Stop-Process -Id $svcProc.Id -Force -ErrorAction SilentlyContinue
+Stop-Process -Id $trayProc.Id -Force -ErrorAction SilentlyContinue
+Write-Host "Done."

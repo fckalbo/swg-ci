@@ -1,0 +1,107 @@
+# Pilot browse simulation — realistic multi-user URL mix (HTTP via SWG proxy).
+# One URL per line; # comments allowed. Import your own with:
+#   python3 scripts/load-test/import-browser-history.py --out config/pilot-browse-urls.txt
+#
+# Categories: news, dev, docs, reference, workplace SaaS landing pages (safe GET paths)
+
+# --- Reference / always works ---
+http://example.com/
+http://example.org/
+http://www.iana.org/
+http://www.w3.org/
+
+# --- News & media ---
+http://www.bbc.com/
+http://www.reuters.com/
+http://www.npr.org/
+http://www.theguardian.com/international
+http://www.cnn.com/
+http://www.nytimes.com/
+http://www.washingtonpost.com/
+http://www.economist.com/
+http://www.ft.com/
+http://www.bloomberg.com/
+http://www.aljazeera.com/
+http://www.dw.com/en/
+http://www.france24.com/en/
+http://www.politico.com/
+http://www.techcrunch.com/
+http://www.theverge.com/
+http://www.engadget.com/
+http://arstechnica.com/
+http://www.wired.com/
+http://www.cnet.com/
+
+# --- Dev / tech docs (classify-heavy, varied hosts) ---
+http://www.python.org/
+http://docs.python.org/3/
+http://nodejs.org/
+http://www.rust-lang.org/
+http://go.dev/
+http://www.kernel.org/
+http://nginx.org/
+http://httpd.apache.org/
+http://www.debian.org/
+http://ubuntu.com/
+http://www.docker.com/
+http://kubernetes.io/
+http://www.postgresql.org/
+http://www.mongodb.com/
+http://redis.io/
+http://www.cloudflare.com/
+http://aws.amazon.com/
+http://azure.microsoft.com/
+http://cloud.google.com/
+http://github.com/
+http://gitlab.com/
+http://stackoverflow.com/
+http://stackexchange.com/
+http://developer.mozilla.org/
+http://www.w3schools.com/
+http://www.rfc-editor.org/
+http://tools.ietf.org/
+http://www.openssl.org/
+http://letsencrypt.org/
+http://www.digicert.com/
+http://www.eff.org/
+http://www.mozilla.org/
+
+# --- Workplace / productivity landing pages ---
+http://www.microsoft.com/
+http://www.office.com/
+http://www.google.com/
+http://www.gmail.com/
+http://www.linkedin.com/
+http://www.slack.com/
+http://www.atlassian.com/
+http://www.notion.so/
+http://www.zoom.us/
+http://www.dropbox.com/
+http://www.salesforce.com/
+http://www.adobe.com/
+http://www.canva.com/
+
+# --- Reference / education ---
+http://www.wikipedia.org/
+http://en.wikipedia.org/wiki/Main_Page
+http://www.britannica.com/
+http://www.khanacademy.org/
+http://www.coursera.org/
+http://www.edx.org/
+http://www.gutenberg.org/
+http://archive.org/
+http://www.imdb.com/
+http://www.weather.com/
+
+# --- Finance / business (headers only, no auth) ---
+http://www.sec.gov/
+http://www.federalreserve.gov/
+http://www.ecb.europa.eu/
+http://www.worldbank.org/
+http://www.imf.org/
+
+# --- CDNs / static (sub-resource style paths on real hosts) ---
+http://www.google.com/robots.txt
+http://www.github.com/robots.txt
+http://www.cloudflare.com/robots.txt
+http://www.wikipedia.org/robots.txt

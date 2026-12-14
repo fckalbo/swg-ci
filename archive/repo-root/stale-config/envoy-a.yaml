@@ -1,0 +1,231 @@
+# config/envoy.yaml
+
+node:
+  id: envoy-gateway-a
+  cluster: swg-cluster
+
+dynamic_resources:
+  lds_config:
+    path_config_source:
+      path: "/etc/envoy/dynamic/listeners.yaml"
+
+static_resources:
+  listeners:
+    # HTTP listener (port 80)
+    - name: http_listener
+      address:
+        socket_address:
+          address: 0.0.0.0
+          port_value: 80
+      filter_chains:
+        - filters:
+            - name: envoy.filters.network.http_connection_manager
+              typed_config:
+                "@type": type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
+                stat_prefix: ingress_http
+                generate_request_id: true
+                tracing:
+                  provider:
+                    name: envoy.tracers.opentelemetry
+                    typed_config:
+                      "@type": type.googleapis.com/envoy.config.trace.v3.OpenTelemetryConfig
+                      grpc_service:
+                        envoy_grpc:
+                          cluster_name: otel_collector
+                      service_name: swg-envoy
+                route_config:
+                  name: local_route
+                  virtual_hosts:
+                    - name: backend
+                      domains: ["*"]
+                      routes:
+                        # User block appeals (form POST) → sidecar; must precede catch-all "/"
+                        - match:
+                            prefix: "/appeal"
+                          route:
+                            cluster: sidecar_cluster
+                            timeout: 30s
+                        # 1. Specifically match CONNECT requests for tunneling
+                        - match:
+                            connect_matcher: {}
+                          route:
+                            cluster: dynamic_forward_proxy_cluster
+                            upgrade_configs:
+                              - upgrade_type: CONNECT
+                                connect_config: {}
+                        # 2. Standard match for regular HTTP requests
+                        - match: { prefix: "/" }
+                          route:
+                            cluster: dynamic_forward_proxy_cluster
+                            timeout: 300s
+                            upgrade_configs:
+                              - upgrade_type: "websocket"
+                upgrade_configs:
+                  - upgrade_type: "CONNECT"
+                  - upgrade_type: "websocket"
+                http_filters:
+                  # Wasm filter
+                  - name: envoy.filters.http.wasm
+                    typed_config:
+                      "@type": type.googleapis.com/envoy.extensions.filters.http.wasm.v3.Wasm
+                      config:
+                        name: "my_filter"
+                        root_id: "my_filter_root"
+                        configuration:
+                          "@type": type.googleapis.com/google.protobuf.StringValue
+                          value: |
+                            {"appeal_bypass_host":"127.0.0.1","enforce":true,"policy_bundle":"{\"version\":0,\"suffix_b64\":\"U1dHU1VGMQABAA0AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACgACAAoAAAANAAIAFwAAAA4AAgAlAAAACgACAC8AAAAJAAAAOAAAAAkAAgBBAAAADgAAAE8AAAAVAAAAZAAAAA8AAABzAAAACwAAAH4AAAAJAAIAhwAAAAsAAgCSAAAACQAAAGFrYW1haS5uZXRhenVyZWVkZ2UubmV0Y2xvdWRmcm9udC5uZXRmYXN0bHkubmV0Z2dwaHQuY29tZ2l0aHViLmlvZ29vZ2xlYXBpcy5jb21nb29nbGV1c2VyY29udGVudC5jb21nb29nbGV2aWRlby5jb21nc3RhdGljLmNvbXBhZ2VzLmRldndvcmtlcnMuZGV2eXRpbWcuY29t\"}","policy_dir":"/etc/envoy/policy","shadow":false,"fail_open":false}
+                        vm_config:
+                          runtime: "envoy.wasm.runtime.v8"
+                          code:
+                            local:
+                              filename: "/etc/envoy/my_wasm_filter.wasm"
+                  # Dynamic forward proxy filter
+                  - name: envoy.filters.http.dynamic_forward_proxy
+                    typed_config:
+                      "@type": type.googleapis.com/envoy.extensions.filters.http.dynamic_forward_proxy.v3.FilterConfig
+                      dns_cache_config:
+                        name: dynamic_forward_proxy_cache
+                        dns_lookup_family: V4_ONLY
+                        host_ttl: 3600s
+                        max_hosts: 2000
+                        dns_refresh_rate: 60s
+                        dns_failure_refresh_rate:
+                          base_interval: 2s
+                          max_interval: 10s
+                        typed_dns_resolver_config:
+                          name: envoy.network.dns_resolver.cares
+                          typed_config:
+                            "@type": type.googleapis.com/envoy.extensions.network.dns_resolver.cares.v3.CaresDnsResolverConfig
+                            resolvers:
+                              - socket_address:
+                                  address: "127.0.0.11"
+                                  port_value: 53
+                              - socket_address:
+                                  address: "8.8.8.8"
+                                  port_value: 53
+                  - name: envoy.filters.http.router
+                    typed_config:
+                      "@type": type.googleapis.com/envoy.extensions.filters.http.router.v3.Router
+
+    # Inline SMTP smart-host ingress (L4 TCP → mail-processing-sidecar:2525)
+    - name: smtp_inline_ingress
+      address:
+        socket_address:
+          address: 0.0.0.0
+          port_value: 25
+      filter_chains:
+        - filters:
+            - name: envoy.filters.network.tcp_proxy
+              typed_config:
+                "@type": type.googleapis.com/envoy.extensions.filters.network.tcp_proxy.v3.TcpProxy
+                stat_prefix: smtp_inline_ingress
+                cluster: mail_processing_sidecar_cluster
+
+  clusters:
+    # Dynamic forward proxy cluster
+    - name: dynamic_forward_proxy_cluster
+      connect_timeout: 15s
+      lb_policy: CLUSTER_PROVIDED
+      cluster_type:
+        name: envoy.clusters.dynamic_forward_proxy
+        typed_config:
+          "@type": type.googleapis.com/envoy.extensions.clusters.dynamic_forward_proxy.v3.ClusterConfig
+          dns_cache_config:
+            name: dynamic_forward_proxy_cache
+            dns_lookup_family: V4_ONLY
+            host_ttl: 3600s
+            max_hosts: 2000
+            dns_refresh_rate: 60s
+            dns_failure_refresh_rate:
+              base_interval: 2s
+              max_interval: 10s
+            typed_dns_resolver_config:
+              name: envoy.network.dns_resolver.cares
+              typed_config:
+                "@type": type.googleapis.com/envoy.extensions.network.dns_resolver.cares.v3.CaresDnsResolverConfig
+                resolvers:
+                  - socket_address:
+                      address: "127.0.0.11"
+                      port_value: 53
+                  - socket_address:
+                      address: "8.8.8.8"
+                      port_value: 53
+      circuit_breakers:
+        thresholds:
+          - priority: DEFAULT
+            max_connections: 2000
+            max_pending_requests: 2000
+            max_requests: 2000
+
+    # Sidecar cluster (Wasm → /classify, /classify/fast, /dlp/tap/chunk). Both sidecars so each
+    # Envoy spills classify/tap load when peer is less loaded (HTTP/1.1 to Gunicorn).
+    - name: sidecar_cluster
+      connect_timeout: 5s
+      type: STRICT_DNS
+      lb_policy: LEAST_REQUEST
+      dns_refresh_rate: 5s
+      dns_failure_refresh_rate:
+        base_interval: 1s
+        max_interval: 5s
+      common_http_protocol_options:
+        idle_timeout: 90s
+        max_requests_per_connection: 1
+      load_assignment:
+        cluster_name: sidecar_cluster
+        endpoints:
+          - lb_endpoints:
+              - endpoint:
+                  address:
+                    socket_address:
+                      address: sidecar-a
+                      port_value: 8000
+              - endpoint:
+                  address:
+                    socket_address:
+                      address: sidecar-b
+                      port_value: 8000
+      circuit_breakers:
+        thresholds:
+          - priority: DEFAULT
+            max_connections: 2048
+            max_pending_requests: 2048
+            max_requests: 2048
+
+    # OTel collector cluster for tracing export
+    - name: otel_collector
+      connect_timeout: 5s
+      type: STRICT_DNS
+      lb_policy: ROUND_ROBIN
+      http2_protocol_options: {}
+      load_assignment:
+        cluster_name: otel_collector
+        endpoints:
+          - lb_endpoints:
+              - endpoint:
+                  address:
+                    socket_address:
+                      address: otel-collector
+                      port_value: 4317
+
+    # Inbound mail processing sidecar (Google/M365 inbound connector smart-host target)
+    - name: mail_processing_sidecar_cluster
+      connect_timeout: 5s
+      type: STRICT_DNS
+      lb_policy: ROUND_ROBIN
+      dns_refresh_rate: 5s
+      load_assignment:
+        cluster_name: mail_processing_sidecar_cluster
+        endpoints:
+          - lb_endpoints:
+              - endpoint:
+                  address:
+                    socket_address:
+                      address: mail-processing-sidecar
+                      port_value: 2525
+
+admin:
+  address:
+    socket_address:
+      address: 0.0.0.0
+      port_value: 9901

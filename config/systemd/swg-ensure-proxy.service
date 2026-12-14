@@ -1,0 +1,18 @@
+[Unit]
+Description=AI-SWG lab proxy + TLS bootstrap after Docker
+After=docker.service network-online.target
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+User=swg
+Group=swg
+WorkingDirectory=/home/swg/swg-project
+Environment=HOME=/home/swg
+ExecStart=/home/swg/swg-project/scripts/appliance/lab-appliance-ensure-proxy.sh
+TimeoutStartSec=600
+
+[Install]
+WantedBy=multi-user.target

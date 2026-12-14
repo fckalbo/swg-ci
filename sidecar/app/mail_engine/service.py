@@ -1,0 +1,219 @@
+"""Standalone mail-engine process: internal API for the sidecar (compose network only, token-protected)."""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import binascii
+import hmac
+import logging
+import os
+from contextlib import asynccontextmanager
+from typing import Any
+
+from fastapi import Body, Depends, FastAPI, Header, HTTPException, Query, Response, status
+from fastapi.responses import JSONResponse
+from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
+
+from .. import database
+from . import chat, inbound, outbound, snmp, sync_graph
+from . import settings as mail_settings
+from ..validation_errors import register_validation_error_handler
+
+logger = logging.getLogger(__name__)
+
+
+def _expected_token() -> str:
+    return (os.getenv("MAIL_ENGINE_TOKEN") or "").strip()
+
+
+async def require_token(x_swg_internal_token: str | None = Header(default=None, alias="X-SWG-Internal-Token")) -> None:
+    expected = _expected_token()
+    if not expected:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "MAIL_ENGINE_TOKEN not configured")
+    if not hmac.compare_digest((x_swg_internal_token or "").strip(), expected):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "invalid internal token")
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    await database.init_mongo_worker()
+    await outbound.ensure_indexes()
+    mail_settings._fernet()  # create the appliance key on first start, fail loud if the volume is read-only
+    tasks = inbound.start(asyncio.create_task)
+    logger.info("mail-engine started (outbound on; inbound %s)", "on" if tasks else "off")
+    yield
+    for t in tasks:
+        t.cancel()
+    if database.mongo_client is not None:
+        database.mongo_client.close()
+
+
+app = FastAPI(title="swg-mail-engine", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+register_validation_error_handler(app)
+
+
+@app.get("/health")
+async def health() -> dict[str, str]:
+    return {"status": "ok", "role": "mail-engine"}
+
+
+@app.get("/ready")
+async def ready() -> Response:
+    if database.mongo_client is None:
+        return JSONResponse({"ready": False, "reason": "mongo"}, status_code=503)
+    try:
+        await database.mongo_client.admin.command("ping")
+    except Exception:
+        return JSONResponse({"ready": False, "reason": "mongo_error"}, status_code=503)
+    s = await mail_settings.load()
+    ib = inbound.status()
+    if ib.get("enabled") and ib.get("error"):
+        return JSONResponse({"ready": False, "reason": "inbound", "inbound": ib}, status_code=503)
+    return JSONResponse({
+        "ready": True, "role": "mail-engine",
+        "outbound_configured": bool(s.get("host") and s.get("from_addr")),
+        "last": outbound.last_status(),
+        "inbound": inbound.status(),
+    })
+
+
+@app.get("/metrics")
+async def metrics() -> Response:
+    return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
+
+
+@app.get("/v1/settings", dependencies=[Depends(require_token)])
+async def get_settings() -> dict[str, Any]:
+    return mail_settings.public_view(await mail_settings.load())
+
+
+@app.put("/v1/settings", dependencies=[Depends(require_token)])
+async def put_settings(body: dict = Body(...), x_swg_actor: str = Header(default="", alias="X-SWG-Actor")) -> dict[str, Any]:
+    try:
+        return await mail_settings.save(body, actor=x_swg_actor[:120] or "admin")
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
+
+
+@app.post("/v1/test", dependencies=[Depends(require_token)])
+async def send_test(body: dict = Body(...)) -> dict[str, Any]:
+    to = str(body.get("to") or "").strip()
+    return await outbound.send(
+        to=[to], kind="test", subject="[Amastan] Test email",
+        text=(
+            "This is a test email from your Amastan appliance.\n\n"
+            "If you can read this, notification and report emails will reach you.\n"
+        ),
+    )
+
+
+@app.post("/v1/send", dependencies=[Depends(require_token)])
+async def send_mail(body: dict = Body(...)) -> dict[str, Any]:
+    to = body.get("to") or []
+    if isinstance(to, str):
+        to = [to]
+    subject, text = str(body.get("subject") or ""), str(body.get("text") or "")
+    if not subject or not text:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "subject and text are required")
+    attachments = []
+    for att in body.get("attachments") or []:
+        try:
+            attachments.append({
+                "filename": str(att.get("filename") or "attachment"),
+                "content_type": str(att.get("content_type") or "application/octet-stream"),
+                "data": base64.b64decode(str(att.get("data_b64") or ""), validate=True),
+            })
+        except (binascii.Error, AttributeError) as exc:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "attachment data_b64 is not valid base64") from exc
+    return await outbound.send(
+        to=list(to), subject=subject, text=text, html=body.get("html") or None,
+        kind=str(body.get("kind") or "notification")[:40], idempotency_key=body.get("idempotency_key") or None,
+        attachments=attachments or None,
+    )
+
+
+@app.get("/v1/deliveries", dependencies=[Depends(require_token)])
+async def deliveries(limit: int = Query(50, ge=1, le=200)) -> dict[str, Any]:
+    return {"items": await outbound.recent(limit)}
+
+
+@app.get("/v1/chat", dependencies=[Depends(require_token)])
+async def chat_channels() -> dict[str, Any]:
+    return await chat.public()
+
+
+@app.post("/v1/chat", dependencies=[Depends(require_token)])
+async def chat_add(body: dict = Body(...), x_swg_actor: str = Header(default="", alias="X-SWG-Actor")) -> dict[str, Any]:
+    try:
+        return await chat.add(str(body.get("url") or ""), actor=x_swg_actor[:120] or "admin")
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
+
+
+@app.delete("/v1/chat/{index}", dependencies=[Depends(require_token)])
+async def chat_remove(index: int, x_swg_actor: str = Header(default="", alias="X-SWG-Actor")) -> dict[str, Any]:
+    try:
+        return await chat.remove(index, actor=x_swg_actor[:120] or "admin")
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+
+
+@app.post("/v1/notify", dependencies=[Depends(require_token)])
+async def chat_notify(body: dict = Body(...)) -> dict[str, Any]:
+    title, text = str(body.get("title") or ""), str(body.get("body") or "")
+    if not title:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "title is required")
+    return await chat.notify(title=title, body=text, idempotency_key=body.get("idempotency_key") or None)
+
+
+@app.get("/v1/snmp", dependencies=[Depends(require_token)])
+async def snmp_get() -> dict[str, Any]:
+    return snmp.public(await snmp.load())
+
+
+@app.put("/v1/snmp", dependencies=[Depends(require_token)])
+async def snmp_put(body: dict = Body(...), x_swg_actor: str = Header(default="", alias="X-SWG-Actor")) -> dict[str, Any]:
+    try:
+        return await snmp.save(body, actor=x_swg_actor[:120] or "admin")
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
+
+
+@app.post("/v1/snmp/trap", dependencies=[Depends(require_token)])
+async def snmp_trap(body: dict = Body(...)) -> dict[str, Any]:
+    return await snmp.trap(
+        title=str(body.get("title") or "Amastan alert"), severity=str(body.get("severity") or "critical"),
+        category=str(body.get("category") or "system"), key=str(body.get("key") or ""),
+        state=str(body.get("state") or "open"), idempotency_key=body.get("idempotency_key") or None,
+        force=bool(body.get("test")),
+    )
+
+
+@app.get("/v1/sync/graph", dependencies=[Depends(require_token)])
+async def graph_get() -> dict[str, Any]:
+    out = sync_graph.public(await sync_graph.load())
+    out["inbound_enabled"] = inbound.enabled()
+    return out
+
+
+@app.put("/v1/sync/graph", dependencies=[Depends(require_token)])
+async def graph_put(body: dict = Body(...), x_swg_actor: str = Header(default="", alias="X-SWG-Actor")) -> dict[str, Any]:
+    try:
+        return await sync_graph.save(body, actor=x_swg_actor[:120] or "admin")
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
+
+
+@app.post("/v1/sync/graph/test", dependencies=[Depends(require_token)])
+async def graph_test() -> dict[str, Any]:
+    return await sync_graph.test_connection()
+
+
+@app.post("/v1/sync/graph/run", dependencies=[Depends(require_token)])
+async def graph_run() -> dict[str, Any]:
+    if not inbound.enabled():
+        raise HTTPException(status.HTTP_409_CONFLICT, "inbound mail is off (FF_MAIL_ENGINE_INBOUND)")
+    return await sync_graph.run_once()

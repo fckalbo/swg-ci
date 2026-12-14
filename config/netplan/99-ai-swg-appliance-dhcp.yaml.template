@@ -1,0 +1,20 @@
+# Appliance netplan — DHCP-first (evaluator / fresh hypervisor)
+# Installed by scripts/first-boot-netplan.sh on first boot, or manually:
+#   sudo cp config/netplan/99-ai-swg-appliance-dhcp.yaml /etc/netplan/99-ai-swg-appliance.yaml
+#   sudo netplan try
+#
+# Management NIC: DHCP (default route). Data NIC (if present): DHCP, optional.
+
+network:
+  version: 2
+  renderer: networkd
+  ethernets:
+    # Placeholders replaced at first boot by first-boot-netplan.sh
+    __PRIMARY_NIC__:
+      dhcp4: true
+      dhcp6: false
+      optional: false
+    __SECONDARY_NIC__:
+      dhcp4: true
+      dhcp6: false
+      optional: true

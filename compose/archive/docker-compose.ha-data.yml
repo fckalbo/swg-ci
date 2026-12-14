@@ -1,0 +1,408 @@
+# Optional overlay: redundant Redis (Sentinel) + MongoDB replica set for the HA stack.
+#
+# Default `docker compose --profile ha` keeps single-node Redis/Mongo (SPOF on data stores).
+# For redundant data plane:
+#
+#   ./scripts/runtime/generate-mongo-keyfile.sh
+#   docker compose -p swg-project \
+#     -f docker-compose.yml \
+#     -f docker-compose.ha-data.yml \
+#     --profile ha --profile ha-redundant up -d
+#
+# Sidecars use REDIS_SENTINEL_* + MONGODB_URI from .env (see sidecar-a/b overrides below).
+
+name: swg-project
+
+volumes:
+  redis_master_data:
+  redis_replica_data:
+  mongo_rs_0_data:
+  mongo_rs_1_data:
+  mongo_rs_2_data:
+
+# Docker writes the ai.swg.logs label into every log line, so Promtail can keep only the product's
+# labelled services without the Docker socket (W2-K2). Same anchor as in docker-compose.yml.
+x-amastan-logging: &amastan-logging
+  driver: json-file
+  options:
+    labels: "ai.swg.logs"
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  # Standalone Mongo/Redis only for single or HA-without-redundant (`--profile ha-sp`).
+  # Not started when `--profile ha-redundant` is used (replica set + Sentinel instead).
+  redis:
+    profiles: ["single", "ha-sp"]
+
+  mongodb:
+    profiles: ["single", "ha-sp"]
+
+  redis-master:
+    profiles: ["ha-redundant"]
+    image: redis:8-alpine@sha256:7958cfbb9d152f87dadfbc89f1b0b15938f0b81ff8982feb327476f4911935c3
+    labels:
+      ai.swg.logs: "swg-redis"
+    logging: *amastan-logging
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    command:
+      - sh
+      - -c
+      - exec redis-server --appendonly yes --requirepass "$$REDIS_PASSWORD"
+    volumes:
+      - redis_master_data:/data
+    networks:
+      swg-network:
+        aliases:
+          - redis-master
+          - swg-redis
+          - redis
+    healthcheck:
+      # F-133: REDISCLI_AUTH (never redis-cli -a on argv).
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    mem_limit: 512m
+
+  redis-replica:
+    profiles: ["ha-redundant"]
+    image: redis:8-alpine@sha256:7958cfbb9d152f87dadfbc89f1b0b15938f0b81ff8982feb327476f4911935c3
+    labels:
+      ai.swg.logs: "swg-redis-replica"
+    logging: *amastan-logging
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    command:
+      - sh
+      - -c
+      - exec redis-server --replicaof redis-master 6379 --appendonly yes --requirepass "$$REDIS_PASSWORD" --masterauth "$$REDIS_PASSWORD"
+    volumes:
+      - redis_replica_data:/data
+    depends_on:
+      redis-master:
+        condition: service_healthy
+    networks:
+      swg-network:
+        aliases:
+          - redis-replica
+    healthcheck:
+      # F-133: REDISCLI_AUTH (never redis-cli -a on argv).
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    mem_limit: 512m
+
+  redis-sentinel-1:
+    profiles: ["ha-redundant"]
+    image: redis:8-alpine@sha256:7958cfbb9d152f87dadfbc89f1b0b15938f0b81ff8982feb327476f4911935c3
+    labels:
+      ai.swg.logs: "swg-redis-sentinel"
+    logging: *amastan-logging
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    entrypoint: ["/bin/sh", "/etc/redis/sentinel-entrypoint.sh"]
+    volumes:
+      - ./config/redis/sentinel-compose.conf:/etc/redis/sentinel.conf:ro
+      - ./config/redis/sentinel-entrypoint.sh:/etc/redis/sentinel-entrypoint.sh:ro
+    depends_on:
+      redis-master:
+        condition: service_healthy
+      redis-replica:
+        condition: service_healthy
+    networks:
+      swg-network:
+        aliases:
+          - redis-sentinel-1
+    restart: unless-stopped
+    mem_limit: 128m
+
+  redis-sentinel-2:
+    profiles: ["ha-redundant"]
+    image: redis:8-alpine@sha256:7958cfbb9d152f87dadfbc89f1b0b15938f0b81ff8982feb327476f4911935c3
+    labels:
+      ai.swg.logs: "swg-redis-sentinel"
+    logging: *amastan-logging
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    entrypoint: ["/bin/sh", "/etc/redis/sentinel-entrypoint.sh"]
+    volumes:
+      - ./config/redis/sentinel-compose.conf:/etc/redis/sentinel.conf:ro
+      - ./config/redis/sentinel-entrypoint.sh:/etc/redis/sentinel-entrypoint.sh:ro
+    depends_on:
+      redis-master:
+        condition: service_healthy
+      redis-replica:
+        condition: service_healthy
+    networks:
+      swg-network:
+        aliases:
+          - redis-sentinel-2
+    restart: unless-stopped
+    mem_limit: 128m
+
+  redis-sentinel-3:
+    profiles: ["ha-redundant"]
+    image: redis:8-alpine@sha256:7958cfbb9d152f87dadfbc89f1b0b15938f0b81ff8982feb327476f4911935c3
+    labels:
+      ai.swg.logs: "swg-redis-sentinel"
+    logging: *amastan-logging
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    entrypoint: ["/bin/sh", "/etc/redis/sentinel-entrypoint.sh"]
+    volumes:
+      - ./config/redis/sentinel-compose.conf:/etc/redis/sentinel.conf:ro
+      - ./config/redis/sentinel-entrypoint.sh:/etc/redis/sentinel-entrypoint.sh:ro
+    depends_on:
+      redis-master:
+        condition: service_healthy
+      redis-replica:
+        condition: service_healthy
+    networks:
+      swg-network:
+        aliases:
+          - redis-sentinel-3
+    restart: unless-stopped
+    mem_limit: 128m
+
+  mongo-rs-0:
+    profiles: ["ha-redundant"]
+    image: mongo:8@sha256:05b334b0a7a78fe913caac0cd2e1ecccf4da515d9a3a44be911b6ea3734c17cd
+    labels:
+      ai.swg.logs: "swg-mongo"
+    logging: *amastan-logging
+    environment:
+      MONGODB_ROOT_USER: ${MONGODB_ROOT_USER}
+      MONGODB_ROOT_PASSWORD: ${MONGODB_ROOT_PASSWORD}
+    entrypoint: ["/bin/bash", "/scripts/runtime/mongo-rs-entrypoint.sh"]
+    command:
+      - mongod
+      - --replSet
+      - rs0
+      - --bind_ip_all
+      - --keyFile
+      - /etc/mongo/keyfile
+      - --wiredTigerCacheSizeGB
+      - "0.5"
+      - --setParameter
+      - diagnosticDataCollectionEnabled=false
+    volumes:
+      - mongo_rs_0_data:/data/db
+      - ./config/mongo/keyfile:/etc/mongo/keyfile-src:ro
+      - ./scripts/runtime/mongo-rs-entrypoint.sh:/scripts/runtime/mongo-rs-entrypoint.sh:ro
+    networks:
+      swg-network:
+        aliases:
+          - mongo-rs-0
+          - swg-mongo
+          - mongo
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "printf '%s\\n' \"$$MONGODB_ROOT_PASSWORD\" | mongosh --quiet -u \"$$MONGODB_ROOT_USER\" --password --authenticationDatabase admin --eval \"db.adminCommand('ping').ok\" || mongosh --quiet --eval \"db.adminCommand('ping').ok\"",
+        ]
+      interval: 20s
+      timeout: 10s
+      retries: 8
+      start_period: 120s
+    restart: unless-stopped
+    stop_grace_period: 60s
+    mem_limit: 2g
+
+  mongo-rs-1:
+    profiles: ["ha-redundant"]
+    image: mongo:8@sha256:05b334b0a7a78fe913caac0cd2e1ecccf4da515d9a3a44be911b6ea3734c17cd
+    labels:
+      ai.swg.logs: "swg-mongo-rs-1"
+    logging: *amastan-logging
+    environment:
+      MONGODB_ROOT_USER: ${MONGODB_ROOT_USER}
+      MONGODB_ROOT_PASSWORD: ${MONGODB_ROOT_PASSWORD}
+    entrypoint: ["/bin/bash", "/scripts/runtime/mongo-rs-entrypoint.sh"]
+    command:
+      - mongod
+      - --replSet
+      - rs0
+      - --bind_ip_all
+      - --keyFile
+      - /etc/mongo/keyfile
+      - --wiredTigerCacheSizeGB
+      - "0.5"
+      - --setParameter
+      - diagnosticDataCollectionEnabled=false
+    volumes:
+      - mongo_rs_1_data:/data/db
+      - ./config/mongo/keyfile:/etc/mongo/keyfile-src:ro
+      - ./scripts/runtime/mongo-rs-entrypoint.sh:/scripts/runtime/mongo-rs-entrypoint.sh:ro
+    networks:
+      swg-network:
+        aliases:
+          - mongo-rs-1
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "printf '%s\\n' \"$$MONGODB_ROOT_PASSWORD\" | mongosh --quiet -u \"$$MONGODB_ROOT_USER\" --password --authenticationDatabase admin --eval \"db.adminCommand('ping').ok\" || mongosh --quiet --eval \"db.adminCommand('ping').ok\"",
+        ]
+      interval: 20s
+      timeout: 10s
+      retries: 8
+      start_period: 120s
+    restart: unless-stopped
+    stop_grace_period: 60s
+    mem_limit: 2g
+
+  mongo-rs-2:
+    profiles: ["ha-redundant"]
+    image: mongo:8@sha256:05b334b0a7a78fe913caac0cd2e1ecccf4da515d9a3a44be911b6ea3734c17cd
+    labels:
+      ai.swg.logs: "swg-mongo-rs-2"
+    logging: *amastan-logging
+    environment:
+      MONGODB_ROOT_USER: ${MONGODB_ROOT_USER}
+      MONGODB_ROOT_PASSWORD: ${MONGODB_ROOT_PASSWORD}
+    entrypoint: ["/bin/bash", "/scripts/runtime/mongo-rs-entrypoint.sh"]
+    command:
+      - mongod
+      - --replSet
+      - rs0
+      - --bind_ip_all
+      - --keyFile
+      - /etc/mongo/keyfile
+      - --wiredTigerCacheSizeGB
+      - "0.5"
+      - --setParameter
+      - diagnosticDataCollectionEnabled=false
+    volumes:
+      - mongo_rs_2_data:/data/db
+      - ./config/mongo/keyfile:/etc/mongo/keyfile-src:ro
+      - ./scripts/runtime/mongo-rs-entrypoint.sh:/scripts/runtime/mongo-rs-entrypoint.sh:ro
+    networks:
+      swg-network:
+        aliases:
+          - mongo-rs-2
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "printf '%s\\n' \"$$MONGODB_ROOT_PASSWORD\" | mongosh --quiet -u \"$$MONGODB_ROOT_USER\" --password --authenticationDatabase admin --eval \"db.adminCommand('ping').ok\" || mongosh --quiet --eval \"db.adminCommand('ping').ok\"",
+        ]
+      interval: 20s
+      timeout: 10s
+      retries: 8
+      start_period: 120s
+    restart: unless-stopped
+    stop_grace_period: 60s
+    mem_limit: 2g
+
+  mongo-rs-init:
+    profiles: ["ha-redundant"]
+    image: mongo:8@sha256:05b334b0a7a78fe913caac0cd2e1ecccf4da515d9a3a44be911b6ea3734c17cd
+    labels:
+      ai.swg.logs: "swg-mongo-rs-init"
+    logging: *amastan-logging
+    environment:
+      MONGODB_ROOT_USER: ${MONGODB_ROOT_USER}
+      MONGODB_ROOT_PASSWORD: ${MONGODB_ROOT_PASSWORD}
+      MONGO_RS_CONNECT: "127.0.0.1"
+    volumes:
+      - ./scripts/runtime/mongo-rs-init-compose.sh:/scripts/runtime/mongo-rs-init-compose.sh:ro
+    entrypoint: ["bash", "/scripts/runtime/mongo-rs-init-compose.sh"]
+    network_mode: "service:mongo-rs-0"
+    depends_on:
+      mongo-rs-0:
+        condition: service_healthy
+      mongo-rs-1:
+        condition: service_healthy
+      mongo-rs-2:
+        condition: service_healthy
+    restart: "no"
+
+  sidecar-a:
+    environment:
+      - APPEAL_BASE_URL=${APPEAL_BASE_URL:-http://${SWG_DATA_IP:-127.0.0.1}}
+      - REDIS_SENTINEL_HOSTS=redis-sentinel-1:26379,redis-sentinel-2:26379,redis-sentinel-3:26379
+      - REDIS_SENTINEL_MASTER=mymaster
+      - REDIS_PASSWORD=${REDIS_PASSWORD}
+      - MONGODB_URI=${MONGODB_URI}
+    depends_on: !reset
+      keycloak:
+        condition: service_started
+      redis-master:
+        condition: service_healthy
+      redis-sentinel-1:
+        condition: service_started
+      mongo-rs-init:
+        condition: service_completed_successfully
+      triton:
+        condition: service_healthy
+      milvus:
+        condition: service_healthy
+      loki:
+        condition: service_healthy
+      otel-collector:
+        condition: service_started
+
+  sidecar-b:
+    environment:
+      - APPEAL_BASE_URL=${APPEAL_BASE_URL:-http://${SWG_DATA_IP:-127.0.0.1}}
+      - REDIS_SENTINEL_HOSTS=redis-sentinel-1:26379,redis-sentinel-2:26379,redis-sentinel-3:26379
+      - REDIS_SENTINEL_MASTER=mymaster
+      - REDIS_PASSWORD=${REDIS_PASSWORD}
+      - MONGODB_URI=${MONGODB_URI}
+    depends_on: !reset
+      keycloak:
+        condition: service_started
+      redis-master:
+        condition: service_healthy
+      redis-sentinel-1:
+        condition: service_started
+      mongo-rs-init:
+        condition: service_completed_successfully
+      triton:
+        condition: service_healthy
+      milvus:
+        condition: service_healthy
+      loki:
+        condition: service_healthy
+      otel-collector:
+        condition: service_started
+
+  sidecar-c:
+    environment:
+      - REDIS_SENTINEL_HOSTS=redis-sentinel-1:26379,redis-sentinel-2:26379,redis-sentinel-3:26379
+      - REDIS_SENTINEL_MASTER=mymaster
+      - REDIS_PASSWORD=${REDIS_PASSWORD}
+      - MONGODB_URI=${MONGODB_URI}
+    depends_on: !reset
+      redis-master:
+        condition: service_healthy
+      sidecar-a:
+        condition: service_healthy
+
+  sidecar-d:
+    environment:
+      - REDIS_SENTINEL_HOSTS=redis-sentinel-1:26379,redis-sentinel-2:26379,redis-sentinel-3:26379
+      - REDIS_SENTINEL_MASTER=mymaster
+      - REDIS_PASSWORD=${REDIS_PASSWORD}
+      - MONGODB_URI=${MONGODB_URI}
+    depends_on: !reset
+      redis-master:
+        condition: service_healthy
+      sidecar-a:
+        condition: service_healthy
+
+  email-ingester:
+    profiles: ["email"]
+    environment:
+      - EMAIL_REDIS_URL=redis://:${REDIS_PASSWORD}@redis-master:6379/0
+    depends_on: !reset
+      redis-master:
+        condition: service_healthy
+      sidecar-a:
+        condition: service_healthy

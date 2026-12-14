@@ -1,0 +1,36 @@
+# Runtime module selection visible inside sidecars (doc 24 §B).
+services:
+  sidecar-a:
+    environment:
+      - SWG_LAYOUT=${SWG_LAYOUT}
+      - SWG_PACK=${SWG_PACK:-}
+      - SWG_MODULES_ENABLED=${SWG_MODULES_ENABLED:-}
+      - SWG_MODULES_REGISTRY_PATH=/config/modules/registry.yaml
+      # W3-C2: product image tag from /etc/amastan/release.env (plain setting for About).
+      - AMASTAN_PRODUCT_IMAGE_TAG=${AMASTAN_PRODUCT_IMAGE_TAG:-}
+      - PILOT_HTTP_STRICT=${PILOT_HTTP_STRICT:-}
+      - PILOT_HTTP_VALVE_DEVICES=${PILOT_HTTP_VALVE_DEVICES:-}
+
+  sidecar-b:
+    environment:
+      - SWG_LAYOUT=${SWG_LAYOUT}
+      - SWG_MODULES_ENABLED=${SWG_MODULES_ENABLED:-}
+      - SWG_MODULES_REGISTRY_PATH=/config/modules/registry.yaml
+      - PILOT_HTTP_STRICT=${PILOT_HTTP_STRICT:-}
+      - PILOT_HTTP_VALVE_DEVICES=${PILOT_HTTP_VALVE_DEVICES:-}
+
+  sidecar-c:
+    environment:
+      - SWG_LAYOUT=${SWG_LAYOUT}
+      - SWG_MODULES_ENABLED=${SWG_MODULES_ENABLED:-}
+      - SWG_MODULES_REGISTRY_PATH=/config/modules/registry.yaml
+      - PILOT_HTTP_STRICT=${PILOT_HTTP_STRICT:-}
+      - PILOT_HTTP_VALVE_DEVICES=${PILOT_HTTP_VALVE_DEVICES:-}
+
+  sidecar-d:
+    environment:
+      - SWG_LAYOUT=${SWG_LAYOUT}
+      - SWG_MODULES_ENABLED=${SWG_MODULES_ENABLED:-}
+      - SWG_MODULES_REGISTRY_PATH=/config/modules/registry.yaml
+      - PILOT_HTTP_STRICT=${PILOT_HTTP_STRICT:-}
+      - PILOT_HTTP_VALVE_DEVICES=${PILOT_HTTP_VALVE_DEVICES:-}

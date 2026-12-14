@@ -1,0 +1,83 @@
+# ai-guard overlay. Appended by scripts/release/lib-community-compose.sh ONLY when the ai_guard
+# module is enabled (registry keeps services: [] for ai_guard on purpose).
+# The guard sits on its own internal-only network with exactly two peers (redis-master, sidecar-a)
+# and reaches Envoy only through the shared unix-socket volume. No published ports.
+x-amastan-logging: &amastan-logging
+  driver: json-file
+  options:
+    labels: "ai.swg.logs"
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  ai-guard:
+    profiles: ["mod-ai-guard"]
+    labels: { ai.swg.logs: "swg-ai-guard" }
+    logging: *amastan-logging
+    image: amastan/ai-guard:${AMASTAN_PRODUCT_IMAGE_TAG:?set AMASTAN_PRODUCT_IMAGE_TAG at image build}
+    user: "10004:${AI_GUARD_SOCKET_GID:-101}"      # gid = Envoy's runtime gid, from spike Q6
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    dns: ["127.0.0.1"]
+    environment:
+      - AI_GUARD_WORKERS=2
+      - AI_GUARD_SIDECAR_URL=http://sidecar-a:8000
+      - AI_GUARD_INTERNAL_TOKEN=${AI_GUARD_INTERNAL_TOKEN:?}
+      - AI_GUARD_REDIS_URL=redis://aiguard:${AI_GUARD_REDIS_PASSWORD:?}@redis-master:6379/0
+      - AI_GUARD_SELFCHECK_HOSTS=${SWG_MGMT_IP},${SWG_DATA_IP}
+    volumes:
+      - ai-guard-sock:/run/ai-guard
+    networks: [ai-guard]
+    mem_limit: ${SWG_AI_GUARD_MEM_LIMIT:-1g}
+    cpus: 2
+    restart: unless-stopped
+  envoy-a:
+    volumes:
+      - ai-guard-sock:/run/ai-guard:ro
+  sidecar-a:
+    environment:
+      - AI_GUARD_INTERNAL_TOKEN=${AI_GUARD_INTERNAL_TOKEN:?}
+      # Leak-drill key: sidecar-helper.py puts it in the static Wasm config only. Empty (an .env from
+      # before Plan 5) means no drill key: the drill is never verified, nothing else changes.
+      - AI_DRILL_KEY=${AI_DRILL_KEY:-}
+    networks:
+      ai-guard: {}
+  sidecar-b:
+    environment:
+      # The same leak-drill key as sidecar-a: the leader (either one) signs the hourly drill's markers.
+      - AI_DRILL_KEY=${AI_DRILL_KEY:-}
+  # The guard's Redis user is read-only: the policy version key and the heartbeat IP -> PC map. It never writes, so
+  # a compromised guard cannot forge a sidecar-owned ai:* honesty key (chain status, gap reads, drill lock).
+  redis-master:
+    environment:
+      AI_GUARD_REDIS_PASSWORD: ${AI_GUARD_REDIS_PASSWORD:?}
+      REDISCLI_AUTH: ${REDIS_PASSWORD}
+    # F-188: password via redis-with-requirepass.sh (AI Guard ACL from AI_GUARD_REDIS_PASSWORD).
+    volumes:
+      - ./scripts/runtime/redis-with-requirepass.sh:/redis-with-requirepass.sh:ro
+      - ./scripts/appliance/stack-prepare/redis-with-maxmemory.sh:/redis-with-maxmemory.sh:ro
+    command: ["/bin/sh", "/redis-with-maxmemory.sh"]
+    networks:
+      ai-guard: {}
+  # ACLs are not replicated: the replica needs the same aiguard user so a failover keeps working.
+  redis-replica:
+    environment:
+      AI_GUARD_REDIS_PASSWORD: ${AI_GUARD_REDIS_PASSWORD:?}
+      REDISCLI_AUTH: ${REDIS_PASSWORD}
+      REDIS_REPLICAOF: redis-master 6379
+    volumes:
+      - ./scripts/runtime/redis-with-requirepass.sh:/redis-with-requirepass.sh:ro
+      - ./scripts/appliance/stack-prepare/redis-with-maxmemory.sh:/redis-with-maxmemory.sh:ro
+    command: ["/bin/sh", "/redis-with-maxmemory.sh"]
+volumes:
+  ai-guard-sock: {}
+networks:
+  ai-guard:
+    internal: true
+    enable_ipv6: false
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+    ipam:
+      config:
+        - subnet: 172.31.3.0/29

@@ -1,0 +1,6 @@
+# Vendor break-glass support menu (docs/ops/breakglass.md, appliance-cli/internal/support).
+# amastan-support may run one command as root: a support menu action. The tool
+# refuses unless a vendor-signed window is open, and records every action in
+# /var/log/amastan/breakglass.log.
+Defaults:amastan-support !lecture, env_reset, !mail_badpass
+amastan-support ALL=(root) NOPASSWD: /usr/local/bin/amastan-breakglass support *

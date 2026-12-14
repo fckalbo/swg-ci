@@ -1,0 +1,98 @@
+# Community free pack overlay (--pack community). AI edge only; Firefox-only Goblin catalog.
+
+services:
+  goblin-volume-init:
+    mem_limit: 64m
+    network_mode: none
+
+  goblin-turn-render:
+    mem_limit: 64m
+    network_mode: none
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+  mongo-rs-init:
+    # mongosh needs ~150 MiB resident; at 64m every ping is OOM-killed and the
+    # replica set is never initiated.
+    mem_limit: 256m
+
+  keycloak-init:
+    mem_limit: 64m
+
+  sidecar-a:
+    # The image ships the Community Standard licence (25 users; DLP, mail, Shadow IT).
+    # amastan-stack-up exports it from /etc/amastan/swg-license.key; the base file only
+    # wired it to the single-node sidecar, so rc10/rc11 reported "licence missing" and
+    # these modules would stay locked. Lite gets no token: it runs on the built-in
+    # Lite feature set.
+    environment:
+      - SWG_LICENSE_KEY=${SWG_LICENSE_KEY:-}
+      # Activate the shipped, vendor-signed token (never self-mints; allowed in production).
+      # SWG_LICENSE_AUTO_ACTIVATE is refused when ENVIRONMENT=production (rc15).
+      - SWG_LICENSE_ACTIVATE_SHIPPED=true
+      # Download scanning (ClamAV) on, infected files blocked (B8). Admins can switch
+      # to detect-only or off at runtime (Admin UI > File scanning).
+      - FF_FILE_SCAN_ENABLED=1
+      - SCAN_FAIL_MODE=block
+      # Mail engine (Community only): Setup generates MAIL_ENGINE_TOKEN in .env.
+      - MAIL_ENGINE_URL=http://mail-engine:8000
+      - MAIL_ENGINE_TOKEN=${MAIL_ENGINE_TOKEN:-}
+      # W3-K-F1: sidecar-a calls dlp-engine with this token (token lives in dlp-engine.env only;
+      # same interpolation pattern as MAIL_ENGINE_TOKEN — never re-add env_file: .env).
+      - DLP_ENGINE_URL=${DLP_ENGINE_URL:-http://dlp-engine:8000}
+      - DLP_ENGINE_INTERNAL_TOKEN=${DLP_ENGINE_INTERNAL_TOKEN:-}
+      # Community modules that were licensed but switched off by default (rc17, B8):
+      # cases (the correlator builds them from blocked sites, infected downloads,
+      # DLP and mail-link events), mail-link checking for an external mailer
+      # (the operator still accepts the mailer on the Email links page), and the
+      # Shadow IT risk actions. The Shadow IT list refreshes every 15 minutes
+      # instead of hourly, so a new appliance shows cloud apps the same morning.
+      - FF_CORRELATOR_ENABLED=1
+      - FF_EMAIL_LINK_EMITTER=1
+      - FF_SHADOW_IT_POLISH=1
+      - SHADOW_IT_INTERVAL_SECONDS=900
+      # DLP detect-and-alert (D4): every large text/JSON/form upload (64 KiB or more,
+      # or chunked) is tapped (first 4 KiB) onto the Redis stream, and the dlp-worker
+      # service scans it with the built-in detectors (cards, IBAN, national IDs,
+      # cloud keys). The stream path only alerts; it never blocks an upload.
+      - DLP_TAP_REDIS_STREAM=1
+      - DLP_WORKER_EXTERNAL=1
+      - WASM_UPLOAD_TAP_ONE_IN_N=1
+      - WASM_UPLOAD_VERIFY_KILL=false
+    depends_on: !override
+      keycloak:
+        condition: service_started
+        required: false
+      redis-master:
+        condition: service_healthy
+      mongo-rs-0:
+        condition: service_healthy
+      # No triton entry (plan WP3 / F6): the sidecar must start without a ready AI.
+      # (compose/modules/sidecar-core-deps-standard.yml replaces this list anyway.)
+
+  triton:
+    healthcheck: !override
+      test:
+        [
+          "CMD-SHELL",
+          "curl -sf http://localhost:8000/v2/health/ready && curl -sf http://localhost:8000/v2/models/edge_ai/ready",
+        ]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 90s
+
+  goblin-runner:
+    environment:
+      GOBLIN_CATALOG_PATH: /catalog/free-pack/images.json
+    volumes:
+      - ${SWG_REPO_ROOT:-.}/config/packs/goblin-catalog-free.json:/catalog/free-pack/images.json:ro
+
+  goblin-control:
+    environment:
+      GOBLIN_CATALOG_PATH: /catalog/free-pack/images.json
+    volumes:
+      - ${SWG_REPO_ROOT:-.}/config/packs/goblin-catalog-free.json:/catalog/free-pack/images.json:ro

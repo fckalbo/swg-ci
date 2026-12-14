@@ -1,0 +1,200 @@
+# Community appliance overlay (G2 /opt/amastan). Product-only binds — no lab tree.
+name: swg-project
+
+x-amastan-logging: &amastan-logging
+  driver: json-file
+  options:
+    labels: "ai.swg.logs"
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  admin-ui:
+    labels:
+      ai.swg.logs: "swg-admin-ui"
+    logging: *amastan-logging
+    profiles: ["appliance"]
+    environment:
+      - ADMIN_UI_SCHEME=${ADMIN_UI_SCHEME:-http}
+      - SWG_MGMT_IP=${SWG_MGMT_IP:?set SWG_MGMT_IP}
+    build:
+      context: ./admin-ui
+      dockerfile: Dockerfile.prod
+      args:
+        # W2-L: empty = auto discovery (same as HTTPS overlay). Never bake :8090.
+        VITE_OIDC_AUTHORITY: ""
+        VITE_SWG_ENROLL_PORT: "8010"
+        VITE_SWG_DATA_IP: ${SWG_DATA_IP:?set SWG_DATA_IP}
+    image: amastan/admin-ui:${AMASTAN_PRODUCT_IMAGE_TAG:?set AMASTAN_PRODUCT_IMAGE_TAG at image build}
+    ports: !override
+      - "${SWG_MGMT_IP:?set SWG_MGMT_IP}:8080:8080"
+    depends_on:
+      sidecar-a:
+        condition: service_healthy
+    mem_limit: ${SWG_ADMIN_UI_MEM_LIMIT:-256m}
+    restart: unless-stopped
+    networks:
+      swg-network:
+        aliases:
+          - swg-admin-ui
+      # F-143: fixed address Keycloak trusts for X-Forwarded-* (KC_PROXY_TRUSTED_ADDRESSES).
+      keycloak-internal:
+        ipv4_address: 10.213.80.10
+
+  sidecar-a:
+    image: amastan/sidecar:${AMASTAN_PRODUCT_IMAGE_TAG:?set AMASTAN_PRODUCT_IMAGE_TAG at image build}
+    environment:
+      # The image ships the vendor public key only as config/license/keyring/<kid>.pub
+      # (vendor_ed25519.pub is export-ignored): verify tokens against the keyring.
+      - SWG_LICENSE_KEYRING_DIR=/config/license/keyring
+      - SWG_LICENSE_PUBLIC_KEY_PATH=/config/license/keyring/amastan-2026-1.pub
+      # No host agent on the image: Setup owns the network and the stack starts only
+      # after Setup applied it. Without this the setup gate saw an unreachable agent
+      # as "setup required" and refused every website (rc13: all browsing 503).
+      - SWG_HOST_AGENT_PRESENT=0
+      # HTTPS inspection through the TLS bump (sidecar/app/tls_inspect.py).
+      - SWG_TLS_INSPECTION=${SWG_TLS_INSPECTION:-1}
+      - SWG_TLS_INSPECT_BYPASS=${SWG_TLS_INSPECT_BYPASS:-}
+      # The appliance runs no OpenTelemetry collector (rc13: export errors every few seconds).
+      - TRACING_ENABLED=false
+      # Wasm verdict cache: admin rule changes (overrides, remote-browser list) do not
+      # bump the edge policy version, so a cached verdict hid them for up to 10 minutes
+      # on sites in use (rc14). 60 s (the filter's minimum) applies changes within a minute.
+      - WASM_VERDICT_CACHE_TTL_MS=${WASM_VERDICT_CACHE_TTL_MS:-60000}
+      # Certificates: cert-rotator's API on the compose network (127.0.0.1 is the sidecar
+      # itself), and the public certificates copied by stack-prepare (no private keys).
+      # Without them the CA download returned 404, agents got no CA fingerprint and
+      # self-test ST-10 skipped (D7).
+      - SWG_CERT_ROTATOR_URL=http://cert-rotator:9099
+      - SWG_CERTS_DIR=/certs
+      - SWG_APPLIANCE_SETUP_GATE=0
+      # R1 host agent (amastan-agent.service): Admin UI name and vendor support
+      # access status for Settings > Remote access. Only sidecar-a gets the
+      # socket; the agent has no network or HTTP-mode actions.
+      - SWG_HOST_AGENT_SOCKET=/run/amastan-agent/agent.sock
+      - SWG_HOST_AGENT_TOKEN_FILE=/run/amastan-agent/token
+    volumes:
+      - /run/amastan-agent:/run/amastan-agent:ro
+      - ./config/license/keyring:/config/license/keyring:ro
+      # Same target as the base mount, so this replaces the missing vendor_ed25519.pub
+      # source (Docker would otherwise create an empty directory there).
+      - ./config/license/keyring/amastan-2026-1.pub:/config/license/vendor_ed25519.pub:ro
+      - ./certs/public:/certs:ro
+    # Base sets PROMETHEUS_MULTIPROC_DIR; gunicorn crashes at start if it is missing.
+    tmpfs:
+      - /tmp/prom-multiproc
+    # Same listeners as the lab appliance (sidecar/app/config.py, enrol_jwt_guard.py):
+    # 8000 internal, 8001 data-plane enrol (guarded), 8002 full pilot behind HAProxy
+    # :8443. The base binds 8000 only, so on rc10 HAProxy :8443 had no backend and
+    # nothing answered agent enrolment on DATA :8010 (self-test ST-18).
+    command: gunicorn -c gunicorn_conf.py main:app -w ${GUNICORN_WORKERS:-2} -k uvicorn.workers.UvicornWorker --bind 0.0.0.0:8000 --bind 0.0.0.0:8001 --bind 0.0.0.0:8002 --timeout 120
+    ports: !override
+      - "127.0.0.1:8010:8000"
+      # Data plane only; never 0.0.0.0, never the management address.
+      - "${SWG_DATA_IP:?set SWG_DATA_IP}:8010:8001"
+
+  # HTTPS inspection: terminates inspected CONNECT tunnels with certificates minted from
+  # the appliance CA, then hands the requests to Envoy's inspected listener (port 10001,
+  # reachable only from the tls-bump network). No host ports.
+  tls-bump:
+    profiles: ["appliance"]
+    labels:
+      ai.swg.logs: "swg-tls-bump"
+    logging: *amastan-logging
+    image: amastan/tls-bump:${AMASTAN_PRODUCT_IMAGE_TAG:?set AMASTAN_PRODUCT_IMAGE_TAG at image build}
+    user: "10003:10003"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      - BUMP_UPSTREAM=http://envoy-a:10001
+      - BUMP_CA_CERT=/certs/ca.crt
+      - BUMP_CA_KEY=/certs/ca.key
+    volumes:
+      # Copy made by amastan-stack-up (lib-stack-prepare.sh prep_tls_bump_ca).
+      - ./certs/tls-bump:/certs:ro
+    networks:
+      - tls-bump
+    mem_limit: ${SWG_TLS_BUMP_MEM_LIMIT:-128m}
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "/amastan-tls-bump", "-healthcheck"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  # Keycloak starts slowly after an unclean shutdown; the one-shot configure job made a
+  # single attempt, got "connection refused" and failed self-test ST-01 (rc16 power-cut
+  # test). Retry for up to 5 minutes; the script is idempotent.
+  keycloak-init:
+    command:
+      - sh
+      - -c
+      - 'for i in $$(seq 1 60); do python3 /scripts/keycloak_configure_ai_swg.py && exit 0; sleep 5; done; exit 1'
+
+  envoy-a:
+    # The pinned Envoy plus nftables (Dockerfile.envoy, F-001 egress guard), built with the release.
+    image: amastan/envoy:${AMASTAN_PRODUCT_IMAGE_TAG:?set AMASTAN_PRODUCT_IMAGE_TAG at image build}
+    networks:
+      tls-bump: {}
+    # Envoy resolves tls-bump at start: started earlier, inspected HTTPS got 503 until
+    # the next DNS refresh.
+    depends_on:
+      tls-bump:
+        condition: service_healthy
+
+  haproxy:
+    # Data plane only. The base file publishes :80/:443 on every interface,
+    # including the management address.
+    ports: !override
+      - "${SWG_DATA_IP:?set SWG_DATA_IP}:80:80"
+      - "${SWG_DATA_IP:?set SWG_DATA_IP}:443:443"
+      - "${SWG_DATA_IP:?set SWG_DATA_IP}:8443:8443"
+
+  envoy-b:
+    image: amastan/envoy:${AMASTAN_PRODUCT_IMAGE_TAG:?set AMASTAN_PRODUCT_IMAGE_TAG at image build}
+
+  sidecar-b:
+    image: amastan/sidecar:${AMASTAN_PRODUCT_IMAGE_TAG}
+    # The leader runs the hourly leak drill and may be sidecar-b: it trusts only the inspection CA (public
+    # certificate only, as on sidecar-a; no private key is mounted).
+    volumes:
+      - ./certs/public:/certs:ro
+
+  cert-rotator:
+    image: amastan/cert-rotator:${AMASTAN_PRODUCT_IMAGE_TAG}
+
+  triton:
+    image: amastan/ai-lite:${AMASTAN_PRODUCT_IMAGE_TAG}
+
+  dlp-engine:
+    image: amastan/sidecar:${AMASTAN_PRODUCT_IMAGE_TAG}
+
+  dlp-worker:
+    image: amastan/sidecar:${AMASTAN_PRODUCT_IMAGE_TAG}
+
+  saas-posture-worker:
+    image: amastan/sidecar:${AMASTAN_PRODUCT_IMAGE_TAG}
+
+  mail-engine:
+    image: amastan/sidecar:${AMASTAN_PRODUCT_IMAGE_TAG}
+
+  prometheus_ha:
+    profiles: ["appliance"]
+    mem_limit: ${SWG_PROMETHEUS_MEM_LIMIT:-512m}
+    # F-060: no login on Prometheus, so loopback only (on-box scripts) and the compose
+    # network (sidecar dashboard, Grafana). No Tempo on the product, so no remote write;
+    # no lifecycle API.
+    command: !override
+      - --config.file=/etc/prometheus/prometheus.yml
+    ports: !override
+      - "127.0.0.1:9090:9090"
+
+networks:
+  # Envoy <-> TLS bump only (envoy-standard.yaml.tmpl inspected_listener allows 172.31.2.0/29).
+  tls-bump:
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.31.2.0/29

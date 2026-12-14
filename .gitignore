@@ -1,0 +1,179 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+
+# Built binaries
+bin/pilot-connect
+bin/pilot-tray.exe
+
+# Environment files
+.env
+.env.*
+!.env.example
+config/slack.webhook
+
+# JWT signing key (never commit; see README "JWT keys")
+config/jwt/private.pem
+config/jwt/public.pem
+config/mongo/keyfile
+
+# Certificates – keep only .crt if you want, but exclude private keys
+certs/*.key
+certs/*.csr
+certs/*.srl
+certs/*.pfx
+certs/sidecar-8443.pem
+# you may want to keep ca.crt and server.crt – they are fine
+
+# Docker volumes (large, contain runtime data)
+goblin_data/
+prometheus_data/
+grafana_data/
+milvus_data/
+etcd_data/
+minio_data/
+redis_data/
+mongodb_data/
+profiles_data/
+sidecar-cache/
+model-cache/
+
+# Browser E2E validation artifacts (screenshots, JSON reports)
+browser-e2e-results/
+
+# Mock/live validation harness output (screenshots, JSON reports — regenerate locally)
+validation_output/
+
+
+# Model files (they are large and can be downloaded separately)
+models/*/1/model_files/
+
+# Local benchmark / load-test artifacts (not tracked)
+bench_*/
+benchmark-results/
+bench_*.json
+bench_*.csv
+
+# IDE / OS
+.vscode/*
+!.vscode/settings.json
+.idea/
+.DS_Store
+*.log
+
+# Model files (downloaded separately)
+models/*/1/pytorch_model.bin
+models/*/1/training_args.bin
+
+# Model files (downloaded separately)
+models/*/1/pytorch_model.bin
+models/*/1/training_args.bin
+venv/
+*_backup/
+
+# Node tooling (audit snapshot harness)
+scripts/node_modules/
+.coverage
+
+# Cursor / local IDE
+.cursor/
+
+# Generated Prometheus scrape secrets (tokens)
+monitoring/prometheus/secrets/
+
+# Lab CA backup
+certs/*.bak
+certs.bak.*/
+# Packaged Windows agent binaries (built/staged on appliance host)
+dist/SWG-Agent-Windows/
+pilot-connector/dist/
+target/
+/target/
+benchmark-results/pilot-browse-urls.txt
+config/lab-controlled-origin/certs/
+
+# Vendor license PRIVATE signing key (never commit; keep offline) — FA-001
+config/license/*.pem
+
+# Active capacity-pack overlay (written by amastanctl apply-sku)
+config/sku/active.env
+monitoring/node-exporter-textfile/*.prom
+monitoring/alert-delivery/*.jsonl
+certs/dynamic/*.key
+certs/**/*.key
+docs/client-guide/html/node_modules/
+
+# Large presentation assets kept on disk, not in git
+docs/archive/artifacts/presentation/
+docs/archive/artifacts/presentation.zip
+
+# Evaluation / installer ISOs (do not commit)
+iso/
+*.iso
+
+# Website nested git and live env (FB-B-001)
+website/.git/
+website/**/*.env
+!website/**/*.env.example
+!website/env.example
+!website/lab-agent.env.example
+
+# Pomerium lab OIDC secret
+config/pomerium/oidc-client-secret
+data/pomerium/config.yaml
+
+config/pomerium/tls/tls.key
+
+# Claude Code personal overrides
+CLAUDE.local.md
+
+# F1 appliance hygiene (founder pack doc 16) — runtime output, secrets, artefacts
+# Runtime-rendered config (re-generated on the box; not source)
+config/dynamic/listeners.yaml
+config/dynamic/listeners.yaml.lock
+config/dynamic/*.env
+config/dynamic/wasm_plugin_config.json
+config/generated/
+# Cert rotation backups and cert snapshots (keys already ignored above)
+certs/.rotate/
+certs.bak.*/
+# Lab contract values (AD passwords) — keep only *.env.example
+scripts/host/amastan-lab/*.env
+# VM disks, videos, build output, runtime data
+*.qcow2
+*.qcow2.*
+docs/video/
+/dist/
+pilot-connector/dist/
+data/browser-packages/
+data/report-artifacts/
+data/audit-bundles/*
+!data/audit-bundles/.gitkeep
+# Local virtualenvs
+.venv*/
+sidecar/.test-venv/
+# Stray copies / scratch at repo root
+/app/
+/tmp*/
+/tmp-*
+
+# AI-lite spike (doc 24 A2): model weights and exports — never commit
+ai-lite-workspace/
+*.safetensors
+*.onnx
+
+# VM cloud-init seeds (may contain passwords / SSH keys) — never commit
+*-cloudinit/
+# Staged ai-lite ONNX mount (weights never in git)
+var/ai-lite-weights/
+
+
+# amastan selftest reports when run as non-root on the lab
+var/selftest/
+run/goblin-compose-*/
+
+# W2-K2: per-service stack secrets (created by stack-prepare; never track)
+secrets/*.env
+# W3-S2-r2: never track generated box / PEM material under secrets/
+secrets/*.pem

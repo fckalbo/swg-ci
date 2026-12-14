@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=amastan
+Description=Amastan Secure Web Gateway boot splash
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/amastan
+ScriptFile=/usr/share/plymouth/themes/amastan/amastan.script

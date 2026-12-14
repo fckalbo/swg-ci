@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily check of the Envoy classify token lifetime
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+RandomizedDelaySec=30min
+Persistent=true
+Unit=amastan-token-renew.service
+
+[Install]
+WantedBy=timers.target

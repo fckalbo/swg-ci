@@ -1,0 +1,23 @@
+pack.blurb.community-lite: Community Lite — فلترة أساسية لفريق صغير.
+pack.blurb.community-standard: Community Standard — كل الوحدات للفرق الصغيرة.
+pack.blurb.business-50: Business 50 — باقة مدفوعة حسب الترخيص.
+pack.blurb.business-100: Business 100 — تخطيط قياسي لـ 100 شخص.
+pack.blurb.company-300: Company 300 — تخطيط HA للمؤسسات الكبيرة.
+pack.blurb.company-500: Company 500 — HA مع هامش أوسع.
+pack.blurb.company-1000: Company 1000+ — يُقاس مع Amastan قبل التثبيت.
+pack.fail.community-lite: "✗ Community Lite يحتاج موارد أكبر."
+pack.fail.community-standard: "✗ Community Standard يحتاج موارد أكبر."
+pack.fail.business-50: "✗ Business 50 يحتاج موارد أكبر."
+pack.fail.business-100: "✗ Business 100 يحتاج موارد أكبر."
+pack.fail.company-300: "✗ Company 300 يحتاج موارد أكبر."
+pack.fail.company-500: "✗ Company 500 يحتاج ذاكرة أكبر."
+pack.fail.company-1000: "✗ Company 1000+ يُقاس معنا قبل التثبيت."
+pack.warn.community-lite: ""
+pack.warn.community-standard: ""
+pack.warn.business-50: ""
+pack.warn.business-100: ""
+pack.warn.company-300: "⚠ Company 300 سيعمل بهامش ضيق."
+pack.warn.company-500: ""
+pack.warn.company-1000: ""
+traffic.fail_choose: "اضغط c = مغلق (موصى به)، m = monitor_7d، o = مفتوح (تحذير fail-open)."
+traffic.fail_open_warn: "تحذير — الوضع المفتوح يسمح بتجاوز البوابة عند تعطل الجهاز."

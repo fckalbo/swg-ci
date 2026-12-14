@@ -1,0 +1,14 @@
+# Enables JSON timing lines on stdout for HA sidecars (LOG_CLASSIFY_TIMING=1). No image rebuild.
+#
+#   docker compose -f docker-compose.ha.yml -f docker-compose.sidecar-profiler.override.yml --profile ha up -d
+#
+# Optional Gunicorn worker tuning (stack another -f):
+#   docker compose ... -f docker-compose.sidecar-gunicorn8.override.yml
+#
+services:
+  sidecar-a:
+    environment:
+      LOG_CLASSIFY_TIMING: "1"
+  sidecar-b:
+    environment:
+      LOG_CLASSIFY_TIMING: "1"

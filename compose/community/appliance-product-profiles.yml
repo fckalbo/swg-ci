@@ -1,0 +1,17 @@
+# Community product — storage services tied to modules we do not ship offline.
+#
+# MinIO in the base stack is for Milvus (mod-ai-heavy) and was once wired for DLP
+# evidence in the lab. Community enables mod-dlp without mod-ai-heavy; DLP detect/alert
+# does not require MinIO when DLP_EVIDENCE_MINIO_ENDPOINT is unset (sidecar evidence_store).
+# The default Docker Hub minio tag is unpullable — do not render minio on Community SKUs.
+name: swg-project
+
+services:
+  minio:
+    profiles: !override ["mod-ai-heavy"]
+
+  milvus:
+    profiles: !override ["mod-ai-heavy"]
+
+  etcd:
+    profiles: !override ["mod-ai-heavy"]

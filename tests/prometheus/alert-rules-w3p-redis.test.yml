@@ -1,0 +1,52 @@
+# promtool unit tests for W3-P Redis maxmemory alert (F-031).
+# Run by tests/scripts/test_alert_rules_promtool_live.py (or the W3-P dedicated runner).
+rule_files:
+  # Resolved relative to this test file (tests/prometheus/); product rules live under monitoring/.
+  - ../../monitoring/prometheus/alert-rules-w3p-redis.yml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'redis_memory_used_bytes{instance="redis-master:6379"}'
+        values: "50 60 70 80 90 100 110 120 130 140 150 160"
+      - series: 'redis_memory_max_bytes{instance="redis-master:6379"}'
+        values: "100 100 100 100 100 100 100 100 100 100 100 100"
+      - series: 'redis_memory_scrape_ok{instance="redis-master:6379"}'
+        values: "1 1 1 1 1 1 1 1 1 1 1 1"
+    alert_rule_test:
+      - eval_time: 11m
+        alertname: RedisMemoryHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              instance: redis-master:6379
+            exp_annotations:
+              summary: "Redis memory above 80% of maxmemory"
+              description: "Redis used memory is above 80% of the configured maxmemory cap (volatile-lru). Policy keys have no TTL and are never evicted; caches with TTLs may be reclaimed."
+  - interval: 1m
+    input_series:
+      - series: 'redis_memory_used_bytes{instance="redis-master:6379"}'
+        values: "10 10 10 10 10 10"
+      - series: 'redis_memory_max_bytes{instance="redis-master:6379"}'
+        values: "100 100 100 100 100 100"
+      - series: 'redis_memory_scrape_ok{instance="redis-master:6379"}'
+        values: "1 1 1 1 1 1"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: RedisMemoryHigh
+        exp_alerts: []
+  # r3: stale used/max after a failed INFO must not fire when scrape_ok is 0.
+  - interval: 1m
+    input_series:
+      - series: 'redis_memory_used_bytes{instance="redis-master:6379"}'
+        values: "90 90 90 90 90 90"
+      - series: 'redis_memory_max_bytes{instance="redis-master:6379"}'
+        values: "100 100 100 100 100 100"
+      - series: 'redis_memory_scrape_ok{instance="redis-master:6379"}'
+        values: "0 0 0 0 0 0"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: RedisMemoryHigh
+        exp_alerts: []

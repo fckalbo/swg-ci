@@ -1,0 +1,23 @@
+# PR28 + R28-A basic sector pack — education (CASB-lite seed only).
+# Honesty: starter template — NOT compliance-certified / regulator-approved.
+# Does not flip Community SCAN_FAIL_MODE. Not full SaaS API CASB.
+pack_id: sector-edu
+name: Education sector pack (basic)
+version: "1.1.0"
+sector: edu
+tier: basic
+description: >-
+  Lab/operator basic starter for education tenants — cloud drive view-allow and
+  student-upload caution. Starter template only; not a compliance certification.
+casb_rules:
+  - host: classroom.google.com
+    action: allow_view
+  - host: docs.google.com
+    action: allow_view
+  - host: drive.google.com
+    path_prefix: /uc
+    action: monitor
+  - host: dropbox.com
+    path_prefix: /upload
+    action: block_upload
+opa_notes: "Readable Rego later; this pack seeds CASB-lite only."

@@ -1,0 +1,15 @@
+{
+  "gatewayProfile": {
+    "hostUnknownTitle": "未知数据平面地址",
+    "hostUnknownBody": "请输入员工电脑用于访问本设备的地址：数据平面地址，或指向该地址的名称。控制台未能从设备读取。",
+    "hostUnknownHelp": "供工程师：当设备上设置了 SWG_DATA_IP 时，此字段会据此预填。",
+    "hostLoopback": "{{host}} 表示电脑本身。请改为输入设备的数据平面地址。",
+    "prefilledTitle": "已根据设备数据平面地址预填",
+    "prefilledBody": "{{host}} 尚未保存。请保存配置文件以发布。",
+    "saveFailed": "保存失败"
+  },
+  "addressChange": {
+    "hostExternalTitle": "主机网络由外部管理",
+    "hostExternalBody": "此版本中地址变更通过支持菜单进行（change-mgmt-address / change-data-address）。客户端网关与 DNS 仍在此页生效。"
+  }
+}

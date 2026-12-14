@@ -1,0 +1,21 @@
+# Alertmanager config for AI-SWG (Compose HA profile).
+# View fired alerts at http://127.0.0.1:9093 when the stack is up.
+# Optional Slack: set SLACK_WEBHOOK_URL in .env (see alertmanager.slack.yml.tpl).
+
+global:
+  resolve_timeout: 5m
+
+route:
+  receiver: default
+  group_by: [alertname, severity]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+
+receivers:
+  - name: default
+
+inhibit_rules:
+  - source_matchers: [severity = critical]
+    target_matchers: [severity = warning]
+    equal: [alertname]

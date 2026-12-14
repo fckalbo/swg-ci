@@ -1,0 +1,81 @@
+# Community product overlay — HA data-plane deps (no lab bind mounts or LAN defaults).
+name: swg-project
+
+services:
+  redis:
+    profiles: ["single"]
+
+  # W3-P r2: Community/lab HA starts redis-master/replica from archive ha-data
+  # (bare redis-server). Override here so maxmemory + volatile-lru apply without
+  # editing compose/archive/docker-compose.ha-data.yml.
+  redis-master:
+    environment:
+      REDIS_MAXMEMORY: ${SWG_REDIS_MAXMEMORY:-192mb}
+      REDIS_MAXMEMORY_POLICY: volatile-lru
+    volumes:
+      - ./scripts/runtime/redis-with-requirepass.sh:/redis-with-requirepass.sh:ro
+      - ./scripts/appliance/stack-prepare/redis-with-maxmemory.sh:/redis-with-maxmemory.sh:ro
+    command: ["/bin/sh", "/redis-with-maxmemory.sh"]
+  redis-replica:
+    environment:
+      REDIS_REPLICAOF: redis-master 6379
+      REDIS_MAXMEMORY: ${SWG_REDIS_MAXMEMORY:-192mb}
+      REDIS_MAXMEMORY_POLICY: volatile-lru
+    volumes:
+      - ./scripts/runtime/redis-with-requirepass.sh:/redis-with-requirepass.sh:ro
+      - ./scripts/appliance/stack-prepare/redis-with-maxmemory.sh:/redis-with-maxmemory.sh:ro
+    command: ["/bin/sh", "/redis-with-maxmemory.sh"]
+
+  mongodb:
+    profiles: ["single"]
+
+  # W3-K r4 (F-131): mongo-rs-init creates the content workers' own Mongo accounts with the
+  # passwords in mongodb.env; each content worker starts only after it completed, so an
+  # upgraded box has the accounts before a worker signs in.
+  mongo-rs-init:
+    env_file:
+      - ./secrets/mongodb.env
+
+  mail-engine:
+    depends_on: !override
+      mongo-rs-0:
+        condition: service_healthy
+      mongo-rs-init:
+        condition: service_completed_successfully
+
+  dlp-worker:
+    profiles: ["appliance"]
+    depends_on: !override
+      redis-master:
+        condition: service_healthy
+      mongo-rs-0:
+        condition: service_healthy
+      mongo-rs-init:
+        condition: service_completed_successfully
+
+  dlp-engine:
+    profiles: ["appliance"]
+    depends_on: !override
+      redis-master:
+        condition: service_healthy
+      mongo-rs-0:
+        condition: service_healthy
+      mongo-rs-init:
+        condition: service_completed_successfully
+
+  saas-posture-worker:
+    profiles: ["appliance"]
+    depends_on: !override
+      redis-master:
+        condition: service_healthy
+      mongo-rs-0:
+        condition: service_healthy
+      mongo-rs-init:
+        condition: service_completed_successfully
+
+  email-ingester:
+    depends_on: !override
+      redis-master:
+        condition: service_healthy
+      sidecar-a:
+        condition: service_healthy

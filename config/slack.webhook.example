@@ -1,0 +1,3 @@
+# Copy to config/slack.webhook (gitignored) or set SLACK_WEBHOOK_URL in .env
+# Create webhook: Slack App → Incoming Webhooks → Add to workspace
+https://hooks.slack.com/services/<YOUR_WORKSPACE>/<YOUR_CHANNEL>/<YOUR_TOKEN>

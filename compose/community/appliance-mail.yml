@@ -1,0 +1,65 @@
+# Community product overlay — mail ingester build (no compose/archive lab tree).
+name: swg-project
+
+x-amastan-logging: &amastan-logging
+  driver: json-file
+  options:
+    labels: "ai.swg.logs"
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  email-ingester:
+    labels:
+      ai.swg.logs: "swg-email-ingester"
+    logging: *amastan-logging
+    image: amastan/sidecar:${AMASTAN_PRODUCT_IMAGE_TAG:?set AMASTAN_PRODUCT_IMAGE_TAG at image build}
+    # The sidecar image ships the ingester under /app/email_ingest; without a command the
+    # container ran the image default, a second full sidecar (gunicorn), which never
+    # ingested mail and was OOM-killed at 256m (rc15).
+    working_dir: /app/email_ingest
+    command: ["python", "main.py"]
+    # The sidecar image sets PROMETHEUS_MULTIPROC_DIR=/tmp/prom-multiproc; without the
+    # directory prometheus_client crashes at import (rc13: exited 1 at every start).
+    tmpfs:
+      - /tmp/prom-multiproc
+    build:
+      context: ingesters/email
+    mem_limit: 256m
+    environment:
+      - EMAIL_CLASSIFY_URL=${EMAIL_CLASSIFY_URL:-http://sidecar-a:8000/classify}
+      - EMAIL_CLASSIFY_BEARER=${EMAIL_CLASSIFY_BEARER:-}
+      - EMAIL_REDIS_URL=${EMAIL_REDIS_URL:-redis://redis-master:6379/0}
+      - REDIS_PASSWORD=${REDIS_PASSWORD:-}
+      - EMAIL_EML_WATCH_DIR=/data/eml-inbox
+      - EMAIL_DELIVERY_DIR=/data/eml-outbox
+      - EMAIL_QUARANTINE_DIR=${EMAIL_QUARANTINE_DIR:-/var/lib/ai-swg/quarantine}
+      - EMAIL_ARCHIVE_DIR=${EMAIL_ARCHIVE_DIR:-/var/lib/ai-swg/email-archive}
+      - EMAIL_DEAD_LETTER_DIR=${EMAIL_DEAD_LETTER_DIR:-/var/lib/ai-swg/email-dead-letter}
+      - EMAIL_DEDUPE_REDIS_DB=${EMAIL_DEDUPE_REDIS_DB:-1}
+      - EMAIL_SMTP_ENABLED=${EMAIL_SMTP_ENABLED:-0}
+      - EMAIL_SMTP_PORT=2525
+      - EMAIL_CLASSIFY_CONCURRENCY=5
+      - EMAIL_FAIL_OPEN_ENABLED=${EMAIL_FAIL_OPEN_ENABLED:-1}
+      - EMAIL_METRICS_PORT=9105
+    ports:
+      - "${EMAIL_SMTP_BIND:-127.0.0.1}:${EMAIL_SMTP_HOST_PORT:-2525}:2525"
+    expose:
+      - "9105"
+    volumes:
+      - email-eml-inbox:/data/eml-inbox
+      - email-eml-outbox:/data/eml-outbox
+      - email-quarantine:/var/lib/ai-swg/quarantine
+      - email-archive:/var/lib/ai-swg/email-archive
+      - email-dead-letter:/var/lib/ai-swg/email-dead-letter
+    networks:
+      swg-network:
+        aliases:
+          - email-ingester
+
+volumes:
+  email-eml-inbox:
+  email-eml-outbox:
+  email-quarantine:
+  email-archive:
+  email-dead-letter:

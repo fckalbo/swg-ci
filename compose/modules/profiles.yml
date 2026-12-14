@@ -1,0 +1,85 @@
+# Optional modules — services start only with --profile mod-* (doc 24 §B2).
+# Always apply with compose/modules/sidecar-core-deps.yml when this file is included.
+# Deploy enables profiles from config/modules/registry.yaml.
+
+services:
+  triton:
+    profiles: !override ["single", "mod-ai-edge"]
+
+  milvus:
+    profiles: !override ["single", "mod-ai-heavy"]
+
+  etcd:
+    profiles: !override ["single", "mod-ai-heavy"]
+
+  minio:
+    # DLP evidence only on appliance packs (not ai-heavy Milvus storage on free tiers).
+    profiles: !override ["mod-dlp"]
+
+  clamav:
+    profiles: !override ["mod-filescan"]
+
+  goblin-volume-init:
+    profiles: !override ["mod-rbi"]
+
+  goblin-control:
+    profiles: !override ["mod-rbi"]
+
+  goblin-runner:
+    profiles: !override ["mod-rbi"]
+
+  goblin-proxy:
+    profiles: !override ["mod-rbi"]
+
+  goblin-turn-render:
+    profiles: !override ["mod-rbi"]
+
+  goblin-turn:
+    profiles: !override ["mod-rbi"]
+
+  dlp-worker:
+    profiles: !override ["mod-dlp"]
+
+  dlp-engine:
+    profiles: !override ["mod-dlp"]
+
+  saas-posture-worker:
+    profiles: !override ["mod-casb"]
+
+  # All mail services follow the `mail` module (`email` keeps the HA lab, which
+  # passes --profile email, unchanged). They were tagged mail / email /
+  # appliance in different base files, so mail never fully started on lite).
+  mail-engine:
+    profiles: !override ["mail", "email"]
+
+  email-ingester:
+    profiles: !override ["mail", "email"]
+
+  mail-processing-sidecar:
+    profiles: !override ["mail", "email"]
+
+  loki-init:
+    profiles: !override ["single", "mod-obs_full"]
+
+  loki:
+    profiles: !override ["single", "mod-obs_full"]
+
+  promtail:
+    profiles: !override ["mod-obs_full"]
+
+  tempo:
+    profiles: !override ["single", "mod-obs_full"]
+
+  otel-collector:
+    profiles: !override ["single", "mod-obs_full"]
+
+  grafana_ha:
+    profiles: !override ["mod-obs_full"]
+
+  cadvisor:
+    profiles: !override ["mod-obs_full"]
+
+  admin-ui:
+    depends_on: !override
+      sidecar-a:
+        condition: service_healthy

@@ -1,0 +1,6 @@
+artifacts/
+bootstrap-luks.key
+packer-manifest.json
+*.qcow2
+*.ova
+*.vhdx

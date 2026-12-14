@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SWG Logo Animation</title>
+  <style>
+    :root {
+      --stage: min(78vw, 480px);
+      --mint: #7ef0c8;
+      --cyan: #3ec8e8;
+      --blue: #1e70eb;
+      --pivot-x: 50%;
+      --pivot-y: 36%;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      background: #000;
+      overflow: hidden;
+      cursor: pointer;
+      font-family: system-ui, sans-serif;
+    }
+
+    .stage {
+      position: relative;
+      width: var(--stage);
+      height: var(--stage);
+    }
+
+    .glow {
+      position: absolute;
+      inset: -18%;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(62, 200, 232, 0.28) 0%, transparent 68%);
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    /* Single morph container — both logos share the same pivot */
+    .morph {
+      position: absolute;
+      inset: 0;
+      display: grid;
+      place-items: center;
+    }
+
+    .morph-inner {
+      position: relative;
+      width: 86%;
+      height: 86%;
+      transform-origin: var(--pivot-x) var(--pivot-y);
+    }
+
+    .logo {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      transform-origin: var(--pivot-x) var(--pivot-y);
+      user-select: none;
+      pointer-events: none;
+    }
+
+    .shield {
+      z-index: 2;
+      opacity: 0;
+      filter: drop-shadow(0 0 14px rgba(62, 200, 232, 0.4));
+    }
+
+    .octopus {
+      z-index: 1;
+      opacity: 0;
+      clip-path: inset(42% 38% 42% 38%);
+    }
+
+    .eyes {
+      position: absolute;
+      z-index: 3;
+      top: 19%;
+      left: 50%;
+      width: 27%;
+      transform: translateX(-50%);
+      display: flex;
+      justify-content: space-between;
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .eye {
+      width: 30%;
+      aspect-ratio: 1;
+      border-radius: 50%;
+      background: radial-gradient(circle at 38% 32%, #fff 0%, #d8fff2 22%, var(--cyan) 58%, var(--blue) 100%);
+      box-shadow: 0 0 12px rgba(126, 240, 200, 0.95), 0 0 24px rgba(30, 112, 235, 0.45);
+      transform-origin: center;
+    }
+
+    .morph-burst {
+      position: absolute;
+      inset: 20%;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(126, 240, 200, 0.5) 0%, transparent 70%);
+      opacity: 0;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    .hint {
+      position: fixed;
+      bottom: 1rem;
+      color: rgba(255, 255, 255, 0.35);
+      font-size: 0.78rem;
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="stage" aria-label="SWG logo morph animation">
+    <div class="glow"></div>
+    <div class="morph-burst"></div>
+    <div class="morph">
+      <div class="morph-inner">
+        <img class="logo octopus" src="assets/octopus.png" alt="" draggable="false" />
+        <img class="logo shield" src="assets/shield.png" alt="SWG shield" draggable="false" />
+        <div class="eyes">
+          <span class="eye eye-left"></span>
+          <span class="eye eye-right"></span>
+        </div>
+      </div>
+    </div>
+  </div>
+  <p class="hint">Click to replay</p>
+
+  <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script>
+  <script>
+    const inner = document.querySelector('.morph-inner');
+    const shield = document.querySelector('.shield');
+    const octopus = document.querySelector('.octopus');
+    const eyes = document.querySelector('.eyes');
+    const eyeLeft = document.querySelector('.eye-left');
+    const glow = document.querySelector('.glow');
+    const burst = document.querySelector('.morph-burst');
+
+    let tl;
+
+    function buildTimeline() {
+      tl = gsap.timeline({ repeat: -1, repeatDelay: 0.5 });
+
+      /* ── 1. Shield appears alone ── */
+      tl.fromTo(shield,
+        { opacity: 0, scale: 0.5, filter: 'blur(10px) drop-shadow(0 0 0px transparent)' },
+        { opacity: 1, scale: 1, filter: 'blur(0px) drop-shadow(0 0 14px rgba(62,200,232,0.4))', duration: 0.9, ease: 'power2.out' },
+        0
+      );
+      tl.to(glow, { opacity: 0.5, duration: 0.9 }, 0);
+      tl.to(shield, { scale: 1.04, duration: 0.4, ease: 'sine.inOut' }, 1.0);
+
+      /* ── 2. Shield TRANSFORMS — stretches upward into triangle ── */
+      tl.to(inner, {
+        scaleX: 1.08,
+        scaleY: 1.28,
+        duration: 1.1,
+        ease: 'power2.inOut',
+      }, 1.6);
+
+      tl.to(shield, {
+        scaleX: 1.05,
+        scaleY: 1.15,
+        filter: 'blur(1px) drop-shadow(0 0 22px rgba(126,240,200,0.7))',
+        duration: 1.1,
+        ease: 'power2.inOut',
+      }, 1.6);
+
+      tl.to(burst, { opacity: 0.7, scale: 1.2, duration: 0.5, ease: 'power2.out' }, 2.0);
+      tl.to(burst, { opacity: 0, scale: 1.6, duration: 0.6 }, 2.5);
+
+      /* ── 3. Crossfade: shield becomes octopus (same container, same stretch) ── */
+      tl.to(octopus, { opacity: 1, duration: 0.15 }, 2.3);
+
+      /* Tentacles grow downward from the stretched shield */
+      tl.to(octopus, {
+        clipPath: 'inset(30% 22% 20% 22%)',
+        duration: 0.55,
+        ease: 'power2.out',
+      }, 2.35);
+
+      tl.to(octopus, {
+        clipPath: 'inset(12% 8% 0% 8%)',
+        duration: 0.65,
+        ease: 'power2.inOut',
+      }, 2.9);
+
+      tl.to(shield, { opacity: 0, duration: 0.45, ease: 'power1.in' }, 2.5);
+
+      tl.to(octopus, {
+        clipPath: 'inset(0% 0% 0% 0%)',
+        duration: 0.55,
+        ease: 'power2.out',
+      }, 3.55);
+
+      tl.to(inner, { scaleX: 1.09, scaleY: 1.09, duration: 0.7, ease: 'power2.out' }, 3.2);
+
+      /* ── 4. Eyes appear + wink ── */
+      tl.to(eyes, { opacity: 1, duration: 0.35, ease: 'back.out(2)' }, 3.9);
+      tl.to(eyeLeft, { scaleY: 0.07, duration: 0.11, ease: 'power2.in' }, 4.7);
+      tl.to(eyeLeft, { scaleY: 1, duration: 0.16, ease: 'power2.out' }, 4.81);
+      tl.to(inner, { y: -5, duration: 0.8, yoyo: true, repeat: 1, ease: 'sine.inOut' }, 4.2);
+
+      /* ── 5. Reverse morph: octopus collapses back into shield ── */
+      tl.to(eyes, { opacity: 0, duration: 0.2 }, 6.0);
+
+      tl.to(octopus, {
+        clipPath: 'inset(18% 12% 8% 12%)',
+        duration: 0.55,
+        ease: 'power2.in',
+      }, 6.2);
+
+      tl.to(shield, { opacity: 0.6, duration: 0.3 }, 6.4);
+
+      tl.to(octopus, {
+        clipPath: 'inset(38% 30% 38% 30%)',
+        opacity: 0,
+        duration: 0.55,
+        ease: 'power3.in',
+      }, 6.75);
+
+      tl.to(inner, {
+        scaleX: 1.08,
+        scaleY: 1.28,
+        duration: 0.5,
+        ease: 'power2.in',
+      }, 6.2);
+
+      tl.to(shield, {
+        opacity: 1,
+        scaleX: 1,
+        scaleY: 1,
+        filter: 'blur(0px) drop-shadow(0 0 18px rgba(62,200,232,0.55))',
+        duration: 0.6,
+        ease: 'power2.out',
+      }, 7.0);
+
+      tl.to(inner, { scaleX: 1, scaleY: 1, y: 0, duration: 0.7, ease: 'back.out(1.5)' }, 7.2);
+
+      /* ── 6. Shield holds, then fades ── */
+      tl.to(shield, { scale: 1.03, duration: 0.5, ease: 'sine.inOut' }, 8.0);
+      tl.to([shield, glow], { opacity: 0, duration: 0.7, ease: 'power2.in' }, 9.0);
+
+      /* Reset for loop */
+      tl.set(octopus, { opacity: 0, clipPath: 'inset(42% 38% 42% 38%)' }, 9.8);
+      tl.set(shield, { scale: 0.5, filter: 'blur(10px) drop-shadow(0 0 0px transparent)' }, 9.8);
+      tl.set([inner, eyeLeft, glow, burst], { clearProps: 'all' }, 9.8);
+      tl.set(glow, { opacity: 0 }, 9.8);
+      tl.set(burst, { opacity: 0, scale: 1 }, 9.8);
+    }
+
+    buildTimeline();
+    document.body.addEventListener('click', () => tl.restart(true, false));
+  </script>
+</body>
+</html>

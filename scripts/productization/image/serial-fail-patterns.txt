@@ -1,0 +1,3 @@
+An error occurred\. Press enter to start a shell
+^finish: +subiquity/(Early|Late)/run[^ ]*: .*returned non-zero exit status
+^finish: subiquity/[^ ]+: .*(did not|failed|Traceback)

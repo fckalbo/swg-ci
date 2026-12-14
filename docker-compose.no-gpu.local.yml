@@ -1,0 +1,12 @@
+# Local overlay when NVIDIA driver/runtime is unavailable.
+# Usage: included in deploy-lab-appliance-ha.sh (appliance profile).
+
+services:
+  triton:
+    runtime: runc
+    environment:
+      - NVIDIA_VISIBLE_DEVICES=
+      - NVIDIA_DRIVER_CAPABILITIES=
+
+  dcgm-exporter:
+    profiles: ["gpu-metrics"]

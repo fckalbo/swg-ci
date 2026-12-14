@@ -1,0 +1,24 @@
+╭────────────────────────────── Amastan Console ──────────── swg01.example.test╮
+│  AMASTAN                 AMASTAN                                             │
+│                          AI Secure Web Gateway                      r1-rc14  │
+│                          Edition     community-standard · Standard           │
+│                          Seats       10 remote browser sessions              │
+│                          Admin UI    https://swg.example.test:8443           │
+│                          Mgmt IP     192.168.122.78                          │
+│                          Data IP     192.168.122.79                          │
+│                          Health      ● All 31 services OK                    │
+│                          Self-test   17 PASS · 1 WARN · 2026-11-09 10:00     │
+│                          Uptime      3 d 6 h · CPU 8% · RAM 41% · Disk 12%   │
+│                                                                              │
+│                                                                              │
+├─ Menu ───────────────────────────────────────────────────────────────────────┤
+│   1  Status & health     status                                              │
+│   2  Run self-test       selftest                                            │
+│   3  Admin UI name       admin-ui                                            │
+│   4  Support access      support                                             │
+│   5  AI guard            modules                                             │
+│                                                                              │
+├──────────────────────────────────────────────────────────────────────────────┤
+│  ■ Locked — viewing only. Type a number or use arrows.                       │
+│  Enter opens · U console password · R recovery code · L lock                 │
+╰──────────────────────────────────────────────────────────────────────────────╯

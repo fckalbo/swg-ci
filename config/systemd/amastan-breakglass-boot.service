@@ -1,0 +1,12 @@
+[Unit]
+Description=Amastan breakglass boot-time expiry check
+DefaultDependencies=no
+After=local-fs.target
+Before=ssh.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/amastan-breakglass expire-check --boot
+
+[Install]
+WantedBy=multi-user.target

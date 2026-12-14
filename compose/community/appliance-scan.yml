@@ -1,0 +1,34 @@
+# Community product overlay — ClamAV (mod-filescan). No host publish on :3310.
+name: swg-project
+
+x-amastan-logging: &amastan-logging
+  driver: json-file
+  options:
+    labels: "ai.swg.logs"
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  clamav:
+    labels:
+      ai.swg.logs: "swg-clamav"
+    logging: *amastan-logging
+    image: clamav/clamav:stable@sha256:ee429ed5760a4792cd9711db6902fa019d26f90a2714d2bfd92b717d21967e38
+    # rc13 (with internet): freshclam fetched the full signature set and clamd was
+    # OOM-killed at 768m while reloading. A reload keeps old and new databases in
+    # memory at once; turn that off (scans wait during a reload) and give clamd room
+    # for one full database.
+    mem_limit: ${SWG_CLAMAV_MEM_LIMIT:-1536m}
+    environment:
+      - CLAMD_CONF_ConcurrentDatabaseReload=no
+    networks:
+      swg-network:
+        aliases:
+          - clamav
+    healthcheck:
+      test: ["CMD-SHELL", "/usr/local/bin/clamdcheck.sh || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 12
+      start_period: 300s
+    restart: unless-stopped

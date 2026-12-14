@@ -1,0 +1,188 @@
+# Horizontally scalable FastAPI sidecar API — metrics probes, HPA 2→10 @ 75% CPU.
+# Apply: kubectl apply -f deploy/k8s/sidecar-api.yaml -n ai-swg
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: swg-sidecar-api
+  labels:
+    app.kubernetes.io/name: swg-sidecar-api
+    app.kubernetes.io/component: control-plane
+spec:
+  type: ClusterIP
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http
+      protocol: TCP
+  selector:
+    app: swg-sidecar-api
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: swg-sidecar-api
+  labels:
+    app: swg-sidecar-api
+    app.kubernetes.io/name: swg-sidecar-api
+    app.kubernetes.io/component: control-plane
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: swg-sidecar-api
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 1
+      maxSurge: 1
+  template:
+    metadata:
+      labels:
+        app: swg-sidecar-api
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8000"
+        prometheus.io/path: "/metrics"
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        fsGroup: 1000
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchLabels:
+                    app: swg-sidecar-api
+                topologyKey: kubernetes.io/hostname
+      containers:
+        - name: sidecar
+          image: swg-project-prod-sidecar:v3.0.0-GA
+          imagePullPolicy: IfNotPresent
+          command:
+            - gunicorn
+            - main:app
+            - -w
+            - "4"
+            - -k
+            - uvicorn.workers.UvicornWorker
+            - --bind
+            - 0.0.0.0:8000
+            - --timeout
+            - "120"
+          ports:
+            - name: http
+              containerPort: 8000
+              protocol: TCP
+          envFrom:
+            - configMapRef:
+                name: swg-sidecar-env
+            - secretRef:
+                name: swg-sidecar-secrets
+          env:
+            - name: ENVIRONMENT
+              value: production
+            - name: DEV_MODE
+              value: "false"
+            - name: METRICS_REQUIRE_AUTH
+              value: "true"
+            - name: DLP_ENABLED
+              value: "true"
+            - name: SWG_LICENSE_ENFORCE
+              value: "true"
+          resources:
+            requests:
+              cpu: 500m
+              memory: 1Gi
+            limits:
+              cpu: "2"
+              memory: 2Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: false
+            capabilities:
+              drop: ["ALL"]
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            failureThreshold: 30
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /metrics
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 10
+            timeoutSeconds: 5
+            successThreshold: 1
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /metrics
+              port: http
+            initialDelaySeconds: 60
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 3
+          volumeMounts:
+            - name: jwt-keys
+              mountPath: /config/jwt
+              readOnly: true
+            - name: license-pub
+              mountPath: /config/license
+              readOnly: true
+            - name: edge-policy
+              mountPath: /etc/envoy/policy
+            - name: hf-cache
+              mountPath: /root/.cache/huggingface
+      volumes:
+        - name: jwt-keys
+          secret:
+            secretName: swg-jwt-public-pem
+        - name: license-pub
+          secret:
+            secretName: swg-license-vendor-pub
+            optional: true
+        - name: edge-policy
+          emptyDir: {}
+        - name: hf-cache
+          emptyDir:
+            sizeLimit: 2Gi
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: swg-sidecar-api
+  labels:
+    app.kubernetes.io/name: swg-sidecar-api
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: swg-sidecar-api
+  minReplicas: 2
+  maxReplicas: 10
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 75
+  behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 60
+      policies:
+        - type: Percent
+          value: 100
+          periodSeconds: 60
+    scaleDown:
+      stabilizationWindowSeconds: 300
+      policies:
+        - type: Percent
+          value: 50
+          periodSeconds: 120

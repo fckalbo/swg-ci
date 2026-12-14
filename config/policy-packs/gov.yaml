@@ -1,0 +1,25 @@
+# PR28 + R28-A basic sector pack — government / public sector (CASB-lite seed only).
+# Honesty: starter template — NOT compliance-certified / accreditation claim.
+# Does not flip Community SCAN_FAIL_MODE. Not full SaaS API CASB.
+pack_id: sector-gov
+name: Government sector pack (basic)
+version: "1.1.0"
+sector: gov
+tier: basic
+description: >-
+  Lab/operator basic starter for public-sector tenants — consumer file hosts
+  monitored or upload-blocked. Starter template only; not a compliance certification.
+casb_rules:
+  - host: dropbox.com
+    action: monitor
+  - host: dropbox.com
+    path_prefix: /upload
+    action: block_upload
+  - host: drive.google.com
+    path_prefix: /upload
+    action: block_upload
+  - host: mega.nz
+    action: block
+  - host: mediafire.com
+    action: block
+opa_notes: "Readable Rego later; this pack seeds CASB-lite only."

@@ -1,0 +1,9 @@
+finish: subiquity/Mirror/apply_autoinstall_config
+start: subiquity/Install/run/command_0: apt-install
+finish: subiquity/Install/run/command_0: Command ... plymouth-theme-spinner ... returned non-zero exit status 100
+start: subiquity/Install/run/command_0: apt-install
+finish: subiquity/Install/run/command_0
+start: subiquity/Install/run/command_1: apt-install
+finish: subiquity/Install/run/command_1: ... chrony ... 
+finish: subiquity/Install/install
+reboot: Restarting system

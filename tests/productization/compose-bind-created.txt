@@ -1,0 +1,9 @@
+# Bind-mount sources amastan-stack-up's prepare step creates before compose up
+# (scripts/appliance/stack-prepare/lib-stack-prepare.sh). Read by test_compose_bind_sources.sh.
+certs
+config/generated
+config/mongo/keyfile
+models
+monitoring/prometheus/secrets
+sidecar-cache
+var/ai-lite-weights

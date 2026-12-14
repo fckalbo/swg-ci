@@ -1,0 +1,3 @@
+# Copy is NOT used at runtime. Generate the real keyfile (gitignored):
+#   ./scripts/generate-mongo-keyfile.sh
+# Produces config/mongo/keyfile (mode 400) mounted as /etc/mongo/keyfile on mongo-rs-*.

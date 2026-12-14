@@ -1,0 +1,13 @@
+# ff_6 honesty addendum (road_27) — not a multi-site hub.
+# Real multi-site / Prom federation / Gitea write steer → road_28.
+version: 1
+local_sites: 1
+remote_sites: 0
+sites:
+  - id: lab
+    role: local
+    status: ok
+    note: Single lab appliance — 0 remote configured.
+honesty: >
+  1 local site; 0 remote configured. Does not claim many offices.
+  Read-only sites-config schema only — not a write hub (ff_9 / road_28).

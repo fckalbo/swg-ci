@@ -1,0 +1,17 @@
+# W3-K F-147: CA days-to-expiry warning at the same share-of-lifetime bands as a
+# non-auto certificate (W2-J cert_bands: 30% warn). Loaded via rule_files in every
+# Prometheus config (prometheus.yml / prometheus-standard.yml / prometheus-ha.yml /
+# prometheus-k8s.yaml); do not edit alert-rules.yml (W2-PF26).
+groups:
+  - name: amastan-ca-expiry
+    rules:
+      - alert: CACertificateExpiryWarning
+        expr: |
+          swg_ca_days_to_expiry >= 0
+          and swg_ca_days_to_expiry <= scalar(max(amastan_ca_cert_lifetime_days)) * 0.30
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Appliance CA certificate expiry warning"
+          description: "swg_ca_days_to_expiry is at or below 30% of the CA lifetime. Plan a CA rotation from System › Certificates."

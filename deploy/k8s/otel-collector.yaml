@@ -1,0 +1,62 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: otel-collector
+spec:
+  type: ClusterIP
+  ports:
+    - port: 4317
+      name: grpc
+      targetPort: grpc-otlp
+    - port: 4318
+      name: http
+      targetPort: http-otlp
+  selector:
+    app: otel-collector
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: otel-collector
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: otel-collector
+  template:
+    metadata:
+      labels:
+        app: otel-collector
+    spec:
+      containers:
+        - name: otel
+          image: otel/opentelemetry-collector-contrib:0.96.1
+          args: ["--config=file:/etc/otel/collector.yaml"]
+          ports:
+            - containerPort: 4317
+              name: grpc-otlp
+            - containerPort: 4318
+              name: http-otlp
+          readinessProbe:
+            tcpSocket:
+              port: 4317
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: 4317
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: "50m"
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+          volumeMounts:
+            - name: cfg
+              mountPath: /etc/otel/collector.yaml
+              subPath: collector.yaml
+              readOnly: true
+      volumes:
+        - name: cfg
+          configMap:
+            name: otel-collector-config

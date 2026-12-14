@@ -1,0 +1,55 @@
+# VMware Workstation .vmx optimization snippet — AI-SWG staging appliance
+# Merge into your guest VM .vmx (power off VM first). Paths are examples.
+#
+# Reference: docs/staging/VMWARE_STAGING_PLAYBOOK.md
+
+# --- CPU (12 vCPU: 6 cores x 2 threads) ---
+numvcpus = "12"
+cpuid.coresPerSocket = "6"
+vcpu.hotadd = "FALSE"
+sched.cpu.latencySensitivity = "high"
+sched.cpu.min = "8000"
+sched.cpu.affinity = "0-11"
+
+# Pin vCPU threads away from host hypervisor noise when possible (adjust per host).
+# cpuid.hypervisor.v0 = "FALSE"
+
+# --- Memory (48 GiB) ---
+memsize = "49152"
+mainMem.useNamedFile = "FALSE"
+MemTrimRate = "0"
+sched.mem.pin = "TRUE"
+
+# --- Disk (200 GiB NVMe) ---
+scsi0.virtualDev = "nvme"
+disk.enableUUID = "TRUE"
+
+# --- Network: dual vmxnet3 adapters ---
+ethernet0.virtualDev = "vmxnet3"
+ethernet0.connectionType = "custom"
+ethernet0.vnet = "VMnet1"
+ethernet0.displayName = "AI-SWG-Management"
+
+ethernet1.virtualDev = "vmxnet3"
+ethernet1.connectionType = "bridged"
+ethernet1.displayName = "AI-SWG-DataPlane"
+
+# --- GPU passthrough (enable only when host GPU assigned to VM) ---
+# hypervisor.cpuid.v0 = "FALSE"
+# pciBridge0.present = "TRUE"
+# pciBridge0.virtualDev = "pcieRootPort"
+# ... assign NVIDIA PCI device via VMware UI → Virtual Machine Settings → Add Device → PCI Device
+
+# --- Latency / timer ---
+time.synchronize.continue = "FALSE"
+time.synchronize.restore = "TRUE"
+time.synchronize.resume.disk = "TRUE"
+time.synchronize.resume.host = "FALSE"
+time.synchronize.shrink = "FALSE"
+time.synchronize.tools = "FALSE"
+time.synchronize.tools.enable = "FALSE"
+
+# --- Disable unnecessary devices (reduce VM exit noise) ---
+sound.present = "FALSE"
+usb.present = "FALSE"
+floppy0.present = "FALSE"

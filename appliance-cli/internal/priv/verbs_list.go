@@ -1,0 +1,32 @@
+package priv
+
+// AllVerbNames is the complete allowlisted verb list (ssh-gate must match).
+func AllVerbNames() []string {
+	return []string{
+		VerbSetHostname,
+		VerbSetTimezone,
+		VerbSetNTP,
+		VerbRuntimeSet,
+		VerbNetplanWrite,
+		VerbNetplanApply,
+		VerbNetplanRollback,
+		VerbApplyRollback,
+		VerbProbeGateway,
+		VerbUserEnsure,
+		VerbDiskEnrolStep,
+		VerbDiskStatus,
+		VerbMarkDiskEncryptionRequired,
+		VerbStackDotenvInstall,
+		VerbGoblinRenderEnv,
+		VerbGoblinInstallFirewall,
+		VerbSetupFinish,
+		VerbConsolePasswordInstall,
+		VerbAdminNameSet,
+		VerbStackRestart,
+		VerbHostFirewallApply,
+		VerbGrubPasswordInstall,
+		// Support-menu only (F-110): amastan-breakglass → amastan-priv; not on ssh-gate.
+		VerbChangeMgmtAddress,
+		VerbChangeDataAddress,
+	}
+}

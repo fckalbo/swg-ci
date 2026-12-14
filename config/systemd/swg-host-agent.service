@@ -1,0 +1,23 @@
+[Unit]
+Description=AI-SWG privileged host network agent (netplan UDS)
+Documentation=file:///home/swg/swg-project/docsV2/ADR_NETWORK_PROVISIONING.md
+After=network-pre.target
+Wants=network-pre.target
+Before=docker.service
+
+[Service]
+Type=simple
+Environment=SWG_HOST_AGENT_SOCKET=/run/ai-swg/host-agent.sock
+Environment=SWG_NETPLAN_TRY_TIMEOUT=45
+EnvironmentFile=-/etc/ai-swg/host-agent.env
+EnvironmentFile=-/etc/swg/host-agent.env
+ExecStartPre=/bin/mkdir -p /var/lib/ai-swg/network
+ExecStartPre=/bin/mkdir -p /run/ai-swg
+ExecStart=/usr/bin/python3 -m swg_host_agent --socket /run/ai-swg/host-agent.sock
+# uvicorn binds the UDS asynchronously after fork — retry before failing the unit.
+ExecStartPost=/bin/sh -c 'for i in $(seq 1 40); do test -S /run/ai-swg/host-agent.sock && chmod 660 /run/ai-swg/host-agent.sock && chown root:ai-swg-agent /run/ai-swg/host-agent.sock && exit 0; sleep 0.25; done; echo "host-agent.sock not ready" >&2; exit 1'
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

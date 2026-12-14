@@ -1,0 +1,112 @@
+# W2-PF18 (persona finding 34): block-rate alerts must not cry wolf on a quiet
+# box. Run by tests/scripts/test_alert_rules_promtool_live.py. Alerts judge
+# blocks among all decided requests (swg_verdicts_total), and stay silent when
+# fewer than 50 decisions fall in a 5-minute window.
+rule_files: [alert-rules.yml]
+evaluation_interval: 1m
+tests:
+  # (a) One blocked request on an idle box: ratio looks like 100% while the
+  # event sits in the rate window, but the sample gate must keep both alerts quiet.
+  - name: (a) idle box with one blocked request stays silent
+    interval: 1m
+    input_series:
+      - series: 'swg_verdicts_total{verdict="block"}'
+        values: '0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1'
+      - series: 'http_requests_total{method="POST",endpoint="/classify"}'
+        values: '0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname=~"HighBlockRateSurge|HighBlockRateSpike",alertstate="firing"}) or vector(0)
+        eval_time: 4m
+        exp_samples: [{labels: '{}', value: 0}]
+      - expr: count(ALERTS{alertname=~"HighBlockRateSurge|HighBlockRateSpike",alertstate="firing"}) or vector(0)
+        eval_time: 8m
+        exp_samples: [{labels: '{}', value: 0}]
+      - expr: count(ALERTS{alertname=~"HighBlockRateSurge|HighBlockRateSpike",alertstate="firing"}) or vector(0)
+        eval_time: 12m
+        exp_samples: [{labels: '{}', value: 0}]
+
+  # (b) 10 decisions, all blocked (2/min → 10 in 5m): under the 50-sample gate.
+  - name: (b) 10 requests all blocked stays silent (below min sample of 50)
+    interval: 1m
+    input_series:
+      - series: 'swg_verdicts_total{verdict="block"}'
+        values: '0+2x20'
+      - series: 'http_requests_total{method="POST",endpoint="/classify"}'
+        values: '0+2x20'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname=~"HighBlockRateSurge|HighBlockRateSpike",alertstate="firing"}) or vector(0)
+        eval_time: 15m
+        exp_samples: [{labels: '{}', value: 0}]
+
+  # (c) 200 decisions / 5m (40/min), 60% blocked: both alerts after their for:.
+  - name: (c) 200 decided, 120 blocked — warning and critical after for
+    interval: 1m
+    input_series:
+      - series: 'swg_verdicts_total{verdict="block"}'
+        values: '0+24x25'
+      - series: 'swg_verdicts_total{verdict="allow"}'
+        values: '0+16x25'
+    alert_rule_test:
+      - alertname: HighBlockRateSpike
+        eval_time: 4m
+        exp_alerts: []
+      - alertname: HighBlockRateSurge
+        eval_time: 4m
+        exp_alerts: []
+      - alertname: HighBlockRateSpike
+        eval_time: 15m
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations:
+              summary: "Severe block-rate spike on classify path"
+              description: "Block-family verdicts exceed 50% of decided requests for 3m — treat as incident; sample recent verdicts and Redis policy keys per RUNBOOK."
+      - alertname: HighBlockRateSurge
+        eval_time: 15m
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations:
+              summary: "Elevated block rate vs classify traffic"
+              description: "More than 30% of decided requests are block-family verdicts for 5m — possible attack traffic, list poisoning, or false-positive campaign. See RUNBOOK section “High block rate anomaly”."
+
+  # (d) 35% blocked with enough sample: warning only (below critical 50%).
+  - name: (d) 200 decided, 70 blocked — warning only
+    interval: 1m
+    input_series:
+      - series: 'swg_verdicts_total{verdict="block"}'
+        values: '0+14x25'
+      - series: 'swg_verdicts_total{verdict="allow"}'
+        values: '0+26x25'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="HighBlockRateSurge",alertstate="firing"})
+        eval_time: 15m
+        exp_samples: [{labels: '{}', value: 1}]
+      - expr: count(ALERTS{alertname="HighBlockRateSpike",alertstate="firing"}) or vector(0)
+        eval_time: 15m
+        exp_samples: [{labels: '{}', value: 0}]
+
+  # (e) 10% blocked: silent.
+  - name: (e) 200 decided, 20 blocked — silent
+    interval: 1m
+    input_series:
+      - series: 'swg_verdicts_total{verdict="block"}'
+        values: '0+4x25'
+      - series: 'swg_verdicts_total{verdict="allow"}'
+        values: '0+36x25'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname=~"HighBlockRateSurge|HighBlockRateSpike",alertstate="firing"}) or vector(0)
+        eval_time: 15m
+        exp_samples: [{labels: '{}', value: 0}]
+
+  # (f) Filter-side decisions counted in swg_verdicts_total with no /classify
+  # HTTP series: judge on all decisions; 20% blocked stays silent.
+  - name: (f) filter-decided blocks among mostly allows, no /classify series — silent under 30%
+    interval: 1m
+    input_series:
+      - series: 'swg_verdicts_total{verdict="block"}'
+        values: '0+8x25'
+      - series: 'swg_verdicts_total{verdict="allow"}'
+        values: '0+32x25'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname=~"HighBlockRateSurge|HighBlockRateSpike",alertstate="firing"}) or vector(0)
+        eval_time: 15m
+        exp_samples: [{labels: '{}', value: 0}]

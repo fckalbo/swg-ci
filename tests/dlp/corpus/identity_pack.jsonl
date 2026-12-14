@@ -1,0 +1,4 @@
+{"id": "iban-gb-valid", "type": "IBAN_MOD97", "lang": "en", "file_kind": "text", "fp_or_tp": "tp", "masked_or_synthetic_payload": "GB82WEST12345698765432", "notes": "ISO sample IBAN"}
+{"id": "iban-gb-bad", "type": "IBAN_MOD97", "lang": "en", "file_kind": "text", "fp_or_tp": "fp", "masked_or_synthetic_payload": "GB00WEST12345698765432", "notes": "bad check digits"}
+{"id": "dz-cin-synth", "type": "DZ_CIN", "lang": "ar", "file_kind": "text", "fp_or_tp": "tp", "masked_or_synthetic_payload": "123456789012345678", "notes": "synthetic 18-digit CIN"}
+{"id": "fr-nir-synth", "type": "FR_NIR", "lang": "fr", "file_kind": "text", "fp_or_tp": "tp", "masked_or_synthetic_payload": "185059912345607", "notes": "synthetic NIR with valid 97-key"}

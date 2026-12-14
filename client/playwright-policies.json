@@ -1,0 +1,15 @@
+{
+  "policies": {
+    "DisableAppUpdate": true,
+    "DisableTelemetry": true,
+    "Certificates": {
+      "Install": ["/certs/ca.crt"]
+    },
+    "Preferences": {
+      "security.enterprise_roots.enabled": {
+        "Value": true,
+        "Status": "locked"
+      }
+    }
+  }
+}

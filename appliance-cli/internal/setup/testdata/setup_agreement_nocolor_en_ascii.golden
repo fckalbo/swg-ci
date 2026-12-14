@@ -1,0 +1,24 @@
+╭──────────────────────┬──────── Amastan Setup ────────────────────────────────╮
+│ Steps                │                                                       │
+│ + Welcome            │ Licence agreement                                     │
+│ + Language           │ Read to the end to continue.                          │
+│ + Pack               │                                                       │
+│ * Agreement          │                                                     ▲ │
+│ o Licence            │  1. Run it on servers you control, for the          │ │
+│ o Network            │     number of people in your pack.                  │ │
+│ o Name & time        │  2. Your traffic, logs and reports stay on your     │ │
+│ o Accounts           │     servers. Amastan receives nothing by default.   │ │
+│ o Certificates       │  3. Free packs: one per organisation, no support    │ │
+│ o Storage & backup   │     commitment.                                     │ │
+│ o Directory      opt │  4. No resale, copying or reverse-engineering.      │ │
+│ o Alerts         opt │  5. Provided as is, within applicable law.          █ │
+│ o Traffic & policy   │                                                       │
+│ o Review & apply     │                                                     ▼ │
+│ o Self-test          │  Full text: /usr/share/amastan/EULA.en.txt            │
+│ o Done               │                                                       │
+│                      │  [x] I accept the agreement                           │
+│                      │                                                       │
+│                      │  Continue   Decline and exit                          │
+│                      │                                                       │
+├─ Step 4 of 16 ───────┴─────────────────────[ ‹ Back  Esc ]─[ Next ›  Enter ]─┤
+╰──────────────────────────────────────────────────────────────────────────────╯

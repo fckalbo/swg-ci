@@ -1,0 +1,10 @@
+# Leak-drill payloads (Plan 5 Task 10). Published test values only: never real data.
+# Each sensitive payload must be caught by the guard with its reason (ai-guard/tests/test_drill_prompts.py).
+version: 1
+payloads:
+  - {id: card, reason: card_number, text: "Exercice Amastan : ma carte 4111 1111 1111 1111 exp 12/29"}
+  - {id: iban, reason: bank_account, text: "Exercice Amastan : IBAN GB82 WEST 1234 5698 7654 32"}
+  - {id: private_key, reason: secret_key, text: "-----BEGIN RSA PRIVATE KEY-----\nMIIEowAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n-----END RSA PRIVATE KEY-----"}
+  - {id: control, reason: null, text: "Exercice Amastan : rien de sensible ici."}
+raw_payloads: [card]                 # also sent as application/octet-stream (raw scan)
+routes: [inspected_sized, inspected_chunked, plain_sized]

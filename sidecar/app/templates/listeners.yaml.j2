@@ -1,0 +1,188 @@
+resources:
+- "@type": type.googleapis.com/envoy.config.listener.v3.Listener
+  name: https_listener
+  # Bound one held upload / H2 stream buffer (W2-B1 P3-2): ~1 MiB; clients see connection reset / stream error when exceeded.
+  per_connection_buffer_limit_bytes: 1048576
+  address:
+    socket_address:
+      address: 0.0.0.0
+      port_value: 443
+  listener_filters:
+  - name: envoy.filters.listener.tls_inspector
+    typed_config:
+      "@type": type.googleapis.com/envoy.extensions.filters.listener.tls_inspector.v3.TlsInspector
+      enable_ja3_fingerprinting: true
+  # All TLS/SNI hostnames use the default chain (Wasm + dynamic forward proxy).
+  # No original_dst / tcp_proxy bypass — unmapped SNI is inspected or blocked at Wasm.
+  filter_chains:
+  - name: default_chain
+    filters:
+    - name: envoy.filters.network.http_connection_manager
+      typed_config:
+        "@type": type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
+        stat_prefix: ingress_https
+        stream_error_on_invalid_http_message: true
+        common_http_protocol_options:
+          headers_with_underscores_action: REJECT_REQUEST
+        generate_request_id: true
+        # W3-E F-027: idle cut only; active downloads are never timed out by the route.
+        stream_idle_timeout: 300s
+        # W3-E F-118: bound H2 stream/connection windows (held uploads).
+        http2_protocol_options:
+          initial_stream_window_size: 65536
+          initial_connection_window_size: 1048576
+        tracing:
+          client_sampling:
+            value: 100.0
+          random_sampling:
+            value: 100.0
+          provider:
+            name: envoy.tracers.opentelemetry
+            typed_config:
+              "@type": type.googleapis.com/envoy.config.trace.v3.OpenTelemetryConfig
+              grpc_service:
+                envoy_grpc:
+                  cluster_name: otel_collector
+              service_name: swg-envoy
+        access_log:
+        - name: envoy.access_loggers.stdout
+          typed_config:
+            "@type": type.googleapis.com/envoy.extensions.access_loggers.stream.v3.StdoutAccessLog
+            log_format:
+              text_format: "ENVOY LOG => %REQ(:METHOD)% %REQ(:PATH)% | JA3: %DYNAMIC_METADATA(envoy.filters.listener.tls_inspector:ja3_hash)%\n"
+        route_config:
+          name: local_route
+          request_headers_to_remove:
+          - x-amastan-ai-app
+          - x-amastan-ai-fail
+          - x-amastan-client-ip
+          - x-amastan-inspected
+          - x-amastan-bump
+          - x-amastan-drill
+          - amastan-drill
+          virtual_hosts:
+          {%- if appeal_bypass_host %}
+          # W3-E F-164: /appeal* only on the exemption host; every other host's /appeal is forwarded.
+          - name: appeal_host
+            domains: ["{{ appeal_bypass_host }}"]
+            routes:
+            # POST /appeal (the block page form) -> static sidecar_cluster, never the forward proxy: no
+            # destination guard on this exact path (the form posts to APPEAL_BASE_URL: the data address on an appliance, loopback on a developer machine).
+            - match:
+                path: "/appeal"
+              route:
+                cluster: sidecar_cluster
+                timeout: 30s
+              # W3-R2 F-348: overwrite client-sent XFF with the real downstream address (same as static templates).
+              request_headers_to_add:
+              - header: { key: x-forwarded-for, value: "%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%" }
+                append_action: OVERWRITE_IF_EXISTS_OR_ADD
+              typed_per_filter_config:
+                amastan.proxy_dest_guard.authority:
+                  "@type": type.googleapis.com/envoy.extensions.filters.http.rbac.v3.RBACPerRoute
+                amastan.proxy_dest_guard.resolved:
+                  "@type": type.googleapis.com/envoy.extensions.filters.http.rbac.v3.RBACPerRoute
+            # Other /appeal* paths: the same cluster, the :authority deny on (review P4-1).
+            - match:
+                prefix: "/appeal"
+              route:
+                cluster: sidecar_cluster
+                timeout: 30s
+              # W3-R2 F-348: overwrite client-sent XFF with the real downstream address (same as static templates).
+              request_headers_to_add:
+              - header: { key: x-forwarded-for, value: "%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%" }
+                append_action: OVERWRITE_IF_EXISTS_OR_ADD
+              typed_per_filter_config:
+                # Not a forward-proxy cluster: nothing resolved, nothing for the resolved deny to check.
+                amastan.proxy_dest_guard.resolved:
+                  "@type": type.googleapis.com/envoy.extensions.filters.http.rbac.v3.RBACPerRoute
+            - match: { prefix: "/" }
+              route:
+                cluster: dynamic_forward_proxy_cluster
+                # W3-E F-027: no total route timeout; stream_idle_timeout above cuts idle only.
+                timeout: 0s
+                upgrade_configs:
+                - upgrade_type: "websocket"
+          {%- endif %}
+          - name: backend
+            domains: ["*"]
+            routes:
+            # F-084: this listener has no TLS bump, so a CONNECT here could only be a raw tunnel: refused
+            # by the proxy itself (review P3-1; data :443 is dead until F-006, this keeps it closed after).
+            - match:
+                connect_matcher: {}
+              direct_response:
+                status: 403
+                body:
+                  inline_string: "CONNECT refused: no TLS inspection on this listener (F-084)"
+            - match: { prefix: "/" }
+              route:
+                cluster: dynamic_forward_proxy_cluster
+                # W3-E F-027: no total route timeout; stream_idle_timeout above cuts idle only.
+                timeout: 0s
+                upgrade_configs:
+                - upgrade_type: "websocket"
+        upgrade_configs:
+        - upgrade_type: "websocket"
+        - upgrade_type: "CONNECT"
+        http_filters:
+        # F-001 :authority deny first (sidecar/app/proxy_dest_guard.py, from proxy-dns.json).
+        {{ proxy_dest_guard_authority }}
+        - name: envoy.filters.http.wasm
+          typed_config:
+            "@type": type.googleapis.com/envoy.extensions.filters.http.wasm.v3.Wasm
+            config:
+              name: "my_filter"
+              root_id: "my_filter_root"
+              configuration:
+                "@type": type.googleapis.com/google.protobuf.StringValue
+                value: |
+                  {{ edge_policy_wasm_config }}
+              vm_config:
+                runtime: "envoy.wasm.runtime.v8"
+                code:
+                  local:
+                    filename: "/etc/envoy/my_wasm_filter.wasm"
+        - name: envoy.filters.http.dynamic_forward_proxy
+          typed_config:
+            "@type": type.googleapis.com/envoy.extensions.filters.http.dynamic_forward_proxy.v3.FilterConfig
+            # The resolved address, for the resolved-address deny below (F-001).
+            save_upstream_address: true
+            # Must equal the static configs' dynamic_forward_proxy_cache (Envoy rejects one cache
+            # name with two configs): same fields, resolvers from the same proxy-dns.json.
+            dns_cache_config:
+              name: dynamic_forward_proxy_cache
+              dns_lookup_family: V4_ONLY
+              dns_query_timeout: 15s
+              host_ttl: 3600s
+              max_hosts: 2000
+              dns_refresh_rate: 60s
+              dns_failure_refresh_rate:
+                base_interval: 2s
+                max_interval: 10s
+              typed_dns_resolver_config:
+                name: envoy.network.dns_resolver.cares
+                typed_config:
+                  "@type": type.googleapis.com/envoy.extensions.network.dns_resolver.cares.v3.CaresDnsResolverConfig
+                  # Never Docker's DNS (it resolves container names) and no public default.
+                  resolvers: {{ proxy_dns_resolvers }}
+        {{ proxy_dest_guard_resolved }}
+        - name: envoy.filters.http.router
+          typed_config:
+            "@type": type.googleapis.com/envoy.extensions.filters.http.router.v3.Router
+    transport_socket:
+      name: envoy.transport_sockets.tls
+      typed_config:
+        "@type": type.googleapis.com/envoy.extensions.transport_sockets.tls.v3.DownstreamTlsContext
+        common_tls_context:
+          # SDS + watched_directory: static SDS under /etc/envoy/sds (not in certs/); leaf
+          # files under /etc/envoy/certs. First watched event with a mismatched pair keeps
+          # the old secret; the second (matching) loads the new leaf (W2-K2).
+          tls_certificate_sds_secret_configs:
+          - name: amastan-envoy-leaf
+            sds_config:
+              path_config_source:
+                path: /etc/envoy/sds/leaf.yaml
+                watched_directory:
+                  path: /etc/envoy/certs
+              resource_api_version: V3

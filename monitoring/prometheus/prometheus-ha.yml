@@ -1,0 +1,96 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+rule_files:
+  - /etc/prometheus/alert-rules.yml
+  - /etc/prometheus/alert-rules-w3k-ca.yml
+  - /etc/prometheus/alert-rules-w3p-redis.yml
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ['alertmanager:9093']
+      timeout: 10s
+
+scrape_configs:
+  - job_name: 'prometheus'
+    static_configs:
+      - targets: ['swg-prometheus:9090']
+
+  - job_name: 'grafana'
+    static_configs:
+      - targets: ['swg-grafana:3000']
+    metrics_path: /metrics
+
+  - job_name: 'envoy'
+    static_configs:
+      - targets: ['envoy-a:9901', 'envoy-b:9901']
+    metrics_path: /stats/prometheus
+
+  - job_name: 'sidecar'
+    static_configs:
+      - targets:
+          - sidecar-a:8000
+          - sidecar-b:8000
+          - sidecar-c:8000
+          - sidecar-d:8000
+    metrics_path: /metrics
+    authorization:
+      credentials_file: /etc/prometheus/secrets/sidecar_metrics_bearer_token
+
+  - job_name: 'triton'
+    static_configs:
+      - targets: ['triton:8002']
+    metrics_path: /metrics
+
+  - job_name: 'cert-rotator'
+    static_configs:
+      - targets: ['cert-rotator:9099']
+    metrics_path: /metrics
+
+  # Tempo metrics-generator exposes span metrics (traces_spanmetrics_*) on /metrics.
+  - job_name: 'tempo'
+    static_configs:
+      - targets: ['tempo:3200']
+    metrics_path: /metrics
+
+  # cAdvisor: expose Compose service names via metric_relabel_configs (requires
+  # container labels on scrape — enable cadvisor --store_container_labels=true and
+  # whitelist com.docker.compose.service for dynamic sidecar-a/envoy-b names).
+  - job_name: 'cadvisor'
+    static_configs:
+      - targets: ['cadvisor:8080']
+    metric_relabel_configs:
+      # Prefer Docker Compose service name when cAdvisor exports it.
+      - source_labels: [container_label_com_docker_compose_service]
+        regex: (.+)
+        target_label: service
+        replacement: $1
+      # Fallback: copy cgroup path from id when service is still empty.
+      - source_labels: [service, id]
+        regex: ^;(.+)
+        target_label: service
+        replacement: $1
+      # Drop long cgroup id label after service is populated (reduces cardinality).
+      - action: labeldrop
+        regex: ^id$
+
+  - job_name: 'node-exporter'
+    static_configs:
+      - targets: ['node-exporter:9100']
+
+  - job_name: 'loki'
+    static_configs:
+      - targets: ['loki:3100']
+    metrics_path: /metrics
+
+  - job_name: 'email-ingester'
+    static_configs:
+      - targets: ['email-ingester:9105']
+    metrics_path: /metrics
+
+  # Optional: start dcgm-exporter with --profile gpu-metrics when ENABLE_GPU_METRICS=true
+  - job_name: 'dcgm-exporter'
+    static_configs:
+      - targets: ['dcgm-exporter:9400']

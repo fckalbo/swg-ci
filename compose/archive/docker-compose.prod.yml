@@ -1,0 +1,168 @@
+# Production-oriented orchestration for AI-SWG (single-region pilot / enterprise deploy).
+#
+# Usage:
+#   cp .env.example .env   # fill secrets
+#   docker compose -f docker-compose.prod.yml up -d --build
+#
+# Admin console: http://127.0.0.1:8080  (nginx → sidecar /api,/admin)
+# Keycloak:      http://127.0.0.1:8090
+# Sidecar API:   http://127.0.0.1:8000  (direct, optional)
+# Prometheus:    http://127.0.0.1:9090
+# Grafana:       http://127.0.0.1:3001
+
+name: swg-project-prod
+
+networks:
+  swg-network:
+    driver: bridge
+
+volumes:
+  redis_data:
+  mongodb_data:
+  keycloak_data:
+  prometheus_data:
+  grafana_data:
+  backup_data:
+  edge_policy_data:
+
+services:
+  redis:
+    image: redis:7-alpine
+    command: ["sh", "-c", "exec redis-server --appendonly yes --requirepass \"$$REDIS_PASSWORD\""]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    volumes:
+      - redis_data:/data
+    networks: [swg-network]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  mongodb:
+    image: mongo:8
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGODB_ROOT_USER}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGODB_ROOT_PASSWORD}
+    command: ["mongod", "--bind_ip_all", "--wiredTigerCacheSizeGB", "1"]
+    volumes:
+      - mongodb_data:/data/db
+    networks: [swg-network]
+    restart: unless-stopped
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "printf '%s\\n' \"$$MONGO_INITDB_ROOT_PASSWORD\" | mongosh --quiet -u \"$$MONGO_INITDB_ROOT_USERNAME\" --password --authenticationDatabase admin --eval \"db.adminCommand('ping').ok\"",
+        ]
+      interval: 20s
+      timeout: 10s
+      retries: 8
+      start_period: 40s
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:25.0
+    environment:
+      KEYCLOAK_ADMIN: ${KEYCLOAK_ADMIN_USER}
+      # archived: password via secrets/keycloak.env only (W2-L)
+      # KEYCLOAK_ADMIN_PASSWORD removed from environment
+      KC_HOSTNAME: ${KEYCLOAK_PUBLIC_URL:-http://localhost:8090}
+      KC_HOSTNAME_STRICT: "false"
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_HTTP_ENABLED: "true"
+      KC_HEALTH_ENABLED: "true"
+    command: start
+    ports:
+      - "8090:8080"
+    volumes:
+      - keycloak_data:/opt/keycloak/data
+    networks: [swg-network]
+    restart: unless-stopped
+
+  sidecar:
+    build:
+      context: .
+      dockerfile: sidecar/Dockerfile
+    env_file:
+      - .env
+    environment:
+      ENVIRONMENT: production
+      DEV_MODE: "false"
+      METRICS_REQUIRE_AUTH: "true"
+      DLP_ENABLED: "true"
+      SWG_LICENSE_ENFORCE: "true"
+      SWG_LICENSE_AUTO_ACTIVATE: "false"
+      JWT_PUBLIC_KEY_PATH: /config/jwt/public.pem
+      JWT_PRIVATE_KEY_PATH: /config/jwt/private.pem
+      SWG_LICENSE_PUBLIC_KEY_PATH: /config/license/vendor_ed25519.pub
+      OIDC_ISSUER_URL: ${OIDC_ISSUER_URL:-http://localhost:8090/realms/ai-swg}
+      OIDC_JWKS_URL: http://keycloak:8080/realms/ai-swg/protocol/openid-connect/certs
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      MONGODB_ROOT_USER: ${MONGODB_ROOT_USER}
+      MONGODB_ROOT_PASSWORD: ${MONGODB_ROOT_PASSWORD}
+      BACKUP_DIRECTORY: /var/lib/swg-backups
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./config/jwt:/config/jwt:ro
+      - ./config/license:/config/license:ro
+      - ./config/dynamic:/etc/envoy/dynamic:ro
+      - backup_data:/var/lib/swg-backups
+      - edge_policy_data:/var/lib/swg/edge-policy
+    depends_on:
+      redis:
+        condition: service_healthy
+      mongodb:
+        condition: service_healthy
+      keycloak:
+        condition: service_started
+    networks: [swg-network]
+    restart: unless-stopped
+    command: gunicorn main:app -w 4 -k uvicorn.workers.UvicornWorker --bind 0.0.0.0:8000
+
+  admin-ui:
+    build:
+      context: ./admin-ui
+      dockerfile: Dockerfile.prod
+    ports:
+      - "8080:8080"
+    depends_on:
+      - sidecar
+      - grafana
+    networks: [swg-network]
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    volumes:
+      - ./config/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    ports:
+      - "127.0.0.1:9090:9090"
+    networks: [swg-network]
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:11.3.0
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Set GRAFANA_ADMIN_PASSWORD in .env}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_SECURITY_ALLOW_EMBEDDING: "true"
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_SERVER_SERVE_FROM_SUB_PATH: "true"
+      GF_SERVER_ROOT_URL: ${GF_SERVER_ROOT_URL:-http://localhost:8080/grafana/}
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - ./docs/dashboards:/var/lib/grafana/dashboards/dlp:ro
+    ports:
+      - "127.0.0.1:3001:3000"
+    depends_on:
+      - prometheus
+    networks: [swg-network]
+    restart: unless-stopped

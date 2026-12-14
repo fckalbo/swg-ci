@@ -1,0 +1,7 @@
+[
+  {"input": "EXAMPLE.COM", "expected": "example.com"},
+  {"input": "sub.EXAMPLE.COM", "expected": "sub.example.com"},
+  {"input": "xn--bcher-kva.example", "expected": "xn--bcher-kva.example"},
+  {"input": "bücher.example", "expected": "xn--bcher-kva.example"},
+  {"input": "host:443", "expected": "host"}
+]

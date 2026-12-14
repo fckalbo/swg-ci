@@ -1,0 +1,24 @@
+╭──────────────────────┬──────── Amastan Setup ────────────────────────────────╮
+│ Steps                │                                                       │
+│ ✓ Welcome            │ Name and time                                         │
+│ ✓ Language           │ Hostname, Admin UI name (optional), time zone, NTP.   │
+│ ✓ Pack               │ Clock is not changed yet.                             │
+│ ✓ Agreement          │   Hostname        swg01                               │
+│ ✓ Licence            │ ▸ Admin UI name   swg.example.test▏                   │
+│ ✓ Network            │   Time zone       Africa/Algiers                      │
+│ ● Name & time        │   NTP             192.0.2.53                          │
+│ ○ Accounts           │                                                       │
+│ ○ Certificates       │ optional · empty = 192.0.2.10                         │
+│ ○ Storage & backup   │                                                       │
+│ ○ Directory      opt │                                                       │
+│ ○ Alerts         opt │                                                       │
+│ ○ Traffic & policy   │                                                       │
+│ ○ Review & apply     │                                                       │
+│ ○ Self-test          │                                                       │
+│ ○ Done               │                                                       │
+│                      │                                                       │
+│                      │                                                       │
+│                      │                                                       │
+│                      │ Tab field  Space/arrows choice  Backspace delete      │
+├─ Step 7 of 16 ───────┴─────────────────────[ ‹ Back  Esc ]─[ Next ›  Enter ]─┤
+╰──────────────────────────────────────────────────────────────────────────────╯

@@ -1,0 +1,5 @@
+# Pilot client IPs/CIDRs allowed to reach LAN :8011 (sidecar forward → :8010).
+# Keycloak/Admin UI are loopback-only — use SSH tunnels, not this list.
+# One CIDR or IP per line; # comments ignored.
+# Add client IPs in Setup or the Admin UI, or edit this file on the appliance.
+127.0.0.1

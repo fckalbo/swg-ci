@@ -1,0 +1,38 @@
+# Controlled local origin for SWG load tests (no public internet throttling).
+# Usage: include -f compose/lab-controlled-origin.yml --profile load-test
+services:
+  lab-origin:
+    image: nginx:1.27-alpine
+    profiles: ["load-test"]
+    mem_limit: 128m
+    volumes:
+      - ./config/lab-controlled-origin/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./config/lab-controlled-origin/certs:/etc/nginx/certs:ro
+    networks:
+      swg-network:
+        aliases:
+          - allow-exact.controlled.lab
+          - allow-bloom.controlled.lab
+          - block-exact.controlled.lab
+          - block-bloom.controlled.lab
+          - block-suffix.controlled.lab
+          - unknown-001.controlled.lab
+          - unknown-002.controlled.lab
+          - unknown-003.controlled.lab
+          - unknown-004.controlled.lab
+          - unknown-005.controlled.lab
+          - unknown-006.controlled.lab
+          - unknown-007.controlled.lab
+          - unknown-008.controlled.lab
+          - unknown-009.controlled.lab
+          - unknown-010.controlled.lab
+          - unknown-011.controlled.lab
+          - unknown-012.controlled.lab
+          - unknown-013.controlled.lab
+          - unknown-014.controlled.lab
+          - unknown-015.controlled.lab
+          - unknown-016.controlled.lab
+          - unknown-017.controlled.lab
+          - unknown-018.controlled.lab
+          - unknown-019.controlled.lab
+          - unknown-020.controlled.lab

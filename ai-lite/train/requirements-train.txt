@@ -1,0 +1,12 @@
+# Laptop GPU training extras (workspace venv). Not used by the ai-lite runtime image.
+torch>=2.4
+transformers>=4.44
+datasets>=2.20
+onnxruntime>=1.19
+onnx>=1.16
+optimum>=1.20
+scikit-learn>=1.4
+accelerate>=0.33
+sentencepiece>=0.2
+pytest>=8.0
+numpy>=1.26

@@ -1,0 +1,30 @@
+# Amastan M1 PR2 — Blocky DNS (DATA plane :53). API for sidecar via compose DNS.
+# Never put this service in compose `dns:` on other containers. Never publish API on 0.0.0.0/LAN.
+upstream:
+  default:
+    - 1.1.1.1
+    - 8.8.8.8
+
+ports:
+  dns: 53
+  http: 4000
+
+blocking:
+  denylists:
+    amastan:
+      - /data/blocky/amastan-block.txt
+    intel:
+      - /data/blocky/intel-ioc.txt
+  clientGroupsBlock:
+    default:
+      - amastan
+      - intel
+  blockType: nxDomain
+
+log:
+  level: info
+
+caching:
+  minTime: 5m
+  maxTime: 30m
+  prefetching: true

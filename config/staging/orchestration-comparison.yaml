@@ -1,0 +1,105 @@
+# Forensic comparison matrix — Docker Compose vs single-node K8s (K3s / MicroK8s)
+# Objective data for stakeholder decision; no orchestrator verdict encoded here.
+# See docs/staging/VMWARE_STAGING_PLAYBOOK.md for narrative analysis.
+schema_version: "1.0"
+deployment_context:
+  target: single-node-vmware-guest
+  host_os: ubuntu-24.04-lts
+  workloads:
+    - haproxy_envoy_data_plane
+    - sidecar_bff_dlp
+    - edge_ai_gpu_classifier
+    - phase2_netplan_host_agent
+
+criteria:
+  - id: inline_packet_latency
+    weight: critical
+    docker_compose:
+      bridge_mode_ms_per_hop: "0.1-0.3"
+      host_network_mode_ms: "~0 (no bridge NAT)"
+      host_network_caveat: "Breaks Docker DNS; Envoy backends need literal IPs/ports"
+      macvlan_option: "Data-plane NIC direct L2; preserves container IP isolation"
+    kubernetes:
+      flannel_vxlan_ms: "0.5-1.5"
+      calico_ipip_ms: "0.3-1.0"
+      calico_ebpf_ms: "0.2-0.8"
+      host_network_caveat: "Pod loses ClusterIP DNS; DaemonSet pattern required for proxy"
+    measurement_notes: "Dominated by TLS+ML on SWG path; delta matters at high PPS small-packet loads"
+
+  - id: gpu_passthrough
+    weight: critical
+    docker_compose:
+      vmware_to_guest: pci_passthrough_or_vgpu
+      guest_to_container: nvidia-container-toolkit
+      reservation_syntax: "deploy.resources.reservations.devices capabilities [gpu]"
+      privileged_required: false
+      moving_parts: 2
+    kubernetes:
+      vmware_to_guest: pci_passthrough_or_vgpu
+      guest_to_container: nvidia-device-plugin + RuntimeClass
+      reservation_syntax: "resources.limits nvidia.com/gpu"
+      privileged_required: false
+      moving_parts: 5
+
+  - id: control_plane_memory
+    weight: high
+    docker_compose:
+      docker_engine_mib: "200-400"
+      compose_cli_mib: "negligible"
+      total_baseline_mib: "250-450"
+    kubernetes:
+      k3s_mib: "512-768"
+      microk8s_mib: "540-900"
+      coredns_mib: "30-70"
+      metrics_addons_mib: "50-200"
+      total_baseline_mib: "600-1500"
+
+  - id: netplan_host_agent
+    weight: critical
+    docker_compose:
+      host_agent_uds: /run/ai-swg/host-agent.sock
+      netplan_apply_scope: host_network_namespace
+      orchestrator_interference: none
+      dual_nic_binding: netplan_on_ens160_ens192
+      risk_on_nic_change: docker_bridge_unchanged
+    kubernetes:
+      host_agent_uds: /run/ai-swg/host-agent.sock
+      netplan_apply_scope: host_network_namespace
+      orchestrator_interference: cni_must_reconcile_routes
+      dual_nic_binding: host_routes_plus_cni_conflicts_possible
+      risk_on_nic_change: pod_network_policy_drift_until_cni_restart
+
+  - id: tmpfs_ipc_run_ai_swg
+    weight: critical
+    docker_compose:
+      mechanism: "compose volume driver tmpfs ai_swg_run"
+      cross_container_uds: native_shared_mount
+      security_posture: no_host_path
+      spool_visibility: sidecar_and_classifier_only
+    kubernetes:
+      emptydir_memory:
+        cross_pod_uds: false
+        note: "Each pod gets isolated memory volume"
+      hostpath_run_ai_swg:
+        cross_pod_uds: true
+        security_posture: degraded_host_filesystem_exposure
+        psp_required: restricted_hostPath
+      alternative: refactor_to_tcp_grpc_infer
+
+  - id: operational_parity
+    weight: high
+    docker_compose:
+      existing_profiles: [single, ha, ha-sp, edge-ai, ha-redundant]
+      production_gate_validated: true
+      lab_staging_parity: identical_compose_files
+    kubernetes:
+      existing_profiles: none
+      production_gate_validated: false
+      lab_staging_parity: requires_new_manifest_pipeline
+
+  - id: scale_out
+    weight: low
+    docker_compose:
+      multi_node: not_supported
+    kubernetes:
+      multi_node: native

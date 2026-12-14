@@ -1,0 +1,378 @@
+brand.name: AMASTAN
+brand.tagline: AI Secure Web Gateway
+
+frame.setup_title: " Amastan Setup "
+frame.console_title: " Amastan Console "
+
+step.list_heading: Steps
+step.optional_tag: opt
+step.welcome: Welcome
+step.language: Language
+step.pack: Pack
+step.agreement: Agreement
+step.licence: Licence
+step.network: Network
+step.name_time: Name & time
+step.accounts: Accounts
+step.certificates: Certificates
+step.storage: Storage & backup
+step.directory: Directory
+step.alerts: Alerts
+step.traffic: Traffic & policy
+step.review: Review & apply
+step.selftest: Self-test
+step.done: Done
+
+footer.step_of: "Step %d of %d"
+footer.back: "‹ Back  Esc"
+footer.next: "Next ›  Enter"
+footer.next_blocked: "Next ›  complete this step"
+footer.keys.setup: " Enter next · Tab field · Esc back "
+footer.keys.console: " Enter select · ? help · L lock "
+
+welcome.placeholder: Select a language to continue.
+welcome.hardware: "This server:  %d vCPU · %d GB RAM · %s · %s"
+welcome.hardware_disk_gb: "%d GB disk"
+welcome.hardware_disk_unknown: disk unknown
+welcome.suggested_prefix: "Suggested layout:  "
+welcome.suggested_suffix: "Suggested layout:  %s  (up to %s people)"
+welcome.hint: "Enter continues to Language."
+welcome.below_minimum_line1: "This server is below the Community Lite"
+welcome.below_minimum_line2: "minimum (%d GB RAM)."
+
+hardware.gpu_no: no GPU
+hardware.gpu_yes: GPU present
+
+layout.lite: Lite
+layout.standard: Standard
+layout.ha: HA
+
+language.title: Language
+language.subtitle: "Setup and messages on this console. Admin UI: EN/FR/AR."
+language.option_en: English
+language.option_fr: Français
+language.arabic_note: "العربية — available in the Admin UI"
+language.arabic_note_ascii: "Arabic — available in the Admin UI"
+
+pack.title: Choose your pack
+pack.subtitle: Pick a pack for this installation. Your choice is stored on this server.
+pack.needs_row: "%d·%d·%d GB"
+pack.table_header: "  Pack            Ppl   CPU·RAM·Disk"
+pack.table_needs_hint: "              (CPU · RAM · disk)"
+pack.needs_sized: sized with us
+pack.needs_free_lite: "Free  4 CPU · 12 GB"
+pack.needs_free_std: "Free  6 CPU · 16 GB"
+pack.name.community-lite: Community Lite
+pack.name.community-standard: Community Standard
+pack.name.business-50: Business 50
+pack.name.business-100: Business 100
+pack.name.company-300: Company 300
+pack.name.company-500: Company 500
+pack.name.company-1000: Company 1000+
+pack.blurb.community-lite: Community Lite — core filtering for a small team. Free for 25 people, no licence key.
+pack.blurb.community-standard: Community Standard — every module, incl. data-leak alerts and cloud apps (One Story, ZTNA, SOAR as preview). Free for 25 people, no licence key.
+pack.blurb.business-50: Business 50 — paid pack with email filtering add-ons per your licence.
+pack.blurb.business-100: Business 100 — standard layout for up to 100 people.
+pack.blurb.company-300: Company 300 — HA layout for larger organisations.
+pack.blurb.company-500: Company 500 — HA layout with more headroom.
+pack.blurb.company-1000: Company 1000+ — sized with Amastan before install.
+pack.warn.company-300: "⚠ Company 300 would run, with little room to spare."
+pack.fail.community-lite: "✗ Community Lite needs more CPU, RAM, or disk."
+pack.fail.community-standard: "✗ Community Standard needs more CPU, RAM, or disk."
+pack.fail.business-50: "✗ Business 50 needs more CPU, RAM, or disk."
+pack.fail.business-100: "✗ Business 100 needs more CPU, RAM, or disk."
+pack.fail.company-300: "✗ Company 300 needs more CPU, RAM, or disk."
+pack.fail.company-500: "✗ Company 500 needs more memory than this server has."
+pack.fail.company-1000: "✗ Company 1000+ is sized with us before install."
+pack.warn.community-lite: ""
+pack.warn.community-standard: ""
+pack.warn.business-50: ""
+pack.warn.business-100: ""
+pack.warn.company-500: ""
+pack.warn.company-1000: ""
+
+agreement.title: Licence agreement
+agreement.subtitle: Read to the end to continue.
+agreement.eula_body: |-
+  AMASTAN END-USER LICENCE AGREEMENT (summary)
+  
+  1. Run it on servers you control, for the
+     number of people in your pack.
+  2. Your traffic, logs and reports stay on your
+     servers. Amastan receives nothing by default.
+  3. Free packs: one per organisation, no support
+     commitment.
+  4. No resale, copying or reverse-engineering.
+  5. Provided as is, within applicable law.
+agreement.full_path: "Full text: /usr/share/amastan/EULA.%s.txt"
+agreement.accept_label: I accept the agreement
+agreement.continue: Continue
+agreement.decline: Decline and exit
+agreement.scroll_gate: Scroll to the end before you continue.
+
+licence.title: Licence key
+licence.subtitle: Paid packs need a vendor token. Online activation is not available yet.
+licence.field_label: "  Paste key"
+licence.placeholder: "paste key (SWG-LIC-v2.…)"
+licence.usb_hint: Or load from a USB key file when you apply.
+licence.community_skip: No licence key required for this pack.
+licence.community_detail: Community packs are free for up to 25 people on your servers.
+
+setup.not_implemented: Review & apply is not built yet — no changes were made to this system.
+
+yn.yes: yes
+yn.no: no
+
+network.title: Network
+network.subtitle: Management and data planes. Isolated needs two NICs. Nothing is applied yet.
+network.mode_line: "Mode: %s   NICs: %d"
+network.mgmt_line: "Management  %s  %s"
+network.data_line: "Data        %s  %s"
+network.gw_dns: "Gateway %s   DNS %s"
+network.internet: "Internet via %s"
+network.probe_line: "Gateway %s  DNS %s  updates %s — %s"
+network.probe_line_short: "Gateway %s  DNS %s  updates %s"
+network.probe_busy: Checking network…
+network.probe_idle: "F5 or Ctrl+P runs checks when addresses are set."
+network.probe_updates_offline: "not checked (offline)"
+network.probe_ack_hint: "F5/Ctrl+P probe · Ctrl+A acknowledge failed checks"
+
+field.keys_hint: "Tab field  Space/arrows choice  Backspace delete"
+field.hint.storage: "Up/Down disk  n=none  e=encrypt"
+field.network.mode: "Mode"
+field.network.mgmt_nic: "Mgmt NIC"
+field.network.mgmt_addr: "Mgmt address"
+field.network.data_nic: "Data NIC"
+field.network.data_addr: "Data address"
+field.network.gateway: "Gateway"
+field.network.dns: "DNS"
+field.network.internet: "Internet"
+field.network.proxy: "Proxy URL"
+field.nametime.hostname: "Hostname"
+field.nametime.fqdn: "Admin UI name"
+field.nametime.tz: "Time zone"
+field.nametime.ntp: "NTP"
+field.accounts.admin: "Admin user"
+field.accounts.email: "Alert email"
+field.accounts.pw_admin: "Admin password"
+field.accounts.pw_admin2: "Repeat admin pw"
+field.accounts.pw_console: "Console password"
+field.accounts.pw_console2: "Repeat console pw"
+field.accounts.console_user: "Console user"
+field.certs.inspection: "Inspection CA"
+field.certs.admin_ui: "Admin UI cert"
+field.storage.disk: "Data disk"
+field.storage.none_row: "No data disk"
+field.storage.none_value: "(none — data on system disk)"
+field.storage.disk_nav: "Up/Down move  n=none"
+
+nametime.title: Name and time
+nametime.subtitle: Hostname, Admin UI name (optional), time zone, NTP. Clock is not changed yet.
+nametime.host: "Hostname    %s"
+nametime.fqdn: "Admin UI    %s"
+nametime.fqdn_optional: "optional · empty = %s"
+nametime.fqdn_optional_dhcp: "optional · empty = management IP"
+nametime.tz: "Time zone   %s"
+nametime.ntp: "NTP         %s"
+
+accounts.title: Accounts
+accounts.subtitle: Admin UI superadmin is not admin. Console user is amastan. Passwords must differ.
+accounts.admin: "Admin UI user  %s"
+accounts.email: "Alert email    %s"
+accounts.console: "Console/SSH    %s"
+accounts.pw_admin: "Admin UI pw    %s  %s"
+accounts.pw_console: "Console pw     %s  %s"
+accounts.differ_hint: Passwords are never shown. They must not match.
+accounts.strength.strong: strong
+accounts.strength.ok: ok
+accounts.strength.weak: weak
+accounts.strength.empty: empty
+
+certs.title: Certificates
+certs.subtitle: Inspection CA and Admin UI HTTPS. The UI cert is issued by this appliance's CA; browsers must trust ca.crt.
+certs.choice.ca_issued: issued by appliance CA
+certs.inspection: "Inspection CA  %s"
+certs.admin_ui: "Admin UI cert  %s"
+certs.usb_hint: Save ca.crt to USB when you apply.
+
+storage.title: Storage and backup
+storage.subtitle: Data disk, log retention, backup target. Nothing is formatted yet.
+storage.disk: "Data disk   %s"
+storage.retention: "Retention   %d days"
+storage.backup: "Backup      %s  %s"
+storage.keep: "Keep %d     %s"
+storage.enc_busy: Working… disk encryption can take several minutes.
+storage.enc_start_hint: Press e to run disk encryption enrolment and show the recovery code.
+storage.enc_done: Disk encryption recovery code acknowledged.
+storage.enc_title: Disk encryption recovery
+storage.enc_recovery_hint: Write this code down. It is shown once and is not stored in clear text.
+storage.enc_confirm_enter: Press Enter when you have written it down.
+storage.enc_confirm_title: Confirm recovery code
+storage.enc_confirm_sub: Retype the last group of the recovery code, then press Enter.
+storage.enc_recovery_retype_title: Recovery code (resume setup)
+storage.enc_recovery_retype_sub: Retype the full recovery code you wrote down, then Enter. Press R to replace the slot (new code).
+storage.enc_manual_pass_title: Manual disk passphrase (no TPM)
+storage.enc_manual_pass_sub: Type passphrase, Tab to confirm field, Enter twice when both match (min 12 characters).
+
+directory.title: Directory
+directory.subtitle: Optional. Skip if you will connect later from the Admin UI.
+directory.skipped: Skipped — connect a directory later from People.
+directory.skip_hint: Press s to skip.
+
+alerts.title: Alerts
+alerts.subtitle: Optional SMTP and SIEM. Skip if you will set this later.
+alerts.skipped: Skipped — set alerts later from Settings.
+alerts.skip_hint: Press s to skip.
+alerts.smtp: "SMTP  %s"
+alerts.siem: "SIEM  %s"
+
+traffic.title: Traffic and policy
+traffic.subtitle: How PCs reach the gateway. Starting policy is recorded only.
+traffic.path: "Agent %s   explicit proxy %s"
+traffic.inspect: "HTTPS inspection %s   never-inspect %s"
+traffic.fail: "When the gateway fails: %s"
+traffic.fail_choose: "Press c = closed (recommended), m = monitor_7d, o = open (fail-open warning)."
+traffic.fail_open_warn: "Warning — open lets traffic bypass the gateway if the appliance is down."
+traffic.policy: "Starting policy: %s"
+traffic.ssh: "SSH mgmt-only %s   remote support %s   updates %s"
+traffic.advance_hint: Press Enter to review and apply.
+traffic.no_apply: Review and apply is not available in this installer — no system changes yet.
+
+review.title: Review & apply
+review.subtitle: This deploys the gateway. Press Enter twice to confirm.
+review.confirm_hint: "First Enter arms apply; second Enter runs it (network applied last)."
+review.applying: Applying — do not power off.
+
+done.title: Setup complete
+done.subtitle: "Stack state and self-test (honest)"
+done.next: "Enter opens the Amastan console · R runs the self-test again."
+
+console.menu_heading: Menu
+console.field.pack: Edition
+console.field.seats: Seats
+console.field.admin_ui: Admin UI
+console.field.mgmt: Mgmt IP
+console.field.data: Data IP
+console.field.health: Health
+console.field.selftest: Self-test
+console.field.uptime: Uptime
+console.locked.line1: Locked — viewing only. Type a number or use arrows.
+console.locked.line2: "Enter opens · U console password · R recovery code · L lock"
+console.locked.keys: "U password · R recovery · L lock"
+console.lockout: "Too many attempts — wait %d:%02d"
+console.unlocked.line1: Unlocked — privileged actions are available (menu 3).
+console.unlocked.line2: Status stays visible. L re-locks after idle or now.
+console.unlocked.keys: "L lock"
+console.unlock.password_title: Console password
+console.unlock.password_hint: The console password set in Setup (never echoed).
+console.unlock.recovery_title: Recovery code
+console.unlock.recovery_hint: One-time recovery code (never echoed).
+console.unlock.submit: Enter submit · Esc cancel
+console.unlock.wrong: Incorrect — try again.
+console.unlock.lockout: Too many attempts — locked for five minutes.
+console.unlock.unavailable: Unlock is not configured on this system yet.
+console.unlock.error: Unlock failed — see system logs.
+console.readonly.hint: Read-only status from amastan status (home screen refreshes).
+console.keys.back: Esc back to home · q quit
+console.status_title_suffix: " · Status"
+console.status.stale: (stale)
+console.status.unavailable: Status unavailable
+console.value.unavailable: unavailable
+
+console.health.unavailable: Services unavailable
+console.health.none: No services reported
+console.health.ok: "All %d services OK"
+console.health.restarting: "%d restarting"
+console.health.bad: "%d unhealthy · %d restarting · %d stopped"
+
+console.selftest.missing: No self-test report
+console.selftest.empty: "No summary · %s"
+
+console.resources.unavailable: Resource metrics unavailable
+console.resources.cpu: "CPU %.0f%%"
+console.resources.cpus: "%d CPUs"
+console.resources.ram: "RAM %.0f%%"
+console.resources.disk: "Disk %.0f%%"
+
+console.uptime.unavailable: uptime unavailable
+console.uptime.days: "%d d %d h"
+console.uptime.hours: "%d h %d min"
+console.uptime.minutes: "%d min"
+
+console.menu.1.label: Status & health
+console.menu.1.slug: status
+console.menu.2.label: Run self-test
+console.menu.2.slug: selftest
+console.menu.3.label: Admin UI name
+console.menu.3.slug: admin-ui
+console.admin_name.title_suffix: " · Admin UI name"
+console.admin_name.current: Current
+console.admin_name.address: Address
+console.admin_name.new: New name
+console.admin_name.none: none, the management IP
+console.admin_name.hint1: "Optional. Leave it empty to reach the Admin UI by its management IP."
+console.admin_name.hint2: "Set a name only when your PCs can find it (DNS record or hosts file): the Admin UI, its certificate and its login move to that name."
+console.admin_name.hint3: "Examples: swg, swg.corp.example"
+console.admin_name.locked: "Unlock the console first: Esc, then U (console password)."
+console.admin_name.invalid: "Use letters, digits and - between dots, e.g. swg or swg.corp.example, or leave it empty."
+console.admin_name.unchanged: That is already the Admin UI name.
+console.admin_name.confirm: "Press Enter again to apply. The Admin UI, its login and Grafana restart (about 2 minutes); people signed in must sign in again."
+console.admin_name.running: Applying — the Admin UI restarts. Do not power off.
+console.admin_name.done: "Done. Admin UI: %s"
+console.admin_name.failed: "Not applied: %s"
+console.admin_name.keys: "Type the name · Enter apply · Backspace delete"
+console.admin_name.back: "Esc back to home · Ctrl+C quit"
+console.menu.4.label: Support access
+console.menu.4.slug: support
+console.support.title_suffix: " · Support access"
+console.support.id: Appliance ID
+console.support.id_none: not created yet (finish Setup first)
+console.support.state: Support SSH
+console.support.state_closed: Closed
+console.support.state_open: "Open until %s"
+console.support.state_unknown: "Unknown: %s"
+console.support.login: Login
+console.support.hint1: "Amastan support can log in only with a file signed for this appliance. Send them the Appliance ID above; they send back two files, <name>.json and <name>.sig."
+console.support.hint2: "Copy both to the top folder of a USB stick, plug it in here and press I. Support then reaches this box by SSH on the management address only, until the end time."
+console.support.hint3: "Press C to close it sooner. Every install, login and close is recorded."
+console.support.locked: "Unlock the console first: Esc, then U (console password)."
+console.support.no_id: "This appliance has no ID yet: finish Setup first."
+console.support.already_open: "Support access is already open. Close it (C) before installing another file."
+console.support.not_open: Support access is already closed.
+console.support.confirm_install: "Press Enter to read the USB stick and open support access, or Esc to cancel."
+console.support.confirm_close: "Press Enter to close support access now (support sessions end), or Esc to cancel."
+console.support.running_install: Reading the USB stick and checking the signature…
+console.support.running_close: Closing support access…
+console.support.opened_done: "Support access is open. Support logs in with: ssh %s. You can remove the USB stick."
+console.support.closed_done: Support access is closed.
+console.support.failed: "Not done: %s"
+console.support.keys: "I install from USB stick · C close support access · Enter confirm"
+console.support.back: "Esc back to home · Ctrl+C quit"
+console.menu.5.label: AI guard
+console.menu.5.slug: modules
+console.guard.title_suffix: " · AI guard"
+console.guard.on: The AI guard is on.
+console.guard.off: The AI guard is off.
+console.guard.lite: The AI guard is not included in Amastan Lite.
+console.guard.hint_on: Press T to turn it on.
+console.guard.hint_off: Press T to turn it off.
+console.guard.unknown: "Cannot read the AI guard state: %s"
+console.guard.locked: "Unlock the console first: Esc, then U (console password)."
+console.guard.confirm: "This restarts the stack and pauses browsing for about a minute. Continue? [y/N]"
+console.guard.running: Applying — the stack is restarting. Do not power off.
+console.guard.failed: "Not done: %s"
+console.guard.keys: "T turn on or off · Y confirm · any other key cancels"
+console.guard.back: "Esc back to home · Ctrl+C quit"
+
+console.selftest_title_suffix: " · Self-test"
+console.selftest.running: Running self-test… (same checks as amastan selftest, up to a minute)
+console.selftest.not_saved: "Report not saved:"
+console.selftest.keys: ↑/↓ PgUp/PgDn scroll · Enter run again
+console.seats.count: "%d remote browser sessions"
+console.seats.licence: "up to %d remote browser sessions"
+console.seats.none: 0 — not enough memory for remote browser
+network.linked_unused: "Linked: %s is left unconfigured (all on %s)."
+done.selftest_running: "Running the self-test (amastan selftest)…"
+done.selftest_label: "Self-test:"
+done.selftest_not_saved: "Report not saved:"
+welcome.edition_line: "%s · up to %s people"

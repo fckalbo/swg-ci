@@ -1,0 +1,65 @@
+services:
+  keycloak:
+    ports: !override
+      - "127.0.0.1:8090:8080"
+    environment:
+      - KC_HOSTNAME=https://${SWG_ADMIN_FQDN:-${SWG_MGMT_IP:?SWG_MGMT_IP is required for ADMIN_UI_SCHEME=https}}:8443
+      # Operator realm/OIDC uses the Admin UI origin; Keycloak admin console is break-glass on loopback :8090 only.
+      - KC_HOSTNAME_ADMIN=http://127.0.0.1:8090
+      - KC_PROXY_HEADERS=xforwarded
+      - KC_HTTP_ENABLED=true
+
+  keycloak-init:
+    environment:
+      - SWG_MGMT_IP=${SWG_MGMT_IP:?SWG_MGMT_IP is required for ADMIN_UI_SCHEME=https}
+      - SWG_ADMIN_FQDN=${SWG_ADMIN_FQDN:-}
+      - ADMIN_UI_ORIGIN=https://${SWG_ADMIN_FQDN:-${SWG_MGMT_IP:?SWG_MGMT_IP is required for ADMIN_UI_SCHEME=https}}:8443
+
+  sidecar-a:
+    environment:
+      - ADMIN_UI_SCHEME=https
+      - SWG_ADMIN_FQDN=${SWG_ADMIN_FQDN:-}
+      - OIDC_ISSUER_URL=https://${SWG_ADMIN_FQDN:-${SWG_MGMT_IP:?SWG_MGMT_IP is required for ADMIN_UI_SCHEME=https}}:8443/realms/ai-swg
+      - ADMIN_SESSION_COOKIE_SECURE=true
+
+  sidecar-b:
+    environment:
+      - ADMIN_UI_SCHEME=https
+      - SWG_ADMIN_FQDN=${SWG_ADMIN_FQDN:-}
+      - OIDC_ISSUER_URL=https://${SWG_ADMIN_FQDN:-${SWG_MGMT_IP:?SWG_MGMT_IP is required for ADMIN_UI_SCHEME=https}}:8443/realms/ai-swg
+      - ADMIN_SESSION_COOKIE_SECURE=true
+
+  grafana_ha:
+    environment:
+      - GF_SERVER_ROOT_URL=https://${SWG_ADMIN_FQDN:-${SWG_MGMT_IP:?SWG_MGMT_IP is required for ADMIN_UI_SCHEME=https}}:8443/grafana/
+
+  cert-rotator:
+    environment:
+      - SWG_ADMIN_FQDN=${SWG_ADMIN_FQDN:-}
+      - ADMIN_UI_CERT_PATH=/certs/admin-ui/admin-ui.crt
+      - ADMIN_UI_KEY_PATH=/certs/admin-ui/admin-ui.key
+
+  admin-ui:
+    environment:
+      - ADMIN_UI_SCHEME=https
+      - ADMIN_UI_HTTP_HATCH=${ADMIN_UI_HTTP_HATCH:-0}
+      - SWG_MGMT_IP=${SWG_MGMT_IP:?SWG_MGMT_IP is required for ADMIN_UI_SCHEME=https}
+      - SWG_ADMIN_FQDN=${SWG_ADMIN_FQDN:-}
+      - ADMIN_UI_HSTS_MAX_AGE=${ADMIN_UI_HSTS_MAX_AGE:-86400}
+      - ADMIN_UI_CERT_PATH=/certs/admin-ui.crt
+      - ADMIN_UI_KEY_PATH=/certs/admin-ui.key
+      - VITE_OIDC_AUTHORITY=
+    build:
+      args:
+        VITE_OIDC_AUTHORITY: ""
+    ports: !override
+      - "${SWG_MGMT_IP:?SWG_MGMT_IP is required for ADMIN_UI_SCHEME=https}:8080:8080"
+      - "${SWG_MGMT_IP:?SWG_MGMT_IP is required for ADMIN_UI_SCHEME=https}:8443:8443"
+    volumes:
+      - ./certs/admin-ui:/certs:ro
+    depends_on:
+      cert-rotator:
+        condition: service_healthy
+    # cert-rotator's TLS probe dials admin-ui:8443 (certmgmt/admin_ui_tls_probe.py).
+    networks:
+      certmgmt: {}

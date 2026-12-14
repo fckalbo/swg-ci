@@ -1,0 +1,44 @@
+# Tempo 2.6.x config (pin image in docker-compose; :latest is v3 and uses a different schema).
+server:
+  http_listen_port: 3200
+
+distributor:
+  receivers:
+    otlp:
+      protocols:
+        grpc:
+        http:
+
+ingester:
+  max_block_duration: 5m
+
+compactor:
+  compaction:
+    block_retention: 24h
+
+metrics_generator:
+  registry:
+    external_labels:
+      source: tempo
+      cluster: swg-ha
+  storage:
+    path: /var/tempo/generator/wal
+    remote_write:
+      - url: http://swg-prometheus:9090/api/v1/write
+        send_exemplars: true
+  # Required when local-blocks processor is enabled (service graph + span metrics APIs).
+  traces_storage:
+    path: /var/tempo/generator/traces
+
+storage:
+  trace:
+    backend: local
+    wal:
+      path: /var/tempo/wal
+    local:
+      path: /var/tempo/blocks
+
+overrides:
+  defaults:
+    metrics_generator:
+      processors: [service-graphs, span-metrics, local-blocks]

@@ -1,0 +1,35 @@
+# OSS sku-25 overlay: Admin UI on profile `single` (host :8081 — Envoy keeps :8080).
+# Used by scripts/ops/up-oss-stack.sh together with docker-compose.yml.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.oss.yml \
+#     --profile single --profile obs-lite up -d
+
+services:
+  grafana:
+    # nginx.oss.conf proxies /grafana/ to hostname `grafana`.
+    networks:
+      swg-network:
+        aliases:
+          - swg-grafana
+          - grafana
+    environment:
+      - GF_SERVER_ROOT_URL=${GF_SERVER_ROOT_URL:-http://127.0.0.1:8081/grafana/}
+
+  admin-ui:
+    profiles: ["single"]
+    build:
+      context: ./admin-ui
+      dockerfile: Dockerfile.oss
+    ports:
+      - "${ADMIN_UI_BIND:-127.0.0.1}:${ADMIN_UI_PORT:-8081}:8080"
+    depends_on:
+      sidecar:
+        condition: service_healthy
+      grafana:
+        condition: service_started
+    mem_limit: ${SWG_ADMIN_UI_MEM_LIMIT:-256m}
+    restart: unless-stopped
+    networks:
+      swg-network:
+        aliases:
+          - swg-admin-ui

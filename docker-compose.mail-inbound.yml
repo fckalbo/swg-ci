@@ -1,0 +1,50 @@
+# ME-4: mail-engine Inbound (replaces the email-ingester container). Added by the deploy only when
+# FF_MAIL_ENGINE_INBOUND=true; the deploy then drops profile `email`, so 2525 is served once.
+# Same environment and the SAME named volumes as email-ingester: queued / quarantined mail carries over.
+# The SMTP journal port stays on loopback unless EMAIL_SMTP_BIND is set to the data role address.
+name: swg-project
+
+services:
+  mail-engine:
+    environment:
+      - FF_MAIL_ENGINE_INBOUND=true
+      - EMAIL_CLASSIFY_URL=${EMAIL_CLASSIFY_URL:-http://sidecar-a:8000/classify}
+      - EMAIL_CLASSIFY_BEARER=${EMAIL_CLASSIFY_BEARER:-}
+      - EMAIL_REDIS_URL=redis://:${REDIS_PASSWORD}@redis-master:6379/0
+      - REDIS_PASSWORD=${REDIS_PASSWORD:-}
+      - EMAIL_EML_WATCH_DIR=/data/eml-inbox
+      - EMAIL_DELIVERY_DIR=/data/eml-outbox
+      - EMAIL_QUARANTINE_DIR=/var/lib/ai-swg/quarantine
+      - EMAIL_ARCHIVE_DIR=/var/lib/ai-swg/email-archive
+      - EMAIL_DEAD_LETTER_DIR=/var/lib/ai-swg/email-dead-letter
+      - EMAIL_DEDUPE_REDIS_DB=${EMAIL_DEDUPE_REDIS_DB:-1}
+      - EMAIL_SMTP_ENABLED=${EMAIL_SMTP_ENABLED:-0}
+      - EMAIL_SMTP_PORT=2525
+      - EMAIL_SMTP_MAX_BYTES=${EMAIL_SMTP_MAX_BYTES:-26214400}
+      - EMAIL_SMTP_ALLOWED_SOURCES=${EMAIL_SMTP_ALLOWED_SOURCES:-}
+      - EMAIL_CLASSIFY_CONCURRENCY=5
+      - EMAIL_FAIL_OPEN_ENABLED=${EMAIL_FAIL_OPEN_ENABLED:-0}
+      - EMAIL_INGEST_CONSUMER_NAME=mail-engine-inbound
+    ports:
+      - "${EMAIL_SMTP_BIND:-127.0.0.1}:${EMAIL_SMTP_HOST_PORT:-2525}:2525"
+    volumes:
+      - email-eml-inbox:/data/eml-inbox
+      - email-eml-outbox:/data/eml-outbox
+      - email-quarantine:/var/lib/ai-swg/quarantine
+      - email-archive:/var/lib/ai-swg/email-archive
+      - email-dead-letter:/var/lib/ai-swg/email-dead-letter
+    depends_on:
+      redis-master:
+        condition: service_healthy
+      sidecar-a:
+        condition: service_healthy
+      # W3-K r4: its own Mongo account exists only once mongo-rs-init completed.
+      mongo-rs-init:
+        condition: service_completed_successfully
+
+volumes:
+  email-eml-inbox:
+  email-eml-outbox:
+  email-quarantine:
+  email-archive:
+  email-dead-letter:

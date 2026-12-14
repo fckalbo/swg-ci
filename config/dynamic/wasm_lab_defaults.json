@@ -1,0 +1,9 @@
+{
+  "enforce": true,
+  "shadow": false,
+  "upload_body_tap": true,
+  "upload_verify_kill": true,
+  "upload_tap_one_in_n": 10,
+  "dlp_tap_redis_stream": true,
+  "verdict_cache_ttl_ms": 600000
+}

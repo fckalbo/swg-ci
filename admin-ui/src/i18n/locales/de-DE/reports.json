@@ -1,0 +1,39 @@
+{
+  "integrations": {
+    "title": "SIEM-Weiterleitung",
+    "subtitle": "Leiten Sie Block- und Prüfereignisse an Ihr SIEM weiter. Die Plattformdiagnose erfolgt separat (nur Superadmin).",
+    "saved": "Gespeicherte Protokollexporteinstellungen.",
+    "testOk": "Test OK",
+    "consentRequired": "Für das Support-Paket ist eine Einwilligung erforderlich.",
+    "circuitOpen": "Förderkreis offen",
+    "circuitOpenDefault": "Die Webhook-Zustellung wurde nach wiederholten Fehlern angehalten.",
+    "siemTitle": "SIEM-Ziel",
+    "siemHint": "Die Webhook-URL wird beim Lesen maskiert – zum Ändern erneut eingeben.",
+    "enableExport": "Aktivieren Sie den Export von Kundenprotokollen",
+    "destination": "Ziel",
+    "destinationNone": "Keiner",
+    "destinationWebhook": "Webhook",
+    "destinationSyslog": "Syslog",
+    "webhookUrl": "Webhook-URL",
+    "webhookPlaceholder": "https://siem.example.com/ingest",
+    "sendTestEvent": "Testereignis senden",
+    "samplePayload": "Beispielnutzlast",
+    "supportBundle": "Support-Paket",
+    "supportBundleHint": "Nur Plattformdiagnose – kein Browserverlauf.",
+    "bundleConsent": "Ich stimme der Erstellung eines Diagnosepakets zu",
+    "downloadBundle": "Paket herunterladen"
+  },
+  "reports": {
+    "format_csv": "CSV",
+    "format_html": "HTML",
+    "format_pdf": "PDF",
+    "coverage_full": "Full",
+    "coverage_partial": "Partial",
+    "coverage_degraded": "Degraded",
+    "coverage_empty": "Empty"
+  },
+  "auditEvidence": {
+    "offTitle": "Evidence files are not enabled",
+    "offBody": "Evidence files are not enabled on this appliance"
+  }
+}

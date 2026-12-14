@@ -1,0 +1,32 @@
+name: Smoke (staging / self-hosted)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  stack-smoke:
+    name: Live stack smoke
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dev JWT keys
+        run: |
+          test -f config/jwt/private.pem.example || { openssl genrsa -out config/jwt/private.pem.example 2048 && openssl rsa -in config/jwt/private.pem.example -pubout -out config/jwt/public.pem.example; }; cp config/jwt/private.pem.example config/jwt/private.pem
+          cp config/jwt/public.pem.example config/jwt/public.pem
+
+      - name: Validate compose (HA + redundant)
+        run: |
+          docker compose -f docker-compose.yml --profile ha config --quiet
+          docker compose -f docker-compose.yml -f compose/archive/docker-compose.ha-data.yml \
+            --profile ha --profile ha-redundant config --quiet
+
+      - name: Note on live smoke
+        run: |
+          echo "Live smoke (verify-stack, verify-observability, test-appeal-e2e) requires"
+          echo "a self-hosted runner with the HA stack up. Run manually on staging:"
+          echo "  ./scripts/ops/verify-stack.sh"
+          echo "  ./scripts/ops/verify-observability.sh"
+          echo "  ./scripts/ops/test-appeal-e2e.sh"
+          echo "  ./scripts/ops/demo_pilot_traffic.sh   # RBI via __swg_pilot_demo_rbi__ when PILOT_DEMO_RBI=true"
+          echo "  curl -s http://127.0.0.1:8010/api/dashboard/top-blocked-domains -H \"Authorization: Bearer \$JWT\""

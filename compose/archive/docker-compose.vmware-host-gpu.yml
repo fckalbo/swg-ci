@@ -1,0 +1,31 @@
+# VMware guest overlay when GPU Triton runs on the Linux host (Workstation has no PCI passthrough).
+# Pair with: SWG_USE_HOST_GPU=1 and ./scripts/archive/eval-staging/deploy-host-gpu-triton.sh on the host.
+services:
+  mongodb:
+    networks:
+      swg-network:
+        aliases:
+          - swg-mongo
+
+  triton:
+    profiles: !override
+      - triton-in-vm-disabled
+
+  swg-ai-classifier:
+    profiles: ["edge-ai-disabled"]
+
+  sidecar-a:
+    environment:
+      - TRITON_URL=${SWG_HOST_GPU_TRITON_URL:-http://172.16.92.1:8000}
+    depends_on:
+      triton:
+        condition: service_started
+        required: false
+
+  sidecar-b:
+    environment:
+      - TRITON_URL=${SWG_HOST_GPU_TRITON_URL:-http://172.16.92.1:8000}
+    depends_on:
+      triton:
+        condition: service_started
+        required: false

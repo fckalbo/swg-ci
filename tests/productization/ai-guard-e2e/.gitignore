@@ -1,0 +1,2 @@
+# run.sh writes its env files (dummy secrets) into its own work dir; never commit one here.
+*.env

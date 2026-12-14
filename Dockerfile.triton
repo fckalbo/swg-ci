@@ -1,0 +1,15 @@
+FROM nvcr.io/nvidia/tritonserver:24.01-pyt-python-py3
+
+# Install required Python packages for Triton Python models.
+RUN python3 -m pip install --no-cache-dir \
+    torch torchvision --index-url https://download.pytorch.org/whl/cpu
+RUN python3 -m pip install --no-cache-dir \
+    transformers \
+    sentencepiece \
+    accelerate \
+    tiktoken
+
+# Verify installations (using python3)
+RUN python3 -c "import torch, transformers, sentencepiece, tiktoken; print('torch', torch.__version__); print('transformers', transformers.__version__); print('sentencepiece OK'); print('tiktoken', tiktoken.__version__)"
+
+

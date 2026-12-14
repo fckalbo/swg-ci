@@ -1,0 +1,41 @@
+[Unit]
+Description=Amastan product stack (docker compose)
+Documentation=https://amastansolution.com
+After=network-online.target docker.service amastan-luks-reencrypt-resume.service amastan-host-firewall.service
+# Requires: with Docker down the start fails as a dependency, which neither runs the unit nor
+# counts against its start limit (W1-J). The host firewall's recovery starts it once Docker is
+# back. Side effect: a Docker restart restarts the stack too (compose up -d again).
+Requires=docker.service
+Wants=network-online.target
+# W2-PF16: pull in the CA-activation path unit whenever the stack starts. It uses the same OR
+# ConditionPathExists as this unit, so the first Setup start (via /run/amastan/setup-stack-start)
+# activates the watcher without a reboot; later starts and boots re-assert it if it was inactive.
+Wants=amastan-ca-activated.path
+# Start when Setup is done, or while Setup's first start is in progress
+# (amastan-priv setup-finish creates the /run marker, starts this unit, and only
+# then writes setup.done). /run is tmpfs: after a power cut during that first
+# start neither file exists, the stack stays down and tty1 runs Setup again.
+ConditionPathExists=|/etc/amastan/setup.done
+ConditionPathExists=|/run/amastan/setup-stack-start
+# A boot start that fails once (Docker still retrying, a dependency slow to turn healthy) is
+# retried instead of leaving the unit failed on a healthy box (W1-I); bounded. Deliberate restarts
+# count too (boot, Admin UI rename, console modules, support bundle, token renewal), so the burst
+# leaves room for about 11 of them in the window; starts failing by timeout still stop after
+# 12 x (TimeoutStartSec 20 min + RestartSec 30 s) = about 4.1 h < 6 h (W1-I review P3-2, re-review P2).
+StartLimitIntervalSec=6h
+StartLimitBurst=12
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/opt/amastan
+EnvironmentFile=-/etc/amastan/runtime.env
+ExecStart=/usr/local/sbin/amastan-stack-up
+# compose up -d waits for service_healthy dependencies (Mongo, Keycloak, Envoy):
+# the oneshot default of 90 s is too short on first start.
+TimeoutStartSec=20min
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target

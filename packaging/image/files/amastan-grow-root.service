@@ -1,0 +1,16 @@
+[Unit]
+Description=Grow the root partition and filesystem to fill the disk (first boot)
+# Before enrolment (which re-encrypts the disk) and before Setup's hardware check.
+ConditionPathExists=!/var/lib/amastan/disk-encryption.json
+After=local-fs.target amastan-bootstrap-stage.service
+Wants=amastan-bootstrap-stage.service
+Before=amastan-luks-reencrypt-resume.service getty@tty1.service systemd-user-sessions.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/amastan-grow-root
+TimeoutStartSec=10min
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,17 @@
+version: 1
+defaults:
+  channels: [prometheus]
+domains:
+  certificates:
+    channels: [prometheus, admin_banner]
+  dataplane:
+    channels: [prometheus]
+  identity:
+    channels: [prometheus, admin_banner]
+  rbi:
+    channels: [prometheus, admin_banner]
+  endpoints:
+    channels: [prometheus, admin_banner]
+  system:
+    channels: [prometheus, admin_banner]
+mute: []          # event_id list

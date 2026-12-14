@@ -1,0 +1,82 @@
+[
+ {
+  "locale": "en-US",
+  "lang": "en",
+  "dir": "ltr",
+  "title": "Access blocked",
+  "blocked": "This site is blocked by your organisation's security policy.",
+  "contact": "Questions? Contact your IT team.",
+  "unavailable_title": "Security check unavailable",
+  "unavailable": "This site could not be checked, so access is blocked for now. Try again in a moment."
+ },
+ {
+  "locale": "ar-SA",
+  "lang": "ar",
+  "dir": "rtl",
+  "title": "تم حظر الوصول",
+  "blocked": "هذا الموقع محظور بموجب سياسة الأمان في مؤسستك.",
+  "contact": "أسئلة؟ تواصل مع فريق تقنية المعلومات لديك.",
+  "unavailable_title": "فحص الأمان غير متاح",
+  "unavailable": "تعذر فحص هذا الموقع، لذلك تم حظر الوصول مؤقتاً. أعد المحاولة بعد قليل."
+ },
+ {
+  "locale": "fr-FR",
+  "lang": "fr",
+  "dir": "ltr",
+  "title": "Accès bloqué",
+  "blocked": "Ce site est bloqué par la politique de sécurité de votre organisation.",
+  "contact": "Des questions ? Contactez votre équipe informatique.",
+  "unavailable_title": "Contrôle de sécurité indisponible",
+  "unavailable": "Ce site n'a pas pu être vérifié ; l'accès est donc bloqué pour le moment. Réessayez dans un instant."
+ },
+ {
+  "locale": "de-DE",
+  "lang": "de",
+  "dir": "ltr",
+  "title": "Zugriff gesperrt",
+  "blocked": "Diese Website ist durch die Sicherheitsrichtlinie Ihrer Organisation gesperrt.",
+  "contact": "Fragen? Wenden Sie sich an Ihr IT-Team.",
+  "unavailable_title": "Sicherheitsprüfung nicht verfügbar",
+  "unavailable": "Diese Website konnte nicht geprüft werden, daher ist der Zugriff vorerst gesperrt. Versuchen Sie es gleich noch einmal."
+ },
+ {
+  "locale": "es-ES",
+  "lang": "es",
+  "dir": "ltr",
+  "title": "Acceso bloqueado",
+  "blocked": "Este sitio está bloqueado por la política de seguridad de su organización.",
+  "contact": "¿Preguntas? Contacte con su equipo de TI.",
+  "unavailable_title": "Comprobación de seguridad no disponible",
+  "unavailable": "No se pudo comprobar este sitio, por lo que el acceso está bloqueado por ahora. Inténtelo de nuevo en un momento."
+ },
+ {
+  "locale": "pt-BR",
+  "lang": "pt-BR",
+  "dir": "ltr",
+  "title": "Acesso bloqueado",
+  "blocked": "Este site está bloqueado pela política de segurança da sua organização.",
+  "contact": "Dúvidas? Fale com sua equipe de TI.",
+  "unavailable_title": "Verificação de segurança indisponível",
+  "unavailable": "Não foi possível verificar este site, por isso o acesso está bloqueado por enquanto. Tente novamente em instantes."
+ },
+ {
+  "locale": "ja-JP",
+  "lang": "ja",
+  "dir": "ltr",
+  "title": "アクセスがブロックされました",
+  "blocked": "このサイトは、組織のセキュリティポリシーによりブロックされています。",
+  "contact": "ご質問は IT チーム まで。",
+  "unavailable_title": "セキュリティチェックを利用できません",
+  "unavailable": "このサイトを確認できなかったため、現在アクセスをブロックしています。しばらくしてからもう一度お試しください。"
+ },
+ {
+  "locale": "zh-Hans",
+  "lang": "zh-Hans",
+  "dir": "ltr",
+  "title": "访问已被封锁",
+  "blocked": "此网站已被您组织的安全策略封锁。",
+  "contact": "有疑问？请联系 IT 团队。",
+  "unavailable_title": "安全检查不可用",
+  "unavailable": "无法检查此网站，因此暂时封锁访问。请稍后重试。"
+ }
+]

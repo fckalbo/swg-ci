@@ -1,0 +1,212 @@
+# G2 — Customer KVM qcow2 image build
+
+Produces a **sanitized Community Standard** qcow2 from a **git ref** (never from the lab appliance). OVA/VHDX and release signatures are **planned** (slice 2.6).
+
+## Prerequisites (KVM build host)
+
+- Ubuntu 22.04+ or similar with `/dev/kvm`
+- `packer` 1.9+, `qemu-system-x86_64`, `docker`, `zstd`, `git`, **`ovmf`** (UEFI firmware)
+- Enough disk for ~80G qcow2 + image bundle
+
+The image targets **UEFI** (fgh-design §4.2), not legacy BIOS. The build VM uses **q35 + OVMF**
+(`OVMF_CODE_4M.fd` / `OVMF_VARS_4M.fd` on Ubuntu). Customer and acceptance VMs need **UEFI firmware**
+(Hyper-V Gen2, `qemu-system-x86_64` with pflash OVMF, etc.). No vTPM at build time — TPM enrol happens
+on the customer first boot (G1).
+
+**Release / Secure Boot build (optional):** point at the Microsoft-key OVMF pair:
+
+```bash
+export IMAGE_EFI_FIRMWARE_CODE=/usr/share/OVMF/OVMF_CODE_4M.ms.fd
+export IMAGE_EFI_FIRMWARE_VARS=/usr/share/OVMF/OVMF_VARS_4M.ms.fd
+```
+
+## Ubuntu ISO pin
+
+```bash
+curl -fsSL https://releases.ubuntu.com/noble/SHA256SUMS | grep live-server-amd64.iso
+```
+
+Pinned in `packer.pkr.hcl` (24.04.5):
+
+```
+97f3d7ffb032c3eb3b23d2c8be9cc76e60c2c1f2c0146ba5ba9fe01cafae0fd8  ubuntu-24.04.5-live-server-amd64.iso
+```
+
+## Release build
+
+Founder ceremony **F-b** must supply the production Community token file (not generated in CI).
+
+```bash
+export IMAGE_COMMUNITY_TOKEN_FILE=/secure/path/community-standard.token
+export IMAGE_BREAKGLASS_PUBKEY_FILE=/secure/path/vendor_breakglass_ed25519.pub
+./scripts/productization/image/build-qcow2.sh --version 1.0.0
+```
+
+## Development build
+
+```bash
+./scripts/productization/image/build-qcow2.sh --dev --version g2-smoke \
+  --iso /path/to/ubuntu-24.04.5-live-server-amd64.iso \
+  --memory 4096 \
+  --keep-on-error
+```
+
+Local ISO is verified against the pinned SHA-256 (`--iso`); default download URL is in `packer.pkr.hcl`.
+
+**Failure artifacts:** `packaging/image/artifacts/serial.log` (QEMU `-serial`, kernel `console=ttyS0`), `packaging/image/artifacts/packer.log` (`PACKER_LOG=1`). Use `--keep-on-error` for `on_error=abort` (disk left in `artifacts/`).
+
+**Autoinstall key:** `bootstrap-luks.key` is served from Packer's `http_directory`; `early-commands` curls it from the nocloud `s=http://…` URL (not from `/cdrom`).
+
+**Storage (UEFI):** ESP partition has `grub_device: true` (curtin/partition + subiquity action storage). LUKS uses curtin `dm_crypt` with `keyfile:` (not inline `key:` or fictional `storage.keys`).
+
+**GRUB (24.04.5, UEFI):** After the Tianocore/OVMF banner, `serial.log` should show Ubuntu GRUB, then a
+`grub>` prompt from Packer’s `c` keystroke, then a kernel cmdline containing `autoinstall`, `ds=nocloud-net`,
+and `console=ttyS0`. Subiquity should not prompt “Continue with autoinstall?”. If that prompt appears, the
+seed URL did not load. A BIOS-only build (`machine_type=pc`) fails storage with “did not create needed
+bootloader partition” — the ESP in `user-data` is UEFI-only.
+
+Console banner: `DEVELOPMENT IMAGE: not for customers` (`/etc/amastan/image-policy`).
+
+Packer uploads **`lib-provision.sh`** to `/tmp/lib-provision.sh`, **`amastan-payload`** (host-built `amastan` / `amastan-priv`, licence token, breakglass pubkey), and **`amastan-images`** (docker saves), then sets **`AMASTAN_IMAGE_BUILD=1`** and writes **`/etc/amastan/image-build-in-progress`** so productization scripts accept the VM as an image build (not lab, not disposable-test). Shell scripts run as **`packer`** via `sudo`. Guest env paths are only under **`/tmp/`** (never host `$HOME` or repo paths). The factory LUKS key is read from **`/etc/cryptsetup-initramfs/cryptroot.key`** (never the process environment). Built-in licence token and breakglass pubkey come from **`/tmp/amastan-payload/`** into `/etc/amastan/`; keyring **`config/license/keyring/amastan-2026-1.pub`** only (no `vendor_ed25519.pub` in the image). Image bundles: **`scripts/release/export-images.sh`** → `artifacts/images/`, loaded by `03-preload-images.sh` from `/tmp/amastan-images` (release builds fail if missing). Host **`build-qcow2.sh`** builds CLI with Go **≥ 1.23** (`IMAGE_GO`, else `go`, else `~/.local/go/bin/go`). **`99-sanitize.sh`** removes build markers, `packer`, and sudoers before `scan-image-secrets.sh`.
+
+## Container image bundle
+
+From the same git ref:
+
+```bash
+./scripts/release/export-images.sh --ref "$(git rev-parse HEAD)" --output packaging/image/artifacts/images
+```
+
+**Dependencies:** Docker with `docker compose`, digest-pinned Community layout (`scripts/release/lib-community-compose.sh`), and a stub or real `.env` for interpolation (`export-images.sh` can write a CI stub). **Goblin** bundles need `compose/goblin*.yml` or `compose/fragments/goblin*.yml` in the tree (slice **A2**); those fragments add services that `export-images.sh` pulls and saves as `goblin*.tar.zst`. There is no `scripts/goblin/save-images.sh` in this mirror — use **`export-images.sh`** only. Release `build-qcow2.sh` runs it when `artifacts/images/` has no `*.tar.zst` yet.
+
+Requires **digest-pinned** images in the Community lite compose stack. Goblin / remote-browser images are pulled in automatically when a `compose/goblin*.yml` or `compose/fragments/goblin*.yml` file exists (expected with slice **A2**).
+
+## SSH policy
+
+Default **`breakglass`:** `sshd` masked until vendor breakglass opens SSH; no shipped `authorized_keys`. `--ssh-policy none` keeps SSH fully masked.
+
+## Layout
+
+| Path | Role |
+|------|------|
+| `packer.pkr.hcl` | QEMU builder + provisioners |
+| `http/user-data` | Subiquity autoinstall: LUKS2 + bootstrap key |
+| `scripts/00-…99-sanitize.sh` | Docker, host, tag extract, preload, sanitize |
+| `artifacts/` | Build host logs, source archive, image bundle (`images/`) |
+| `artifacts/qcow2/` | Packer QEMU output only (deleted/recreated on `-force`) |
+
+## `/opt/amastan` source archive (allowlist)
+
+`build-qcow2.sh` does **not** `git archive` the full repo. It archives only paths listed in
+`packaging/image/amastan-source-paths.txt` (see `scripts/productization/image/lib-amastan-source-archive.sh`).
+That keeps lab scripts, `docker-compose.lab-appliance.yml`, and dev trees out of the image without
+maintaining a growing `export-ignore` blocklist.
+
+`.gitattributes` `export-ignore` is a **secondary** guard (tests, `config/lab/`, `config/pomerium/`,
+`config/pilot-connect/`, and similar paths under allowed directories).
+
+| Top-level (dirs unless noted) | Role |
+|-------------------------------|------|
+| `docker-compose*.yml` (community stack only) | Compose + lite layout |
+| `compose/layout/`, `compose/modules/` | Module / layout overlays |
+| `config/` (minus export-ignore) | Runtime config; customer `config/pilot-allowlist.txt` |
+| `config/lab/` (repo only, not archived) | Lab pilot allowlist overlay |
+| `deploy/`, `monitoring/`, `packaging/`, `data/` | Ship / branding / placeholders |
+| `appliance-cli/`, `ai-lite/`, `admin-ui/`, `client/`, `sidecar/`, `host-agent/`, `ingesters/`, `my-wasm-filter/` | Builds & runtime |
+| `scripts/productization/`, `scripts/runtime/`, `scripts/community/first-boot.sh` | Host + first boot |
+| `scripts/appliance/lib-modules.sh`, `resolve_modules.py` | Community compose argv |
+| `scripts/identity/keycloak_configure_ai_swg.py` | Keycloak realm init (compose keycloak-init) |
+| Root `Dockerfile*`, `.env.example`, `LICENSE`, `PRODUCT.md` | Build context |
+
+CI runs `tests/productization/image/test_source_archive_scan.sh` — allowlisted archive extracted to
+`opt/amastan` then `scan-image-secrets.sh`.
+
+## Bootstrap LUKS key in `/boot` (honest)
+
+The installer copies `cryptroot.key` into the **cleartext** `/boot` initramfs so the factory
+bootstrap can unlock without a prompt (`cryptsetup-initramfs` `KEYFILE_PATTERN`; see
+`/usr/share/doc/cryptsetup-initramfs/README.initramfs` on the image). Anyone with the qcow2 can
+extract that key until G1 enrol replaces it.
+
+**G1 handoff:** `scripts/productization/disk-encryption/first-boot-enrol.sh` — `step_remove_bootstrap()`
+runs `cryptsetup luksRemoveKey` with the staged bootstrap key, removes
+`/etc/initramfs-tools/conf.d/amastan-bootstrap-key.conf`, and `update-initramfs -u -k all`. Full
+enrol also runs recovery + TPM/manual paths in `step_add_recovery` / `step_tpm_bind` before removal.
+
+**Still incomplete in tree today:** G1 does **not** explicitly delete `/etc/cryptsetup-initramfs/cryptroot.key`
+or rewrite `/etc/crypttab` away from the bootstrap keyfile path; post-enrol unlock is intended to use
+clevis / recovery, not the factory file. Do not treat the image as customer-safe until enrol finishes.
+
+## First boot (design vs tree)
+
+Expected (fgh-design §5.5 + G1):
+
+1. Initramfs unlocks LUKS with factory bootstrap key (installer-built initrd)
+2. `amastan-bootstrap-stage.service` → `/run/amastan/bootstrap.key`
+3. `amastan-luks-reencrypt-resume.service` → online reencrypt resume
+4. tty1: `amastan setup` until `/etc/amastan/setup.done`, then `amastan console`
+5. After setup apply: `amastan-stack.service` starts containers from `runtime.env`
+
+**Mismatches to track (honest):**
+
+| Item | Design / G1 | This slice |
+|------|-------------|------------|
+| `amastan-stack.service` | systemd unit on host | Installed by image host script; starts after `setup.done` (D-12 apply) |
+| `amastan` binary | Packer ships CGO build | Archive only unless CTO pre-installs binary on build host |
+| Community token verify | Sidecar reads sealed token | `SWG_LICENSE_KEY_FILE` in `runtime.env` (D-12); token at `/etc/amastan/swg-license.key` from image build |
+| Goblin `:4443` | Data plane remote browser | Compose fragment not in tree until A2 |
+| `crypttab` mapper name | `cryptroot` | Autoinstall must match curtin LUKS mapper — verify on first KVM boot |
+| TPM / Clevis | First-boot enrol | Requires TPM in VM firmware; without TPM, setup passphrase path per G1 |
+
+## Needs live verification (C3 — CTO on a KVM host, UEFI)
+
+```bash
+./scripts/productization/image/build-qcow2.sh --dev --version g2-smoke
+qemu-img info packaging/image/artifacts/amastan-g2-smoke.qcow2
+# Boot acceptance VM with OVMF (not SeaBIOS):
+sudo apt-get install -y ovmf
+VARS=$(mktemp /tmp/amastan-ovmf-XXXX.vars)
+cp /usr/share/OVMF/OVMF_VARS_4M.fd "$VARS"
+qemu-system-x86_64 -enable-kvm -m 4096 -smp 4 \
+  -machine q35,accel=kvm \
+  -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd \
+  -drive if=pflash,format=raw,file="$VARS" \
+  -drive file=packaging/image/artifacts/amastan-g2-smoke.qcow2,if=virtio,format=qcow2 \
+  -nographic -serial mon:stdio
+# Expect: LUKS unlock without passphrase prompt, setup wizard on tty1, serial may show login (see below)
+#
+# Factory bootstrap (expected until Setup → Storage):
+#   One LUKS keyslot + initramfs cryptroot.key — disk unlocks without operator passphrase
+#   or Clevis token until first-boot enrolment runs from setup Storage.
+#
+# Boot test (after image is built — mount or live VM):
+#   id packer; id swg; id build                    # must fail
+#   find / -xdev -name authorized_keys 2>/dev/null # empty
+#   test ! -e /tmp/amastan-payload
+#
+# Boot test (Storage step — G1 enrolment):
+#   1. Complete setup wizard through Storage (disk encryption).
+#   2. Reboot; factory bootstrap key file must not unlock LUKS (cryptsetup open fails).
+#   3. lsinitramfs /boot/initrd.img-* | grep cryptroot.key  # must not match
+#   4. Clevis/TPM path (or operator passphrase staged at enrol) unlocks root.
+#
+# Welcome on 8 GiB RAM (L1 Lite minimum 12 GiB): step 1 shows below-minimum text, not
+# "Suggested layout: Standard".
+#
+# Serial console (`amastan login:` on ttyS0): kernel cmdline includes console=ttyS0 for
+# installer/Packer logging. Ubuntu enables serial-getty@ttyS0 by default.
+# On a sealed image: root is locked (autoinstall disable_root); no local login users except
+# via breakglass SSH once opened. Serial login is not a supported operator path — prefer
+# tty1 setup wizard. 99-sanitize masks serial-getty@ttyS0 on the shipped image.
+sudo guestmount -a packaging/image/artifacts/amastan-g2-smoke.qcow2 -m /dev/sda1 /mnt
+sudo ./scripts/productization/scan-image-secrets.sh /mnt
+sudo guestunmount /mnt
+```
+
+## Validate offline (no KVM)
+
+```bash
+./scripts/productization/image/build-qcow2.sh --print
+packer fmt -check packaging/image/packer.pkr.hcl
+bash tests/productization/image/test_scan_image_secrets.sh
+```

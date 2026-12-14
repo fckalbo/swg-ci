@@ -1,0 +1,326 @@
+{
+  "ai": {
+    "nav": {
+      "tools": "Outils d'IA",
+      "rules": "Règles IA",
+      "proof": "Preuves IA"
+    },
+    "off": {
+      "title": "Le contrôle IA est désactivé",
+      "body": "Cet appareil peut vérifier ce qui est envoyé aux outils d'IA, mais le contrôle IA est désactivé. Pour l'activer, ouvrez la console de l'appareil (pas SSH), choisissez le menu 5 « Contrôle IA » et appuyez sur T. Les services redémarrent et la navigation s'interrompt environ une minute."
+    },
+    "tools": {
+      "title": "Outils d'IA",
+      "subtitle": "Ce que l'appareil vérifie pour chaque outil d'IA",
+      "honesty": "Vérifie ce qui est envoyé aux outils d'IA, sur votre appareil, au niveau indiqué pour chaque outil, et bloque ou avertit en cas de données sensibles.",
+      "loading": "Chargement des outils d'IA",
+      "loadError": "Les outils d'IA n'ont pas pu être chargés.",
+      "tableLabel": "Outils d'IA",
+      "col": {
+        "tool": "Outil d'IA",
+        "mode": "Mode de contrôle",
+        "failMode": "Si le contrôle IA s'arrête",
+        "warn": "Avertissements",
+        "cannot": "Vérification impossible",
+        "coverage": "Couverture",
+        "today": "Aujourd'hui",
+        "risk": "Notes de risque"
+      },
+      "class": {
+        "chat": "Application de chat",
+        "api": "API d'IA",
+        "coding": "Outil de code",
+        "mcp": "Serveur MCP"
+      },
+      "mode": {
+        "allow": "Autoriser",
+        "check": "Vérifier",
+        "block": "Bloquer"
+      },
+      "failMode": {
+        "open": "Laisser passer",
+        "closed": "Refuser"
+      },
+      "warn": {
+        "record": "Enregistrer et laisser passer",
+        "block": "Bloquer"
+      },
+      "cannot": {
+        "block": "Bloquer",
+        "record": "Enregistrer et laisser passer"
+      },
+      "coverage": {
+        "universal": "Vérifié (lecteur général)",
+        "not_inspected": "Non vérifié : sur la liste de non-inspection",
+        "blocked": "Bloqué par le contrôle IA",
+        "not_checked": "Non vérifié (autorisé)",
+        "unknown": "Inconnue",
+        "block_not_enforced": "Non bloqué : les sites de cet outil ne sont pas inspectés",
+        "guard_down": "Non vérifié pour le moment : le contrôle IA ne répond pas"
+      },
+      "today": {
+        "checked": "vérifiés",
+        "stopped": "arrêtés",
+        "recorded": "enregistrés"
+      },
+      "risk": {
+        "none": "Pas encore examiné",
+        "trains_on_data": "Entraîne sur vos données",
+        "data_location": "Où les données sont conservées",
+        "company_plan": "Offre entreprise",
+        "tenant_header": "Contrôle du locataire",
+        "asOf": "Au {{date}}",
+        "source": "Lien"
+      },
+      "limits": {
+        "title": "Ce que cette version ne vérifie pas",
+        "one": "Chaque outil est lu avec le lecteur général dans cette version : les avertissements sont enregistrés, pas affichés dans le chat.",
+        "two": "Le trafic WebSocket, les applications de bureau et mobiles qui épinglent les certificats, et l'IA ouverte dans le navigateur distant ne sont pas vérifiés.",
+        "three": "Le contrôle des comptes (comptes d'entreprise uniquement) arrive dans une version ultérieure."
+      },
+      "confirm": {
+        "block": "Bloquer {{tool}} pour tout le monde ? Chaque requête vers cet outil est refusée par le contrôle IA.",
+        "refuse": "Si le contrôle IA s'arrête, {{tool}} cesse de fonctionner pour tout le monde jusqu'à son retour.",
+        "blockCta": "Bloquer",
+        "refuseCta": "Refuser",
+        "blockNotInspected": "Régler {{tool}} sur bloquer ? Non bloqué : les sites de cet outil ne sont pas inspectés, le contrôle IA ne voit donc pas ses requêtes et ne peut pas les refuser."
+      },
+      "stale": "Quelqu'un d'autre a modifié les réglages IA. La page affiche maintenant la dernière version.",
+      "saveFailed": "La modification n'a pas été enregistrée.",
+      "dataLeaksLink": "Voir les événements IA dans Fuites de données",
+      "guardDown": "Le contrôle IA ne répond pas pour le moment : chaque outil d'IA suit son réglage « Si le contrôle IA s'arrête »."
+    },
+    "rules": {
+      "title": "Règles IA",
+      "subtitle": "Ce que le contrôle IA fait de chaque type de contenu envoyé à un outil d'IA, avec vos propres mots-clés et exceptions.",
+      "loading": "Chargement des règles IA",
+      "loadError": "Les règles IA n'ont pas pu être chargées.",
+      "saveFailed": "La modification n'a pas été enregistrée.",
+      "action": {
+        "allow": "Autoriser",
+        "warn": "Avertir",
+        "block": "Bloquer"
+      },
+      "type": {
+        "card_number": "Numéros de carte",
+        "bank_account": "Comptes bancaires",
+        "national_id": "Numéros d'identité nationale",
+        "secret_key": "Clés d'accès",
+        "password": "Mots de passe",
+        "business_id": "Numéros d'immatriculation d'entreprise",
+        "classification": "Marques de confidentialité",
+        "custom_rule": "Expressions protégées par votre entreprise"
+      },
+      "grid": {
+        "title": "Que faire pour chaque type de donnée",
+        "tableLabel": "Action pour chaque type de donnée et chaque classe d'outil",
+        "col": "Type de donnée",
+        "builtin": "Intégré",
+        "note": "Une correspondance sûre — un numéro dont la clé de contrôle et la seconde vérification sont valides, ou une clé privée — suit ce réglage. Une correspondance incertaine est un avertissement. Dans cette version, les avertissements sont enregistrés et la requête passe, sauf si le réglage Avertissements de l'outil est Bloquer. Les numéros d'immatriculation d'entreprise sont enregistrés, jamais bloqués.",
+        "failLink": "Ce qui se passe quand le contrôle IA s'arrête se règle outil par outil dans la page Outils d'IA"
+      },
+      "overrides": {
+        "title": "Réglages propres à un outil",
+        "none": "Aucun outil n'a de réglage propre."
+      },
+      "keywords": {
+        "title": "Vos règles de mots-clés",
+        "empty": "Aucune règle de mots-clés pour le moment.",
+        "add": "Nouvelle règle de mots-clés",
+        "phraseCount": "Expressions : {{count}}",
+        "preview": "Aperçu",
+        "enforced": "Appliquée",
+        "over": "Aperçu terminé : à examiner",
+        "result": "Aurait arrêté {{blocked}} · aurait enregistré {{recorded}} sur les 7 derniers jours",
+        "resultLoading": "Décompte des 7 derniers jours",
+        "resultError": "Les comptes de l'aperçu n'ont pas pu être chargés.",
+        "showExcerpts": "Afficher les extraits",
+        "hideExcerpts": "Masquer les extraits",
+        "excerptsTitle": "Extraits masqués (20 au plus)",
+        "noExcerpts": "Aucun extrait à afficher pour le moment.",
+        "enforce": "Appliquer",
+        "edit": "Modifier",
+        "delete": "Supprimer",
+        "enforceConfirm": "Appliquer {{rule}} ? Dès maintenant, son action s'applique à chaque requête correspondante.",
+        "deleteConfirm": "Supprimer {{rule}} ? Elle cesse de s'appliquer immédiatement.",
+        "newTitle": "Nouvelle règle de mots-clés",
+        "editTitle": "Modifier la règle de mots-clés",
+        "startsInPreview": "Les nouvelles règles démarrent en aperçu : rien n'est arrêté tant que vous ne les appliquez pas.",
+        "name": "Nom de la règle",
+        "phrases": "Expressions (une par ligne)",
+        "action": "Que faire en cas de correspondance",
+        "save": "Enregistrer la règle",
+        "phraseError": {
+          "none": "Ajoutez au moins une expression.",
+          "too_short": "Chaque expression doit compter de 2 à 64 caractères.",
+          "too_long": "Chaque expression doit compter de 2 à 64 caractères.",
+          "too_many": "Une règle accepte 20 expressions au plus."
+        },
+        "editPreviewHint": "De nouvelles expressions ou une action plus stricte remettent d'abord une règle appliquée en aperçu.",
+        "resultSincePreview": "Aurait arrêté {{blocked}} · aurait enregistré {{recorded}} depuis le début de l'aperçu",
+        "resultEnforced": "Arrêté {{blocked}} · enregistré {{recorded}} sur les 7 derniers jours",
+        "resultEnforcedSince": "Arrêté {{blocked}} · enregistré {{recorded}} depuis l'application de la règle"
+      },
+      "exceptions": {
+        "title": "Exceptions accordées",
+        "empty": "Aucune exception.",
+        "add": "Ajouter une exception",
+        "note": "Les exceptions n'assouplissent que les avertissements : une correspondance sûre réglée sur Bloquer reste bloquée pour tout le monde. Elles ne valent que pour les PC dotés de l'agent Amastan, jamais pour les adresses partagées par plusieurs PC.",
+        "tableLabel": "Exceptions accordées",
+        "col": {
+          "kind": "Genre",
+          "subject": "Sujet",
+          "types": "Types de donnée",
+          "expires": "Expire",
+          "by": "Créée par",
+          "reason": "Motif"
+        },
+        "kind": {
+          "user": "Utilisateur",
+          "pc": "Poste (PC)",
+          "group": "Groupe"
+        },
+        "userHint": "Une exception utilisateur se fie au nom d'utilisateur indiqué par le PC. Pour une portée plus stricte, utilisez une exception par PC.",
+        "groupDisabled": "Nécessite la synchronisation de l'annuaire avec les groupes",
+        "subject": {
+          "user": "Nom d'utilisateur",
+          "pc": "Nom du PC",
+          "group": "Identifiant du groupe"
+        },
+        "kindLabel": "Genre",
+        "types": "Types de donnée",
+        "days": "Jours",
+        "reason": "Motif",
+        "daysError": "Le nombre de jours doit être compris entre 1 et 90.",
+        "addCta": "Ajouter",
+        "expired": "Expirée",
+        "notApplied": "Non appliquée : {{reason}}",
+        "delete": "Supprimer",
+        "deleteConfirm": "Supprimer cette exception ? Les avertissements correspondants s'appliquent de nouveau immédiatement.",
+        "notAppliedReason": {
+          "group_truncated": "le groupe est trop grand pour être lu",
+          "group_gone": "le groupe n'existe plus",
+          "group_empty": "le groupe n'a aucun membre",
+          "directory_unreadable": "l'annuaire est illisible pour le moment"
+        }
+      },
+      "errors": {
+        "stricter_action_needs_preview": "Une action plus stricte repasse d'abord en aperçu : enregistrez-la, vérifiez les résultats de l'aperçu, puis appliquez-la.",
+        "new_phrases_need_preview": "Les nouvelles expressions repassent d'abord en aperçu : enregistrez-les, vérifiez les résultats de l'aperçu, puis appliquez-les.",
+        "nothing_to_change": "Rien n'a changé.",
+        "too_many_rules": "La limite de {{limit}} règles de mots-clés est atteinte.",
+        "too_many_exceptions": "La limite de {{limit}} exceptions est atteinte.",
+        "groups_unavailable": "Les exceptions de groupe nécessitent la synchronisation de l'annuaire avec les groupes.",
+        "group_truncated": "Le groupe est trop grand pour être lu.",
+        "unknown_group": "Ce groupe n'existe pas.",
+        "group_has_no_members": "Ce groupe n'a aucun membre.",
+        "directory_unreadable": "L'annuaire est illisible pour le moment."
+      }
+    },
+    "proof": {
+      "title": "Preuves IA",
+      "subtitle": "Le journal des contrôles IA, et un test de fuite à lancer pour voir le contrôle agir.",
+      "honesty": "Des preuves de cet appareil uniquement : son propre contrôle d'isolement, ses propres invites de test et son propre registre d'événements.",
+      "loading": "Chargement de la preuve",
+      "loadError": "Impossible de charger la preuve.",
+      "status": {
+        "ok": "Normal",
+        "fail": "Échec",
+        "down": "Arrêté",
+        "degraded": "Dégradé",
+        "unknown": "Inconnu"
+      },
+      "noRow": "L'appareil n'a pas signalé ce contrôle.",
+      "isolation": {
+        "title": "Aucune issue"
+      },
+      "drill": {
+        "title": "Test de fuite",
+        "none": "Aucun test de fuite n'a encore été lancé.",
+        "unreadable": "Les résultats de l'exercice ne peuvent pas être lus pour le moment.",
+        "lastRun": "Dernière exécution",
+        "passed": "Test de fuite réussi à {{time}} : {{caught}} invites de test sensibles sur {{sensitive}} interceptées ; {{controls}} vérifications inoffensives ont atteint le point de contrôle du test.",
+        "failed": "Test de fuite échoué à {{time}} : {{leaked}} invites de test sont passées, {{failures}} contrôles de route ont échoué.",
+        "errorOther": "Test de fuite échoué à {{time}} : {{error}}.",
+        "reason": {
+          "drill_key_missing": "Le test de fuite n'a pas pu s'exécuter à {{time}} : la clé du test est absente. Relancez la configuration sur la console de l'appareil pour la créer.",
+          "drill_key_invalid": "Le test de fuite n'a pas pu s'exécuter à {{time}} : la clé du test n'est pas valide.",
+          "drill_path_unverified": "Test de fuite échoué à {{time}} : les invites de test n'ont pas atteint le point de contrôle du test, le chemin n'a donc pas pu être vérifié.",
+          "nothing_sent": "Le test de fuite à {{time}} n'a rien envoyé : aucun outil IA n'est réglé sur vérifier ou bloquer.",
+          "nothing_inspected": "Le test de fuite à {{time}} n'a rien envoyé : aucun outil IA réglé sur vérifier n'a ses sites inspectés."
+        },
+        "sent": "Envoyées",
+        "caught": "Interceptées",
+        "leaked": "Passées",
+        "routeFailures": "Échecs de route",
+        "rowsTitle": "Lignes qui ne sont pas OK",
+        "rowsLabel": "Lignes du test qui ne sont pas OK",
+        "col": {
+          "app": "Outil",
+          "route": "Chemin",
+          "payload": "Charge",
+          "got": "Ce qui s'est passé"
+        },
+        "got": {
+          "blocked": "Bloquée",
+          "reached_sink": "Passée jusqu'au point de contrôle du test",
+          "blocked_before_guard": "Bloquée avant la protection",
+          "drill_marker_refused": "L'appareil a refusé le marqueur d'exercice (vérifiez la clé d'exercice et redémarrez les services)",
+          "not_sent_route_unverified": "Non envoyée : la route n'a pas pu être vérifiée",
+          "not_checked": "Non vérifiée",
+          "recorded_by_policy": "Enregistrée, selon les règles",
+          "allowed_by_policy": "Autorisée, selon les règles",
+          "not_checked_by_choice": "Non vérifiée, par votre choix",
+          "not_inspected": "Non inspectée",
+          "not_sent_run_timeout": "Non envoyée : l'exécution a manqué de temps"
+        },
+        "run": "Lancer le test de fuite",
+        "running": "Le test est en cours.",
+        "alreadyRunning": "Un test de fuite est déjà en cours.",
+        "stillRunning": "Le test est toujours en cours. Revenez dans quelques minutes.",
+        "runFailed": "Impossible de démarrer le test.",
+        "downloads": "Téléchargements",
+        "dlFailed": "Le téléchargement a échoué.",
+        "check": {
+          "title": "Vérifier la signature",
+          "limit": "Le test prouve que la protection et son chemin fonctionnent ; il ne prouve pas que le format d'un fournisseur n'a pas changé."
+        },
+        "loading": "Chargement des résultats du test de fuite…",
+        "hint": {
+          "blocked_before_guard": "Ce site a répondu avant la protection, par exemple parce que votre politique d'URL le bloque. Le test ne peut pas vérifier un outil d'IA bloqué avant la protection ; réglez son mode IA sur Autoriser pour l'exclure du test.",
+          "drill_marker_refused": "L'appareil a refusé le marqueur du test et n'a rien envoyé au site. Vérifiez la clé du test et redémarrez les services."
+        }
+      },
+      "record": {
+        "title": "Registre des événements IA",
+        "lastVerification": "Dernière vérification",
+        "notVerified": "La vérification a trouvé {{count}} problèmes. Premier : {{reason}}{{at}}.",
+        "at": " à l'événement {{seq}}",
+        "seal": "Sceller maintenant",
+        "nothingNew": "Rien de nouveau à sceller.",
+        "sealed": "{{rows}} événements scellés jusqu'à l'événement {{seq}}.",
+        "sealFailed": "Impossible de sceller le registre.",
+        "checkpoints": "Points de contrôle",
+        "checkpointsLabel": "Points de contrôle signés",
+        "noCheckpoints": "Aucun point de contrôle pour l'instant.",
+        "col": {
+          "range": "Événements",
+          "rows": "Nombre",
+          "madeAt": "Scellé à",
+          "files": "Fichiers"
+        },
+        "fingerprint": "Empreinte de la clé",
+        "fingerprintUnavailable": "Impossible de lire l'empreinte de la clé.",
+        "fingerprintNote": "Notez cette empreinte en dehors de l'appareil. Une signature ne prouve le registre que face à une clé que vous avez conservée.",
+        "checkNow": "Vérifier maintenant",
+        "checking": "Vérification en cours...",
+        "checkFailed": "Impossible de lancer la vérification.",
+        "checkpointsUnreadable": "La liste des sceaux ne peut pas être lue pour le moment.",
+        "noProblems": "Aucun problème trouvé dans {{rows}} événements."
+      }
+    }
+  },
+  "module": {
+    "ai_guard": "Garde IA"
+  }
+}

@@ -1,0 +1,31 @@
+# R28-A sector pack — government hardened (CASB-lite seed only).
+# Honesty: starter template deepen — NOT compliance-certified / accreditation claim.
+# Does not flip Community SCAN_FAIL_MODE. Not full SaaS API CASB.
+pack_id: sector-gov-hardened
+name: Government sector pack (hardened)
+version: "1.0.0"
+sector: gov
+tier: hardened
+description: >-
+  Hardened public-sector starter — block consumer file hosts and attachment
+  downloads. Starter template only; not a government accreditation pack.
+casb_rules:
+  - host: dropbox.com
+    action: monitor
+  - host: dropbox.com
+    path_prefix: /upload
+    action: block_upload
+  - host: dropbox.com
+    path_prefix: /s/
+    action: block_download
+  - host: drive.google.com
+    path_prefix: /upload
+    action: block_upload
+  - host: drive.google.com
+    path_prefix: /uc
+    action: block_download
+  - host: mega.nz
+    action: block
+  - host: mediafire.com
+    action: block
+opa_notes: "Readable Rego preview is separate (ff_21); this pack seeds CASB-lite only."

@@ -1,0 +1,1 @@
+"""goblin-runner: narrow Docker broker for appliance compose."""

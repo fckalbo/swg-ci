@@ -1,0 +1,11 @@
+[Unit]
+Description=Amastan host firewall: retry waiting planes and verify every 30 s
+
+[Timer]
+OnBootSec=20s
+OnUnitActiveSec=30s
+AccuracySec=5s
+Unit=amastan-host-firewall-check.service
+
+[Install]
+WantedBy=timers.target

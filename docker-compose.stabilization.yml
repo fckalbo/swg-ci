@@ -1,0 +1,25 @@
+# Stabilization sprint — strip host port publish on internal ML/observability services.
+# Reachable only via swg-network DNS (triton, milvus, loki, otel-collector, tempo).
+name: swg-project
+
+services:
+  loki:
+    profiles: ["appliance"]
+    ports: []
+
+  triton:
+    profiles: ["single", "appliance"]
+    ports: []
+
+  milvus:
+    profiles: ["single", "appliance"]
+    ports: []
+
+  otel-collector:
+    profiles: ["single", "appliance"]
+    ports: []
+
+  tempo:
+    profiles: ["single", "appliance"]
+    ports:
+      - "${OBSERVABILITY_BIND:-127.0.0.1}:3200:3200"

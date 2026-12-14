@@ -1,0 +1,18 @@
+{
+  "schema_version": 2,
+  "plane_isolation": "linked",
+  "management": {
+    "interface": "enp1s0",
+    "dhcp4": true,
+    "dns": ["192.168.122.1"]
+  },
+  "data": {
+    "interface": "enp2s0",
+    "enabled": true,
+    "dhcp4": false,
+    "ipv4": {
+      "address": "192.168.123.10",
+      "prefix_length": 24
+    }
+  }
+}

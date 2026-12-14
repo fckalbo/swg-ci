@@ -1,0 +1,8 @@
+[
+  {"id": "ST-07", "title": "Database and cache reachable"},
+  {"id": "ST-09", "title": "Licence valid"},
+  {"id": "ST-06", "title": "AI service ready"},
+  {"id": "ST-10", "title": "Certificates not expiring"},
+  {"id": "ST-14", "title": "Alert notification path configured"},
+  {"id": "ST-16", "title": "No default or lab secrets"}
+]

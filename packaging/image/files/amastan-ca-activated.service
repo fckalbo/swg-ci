@@ -1,0 +1,12 @@
+[Unit]
+Description=Re-sign Goblin's certificate, restart Goblin and reload HAProxy for the live appliance CA (W2-PF11)
+After=docker.service amastan-stack.service
+Requires=docker.service
+ConditionPathExists=/etc/amastan/setup.done
+StartLimitIntervalSec=300
+StartLimitBurst=10
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/amastan-ca-activated
+TimeoutStartSec=180

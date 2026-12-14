@@ -1,0 +1,18 @@
+# amastan/envoy: the pinned Envoy plus nftables, nothing else (F-001 connect-time egress guard).
+#
+# scripts/runtime/envoy-entrypoint.sh (mounted by compose) uses nft to reject the forward proxy's marked
+# upstream packets to internal destinations in this container's network namespace, verifies the rules,
+# drops NET_ADMIN with setpriv (already in the base image) and only then execs Envoy.
+# Build: scripts/release/build-images.sh --only envoy (amastan/envoy:<sha>). Versions pinned: when the
+# Ubuntu archive no longer carries them the build fails here (with the message below) instead of changing
+# the image silently. A pin bump is deliberate: change both versions, check that `nft list chain` still
+# prints what envoy-entrypoint.sh rules_want expects (the start verifies that text), re-run the image tests.
+FROM envoyproxy/envoy:v1.30-latest@sha256:b5cc70f5fe5503858817e897ae1da5d873dc32cbc493790b4e330b8a42c4af9d
+RUN apt-get update \
+ && { apt-get install -y --no-install-recommends nftables=1.0.2-1ubuntu3.1 libnftables1=1.0.2-1ubuntu3.1 \
+      || { echo "ERROR: the Ubuntu archive no longer carries the pinned nftables=1.0.2-1ubuntu3.1 / libnftables1=1.0.2-1ubuntu3.1 (jammy-updates keeps only the newest). Update both pins in Dockerfile.envoy deliberately (and rules_want in scripts/runtime/envoy-entrypoint.sh if nft lists the chain differently), then re-run the image and egress tests." >&2; exit 1; }; } \
+ && rm -rf /var/lib/apt/lists/*
+# After the RUN on purpose: a new label value must not re-run the pinned package install (the archive may
+# no longer carry the pin). scripts/appliance/lib-envoy-image-build.sh compares this label with the sources.
+ARG ENVOY_SOURCES_SHA=unlabeled
+LABEL amastan.envoy.sources_sha256=$ENVOY_SOURCES_SHA

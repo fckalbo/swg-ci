@@ -1,0 +1,24 @@
+╭──────────────────────┬──────── Amastan Setup ────────────────────────────────╮
+│ Steps                │                                                       │
+│ ✓ Welcome            │ Traffic and policy                                    │
+│ ✓ Language           │ How PCs reach the gateway. Starting policy is         │
+│ ✓ Pack               │ recorded only.                                        │
+│ ✓ Agreement          │ Agent yes   explicit proxy yes                        │
+│ ✓ Licence            │ HTTPS inspection yes   never-inspect banking, health… │
+│ ✓ Network            │ When the gateway fails: closed                        │
+│ ✓ Name & time        │                                                       │
+│ ✓ Accounts           │ Starting policy: recommended                          │
+│ ✓ Certificates       │ SSH mgmt-only yes   remote support no   updates offl… │
+│ ✓ Storage & backup   │ Press Enter to review and apply.                      │
+│ ✓ Directory      opt │                                                       │
+│ ✓ Alerts         opt │                                                       │
+│ ● Traffic & policy   │                                                       │
+│ ○ Review & apply     │                                                       │
+│ ○ Self-test          │                                                       │
+│ ○ Done               │                                                       │
+│                      │                                                       │
+│                      │                                                       │
+│                      │                                                       │
+│                      │                                                       │
+├─ Step 13 of 16 ──────┴─────────────────────[ ‹ Back  Esc ]─[ Next ›  Enter ]─┤
+╰──────────────────────────────────────────────────────────────────────────────╯

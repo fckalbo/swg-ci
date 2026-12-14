@@ -1,0 +1,2 @@
+finish: subiquity/Early/run/command_0: Command ['sh', '-c', '...'] returned non-zero exit status 127
+An error occurred. Press enter to start a shell

@@ -1,0 +1,112 @@
+# Edge AI classifier overlay — optional GPU-accelerated DLP / vision scoring.
+# Requires: NVIDIA Container Toolkit on host (see scripts/archive/eval-staging/provision-appliance-host.sh).
+#
+# Lab (no GPU): omit this file — Triton/sidecar HTTP path unchanged.
+# Appliance:
+#   docker compose -f docker-compose.yml -f docker-compose.ai.yml \
+#     --profile ha --profile edge-ai up -d
+#
+# Memory policy: AI workloads capped so HAProxy/Envoy/sidecar retain headroom on 32–64 GiB hosts.
+
+name: swg-project
+
+volumes:
+  ai_swg_run:
+    driver: local
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: "size=512m,mode=0755,uid=0,gid=0"
+
+# Docker writes the ai.swg.logs label into every log line, so Promtail can keep only the product's
+# labelled services without the Docker socket (W2-K2). Same anchor as in docker-compose.yml.
+x-amastan-logging: &amastan-logging
+  driver: json-file
+  options:
+    labels: "ai.swg.logs"
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  swg-ai-classifier:
+    profiles: ["edge-ai"]
+    build:
+      context: ./edge-ai-classifier
+      dockerfile: Dockerfile
+    image: swg-project-ai-classifier:latest
+    labels:
+      ai.swg.logs: "swg-ai-classifier"
+      ai.swg.tier: "edge-ai"
+    logging: *amastan-logging
+    restart: unless-stopped
+    networks:
+      swg-network:
+        aliases:
+          - swg-ai-classifier
+    # Asymmetric caps — protect data plane from model load spikes (host should have ≥32 GiB RAM).
+    mem_limit: ${SWG_AI_CLASSIFIER_MEM_LIMIT:-6g}
+    memswap_limit: ${SWG_AI_CLASSIFIER_MEM_LIMIT:-6g}
+    shm_size: ${SWG_AI_CLASSIFIER_SHM_SIZE:-2g}
+    oom_score_adj: 500
+    environment:
+      - NVIDIA_VISIBLE_DEVICES=${SWG_AI_GPU_DEVICES:-0}
+      - NVIDIA_DRIVER_CAPABILITIES=compute,utility
+      - SWG_AI_CLASSIFIER_SOCKET=/run/ai-swg/ai-classifier.sock
+      - SWG_AI_SPOOL_DIR=/run/ai-swg/spool
+      - SWG_AI_MODEL_DIR=/models
+      - SWG_AI_MAX_BATCH=${SWG_AI_MAX_BATCH:-8}
+      - SWG_AI_INFER_TIMEOUT_MS=${SWG_AI_INFER_TIMEOUT_MS:-800}
+      - SWG_AI_CUDA_MEMORY_FRACTION=${SWG_AI_CUDA_MEMORY_FRACTION:-0.65}
+    volumes:
+      - ai_swg_run:/run/ai-swg
+      - ./models:/models:ro
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: ${SWG_AI_GPU_COUNT:-1}
+              capabilities: [gpu]
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "test -S /run/ai-swg/ai-classifier.sock && curl -sf --unix-socket /run/ai-swg/ai-classifier.sock http://localhost/health",
+        ]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 90s
+
+  sidecar-a:
+    profiles: ["ha"]
+    environment:
+      - SWG_AI_CLASSIFIER_SOCKET=/run/ai-swg/ai-classifier.sock
+      - SWG_AI_SPOOL_DIR=/run/ai-swg/spool
+      - SWG_AI_CLASSIFIER_ENABLED=${SWG_AI_CLASSIFIER_ENABLED:-0}
+      - SWG_AI_FAIL_OPEN=${SWG_AI_FAIL_OPEN:-1}
+      - SWG_AI_INFER_TIMEOUT_MS=${SWG_AI_INFER_TIMEOUT_MS:-500}
+    volumes:
+      - ai_swg_run:/run/ai-swg
+
+  sidecar-b:
+    profiles: ["ha"]
+    environment:
+      - SWG_AI_CLASSIFIER_SOCKET=/run/ai-swg/ai-classifier.sock
+      - SWG_AI_SPOOL_DIR=/run/ai-swg/spool
+      - SWG_AI_CLASSIFIER_ENABLED=${SWG_AI_CLASSIFIER_ENABLED:-0}
+      - SWG_AI_FAIL_OPEN=${SWG_AI_FAIL_OPEN:-1}
+      - SWG_AI_INFER_TIMEOUT_MS=${SWG_AI_INFER_TIMEOUT_MS:-500}
+    volumes:
+      - ai_swg_run:/run/ai-swg
+
+  sidecar:
+    profiles: ["single"]
+    environment:
+      - SWG_AI_CLASSIFIER_SOCKET=/run/ai-swg/ai-classifier.sock
+      - SWG_AI_SPOOL_DIR=/run/ai-swg/spool
+      - SWG_AI_CLASSIFIER_ENABLED=${SWG_AI_CLASSIFIER_ENABLED:-0}
+      - SWG_AI_FAIL_OPEN=${SWG_AI_FAIL_OPEN:-1}
+      - SWG_AI_INFER_TIMEOUT_MS=${SWG_AI_INFER_TIMEOUT_MS:-500}
+    volumes:
+      - ai_swg_run:/run/ai-swg

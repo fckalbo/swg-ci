@@ -1,0 +1,179 @@
+{
+  "annotations": {
+    "list": [
+      {
+        "builtIn": 1,
+        "datasource": { "type": "grafana", "uid": "-- Grafana --" },
+        "enable": true,
+        "hide": true,
+        "iconColor": "rgba(0, 211, 255, 1)",
+        "name": "Annotations & Alerts",
+        "type": "dashboard"
+      }
+    ]
+  },
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 1,
+  "id": null,
+  "links": [],
+  "panels": [
+    {
+      "datasource": "Prometheus",
+      "description": "NVIDIA Triton request duration.",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
+      "id": 1,
+      "fieldConfig": { "defaults": { "unit": "s" } },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        { "expr": "sum by (model) (rate(nv_inference_request_duration_us_sum[5m])) / clamp_min(sum by (model) (rate(nv_inference_request_duration_us_count[5m])), 1e-9) / 1e6", "legendFormat": "Triton {{model}} mean (s)", "refId": "A" },
+        { "expr": "sum by (model) (rate(nv_inference_compute_infer_duration_us_sum[5m])) / clamp_min(sum by (model) (rate(nv_inference_compute_infer_duration_us_count[5m])), 1e-9) / 1e6", "legendFormat": "compute {{model}} mean (s)", "refId": "C" },
+        { "expr": "histogram_quantile(0.95, sum(rate(swg_request_duration_seconds_bucket[5m])) by (le))", "legendFormat": "sidecar classify p95", "refId": "B" },
+        { "expr": "sum by (model) (rate(nv_inference_count[5m]))", "legendFormat": "{{model}} infer/s", "refId": "D" }
+      ],
+      "title": "Triton Inference Time",
+      "type": "timeseries"
+    },
+    {
+      "datasource": "Prometheus",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
+      "id": 2,
+      "fieldConfig": { "defaults": { "unit": "ops" } },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        {
+          "expr": "sum by (model) (rate(nv_inference_count[5m]))",
+          "legendFormat": "{{model}} infer/s",
+          "refId": "A"
+        },
+        {
+          "expr": "sum by (model) (rate(nv_inference_request_success[5m]))",
+          "legendFormat": "{{model}} success/s",
+          "refId": "B"
+        }
+      ],
+      "title": "Triton Throughput by Model",
+      "type": "timeseries"
+    },
+    {
+      "datasource": "Prometheus",
+      "description": "1 = model ready.",
+      "gridPos": { "h": 5, "w": 8, "x": 0, "y": 8 },
+      "id": 3,
+      "fieldConfig": { "defaults": { "decimals": 0, "thresholds": { "mode": "absolute", "steps": [{ "color": "red", "value": null }, { "color": "green", "value": 1 }] } } },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "orientation": "auto", "displayMode": "gradient" },
+      "targets": [
+        { "expr": "count by (model) (nv_inference_request_success)", "legendFormat": "{{model}} loaded", "refId": "A" },
+        { "expr": "scalar(up{job=\"triton\"})", "legendFormat": "triton up", "refId": "B" }
+      ],
+      "title": "Model Readiness",
+      "type": "stat"
+    },
+    {
+      "datasource": "Prometheus",
+      "gridPos": { "h": 5, "w": 8, "x": 8, "y": 8 },
+      "id": 4,
+      "fieldConfig": { "defaults": { "unit": "s" } },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi" } },
+      "targets": [{ "expr": "sum(rate(envoy_cluster_upstream_rq_time_sum{envoy_cluster_name=\"sidecar_cluster\"}[5m])) / clamp_min(sum(rate(envoy_cluster_upstream_rq_time_count{envoy_cluster_name=\"sidecar_cluster\"}[5m])), 1) / 1000", "legendFormat": "Envoy→sidecar mean (s)", "refId": "A" }],
+      "title": "Envoy → Sidecar latency",
+      "type": "timeseries"
+    },
+    {
+      "datasource": "Prometheus",
+      "gridPos": { "h": 5, "w": 8, "x": 16, "y": 8 },
+      "id": 5,
+      "fieldConfig": { "defaults": { "unit": "ops" } },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] } },
+      "targets": [{ "expr": "sum(rate(swg_triton_timeout_total[5m]))", "legendFormat": "timeouts/s", "refId": "A" }],
+      "title": "Timeout Rate",
+      "type": "stat"
+    },
+    {
+      "datasource": "Prometheus",
+      "gridPos": { "h": 9, "w": 12, "x": 0, "y": 13 },
+      "id": 6,
+      "fieldConfig": { "defaults": { "unit": "bytes" } },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        {
+          "expr": "(sum(nv_gpu_memory_used_bytes) or sum(nv_cpu_memory_used_bytes)) / 1",
+          "legendFormat": "used",
+          "refId": "A"
+        },
+        {
+          "expr": "(sum(nv_gpu_memory_total_bytes) or sum(nv_cpu_memory_total_bytes)) / 1",
+          "legendFormat": "total",
+          "refId": "B"
+        }
+      ],
+      "title": "Inference Memory (GPU or CPU)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": "Prometheus",
+      "gridPos": { "h": 9, "w": 12, "x": 12, "y": 13 },
+      "id": 7,
+      "options": {
+        "content": "Triton models auto-load via `scripts/triton_entrypoint.sh`. **Model Readiness** shows loaded models (`nv_inference_request_success`).\n\n- **No-GPU / lab appliance:** Triton exposes `nv_cpu_memory_*` and `nv_cpu_utilization` (not `nv_gpu_*`). Enable `--profile gpu-metrics` + `dcgm-exporter` for GPU panels.\n- **Inference/latency panels** need classify traffic on the **ml_path** (not just policy/cache hits). Use Admin **Test URL** or browse uncached URLs.",
+        "mode": "markdown"
+      },
+      "title": "Triton / GPU note",
+      "type": "text"
+    },
+    {
+      "datasource": "Prometheus",
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 22 },
+      "id": 8,
+      "fieldConfig": { "defaults": { "unit": "ops" } },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        { "expr": "sum(rate(swg_classify_path_total[5m])) by (path)", "legendFormat": "{{path}}", "refId": "A" },
+        { "expr": "sum(rate(swg_classify_channel_total[5m])) by (channel, path)", "legendFormat": "{{channel}}/{{path}}", "refId": "B" }
+      ],
+      "title": "Classification Path Mix",
+      "type": "timeseries"
+    },
+    {
+      "datasource": "Prometheus",
+      "description": "Envoy Proxy-Wasm L1 snapshot hits (suffix / exact / bloom / miss).",
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 30 },
+      "id": 11,
+      "fieldConfig": { "defaults": { "unit": "ops" } },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        { "expr": "sum(rate(swg_l1_hit_total_suffix[5m]))", "legendFormat": "suffix", "refId": "A" },
+        { "expr": "sum(rate(swg_l1_hit_total_exact[5m]))", "legendFormat": "exact", "refId": "B" },
+        { "expr": "sum(rate(swg_l1_hit_total_bloom[5m]))", "legendFormat": "bloom", "refId": "C" },
+        { "expr": "sum(rate(swg_l1_hit_total_miss[5m]))", "legendFormat": "miss", "refId": "D" }
+      ],
+      "title": "L1 Wasm hit funnel",
+      "type": "timeseries"
+    },
+    {
+      "datasource": "Prometheus",
+      "description": "Fast path ratio: policy_hit + cache_hit vs ml_path (S4-6). Target ≥80% fast paths after list feeds + Wasm enforce.",
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 38 },
+      "id": 9,
+      "fieldConfig": { "defaults": { "unit": "ops" } },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        { "expr": "sum(rate(swg_classify_path_total{path=\"policy_hit\"}[5m]))", "legendFormat": "policy_hit", "refId": "A" },
+        { "expr": "sum(rate(swg_classify_path_total{path=\"cache_hit\"}[5m]))", "legendFormat": "cache_hit", "refId": "B" },
+        { "expr": "sum(rate(swg_classify_path_total{path=\"ml_path\"}[5m]))", "legendFormat": "ml_path", "refId": "C" },
+        { "expr": "sum(rate(swg_policy_verdict_total[5m])) by (hit_type)", "legendFormat": "policy {{hit_type}}", "refId": "D" }
+      ],
+      "title": "Classify Fast Path vs ML (S4-6)",
+      "type": "timeseries"
+    }
+  ],
+  "refresh": "30s",
+  "schemaVersion": 39,
+  "tags": ["swg", "ai", "triton"],
+  "templating": { "list": [] },
+  "time": { "from": "now-6h", "to": "now" },
+  "timezone": "",
+  "title": "AI Performance",
+  "uid": "ai-performance",
+  "version": 1
+}

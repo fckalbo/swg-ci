@@ -1,0 +1,12 @@
+# NOTE: Canonical copy is monitoring/grafana/provisioning/dashboards/dashboards.yml.
+# This duplicate is not mounted by docker-compose.
+apiVersion: 1
+providers:
+  - name: 'AI-SWG'
+    orgId: 1
+    folder: ''
+    type: file
+    disableDeletion: false
+    editable: true
+    options:
+      path: /etc/grafana/provisioning/dashboards

@@ -1,0 +1,32 @@
+# R28-A sector pack — banking hardened (CASB-lite seed only).
+# Honesty: starter template deepen — NOT compliance-certified / PCI/HIPAA claim.
+# Does not flip Community SCAN_FAIL_MODE. Not full SaaS API CASB.
+pack_id: sector-bank-hardened
+name: Banking sector pack (hardened)
+version: "1.0.0"
+sector: bank
+tier: hardened
+description: >-
+  Hardened banking starter — block uploads and attachment downloads on consumer
+  file hosts. Starter template only; not a compliance or regulator certification.
+casb_rules:
+  - host: dropbox.com
+    path_prefix: /upload
+    action: block_upload
+  - host: dropbox.com
+    path_prefix: /s/
+    action: block_download
+  - host: drive.google.com
+    path_prefix: /upload
+    action: block_upload
+  - host: drive.google.com
+    path_prefix: /uc
+    action: block_download
+  - host: box.com
+    path_prefix: /upload
+    action: block_upload
+  - host: we.tl
+    action: block
+  - host: wetransfer.com
+    action: block
+opa_notes: "Readable Rego preview is separate (ff_21); this pack seeds CASB-lite only."

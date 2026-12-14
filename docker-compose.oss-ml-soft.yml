@@ -1,0 +1,17 @@
+# Community overlay: Triton may start without heavy_ai/edge_ai weights present
+# (weights are not shipped in the sealed staging pack — provision separately).
+# Uses /v2/health/live (ready stays 400 until models load) so sidecar/envoy can start.
+services:
+  triton:
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8000/v2/health/live"]
+      interval: 30s
+      timeout: 10s
+      retries: 10
+      start_period: 120s
+  sidecar:
+    environment:
+      - TRITON_SOFT_HEALTH=true
+      - PROMETHEUS_MULTIPROC_DIR=/tmp/prom-multiproc
+    tmpfs:
+      - /tmp/prom-multiproc

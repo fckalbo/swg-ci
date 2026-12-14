@@ -1,0 +1,105 @@
+# Eval appliance overlay — true single-node (~16 GB RAM target).
+# Usage:
+#   SWG_PROFILE=eval docker compose -f docker-compose.yml -f docker-compose.eval.yml --profile single up -d
+#
+# RAM caps: set SWG_SIDECAR_MEM_LIMIT etc. in .env before `compose up` (base file owns mem_limit).
+# Pilot/full HA: use docker-compose.vmware-staging.yml instead.
+
+name: swg-project
+
+services:
+  sidecar:
+    profiles: ["single"]
+    cpuset: "2"
+    environment:
+      - SWG_PROFILE=eval
+      - SWG_ML_DISABLED=${SWG_ML_DISABLED:-1}
+      - FAIL_OPEN=${FAIL_OPEN:-true}
+      - SWG_APPLIANCE_MODE=${SWG_APPLIANCE_MODE:-1}
+      - SWG_HOST_AGENT_SOCKET=/run/ai-swg/host-agent.sock
+      - SWG_HOST_AGENT_TOKEN=${SWG_HOST_AGENT_TOKEN:-}
+      - SWG_APPLIANCE_SETUP_GATE=${SWG_APPLIANCE_SETUP_GATE:-1}
+      - SWG_APPLIANCE_SETUP_GATE_STRICT=${SWG_APPLIANCE_SETUP_GATE_STRICT:-1}
+      - SWG_LICENSE_PUBLIC_KEY_PATH=/config/license/vendor_ed25519.pub
+      - SWG_LICENSE_AUTO_ACTIVATE=${SWG_LICENSE_AUTO_ACTIVATE:-false}
+      - SWG_LICENSE_ENFORCE_DATA_PLANE=${SWG_LICENSE_ENFORCE_DATA_PLANE:-1}
+      - SWG_LICENSE_ENFORCE=${SWG_LICENSE_ENFORCE:-true}
+    volumes:
+      - /run/ai-swg:/run/ai-swg
+      - ./config/license:/config/license:ro
+    depends_on:
+      keycloak:
+        condition: service_started
+      redis:
+        condition: service_healthy
+      mongodb:
+        condition: service_healthy
+      triton:
+        condition: service_started
+      milvus:
+        condition: service_healthy
+
+  envoy:
+    profiles: ["single"]
+    cpuset: "0,1"
+    depends_on:
+      redis:
+        condition: service_started
+      triton:
+        condition: service_started
+      milvus:
+        condition: service_healthy
+      sidecar:
+        condition: service_healthy
+      otel-collector:
+        condition: service_started
+
+  redis:
+    profiles: ["single"]
+    command:
+      - sh
+      - -c
+      - exec redis-server --appendonly yes --requirepass "$$REDIS_PASSWORD" --maxmemory 256mb --maxmemory-policy volatile-lru
+
+  mongodb:
+    profiles: ["single"]
+    command: ["mongod", "--bind_ip_all", "--wiredTigerCacheSizeGB", "0.25"]
+
+  triton:
+    profiles: ["single"]
+    runtime: runc
+    environment:
+      - SWG_ML_DISABLED=${SWG_ML_DISABLED:-1}
+      - NVIDIA_VISIBLE_DEVICES=
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8000/v2/health/live"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 120s
+
+  prometheus:
+    profiles: ["single"]
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=3d
+
+  loki-init:
+    profiles: ["single"]
+
+  loki:
+    profiles: ["single"]
+    environment:
+      - LOKI_RETENTION_PERIOD=72h
+
+  email-ingester:
+    profiles: ["email"]
+    environment:
+      - EMAIL_CLASSIFY_URL=http://sidecar:8000/classify
+      - EMAIL_REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379/0
+    depends_on:
+      sidecar:
+        condition: service_healthy
+      redis:
+        condition: service_healthy

@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<title>SWG Agent Troubleshooting Tool</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: "Segoe UI", Tahoma, sans-serif; background: #e8eef5; color: #1a2a3a; word-spacing: 0.04em; }
+  .header { background: linear-gradient(135deg, #0a0f2c 0%, #1a3a5c 50%, #0d2847 100%); color: #fff; padding: 14px 24px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+  .header h1 { font-size: 20px; font-weight: 600; }
+  .header .brand { font-size: 13px; opacity: 0.9; color: #6ee7d8; }
+  .header-brand { display: flex; align-items: center; gap: 14px; }
+  .header-brand img { width: 44px; height: 44px; border-radius: 8px; object-fit: contain; }
+  .toolbar { background: #f5f8fc; border-bottom: 1px solid #c5d4e8; padding: 10px 24px; display: flex; align-items: center; gap: 16px; font-size: 14px; }
+  .toolbar .ok { color: #1a7f37; font-weight: 600; }
+  .toolbar .err { color: #c0392b; font-weight: 600; }
+  .toolbar .warn { color: #b8860b; font-weight: 600; }
+  .toolbar a { color: #2563eb; cursor: pointer; text-decoration: underline; }
+  .main { padding: 24px; max-width: 960px; margin: 0 auto; }
+  .diagram { background: #fff; border: 1px solid #c5d4e8; border-radius: 8px; padding: 32px 24px; margin-bottom: 20px; position: relative; min-height: 320px; }
+  .servers { display: flex; justify-content: space-between; margin-bottom: 40px; }
+  .node { text-align: center; width: 140px; }
+  .node .icon { width: 64px; height: 64px; margin: 0 auto 8px; border-radius: 8px; background: #eef4fb; border: 2px solid #4a90c9; display: flex; align-items: center; justify-content: center; font-size: 28px; }
+  .node .label { font-size: 12px; font-weight: 600; color: #357abd; }
+  .node .meta { font-size: 11px; color: #666; margin-top: 4px; }
+  .agent-center { text-align: center; margin: 20px 0 30px; }
+  .agent-center .icon { width: 80px; height: 80px; margin: 0 auto 8px; border-radius: 12px; display: flex; align-items: center; justify-content: center; overflow: hidden; background: #0a0f2c; border: 2px solid #6ee7d8; }
+  .agent-center .icon img { width: 72px; height: 72px; object-fit: contain; }
+  .checks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 20px; }
+  .check { background: #f8fafc; border: 1px solid #dde5ef; border-radius: 8px; padding: 12px; text-align: center; position: relative; }
+  .check .badge { position: absolute; top: 8px; right: 8px; width: 22px; height: 22px; border-radius: 50%; font-size: 14px; display: flex; align-items: center; justify-content: center; color: #fff; }
+  .check.ok .badge { background: #22a447; }
+  .check.warn .badge { background: #d4a017; }
+  .check.error .badge { background: #d64545; }
+  .check .name { font-size: 12px; font-weight: 600; margin-top: 8px; color: #357abd; }
+  .check .detail { font-size: 10px; color: #555; margin-top: 6px; line-height: 1.3; }
+  .footer { background: #fff; border: 1px solid #c5d4e8; border-radius: 8px; padding: 16px 24px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px 24px; font-size: 13px; }
+  .footer div { display: flex; gap: 8px; }
+  .footer span { color: #666; min-width: 120px; }
+  .footer strong { color: #1a2a3a; }
+  .quota { grid-column: 1 / -1; margin-top: 8px; padding-top: 8px; border-top: 1px dashed #dde5ef; font-size: 12px; color: #666; }
+  .scanning { opacity: 0.6; pointer-events: none; }
+  .software { background: #fff; border: 1px solid #c5d4e8; border-radius: 8px; padding: 16px 24px; margin-bottom: 20px; }
+  .software h2 { font-size: 16px; margin-bottom: 6px; }
+  .software p { font-size: 12px; color: #555; margin-bottom: 12px; }
+  .software table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .software th, .software td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #dde5ef; }
+  .software button { border: 1px solid #4a90c9; background: #357abd; color: #fff; border-radius: 6px; padding: 4px 10px; cursor: pointer; }
+  .software button:disabled { opacity: 0.5; cursor: default; }
+  .soft-err { color: #c0392b; font-size: 12px; margin-top: 8px; }
+  .barwrap { width: 180px; height: 10px; background: #dde5ef; border-radius: 6px; overflow: hidden; display: inline-block; vertical-align: middle; }
+  .bar { height: 100%; width: 0; background: #357abd; }
+  .bar.indeterminate { width: 40%; animation: slide 1s linear infinite; }
+  @keyframes slide { from { margin-left: 0; } to { margin-left: 60%; } }
+  .phase { font-size: 11px; color: #357abd; margin-left: 8px; }
+</style>
+</head>
+<body>
+<div class="header">
+  <div class="header-brand">
+    <img src="/amastan-mark.png" alt="Amastan" />
+    <div>
+      <div class="brand">Amastan Endpoint Agent</div>
+      <h1>Agent Troubleshooting Tool</h1>
+    </div>
+  </div>
+</div>
+<div class="toolbar">
+  <span id="statusText">Scanning…</span>
+  <a id="scanAgain">Scan Again</a>
+</div>
+<div class="main">
+  <div class="diagram" id="diagram">
+    <div class="servers">
+      <div class="node">
+        <div class="icon">🖥</div>
+        <div class="label">Appliance API</div>
+        <div class="meta" id="metaSidecar">Port: —</div>
+      </div>
+      <div class="node">
+        <div class="icon">🛡</div>
+        <div class="label">Web Proxy</div>
+        <div class="meta" id="metaProxy">Port: —</div>
+      </div>
+    </div>
+    <div class="agent-center">
+      <div class="icon"><img src="/amastan-mark.png" alt="Amastan Agent" /></div>
+      <div class="label">Endpoint Agent</div>
+    </div>
+    <div class="checks" id="checks"></div>
+  </div>
+  <div class="software" id="justify" style="display:none">
+    <h2>Business justification</h2>
+    <p id="justifyMsg">A sensitive transfer needs a business reason. This is recorded as your justification, not an automatic quote.</p>
+    <textarea id="justifyText" rows="4" style="width:100%;margin:8px 0;padding:8px;font:inherit" placeholder="Why is this transfer needed?"></textarea>
+    <div>
+      <button id="justifySubmit" type="button">Submit</button>
+      <button id="justifyDeny" type="button" style="background:#fff;color:#1a2a3a">Deny</button>
+    </div>
+    <div class="soft-err" id="justifyErr"></div>
+  </div>
+  <div class="software" id="software">
+    <h2>Software from the appliance</h2>
+    <p>Only hash-pinned MSI packages cached on the appliance. The service downloads and installs them — this window does not fetch from the internet.</p>
+    <table>
+      <thead><tr><th>Browser</th><th>Appliance</th><th>This PC</th><th></th></tr></thead>
+      <tbody id="softwareBody"><tr><td colspan="4">Loading…</td></tr></tbody>
+    </table>
+    <div class="soft-err" id="softwareErr"></div>
+  </div>
+  <div class="footer" id="footer"></div>
+</div>
+<script>
+function badge(s) { return s === 'ok' ? '✓' : (s === 'warn' ? '!' : '✗'); }
+function render(report) {
+  const st = document.getElementById('statusText');
+  st.className = report.overall_status === 'ok' ? 'ok' : (report.overall_status === 'warn' ? 'warn' : 'err');
+  st.textContent = 'Diagnosis Completed  ' + report.summary;
+  const sidecar = report.checks.find(c => c.id === 'sidecar');
+  const proxy = report.checks.find(c => c.id === 'proxy');
+  document.getElementById('metaSidecar').textContent = report.server_url ? report.server_url.replace(/^https?:\/\//,'') : '—';
+  document.getElementById('metaProxy').textContent = report.proxy_server || '—';
+  const grid = document.getElementById('checks');
+  grid.innerHTML = '';
+  const icons = {agent_process:'⚙', enrollment:'🪪', sidecar:'🖥', proxy:'🌐', heartbeat:'💓', license:'📄', ca:'🔒', ad:'👥', web_filter:'🛡'};
+  report.checks.forEach(c => {
+    const el = document.createElement('div');
+    el.className = 'check ' + c.status;
+    el.innerHTML = '<div class="badge">' + badge(c.status) + '</div><div style="font-size:28px">' + (icons[c.id]||'•') + '</div><div class="name">' + c.name + '</div><div class="detail">' + c.detail + '</div>';
+    grid.appendChild(el);
+  });
+  const ips = (report.ip_addresses || []).join(', ') || '—';
+  document.getElementById('footer').innerHTML =
+    '<div><span>Operating System</span><strong>' + (report.os || '—') + '</strong></div>' +
+    '<div><span>Agent Version</span><strong>' + (report.agent_version || '—') + '</strong></div>' +
+    '<div><span>Machine Name</span><strong>' + (report.hostname || '—') + '</strong></div>' +
+    '<div><span>IP Address</span><strong>' + ips + '</strong></div>' +
+    '<div><span>Domain</span><strong>' + (report.domain_joined ? report.domain : 'WORKGROUP (not joined)') + '</strong></div>' +
+    '<div><span>Device ID</span><strong>' + (report.device_id || '—') + '</strong></div>' +
+    '<div class="quota"><strong>Access quota:</strong> ' + (report.quota && report.quota.message ? report.quota.message : 'Not configured') + '</div>';
+}
+async function scan() {
+  document.getElementById('diagram').classList.add('scanning');
+  document.getElementById('statusText').textContent = 'Scanning…';
+  try {
+    const r = await fetch('/api/scan');
+    const data = await r.json();
+    render(data);
+  } catch (e) {
+    document.getElementById('statusText').textContent = 'Scan failed: ' + e;
+  }
+  document.getElementById('diagram').classList.remove('scanning');
+}
+document.getElementById('scanAgain').onclick = scan;
+scan();
+function catalogLabel(v) {
+  if (!v) return 'cached';
+  if (String(v).indexOf('fetched-') === 0) return 'cached on appliance';
+  return v;
+}
+function rowStatus(id, data) {
+  const inst = (data.installed || []).find(x => x.id === id);
+  const avail = (data.available || []).find(x => x.id === id);
+  return { inst, avail, assigned: (data.assigned || []).some(x => x.id === id) };
+}
+function progressHTML(job) {
+  const pct = job.percent || 0;
+  const phase = job.phase || 'queued';
+  const label = phase === 'download' ? ('Downloading ' + pct + '%')
+    : phase === 'verify' ? 'Verifying hash…'
+    : phase === 'install' ? 'Installing…'
+    : phase === 'queued' ? 'Queued…'
+    : phase;
+  const barClass = (phase === 'install' || phase === 'verify' || phase === 'queued') ? 'bar indeterminate' : 'bar';
+  const width = phase === 'download' ? pct : 100;
+  return '<div class="barwrap"><div class="' + barClass + '" style="width:' + width + '%"></div></div><span class="phase">' + label + '</span>';
+}
+async function pollJob(id) {
+  const started = Date.now();
+  while (Date.now() - started < 15 * 60 * 1000) {
+    await new Promise(r => setTimeout(r, 500));
+    const r = await fetch('/api/software/job');
+    if (!r.ok) continue;
+    const job = await r.json();
+    if (!job || (job.id && job.id !== id && job.phase !== 'queued')) continue;
+    const cell = document.querySelector('[data-progress="' + id + '"]');
+    if (cell) cell.innerHTML = progressHTML(job);
+    if (job.phase === 'done') return job;
+    if (job.phase === 'error') throw new Error(job.error || 'install failed');
+  }
+  throw new Error('install timed out');
+}
+async function loadSoftware() {
+  const tb = document.getElementById('softwareBody');
+  const err = document.getElementById('softwareErr');
+  err.textContent = '';
+  try {
+    const r = await fetch('/api/software');
+    if (!r.ok) throw new Error(await r.text());
+    const data = await r.json();
+    const ids = [];
+    (data.available || []).concat(data.assigned || []).concat(data.installed || []).forEach(x => {
+      if (x.id && ids.indexOf(x.id) < 0) ids.push(x.id);
+    });
+    if (!ids.length) {
+      tb.innerHTML = '<tr><td colspan="4">No packages cached on the appliance yet.</td></tr>';
+      return;
+    }
+    tb.innerHTML = ids.map(id => {
+      const s = rowStatus(id, data);
+      const onPc = s.inst ? (s.inst.version || 'installed') : '—';
+      const onApp = catalogLabel(s.avail ? s.avail.version : '');
+      const btn = s.avail && !s.inst
+        ? '<button data-id="' + id + '">Download and install</button>'
+        : '';
+      return '<tr><td>' + id + '</td><td>' + onApp + '</td><td>' + onPc + '</td><td data-progress="' + id + '">' + btn + '</td></tr>';
+    }).join('');
+    tb.querySelectorAll('button[data-id]').forEach(btn => {
+      btn.onclick = async () => {
+        const id = btn.getAttribute('data-id');
+        const cell = btn.parentElement;
+        btn.disabled = true;
+        err.textContent = '';
+        cell.innerHTML = progressHTML({ phase: 'queued', percent: 0 });
+        try {
+          const resp = await fetch('/api/software', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: id })
+          });
+          if (!resp.ok) throw new Error(await resp.text());
+          const job = await pollJob(id);
+          await loadSoftware();
+          if (job && job.version) {
+            err.style.color = '#1a7f37';
+            err.textContent = id + ' installed — version ' + job.version;
+          }
+        } catch (e) {
+          err.style.color = '#c0392b';
+          err.textContent = 'Install failed: ' + e + ' — is SWG-Agent-Service running?';
+          await loadSoftware();
+        }
+      };
+    });
+  } catch (e) {
+    tb.innerHTML = '<tr><td colspan="4">Could not load software list.</td></tr>';
+    err.textContent = String(e);
+  }
+}
+loadSoftware();
+if (location.hash === '#software') {
+  document.getElementById('software').scrollIntoView();
+}
+async function loadJustify() {
+  const box = document.getElementById('justify');
+  box.style.display = 'block';
+  const err = document.getElementById('justifyErr');
+  try {
+    const r = await fetch('/api/justify/pending');
+    const req = await r.json();
+    if (req && req.message) document.getElementById('justifyMsg').textContent = req.message;
+    const send = async (approved) => {
+      err.textContent = '';
+      const justification = document.getElementById('justifyText').value.trim();
+      if (approved && !justification) {
+        err.textContent = 'Enter a justification, or deny.';
+        return;
+      }
+      const resp = await fetch('/api/justify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          correlation_id: req.correlation_id,
+          justification: approved ? justification : '',
+          approved: approved,
+          method: 'dashboard'
+        })
+      });
+      if (!resp.ok) throw new Error(await resp.text());
+      err.style.color = '#1a7f37';
+      err.textContent = approved ? 'Submitted.' : 'Denied.';
+    };
+    document.getElementById('justifySubmit').onclick = () => send(true);
+    document.getElementById('justifyDeny').onclick = () => send(false);
+  } catch (e) {
+    err.textContent = String(e);
+  }
+}
+if (location.hash.indexOf('#justify') === 0) {
+  loadJustify();
+  document.getElementById('justify').scrollIntoView();
+}
+</script>
+</body>
+</html>

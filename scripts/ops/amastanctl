@@ -1,0 +1,372 @@
+#!/usr/bin/env bash
+# Thin product CLI: health / license / rbi / backup / apply-sku.
+# Dispatches to swg-admin.py and compose overlays under config/sku/.
+# apply-sku {25|50|100|300|500} (or --from-active) is validate-only JSON unless
+# both --apply and --confirm are passed; --apply --confirm writes
+# config/sku/active.env and recreates sidecar containers with GUNICORN_WORKERS /
+# RBI_MAX_SESSIONS from the pack. --apply without --confirm is an error.
+# apply-sku does NOT change the licence (seats/features come from the vendor
+# token) unless SWG_LAB_SELF_LICENSE=1, where it lab-mints max_users from the pack
+# and reports the seat count the sidecar actually holds under "license".
+# Invoke on the appliance as ./scripts/ops/amastanctl or
+# /home/swg/swg-project/scripts/ops/amastanctl (ForceCommand argv0 under scripts/).
+# See also docs/ops/capacity-packs.md and docs/ops/CLI.md.
+set -euo pipefail
+
+# F-133: Authorization via 0600 header file (never on curl argv).
+# shellcheck disable=SC1091
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../lib/amastan-bearer-hdr.sh"
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+cd "${ROOT}"
+if [[ -f .env ]]; then set -a; # shellcheck disable=SC1091
+  source .env || true; set +a; fi
+if [[ -z "${ADMIN_DEV_PASSWORD:-}" || -z "${ADMIN_PASSWORD_HASH:-}" ]]; then
+  _sc_env="$(docker inspect swg-project-sidecar-a-1 --format '{{range .Config.Env}}{{println .}}{{end}}' 2>/dev/null || true)"
+  if [[ -z "${ADMIN_DEV_PASSWORD:-}" ]]; then
+    ADMIN_DEV_PASSWORD="$(printf '%s\n' "${_sc_env}" | sed -n 's/^ADMIN_DEV_PASSWORD=//p' | head -1 || true)"
+    export ADMIN_DEV_PASSWORD
+  fi
+  if [[ -z "${ADMIN_PASSWORD_HASH:-}" ]]; then
+    ADMIN_PASSWORD_HASH="$(printf '%s\n' "${_sc_env}" | sed -n 's/^ADMIN_PASSWORD_HASH=//p' | head -1 || true)"
+    export ADMIN_PASSWORD_HASH
+  fi
+  unset _sc_env
+fi
+
+SWG_ADMIN="${ROOT}/scripts/ops/swg-admin.py"
+SKU_DIR="${ROOT}/config/sku"
+ACTIVE_ENV="${SKU_DIR}/active.env"
+# Default Admin API: HA appliance :8010; OSS single-profile sidecar :8000.
+if [[ -n "${SWG_ADMIN_URL:-}" ]]; then
+  ADMIN_URL="${SWG_ADMIN_URL}"
+elif [[ -f "${ACTIVE_ENV}" ]] && grep -q '^SWG_ADMIN_URL=' "${ACTIVE_ENV}"; then
+  ADMIN_URL="$(grep '^SWG_ADMIN_URL=' "${ACTIVE_ENV}" | head -1 | cut -d= -f2-)"
+elif curl -sf --max-time 1 "http://127.0.0.1:8000/health" >/dev/null 2>&1; then
+  ADMIN_URL="http://127.0.0.1:8000"
+else
+  ADMIN_URL="http://127.0.0.1:8010"
+fi
+
+VALID_SKUS=(25 50 100 300 500 1000)
+
+usage() {
+  cat <<'EOF'
+Usage:
+  amastanctl health
+  amastanctl license status
+  amastanctl rbi status
+  amastanctl backup create|list
+  amastanctl apply-sku {25|50|100|300|500|1000} [--apply --confirm]
+  amastanctl apply-sku --from-active [--apply --confirm]
+
+apply-sku without --apply prints the planned overlay as JSON (validate-only).
+--apply --confirm writes config/sku/active.env and recreates sidecar containers
+with GUNICORN_WORKERS / RBI_MAX_SESSIONS from the pack.
+The licence is not changed (activate the vendor token) unless
+SWG_LAB_SELF_LICENSE=1 (lab: self-mints max_users from the pack).
+EOF
+}
+
+json_escape() {
+  python3 -c 'import json,sys; print(json.dumps(sys.stdin.read().rstrip("\n")))' <<<"$1"
+}
+
+sku_env_path() {
+  local n="$1"
+  local legacy="${SKU_DIR}/sku-${n}.env"
+  if [[ -f "${legacy}" || -L "${legacy}" ]]; then
+    echo "${legacy}"
+    return
+  fi
+  case "${n}" in
+    25) echo "${SKU_DIR}/community-lite.env" ;;
+    50) echo "${SKU_DIR}/business-50.env" ;;
+    100) echo "${SKU_DIR}/business-100.env" ;;
+    300) echo "${SKU_DIR}/company-300.env" ;;
+    500) echo "${SKU_DIR}/company-500.env" ;;
+    1000) echo "${SKU_DIR}/company-1000.env" ;;
+    *) echo "${legacy}" ;;
+  esac
+}
+
+load_sku_file() {
+  local path="$1"
+  [[ -f "${path}" ]] || { echo "ERROR: missing SKU file ${path}" >&2; exit 1; }
+  set -a
+  # shellcheck disable=SC1090
+  source "${path}"
+  set +a
+}
+
+ha_compose() {
+  # shellcheck disable=SC2086
+  docker compose -p swg-project \
+    -f docker-compose.yml \
+    -f docker-compose.no-gpu.local.yml \
+    -f docker-compose.lab-appliance.yml \
+    -f docker-compose.stabilization.yml \
+    -f compose/archive/docker-compose.email.yml \
+    -f compose/archive/docker-compose.ha-data.yml \
+    --profile appliance --profile ha --profile ha-redundant --profile email \
+    "$@"
+}
+
+single_compose() {
+  docker compose -p swg-project -f docker-compose.yml --profile single "$@"
+}
+
+detect_stack() {
+  if docker ps --format '{{.Names}}' 2>/dev/null | grep -qE '^swg-project-sidecar-a-'; then
+    echo appliance
+  elif docker ps --format '{{.Names}}' 2>/dev/null | grep -qE '^swg-project-sidecar-1$|^swg-project-sidecar$'; then
+    echo single
+  else
+    # Prefer COMPOSE_PROFILE from env file when stack is down
+    echo "${COMPOSE_PROFILE:-single}"
+  fi
+}
+
+cmd_health() {
+  python3 "${SWG_ADMIN}" --base-url "${ADMIN_URL}" show health
+}
+
+cmd_license_status() {
+  local token
+  token="$(python3 "${ROOT}/scripts/identity/generate_jwt.py" --sub amastanctl --tenant_id global --roles admin 2>/dev/null | tail -n1 || true)"
+  if [[ -n "${token}" ]]; then
+    curl -sf -H @"$(amastan_bearer_hdr "${token}")" "${ADMIN_URL}/admin/license/status" \
+      || curl -sf -H @"$(amastan_bearer_hdr "${token}")" "${ADMIN_URL}/licensing/status"
+  else
+    curl -sf "${ADMIN_URL}/admin/license/status" || curl -sf "${ADMIN_URL}/licensing/status"
+  fi
+  echo
+}
+
+cmd_rbi_status() {
+  local token
+  token="$(python3 "${ROOT}/scripts/identity/generate_jwt.py" --sub amastanctl --tenant_id global --roles admin 2>/dev/null | tail -n1 || true)"
+  if [[ -n "${token}" ]]; then
+    curl -sf -H @"$(amastan_bearer_hdr "${token}")" "${ADMIN_URL}/admin/rbi/status"
+  else
+    curl -sf "${ADMIN_URL}/admin/rbi/status" || {
+      echo '{"error":"rbi status requires auth or reachable sidecar"}' >&2
+      exit 1
+    }
+  fi
+  echo
+}
+
+cmd_backup() {
+  local sub="${1:-}"
+  case "${sub}" in
+    # Global swg-admin options go before the subcommand; /api/backup* require superadmin.
+    create) python3 "${SWG_ADMIN}" --base-url "${ADMIN_URL}" --roles superadmin backup create ;;
+    list) python3 "${SWG_ADMIN}" --base-url "${ADMIN_URL}" --roles superadmin backup list ;;
+    *) echo "Usage: amastanctl backup create|list" >&2; exit 2 ;;
+  esac
+}
+
+print_sku_plan() {
+  local n="$1"
+  local path
+  path="$(sku_env_path "${n}")"
+  load_sku_file "${path}"
+  python3 - <<PY
+import json
+print(json.dumps({
+  "sku": "${SWG_SKU}",
+  "pack_type": "${SWG_PACK_TYPE}",
+  "max_users": int("${SWG_MAX_USERS}"),
+  "gunicorn_workers": int("${GUNICORN_WORKERS}"),
+  "rbi_max_sessions": int("${RBI_MAX_SESSIONS}"),
+  "compose_profile": "${COMPOSE_PROFILE}",
+  "env_file": "${path}",
+  "apply": False,
+}, indent=2))
+PY
+}
+
+# Sets LICENSE_RESULT to one of: not_requested | activated | failed | mismatch
+# and LICENSE_ACTIVE_MAX_USERS to the seat count the sidecar reports afterwards.
+# SKU overlays size the box; they do not license it. Self-minting is lab-only
+# (SWG_LAB_SELF_LICENSE=1); customer boxes keep their vendor token.
+LICENSE_RESULT="not_requested"
+LICENSE_ACTIVE_MAX_USERS=""
+
+read_active_max_users() {
+  local admin_token="$1"
+  curl -sf --max-time 5 "${ADMIN_URL}/admin/license/status" \
+    -H @"$(amastan_bearer_hdr "${admin_token}")" 2>/dev/null \
+    | python3 -c 'import json,sys; v=json.load(sys.stdin).get("max_users"); print("" if v is None else v)' 2>/dev/null || true
+}
+
+activate_license_for_sku() {
+  local max_users="$1"
+  local pack_type="$2"
+  if [[ "${SWG_LAB_SELF_LICENSE:-0}" != "1" ]]; then
+    echo "==> licence unchanged: SKU sets sizing only; activate the vendor token for ${max_users} seats (SWG_LAB_SELF_LICENSE!=1)" >&2
+    return 0
+  fi
+  LICENSE_RESULT="failed"
+  command -v python3 >/dev/null 2>&1 || { echo "WARN: python3 missing — licence unchanged" >&2; return 0; }
+  local lic_json token admin_token features
+  local trial_flag=(--trial)
+  features="category_blocking"
+  if [[ "${pack_type}" == "commercial" || "${pack_type}" == sku-* ]]; then
+    trial_flag=(--no-trial)
+    features="category_blocking,email_filtering"
+  fi
+  lic_json="$(python3 "${ROOT}/scripts/identity/e2e_mint_license_token.py" \
+    --max-users "${max_users}" --pack-type "${pack_type}" --features "${features}" \
+    "${trial_flag[@]}")" || { echo "WARN: lab mint failed — licence unchanged" >&2; return 0; }
+  token="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])' <<<"${lic_json}" || true)"
+  admin_token="$(python3 "${ROOT}/scripts/identity/generate_jwt.py" --sub amastanctl-sku --tenant_id global --roles superadmin 2>/dev/null | tail -n1 || true)"
+  if [[ -z "${token}" || -z "${admin_token}" ]]; then
+    echo "WARN: could not build licence or admin token — licence unchanged" >&2
+    return 0
+  fi
+  if ! curl -sf -X PUT "${ADMIN_URL}/admin/license/activate" \
+      -H @"$(amastan_bearer_hdr "${admin_token}")" \
+      -H "Content-Type: application/json" \
+      -d "{\"token\":\"${token}\"}" >/dev/null; then
+    echo "WARN: license activate failed (sidecar may be down)" >&2
+    return 0
+  fi
+  LICENSE_ACTIVE_MAX_USERS="$(read_active_max_users "${admin_token}")"
+  if [[ "${LICENSE_ACTIVE_MAX_USERS}" == "${max_users}" ]]; then
+    LICENSE_RESULT="activated"
+    echo "lab license activated max_users=${max_users} pack_type=${pack_type}"
+  else
+    LICENSE_RESULT="mismatch"
+    echo "WARN: requested max_users=${max_users} but sidecar reports '${LICENSE_ACTIVE_MAX_USERS}'" >&2
+  fi
+}
+
+apply_sku() {
+  local n="$1"
+  local path
+  path="$(sku_env_path "${n}")"
+  load_sku_file "${path}"
+  cp -f "${path}" "${ACTIVE_ENV}"
+  chmod 644 "${ACTIVE_ENV}"
+
+  # Export for compose interpolation of ${GUNICORN_WORKERS}
+  set -a
+  # shellcheck disable=SC1090
+  source "${ACTIVE_ENV}"
+  set +a
+
+  local stack
+  stack="$(detect_stack)"
+  if [[ "${COMPOSE_PROFILE}" == "appliance" || "${stack}" == "appliance" ]]; then
+    echo "==> recreating appliance sidecars (workers=${GUNICORN_WORKERS})"
+    ha_compose up -d --force-recreate --no-deps \
+      sidecar-a sidecar-b sidecar-c sidecar-d 2>/dev/null \
+      || ha_compose up -d --force-recreate sidecar-a sidecar-b 2>/dev/null \
+      || echo "WARN: compose recreate failed — ensure appliance stack is deployed" >&2
+  else
+    echo "==> recreating single sidecar (workers=${GUNICORN_WORKERS})"
+    single_compose up -d --force-recreate --no-deps sidecar 2>/dev/null \
+      || echo "WARN: single sidecar recreate failed — start with --profile single" >&2
+  fi
+
+  activate_license_for_sku "${SWG_MAX_USERS}" "${SWG_PACK_TYPE}"
+
+  python3 - <<PY
+import json
+print(json.dumps({
+  "sku": "${SWG_SKU}",
+  "pack_type": "${SWG_PACK_TYPE}",
+  "max_users": int("${SWG_MAX_USERS}"),
+  "gunicorn_workers": int("${GUNICORN_WORKERS}"),
+  "rbi_max_sessions": int("${RBI_MAX_SESSIONS}"),
+  "compose_profile": "${COMPOSE_PROFILE}",
+  "active_env": "${ACTIVE_ENV}",
+  "license": {
+    "result": "${LICENSE_RESULT}",
+    "requested_max_users": int("${SWG_MAX_USERS}"),
+    "active_max_users": int("${LICENSE_ACTIVE_MAX_USERS}") if "${LICENSE_ACTIVE_MAX_USERS}".isdigit() else None,
+  },
+  "apply": True,
+}, indent=2))
+PY
+}
+
+cmd_apply_sku() {
+  local n=""
+  local do_apply=0
+  local confirm=0
+  local from_active=0
+
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --apply) do_apply=1; shift ;;
+      --confirm) confirm=1; shift ;;
+      --from-active) from_active=1; shift ;;
+      -h|--help) usage; exit 0 ;;
+      *)
+        if [[ -z "${n}" && "$1" =~ ^[0-9]+$ ]]; then
+          n="$1"; shift
+        else
+          echo "ERROR: unknown argument: $1" >&2
+          usage >&2
+          exit 2
+        fi
+        ;;
+    esac
+  done
+
+  if [[ "${from_active}" -eq 1 ]]; then
+    [[ -f "${ACTIVE_ENV}" ]] || { echo "ERROR: no ${ACTIVE_ENV}; run apply-sku N --apply --confirm first" >&2; exit 1; }
+    # shellcheck disable=SC1090
+    n="$(grep -E '^SWG_SKU=sku-' "${ACTIVE_ENV}" | head -1 | sed 's/.*sku-//')"
+    [[ -n "${n}" ]] || { echo "ERROR: cannot parse SWG_SKU from ${ACTIVE_ENV}" >&2; exit 1; }
+  fi
+
+  [[ -n "${n}" ]] || { usage >&2; exit 2; }
+
+  local ok=0
+  local s
+  for s in "${VALID_SKUS[@]}"; do
+    [[ "${s}" == "${n}" ]] && ok=1 && break
+  done
+  [[ "${ok}" -eq 1 ]] || { echo "ERROR: unsupported SKU ${n}; use ${VALID_SKUS[*]}" >&2; exit 2; }
+  [[ -f "$(sku_env_path "${n}")" ]] || { echo "ERROR: missing $(sku_env_path "${n}")" >&2; exit 1; }
+
+  if [[ "${do_apply}" -eq 0 ]]; then
+    print_sku_plan "${n}"
+    exit 0
+  fi
+  if [[ "${confirm}" -ne 1 ]]; then
+    echo "ERROR: --apply requires --confirm" >&2
+    exit 2
+  fi
+  apply_sku "${n}"
+}
+
+main() {
+  local cmd="${1:-}"
+  shift || true
+  case "${cmd}" in
+    health) cmd_health "$@" ;;
+    license)
+      case "${1:-}" in
+        status) shift; cmd_license_status "$@" ;;
+        *) echo "Usage: amastanctl license status" >&2; exit 2 ;;
+      esac
+      ;;
+    rbi)
+      case "${1:-}" in
+        status) shift; cmd_rbi_status "$@" ;;
+        *) echo "Usage: amastanctl rbi status" >&2; exit 2 ;;
+      esac
+      ;;
+    backup) cmd_backup "$@" ;;
+    apply-sku) cmd_apply_sku "$@" ;;
+    -h|--help|help|"") usage; [[ -n "${cmd}" ]] || exit 2; exit 0 ;;
+    *) echo "ERROR: unknown command: ${cmd}" >&2; usage >&2; exit 2 ;;
+  esac
+}
+
+main "$@"

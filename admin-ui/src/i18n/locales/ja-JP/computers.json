@@ -1,0 +1,15 @@
+{
+  "gatewayProfile": {
+    "hostUnknownTitle": "データ側アドレスが不明です",
+    "hostUnknownBody": "職員PCがアプライアンスへ届くアドレス（データ側アドレス、またはそれを指す名前）を入力してください。コンソールはアプライアンスから読み取れませんでした。",
+    "hostUnknownHelp": "技術者向け: アプライアンスに SWG_DATA_IP がある場合、この欄はその値で埋まります。",
+    "hostLoopback": "{{host}} は PC 自身を指します。アプライアンスのデータ側アドレスを入力してください。",
+    "prefilledTitle": "アプライアンスのデータ側アドレスから入力済み",
+    "prefilledBody": "{{host}} はまだ保存されていません。公開するにはプロファイルを保存してください。",
+    "saveFailed": "保存に失敗しました"
+  },
+  "addressChange": {
+    "hostExternalTitle": "ホストのネットワークは外部で管理",
+    "hostExternalBody": "このエディションではアドレス変更はサポートメニューから行います（change-mgmt-address / change-data-address）。クライアントゲートウェイと DNS はここで引き続き適用されます。"
+  }
+}

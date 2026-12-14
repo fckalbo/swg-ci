@@ -1,0 +1,25 @@
+[Unit]
+Description=Amastan appliance self-test (amastan selftest)
+Documentation=file:///opt/amastan/docs/audits/claude-desktop-founder-pack-2026-10-31/24-appliance-productization-plan.md
+After=docker.service network-online.target
+After=amastan-stack.service
+After=swg-recover-appliance.service
+Wants=network-online.target docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=no
+User=swg
+Group=swg
+WorkingDirectory=/home/swg/swg-project
+Environment=HOME=/home/swg
+Environment=AMASTAN_ROOT=/home/swg/swg-project
+EnvironmentFile=-/etc/amastan/runtime.env
+StateDirectory=amastan/selftest
+StateDirectoryMode=0750
+ExecStartPre=-/home/swg/swg-project/scripts/appliance/wait-ready-m2.sh
+ExecStart=/usr/local/bin/amastan selftest --json --state-dir /var/lib/amastan/selftest
+ExecStopPost=-/bin/rm -f /run/ai-swg/selftest.request
+StandardOutput=journal
+StandardError=journal
+TimeoutStartSec=600

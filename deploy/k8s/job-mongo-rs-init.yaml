@@ -1,0 +1,35 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: mongo-rs-init
+spec:
+  ttlSecondsAfterFinished: 86400
+  backoffLimit: 20
+  template:
+    metadata:
+      labels:
+        job: mongo-rs-init
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: init
+          image: mongo:7
+          resources:
+            requests:
+              cpu: "100m"
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+          command:
+            - bash
+            - -ec
+            - |
+              set -eu
+              sleep 35
+              for h in mongo-0.mongo-headless mongo-1.mongo-headless mongo-2.mongo-headless; do
+                until mongosh --quiet --host "${h}:27017" --eval 'db.adminCommand({ping:1}).ok' | grep -q 1; do
+                  echo "waiting for ${h}"
+                  sleep 5
+                done
+              done
+              mongosh --quiet "mongodb://mongo-0.mongo-headless:27017/admin" --eval 'try { rs.status(); } catch (e) { rs.initiate({ _id: "rs0", members: [ { _id: 0, host: "mongo-0.mongo-headless:27017" }, { _id: 1, host: "mongo-1.mongo-headless:27017" }, { _id: 2, host: "mongo-2.mongo-headless:27017" } ] }); }'

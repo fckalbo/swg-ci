@@ -1,0 +1,45 @@
+# syntax=docker/dockerfile:1
+
+# ---------------------------------------------------------------------------
+# Stage 1 — Build optimized static admin console bundle
+# ---------------------------------------------------------------------------
+FROM node:22-alpine AS build
+
+WORKDIR /app
+
+COPY package.json package-lock.json* .npmrc* ./
+RUN if [ -f package-lock.json ]; then npm ci --frozen-lockfile; else npm install; fi
+
+COPY . .
+ARG VITE_OIDC_AUTHORITY=
+ARG VITE_SWG_ENROLL_PORT=8010
+ARG VITE_SWG_DATA_IP=
+ENV VITE_OIDC_AUTHORITY=$VITE_OIDC_AUTHORITY
+ENV VITE_SWG_ENROLL_PORT=$VITE_SWG_ENROLL_PORT
+ENV VITE_SWG_DATA_IP=$VITE_SWG_DATA_IP
+RUN npm run build
+
+# ---------------------------------------------------------------------------
+# Stage 2 — Nginx runtime serving SPA + reverse proxy to sidecar
+# ---------------------------------------------------------------------------
+FROM nginx:1.27-alpine AS runtime
+
+RUN apk add --no-cache gettext \
+    && rm -f /etc/nginx/conf.d/default.conf
+
+COPY nginx.prod.conf /etc/nginx/nginx.http.conf
+COPY nginx.https.conf.template /etc/nginx/nginx.https.conf.template
+COPY nginx.https.security-headers.inc /etc/nginx/nginx.https.security-headers.inc
+COPY nginx.https.security-csp-default.inc /etc/nginx/nginx.https.security-csp-default.inc
+COPY docker-entrypoint.sh /usr/local/bin/admin-ui-entrypoint
+COPY --from=build /app/dist /usr/share/nginx/html
+
+RUN chmod 0755 /usr/local/bin/admin-ui-entrypoint
+
+EXPOSE 8080 8443
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+  CMD sh -c 'if [ "$ADMIN_UI_SCHEME" = https ]; then wget --no-check-certificate -qO- https://127.0.0.1:8443/ >/dev/null; else wget -qO- http://127.0.0.1:8080/ >/dev/null; fi' || exit 1
+
+ENTRYPOINT ["/usr/local/bin/admin-ui-entrypoint"]
+CMD ["nginx", "-g", "daemon off;"]

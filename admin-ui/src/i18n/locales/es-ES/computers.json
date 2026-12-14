@@ -1,0 +1,15 @@
+{
+  "gatewayProfile": {
+    "hostUnknownTitle": "Dirección de datos desconocida",
+    "hostUnknownBody": "Introduzca la dirección que usan los PC del personal para llegar al appliance: su dirección de datos, o un nombre que apunte a ella. La consola no pudo leerla del appliance.",
+    "hostUnknownHelp": "Para ingenieros: cuando SWG_DATA_IP está definido en el appliance, este campo se rellena con él.",
+    "hostLoopback": "{{host}} significa el propio PC. Introduzca la dirección de datos del appliance.",
+    "prefilledTitle": "Rellenado desde la dirección de datos del appliance",
+    "prefilledBody": "{{host}} aún no está guardado. Guarde el perfil para publicarlo.",
+    "saveFailed": "Error al guardar"
+  },
+  "addressChange": {
+    "hostExternalTitle": "Red del host gestionada fuera",
+    "hostExternalBody": "Los cambios de dirección se hacen desde el menú de soporte en esta edición (change-mgmt-address / change-data-address). La pasarela de cliente y el DNS siguen aplicando aquí."
+  }
+}

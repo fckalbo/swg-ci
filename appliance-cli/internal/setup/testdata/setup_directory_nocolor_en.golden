@@ -1,0 +1,24 @@
+╭──────────────────────┬──────── Amastan Setup ────────────────────────────────╮
+│ Steps                │                                                       │
+│ ✓ Welcome            │ Directory                                             │
+│ ✓ Language           │ Optional. Skip if you will connect later from the     │
+│ ✓ Pack               │ Admin UI.                                             │
+│ ✓ Agreement          │                                                       │
+│ ✓ Licence            │ Skipped — connect a directory later from People.      │
+│ ✓ Network            │                                                       │
+│ ✓ Name & time        │                                                       │
+│ ✓ Accounts           │                                                       │
+│ ✓ Certificates       │ Press s to skip.                                      │
+│ ✓ Storage & backup   │                                                       │
+│ ● Directory      opt │                                                       │
+│ ○ Alerts         opt │                                                       │
+│ ○ Traffic & policy   │                                                       │
+│ ○ Review & apply     │                                                       │
+│ ○ Self-test          │                                                       │
+│ ○ Done               │                                                       │
+│                      │                                                       │
+│                      │                                                       │
+│                      │                                                       │
+│                      │                                                       │
+├─ Step 11 of 16 ──────┴─────────────────────[ ‹ Back  Esc ]─[ Next ›  Enter ]─┤
+╰──────────────────────────────────────────────────────────────────────────────╯

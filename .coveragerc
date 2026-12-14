@@ -1,0 +1,14 @@
+# Full application tree under `sidecar/` (excluding test package).
+# Rust / Flask dashboard / admin-ui remain out of repo scope for this suite.
+
+[run]
+source = sidecar
+omit =
+    sidecar/tests/*
+
+[report]
+precision = 1
+exclude_lines =
+    pragma: no cover
+    if TYPE_CHECKING:
+    if __name__ == "__main__":

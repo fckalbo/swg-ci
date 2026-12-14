@@ -1,0 +1,31 @@
+"""Prometheus metrics for threat intel (M1 PR3)."""
+
+from __future__ import annotations
+
+import time
+
+from prometheus_client import Gauge
+
+amastan_intel_sync_age_seconds = Gauge(
+    "amastan_intel_sync_age_seconds",
+    "Seconds since last successful intel sync (0 if never / unknown)",
+)
+
+amastan_intel_ioc_total = Gauge(
+    "amastan_intel_ioc_total",
+    "Active IOC counts by kind",
+    labelnames=("kind",),
+)
+
+amastan_intel_airgap = Gauge(
+    "amastan_intel_airgap",
+    "1 if last sync used air-gap mirror path",
+)
+
+
+def set_sync_age_from_epoch(synced_at_epoch: float | None) -> None:
+    if not synced_at_epoch:
+        amastan_intel_sync_age_seconds.set(0)
+        return
+    age = max(0.0, time.time() - float(synced_at_epoch))
+    amastan_intel_sync_age_seconds.set(age)

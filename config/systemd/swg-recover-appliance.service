@@ -1,0 +1,20 @@
+[Unit]
+Description=AI-SWG lab appliance post-reboot recovery (mongo, JWT, proxy, network)
+After=docker.service network-online.target swg-host-agent.service
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+User=swg
+Group=swg
+WorkingDirectory=/home/swg/swg-project
+Environment=HOME=/home/swg
+ExecStart=/home/swg/swg-project/scripts/appliance/recover-appliance-after-reboot.sh
+StandardOutput=journal
+StandardError=journal
+TimeoutStartSec=900
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,271 @@
+#!/usr/bin/env bash
+# Start product containers from /etc/amastan/runtime.env (written by amastan setup apply).
+set -euo pipefail
+
+ROOT=${AMASTAN_STACK_ROOT:-/opt/amastan}
+RUNTIME=${AMASTAN_STACK_RUNTIME:-/etc/amastan/runtime.env}
+MANIFEST=${AMASTAN_STACK_MANIFEST:-/var/lib/amastan/preloaded-images-manifest.json}
+LOADED_STAMP=${AMASTAN_STACK_LOADED_STAMP:-/var/lib/amastan/images/.preload-done}
+IMAGES_DIR=${AMASTAN_STACK_IMAGES_DIR:-/var/lib/amastan/images}
+LIB_VERIFY=${AMASTAN_STACK_LIB_VERIFY:-/opt/amastan/scripts/release/lib-verify-preloaded-images.sh}
+DOCKER=${AMASTAN_STACK_DOCKER:-docker}
+ZSTD=${AMASTAN_STACK_ZSTD:-zstd}
+[[ -f $LIB_VERIFY ]] || LIB_VERIFY=""
+
+die() { printf 'amastan-stack-up: %s\n' "$*" >&2; exit 1; }
+log() { printf 'amastan-stack-up: %s\n' "$*" >&2; }
+
+[[ -f $RUNTIME ]] || die "missing $RUNTIME — complete setup first"
+# shellcheck source=/dev/null
+source "$RUNTIME"
+
+if [[ -n ${SWG_LICENSE_KEY_FILE:-} && -r $SWG_LICENSE_KEY_FILE ]]; then
+  SWG_LICENSE_KEY=$(tr -d '\n\r' <"$SWG_LICENSE_KEY_FILE")
+  export SWG_LICENSE_KEY
+fi
+
+[[ -n ${SWG_COMPOSE_CMD:-} ]] || die "SWG_COMPOSE_CMD unset in runtime.env"
+cd "$ROOT"
+
+verify_manifest_bundles() {
+  [[ -f $LIB_VERIFY ]] || return 0
+  # shellcheck source=/opt/amastan/scripts/release/lib-verify-preloaded-images.sh
+  source "$LIB_VERIFY"
+  amastan_verify_manifest_bundle_files "$MANIFEST" "$IMAGES_DIR" || die "image manifest/bundle mismatch"
+}
+
+load_preloaded_images() {
+  [[ -f $MANIFEST ]] || return 0
+  if [[ -f $LOADED_STAMP ]]; then
+    log "images preloaded at image build ($(head -n1 "$LOADED_STAMP" 2>/dev/null || echo stamp))"
+  else
+    verify_manifest_bundles
+    shopt -s nullglob
+    bundles=("$IMAGES_DIR"/*.tar.zst "$ROOT"/packaging/image/artifacts/images/*.tar.zst)
+    ((${#bundles[@]} > 0)) || die "manifest present but no *.tar.zst under $IMAGES_DIR"
+    declare -A loaded_bundle=()
+    for zst in "${bundles[@]}"; do
+      [[ -f $zst ]] || continue
+      base=${zst##*/}
+      [[ -n ${loaded_bundle[$base]+x} ]] && continue
+      loaded_bundle[$base]=1
+      log "load $base"
+      $ZSTD -d -c "$zst" | $DOCKER load
+    done
+    shopt -u nullglob
+    date -u +%Y-%m-%dT%H:%M:%SZ >"$LOADED_STAMP"
+  fi
+  if [[ -f $LIB_VERIFY ]]; then
+    # shellcheck source=/opt/amastan/scripts/release/lib-verify-preloaded-images.sh
+    source "$LIB_VERIFY"
+    amastan_verify_docker_images_present "$MANIFEST" || \
+      die "preloaded image missing after docker load — re-run export or fix bundle"
+  fi
+}
+
+# The product images of the compose model (amastan/*, goblin-control|runner) are loaded.
+# It renders the compose files, which list secrets/<service>.env as required env_file: so it
+# runs after the prepare step has written those files (amastan_stack_prepare calls it right
+# after prep_write_service_secrets, before anything starts a container), with the argv this
+# start uses. A render that fails is an error, not "nothing to check".
+# Nothing to check only on a box without a preloaded-image manifest (a dev image: its images
+# come from the network or by hand) or without the verify library, as before.
+amastan_stack_verify_product_images() {
+  [[ -f $MANIFEST && -n $LIB_VERIFY && -f $LIB_VERIFY ]] || return 0
+  local rc=0
+  # shellcheck source=/opt/amastan/scripts/release/lib-verify-preloaded-images.sh
+  source "$LIB_VERIFY"
+  amastan_verify_compose_product_images_present "${COMPOSE[*]}" "$ROOT" || rc=$?
+  case $rc in
+    0) ;;
+    2) die "cannot check the product images: the compose files do not render (see above)" ;;
+    *) die "compose needs amastan/* or goblin-control/runner image that is not loaded locally" ;;
+  esac
+}
+
+load_preloaded_images
+
+# SWG_COMPOSE_CMD is one string of plain words (ValidateComposeCmd): split it on
+# whitespace on purpose, without globbing, into the argv every compose call uses.
+read -r -a COMPOSE <<<"$SWG_COMPOSE_CMD"
+[[ ${COMPOSE[0]:-} == docker || ${COMPOSE[0]:-} == */docker ]] && [[ ${COMPOSE[1]:-} == compose ]] ||
+  die "SWG_COMPOSE_CMD must start with docker compose"
+
+# Runtime files compose up needs (Mongo keyfile, TLS, Envoy render via a staged
+# sidecar-a start, scrape tokens). A real install tree always ships the library.
+PREPARE_LIB=${AMASTAN_STACK_PREPARE_LIB:-$ROOT/scripts/appliance/stack-prepare/lib-stack-prepare.sh}
+if [[ -f $PREPARE_LIB ]]; then
+  # shellcheck source=/opt/amastan/scripts/appliance/stack-prepare/lib-stack-prepare.sh
+  source "$PREPARE_LIB"
+elif [[ -f $ROOT/docker-compose.yml ]]; then
+  die "missing $PREPARE_LIB — image is incomplete (packaging/image/amastan-source-paths.txt)"
+fi
+
+# W2-L upgrade default, before the switch is read just below: an appliance that pre-dates
+# SWG_SSO_ENABLED always ran Keycloak, so the missing key is added once as 1. Read first, the
+# switch would be "off" on the first start after the update: the stack would start without
+# the sso profile and remove the Keycloak containers, and only the next start would turn it on.
+if declare -F prep_ensure_upgrade_defaults >/dev/null; then
+  prep_ensure_upgrade_defaults
+fi
+
+# W2-L: SWG_SSO_ENABLED (runtime.env or .env) — on only when exactly 1 after trim.
+LIB_SSO=${AMASTAN_SSO_LIB:-$ROOT/scripts/appliance/lib-sso-enabled.sh}
+# shellcheck source=/opt/amastan/scripts/appliance/lib-sso-enabled.sh
+[[ -f $LIB_SSO ]] || die "missing $LIB_SSO"
+source "$LIB_SSO"
+# The environment (runtime.env) when it sets the switch, else the stack .env: its last line,
+# read by the shared reader as compose, the Go parser and the sidecar read it. An empty value
+# stays empty (present and off); 0 only when the key is in neither place.
+amastan_sso_enabled_resolve "$ROOT/.env"
+if [[ $AMASTAN_SSO_PRESENT == 1 ]]; then
+  SWG_SSO_ENABLED=$AMASTAN_SSO_RAW
+else
+  SWG_SSO_ENABLED=0
+fi
+export SWG_SSO_ENABLED
+if amastan_sso_enabled_is_unknown "$SWG_SSO_ENABLED"; then
+  log "WARNING: SWG_SSO_ENABLED has an unknown value and is treated as off"
+fi
+# Strip any baked --profile sso, then add it only when exactly on.
+_sso_argv=()
+_i=0
+while ((_i < ${#COMPOSE[@]})); do
+  if [[ ${COMPOSE[_i]} == --profile && $((_i + 1)) -lt ${#COMPOSE[@]} && ${COMPOSE[_i + 1]} == sso ]]; then
+    _i=$((_i + 2))
+    continue
+  fi
+  _sso_argv+=("${COMPOSE[_i]}")
+  _i=$((_i + 1))
+done
+COMPOSE=("${_sso_argv[@]}")
+if amastan_sso_enabled_is_on "$SWG_SSO_ENABLED"; then
+  COMPOSE+=(--profile sso)
+  log "SWG_SSO_ENABLED=1: enabling compose profile sso (Keycloak + Postgres)"
+else
+  log "SWG_SSO_ENABLED is off: Keycloak identity services stay off"
+fi
+
+# The prepare step, with the compose argv as the switch left it (its staged sidecar-a start
+# and the final `up` must agree on the sso profile).
+if declare -F amastan_stack_prepare >/dev/null; then
+  amastan_stack_prepare
+else
+  # No prepare library (a tree without it): nothing writes the secrets files here either.
+  amastan_stack_verify_product_images
+fi
+
+# When SSO is off, stop and remove leftover Keycloak trio (keep keycloak_pgdata volume).
+remove_keycloak_leftover() {
+  # Whenever SSO is not exactly on, stop/remove leftover Keycloak trio (volume kept).
+  amastan_sso_enabled_is_on "${SWG_SSO_ENABLED:-}" && return 0
+  local svc
+  for svc in keycloak-init keycloak keycloak-db; do
+    if "${COMPOSE[@]}" ps -q --status running "$svc" >/dev/null 2>&1 || \
+       "${COMPOSE[@]}" ps -q "$svc" 2>/dev/null | grep -q .; then
+      if "${COMPOSE[@]}" rm -s -f "$svc" >/dev/null 2>&1; then
+        log "SSO off: removed leftover $svc (data volume kept)"
+      else
+        log "WARNING: SSO off but could not remove leftover $svc"
+      fi
+    fi
+  done
+  return 0
+}
+
+# With ai_guard off the ai-guard overlay is not in the compose model, so compose no longer
+# manages what a guard started while the module was on left behind (R47c): the container, the
+# <project>_ai-guard network and the <project>_ai-guard-sock volume. Not --remove-orphans:
+# that would remove every other leftover too. Only these three, by name, after `up` has recreated
+# Envoy without the guard on its path. The network and the volume go only when unused (no
+# container attached); a failure is a warning, never a failed start. No prune, no wildcard.
+remove_ai_guard_leftover() {
+  local json state project ids net vol
+  command -v python3 >/dev/null 2>&1 || return 0
+  json=$("${COMPOSE[@]}" config --format json 2>/dev/null) || return 0
+  state=$(python3 -I -c '
+import json, sys
+try:
+    d = json.loads(sys.stdin.read())
+except ValueError:
+    raise SystemExit(1)
+print(d.get("name") or "")
+print("on" if "ai-guard" in (d.get("services") or {}) else "off")' <<<"$json" 2>/dev/null) || return 0
+  [[ $(sed -n 2p <<<"$state") == off ]] || return 0
+  project=$(sed -n 1p <<<"$state")
+  [[ $project =~ ^[a-z0-9][a-z0-9_-]*$ ]] || return 0
+  ids=$("$DOCKER" ps -aq --filter "label=com.docker.compose.project=$project" \
+    --filter "label=com.docker.compose.service=ai-guard" 2>/dev/null) || ids=""
+  if [[ -n $ids ]]; then
+    # shellcheck disable=SC2086  # one container id per word
+    if "$DOCKER" rm -f $ids >/dev/null 2>&1; then
+      log "ai_guard is off: removed the leftover ai-guard container ($(tr '\n' ' ' <<<"$ids" | sed 's/ *$//'))"
+    else
+      log "WARNING: ai_guard is off but the leftover ai-guard container was not removed (docker rm -f $(tr '\n' ' ' <<<"$ids" | sed 's/ *$//'))"
+    fi
+  fi
+  net="${project}_ai-guard"
+  if "$DOCKER" network inspect "$net" >/dev/null 2>&1; then
+    if [[ $("$DOCKER" network inspect -f '{{len .Containers}}' "$net" 2>/dev/null) == 0 ]]; then
+      if "$DOCKER" network rm "$net" >/dev/null 2>&1; then
+        log "ai_guard is off: removed the leftover ai-guard network ($net)"
+      else
+        log "WARNING: ai_guard is off but the leftover ai-guard network was not removed (docker network rm $net)"
+      fi
+    else
+      log "WARNING: ai_guard is off but the ai-guard network ($net) is still in use; left in place"
+    fi
+  fi
+  vol="${project}_ai-guard-sock"
+  if "$DOCKER" volume inspect "$vol" >/dev/null 2>&1; then
+    if [[ -z $("$DOCKER" ps -aq --filter "volume=$vol" 2>/dev/null) ]]; then
+      if "$DOCKER" volume rm "$vol" >/dev/null 2>&1; then
+        log "ai_guard is off: removed the leftover ai-guard socket volume ($vol)"
+      else
+        log "WARNING: ai_guard is off but the leftover ai-guard socket volume was not removed (docker volume rm $vol)"
+      fi
+    else
+      log "WARNING: ai_guard is off but the ai-guard socket volume ($vol) is still in use; left in place"
+    fi
+  fi
+  return 0
+}
+
+# F-083: an Envoy that refuses to start is "web proxy down", not a failed start, while HAProxy
+# is verified up on :8443; HAProxy down fails the start (amastan_stack_up_result, lib-stack-prepare.sh).
+up_rc=0
+"${COMPOSE[@]}" up -d --no-build --pull never || up_rc=$?
+if declare -F amastan_stack_up_result >/dev/null; then
+  amastan_stack_up_result "$up_rc"
+elif ((up_rc != 0)); then
+  die "compose up failed — a service did not become healthy (see docker ps -a)"
+fi
+remove_ai_guard_leftover
+remove_keycloak_leftover
+
+# W2-PF11: compose up does not restart a container whose certificate file changed under it
+# (Goblin's, re-signed by prep_goblin_tls after a CA activation; HAProxy's :8443, re-issued by
+# prep_tls or by the activation). Restart Goblin / reload HAProxy when theirs is newer.
+if declare -F prep_ca_followers >/dev/null; then
+  prep_ca_followers
+  log "$PREP_FOLLOWERS_SAID"
+fi
+
+# The Goblin session firewall needs the session bridge that compose just made.
+# Sessions are refused (503) until its status file is fresh, so apply it now
+# instead of waiting for the timer.
+if [[ $(id -u) -eq 0 ]] && systemctl cat goblin-session-firewall.service >/dev/null 2>&1; then
+  # Its own retries may have hit the start limit before the stack existed; a restart would then be
+  # refused for up to 10 minutes (W1-I review P4-1).
+  systemctl reset-failed goblin-session-firewall.service 2>/dev/null || true
+  systemctl restart goblin-session-firewall.service \
+    || log "WARNING: goblin-session-firewall.service failed — remote browser sessions will be refused (journalctl -u goblin-session-firewall)"
+fi
+
+# Queue a self-test once the containers have had time to settle. The result is
+# what `amastan status` and the console show (last.json).
+if [[ $(id -u) -eq 0 ]] && systemctl cat amastan-selftest.service >/dev/null 2>&1 && command -v systemd-run >/dev/null 2>&1; then
+  systemd-run --quiet --on-active=180 --unit="amastan-selftest-after-start-$$" \
+    systemctl start amastan-selftest.service >/dev/null 2>&1 \
+    || log "could not queue the self-test; run: amastan selftest"
+fi

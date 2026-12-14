@@ -1,0 +1,13 @@
+[Unit]
+Description=Amastan self-test timer (boot delay + daily 06:00)
+Documentation=file:///opt/amastan/docs/audits/claude-desktop-founder-pack-2026-10-31/24-appliance-productization-plan.md
+
+[Timer]
+OnBootSec=10min
+OnCalendar=*-*-* 06:00:00
+AccuracySec=1min
+Persistent=true
+Unit=amastan-selftest.service
+
+[Install]
+WantedBy=timers.target

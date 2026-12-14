@@ -1,0 +1,128 @@
+# Goblin RBI appliance overlay (profile mod-rbi). Vendored stack is a separate -f from lib-modules.
+# Compose v2.40 rejects duplicate keys from `include:` + `services:`; use -f merge instead.
+x-goblin-mod-rbi: &goblin_mod_rbi
+  profiles: ["mod-rbi"]
+
+x-goblin-hop-sidecar: &goblin_hop_sidecar
+  networks:
+    goblin-hop: {}
+
+# Start-URL overlays (rc13: every remote-browser session failed with "error mounting
+# .../start-url-overlays/.../<session>.json ... not a directory"). goblin-control writes
+# the per-session Firefox policies.json under GOBLIN_STATE_DIR/start-url-overlays and
+# hands that path to the host Docker daemon as a bind source for the browser. The
+# vendored file keeps it in a named volume, so the host has no such path and Docker
+# creates an empty directory there instead. Use a host directory at the identical path
+# in every container that sees it. Upstream fix: pass a volume mount (or a host-path
+# setting) instead of the in-container path. Checked by
+# tests/productization/test_compose_bind_sources.sh.
+x-goblin-overlay-dir: &goblin_overlay_dir /data/var/start-url-overlays
+
+services:
+  goblin-volume-init:
+    <<: *goblin_mod_rbi
+    network_mode: none
+    volumes:
+      # Same target as the vendored named volume, so this replaces it: the init job
+      # chowns the host directory to goblin-control (10001) and sets 2775.
+      - type: bind
+        source: *goblin_overlay_dir
+        target: /overlay-out
+        bind: {create_host_path: true}
+    # Vendored command plus a recursive chown of the overlays: when a bind source is
+    # missing, Docker creates it as a root-owned directory, and goblin-control could
+    # then never write that image's policy again (rc13: PermissionError on
+    # base-policy.json until fixed by hand).
+    command:
+      - chown 10001:10001 /routes /run/goblin /turn-out && chown -R 10001:10001 /overlay-out && chmod 2775 /routes /turn-out /overlay-out && chmod 2770 /run/goblin
+    # goblin-control makes the overlays 0700; the recursive chown must read them on every
+    # later start (rc15: "chown: cannot read directory /overlay-out", whole stack down).
+    # One-shot, network_mode none, added to the vendored CHOWN/FOWNER.
+    cap_add:
+      - DAC_READ_SEARCH
+  goblin-control:
+    <<: *goblin_mod_rbi
+    container_name: goblin-control
+    # Trust anchor for the proxy's certificate. On the appliance stack-prepare issues
+    # that certificate from the appliance CA (gap D2) and Setup sets GOBLIN_TLS_CA_HOST
+    # to the CA copy; elsewhere it stays the self-signed certificate itself, as the
+    # vendored file has it. Set here because this file is applied after the vendored one.
+    environment:
+      GOBLIN_TLS_CA: /run/secrets/tls-ca.crt
+      # W3-R2 F-018: locked Firefox proxy target (data plane :80). Appliance stack-prepare always sets SWG_DATA_IP.
+      GOBLIN_DATA_PROXY_IP: ${GOBLIN_DATA_PROXY_IP:-${SWG_DATA_IP:-}}
+      SWG_DATA_IP: ${SWG_DATA_IP:-}
+    volumes:
+      - type: bind
+        source: ${GOBLIN_TLS_CA_HOST:-${GOBLIN_TLS_CERT_HOST:?set GOBLIN_TLS_CERT_HOST}}
+        target: /run/secrets/tls-ca.crt
+        read_only: true
+      - type: bind
+        source: *goblin_overlay_dir
+        target: /data/var/start-url-overlays
+        bind: {create_host_path: true}
+  goblin-runner:
+    <<: *goblin_mod_rbi
+    environment:
+      # Host path dockerd resolves for session seccomp (same path bind below).
+      GOBLIN_NEKO_SECCOMP_PATH: /opt/amastan/third_party/goblin/deploy/appliance/seccomp/neko-session.json
+    volumes:
+      - type: bind
+        source: *goblin_overlay_dir
+        target: /data/var/start-url-overlays
+        read_only: true
+        bind: {create_host_path: true}
+      # W3-R2 F-019: dockerd needs a HOST seccomp path; bind the shipped profile at the
+      # identical path inside goblin-runner so is_file() and security_opt agree.
+      - type: bind
+        source: ${AMASTAN_STACK_ROOT:-/opt/amastan}/third_party/goblin/deploy/appliance/seccomp/neko-session.json
+        target: /opt/amastan/third_party/goblin/deploy/appliance/seccomp/neko-session.json
+        read_only: true
+  goblin-proxy:
+    <<: *goblin_mod_rbi
+    volumes:
+      # The vendored file mounts ./caddy, which Compose resolves against the
+      # project dir (/opt/amastan), not the vendored file's dir: point it at the
+      # shipped Caddyfile. Same container path, so this entry replaces that one.
+      - ./third_party/goblin/deploy/appliance/caddy:/etc/caddy:ro
+  goblin-turn-render:
+    <<: *goblin_mod_rbi
+    # control/turn.py writes /out/turnserver.conf and then makes it 0444, so the
+    # next stack start (every reboot) cannot overwrite it: EACCES, exit 1, and every
+    # service behind goblin-turn-render is skipped. This container runs as the
+    # volume's owner, so remove the old file first. Upstream fix: atomic replace.
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - rm -f /out/turnserver.conf && exec python -m control.turn --render-conf --out /out/turnserver.conf
+
+  goblin-turn:
+    <<: *goblin_mod_rbi
+
+  # Hop design: sidecars join internal goblin-hop only (not goblin-sessions / swg data paths).
+  sidecar:
+    <<: *goblin_hop_sidecar
+  sidecar-a:
+    <<: *goblin_hop_sidecar
+  sidecar-b:
+    <<: *goblin_hop_sidecar
+  sidecar-c:
+    <<: *goblin_hop_sidecar
+  sidecar-d:
+    <<: *goblin_hop_sidecar
+networks:
+  # W3-R2 F-046: merge onto the vendored goblin-sessions bridge — ICC off.
+  # First start creates it correctly; an upgrade from a Wave 2 bridge that still
+  # has ICC on is refused by Goblin's network probe until the bridge is re-created.
+  goblin-sessions:
+    driver_opts:
+      com.docker.network.bridge.name: ${GOBLIN_SESSION_BRIDGE:-goblin-sess0}
+      com.docker.network.bridge.enable_icc: "false"
+  goblin-hop:
+    # goblin-control (.2) and goblin-proxy (.3) have fixed hop addresses, but the
+    # sidecars join this network first (stack-prepare starts sidecar-a alone), and
+    # without an ip_range Docker hands them .2 — goblin-control then fails with
+    # "Address already in use". Keep dynamic addresses in the top half.
+    ipam: !override
+      config:
+        - subnet: ${GOBLIN_HOP_SUBNET:-172.31.1.0/28}
+          ip_range: ${GOBLIN_HOP_IP_RANGE:-172.31.1.8/29}

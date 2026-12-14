@@ -1,0 +1,36 @@
+# Host-side GPU Triton for VMware Workstation guests (no PCI passthrough in Workstation).
+# Binds on vmnet8 (NAT) so the SWG-PROJECT guest can reach inference over HTTP.
+#
+# Launch on the Linux host (not inside the VM):
+#   ./scripts/archive/eval-staging/deploy-host-gpu-triton.sh up
+#
+name: swg-host-gpu
+
+services:
+  triton:
+    image: swg-project-triton:latest
+    container_name: swg-host-gpu-triton
+    runtime: nvidia
+    environment:
+      - NVIDIA_VISIBLE_DEVICES=${SWG_HOST_GPU_DEVICES:-0}
+      - NVIDIA_DRIVER_CAPABILITIES=compute,utility
+    volumes:
+      - ./models:/models
+      - ./scripts/runtime/triton_entrypoint.sh:/scripts/runtime/triton_entrypoint.sh:ro
+    command:
+      - /bin/sh
+      - /scripts/runtime/triton_entrypoint.sh
+      - tritonserver
+      - --model-repository=/models
+      - --log-verbose=1
+      - --model-control-mode=explicit
+    ports:
+      - "${SWG_HOST_GPU_TRITON_BIND:-172.16.92.1:8000}:8000"
+    restart: unless-stopped
+    mem_limit: ${SWG_HOST_GPU_TRITON_MEM:-6g}
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8000/v2/health/ready"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 180s

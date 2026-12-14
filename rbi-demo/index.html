@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<html>
+<head><title>Isolated Browser</title></head>
+<body>
+    <h1>Remote Browser Isolation</h1>
+    <p>This page would be rendered in an isolated container.</p>
+    <p>Target URL: <span id="url"></span></p>
+    <script>
+        const urlParams = new URLSearchParams(window.location.search);
+        const target = urlParams.get('url');
+        document.getElementById('url').textContent = target;
+    </script>
+</body>
+</html>

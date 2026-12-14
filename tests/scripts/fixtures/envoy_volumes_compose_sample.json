@@ -1,0 +1,22 @@
+{
+  "services": {
+    "envoy-a": {
+      "volumes": [
+        {
+          "type": "bind",
+          "source": "/work/certs/envoy",
+          "target": "/etc/envoy/certs",
+          "read_only": true,
+          "bind": { "create_host_path": true }
+        },
+        {
+          "type": "bind",
+          "source": "/work/config/generated/envoy-a.yaml",
+          "target": "/etc/envoy/envoy.yaml",
+          "read_only": true,
+          "bind": { "create_host_path": true }
+        }
+      ]
+    }
+  }
+}

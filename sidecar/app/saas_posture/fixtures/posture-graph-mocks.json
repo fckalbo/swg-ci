@@ -1,0 +1,153 @@
+{
+  "$schema": "https://raw.githubusercontent.com/dotnet/dev-proxy/main/schemas/v1.0/mockresponseplugin.mocksfile.schema.json",
+  "mocks": [
+    {
+      "request": {
+        "url": "https://graph.microsoft.com/v1.0/me/drive/sharedWithMe*",
+        "method": "GET"
+      },
+      "response": {
+        "statusCode": 200,
+        "headers": [
+          { "name": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "@odata.context": "https://graph.microsoft.com/v1.0/$metadata#Collection(driveItem)",
+          "value": [
+            {
+              "id": "fx-item-ssn",
+              "name": "payroll-export.txt",
+              "size": 120,
+              "webUrl": "https://contoso.sharepoint.com/fx/payroll-export.txt",
+              "file": { "mimeType": "text/plain" },
+              "parentReference": { "driveId": "fx-drive-1", "path": "/drive/root:/Shared/Finance" },
+              "createdBy": { "user": { "email": "alice@contoso.test" } },
+              "amastanShareScope": "anonymous"
+            },
+            {
+              "id": "fx-item-clean",
+              "name": "readme.txt",
+              "size": 40,
+              "webUrl": "https://contoso.sharepoint.com/fx/readme.txt",
+              "file": { "mimeType": "text/plain" },
+              "parentReference": { "driveId": "fx-drive-1", "path": "/drive/root:/Shared" },
+              "createdBy": { "user": { "email": "bob@contoso.test" } },
+              "amastanShareScope": "external"
+            },
+            {
+              "id": "fx-item-org",
+              "name": "internal-only.docx",
+              "size": 10,
+              "webUrl": "https://contoso.sharepoint.com/fx/internal-only.docx",
+              "file": {
+                "mimeType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+              },
+              "parentReference": { "driveId": "fx-drive-1", "path": "/drive/root:/Internal" },
+              "createdBy": { "user": { "email": "carol@contoso.test" } },
+              "amastanShareScope": "organization"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "url": "https://graph.microsoft.com/v1.0/drives/fx-drive-1/items/fx-item-ssn/content*",
+        "method": "GET"
+      },
+      "response": {
+        "statusCode": 200,
+        "headers": [
+          { "name": "Content-Type", "value": "text/plain" }
+        ],
+        "body": "Employee roster\nSSN: 212-55-1234\nName: Alice Example\n"
+      }
+    },
+    {
+      "request": {
+        "url": "https://graph.microsoft.com/v1.0/drives/fx-drive-1/items/fx-item-clean/content*",
+        "method": "GET"
+      },
+      "response": {
+        "statusCode": 200,
+        "headers": [
+          { "name": "Content-Type", "value": "text/plain" }
+        ],
+        "body": "Public project notes - no secrets.\n"
+      }
+    },
+    {
+      "request": {
+        "url": "https://graph.microsoft.com/v1.0/drives/fx-drive-1/items/fx-item-org/content*",
+        "method": "GET"
+      },
+      "response": {
+        "statusCode": 200,
+        "headers": [
+          { "name": "Content-Type", "value": "application/octet-stream" }
+        ],
+        "body": "PK\u0003\u0004org-only"
+      }
+    },
+    {
+      "request": {
+        "url": "https://graph.microsoft.com/v1.0/servicePrincipals*",
+        "method": "GET"
+      },
+      "response": {
+        "statusCode": 200,
+        "body": {
+          "value": [
+            {
+              "id": "fx-oauth-risky",
+              "appId": "fx-oauth-risky",
+              "displayName": "Shadow Backup Tool",
+              "amastanRisk": "high",
+              "amastanOwnerUpn": "alice@contoso.test",
+              "amastanPermissions": ["Files.ReadWrite.All", "Mail.Read"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "url": "https://graph.microsoft.com/v1.0/users*",
+        "method": "GET"
+      },
+      "response": {
+        "statusCode": 200,
+        "body": {
+          "value": [
+            {
+              "id": "fx-guest-1",
+              "userPrincipalName": "guest.old@fabrikam.test",
+              "displayName": "Old Guest",
+              "userType": "Guest",
+              "amastanStaleDays": 120,
+              "amastanLastSignInDaysAgo": 120
+            }
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "url": "https://graph.microsoft.com/v1.0/sites*",
+        "method": "GET"
+      },
+      "response": {
+        "statusCode": 200,
+        "body": {
+          "value": [
+            {
+              "id": "fx-site-1",
+              "displayName": "Contoso Finance",
+              "webUrl": "https://contoso.sharepoint.com/sites/finance"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,974 @@
+# KVM lab appliance — stabilization: 2 workers on classify pool, admin on sidecar-a.
+# Use with: ./scripts/appliance/deploy-lab-appliance-ha.sh  (profile appliance)
+name: swg-project
+
+x-amastan-logging: &amastan-logging
+  driver: json-file
+  options:
+    labels: "ai.swg.logs"
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  haproxy:
+    profiles: ["appliance"]
+    mem_limit: ${SWG_HAPROXY_MEM_LIMIT:-768m}
+    # DATA plane only. !override drops base 0.0.0.0 / [::] :80/:443 (compose merges ports).
+    ports: !override
+      - "${SWG_DATA_IP:-192.168.122.79}:80:80"
+      - "${SWG_DATA_IP:-192.168.122.79}:443:443"
+      - "${SWG_DATA_IP:-192.168.122.79}:8443:8443"
+    volumes: !override
+      - ./config/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+      - ./certs/sidecar-8443.pem:/usr/local/etc/haproxy/certs/sidecar-8443.pem:ro
+
+  envoy-a:
+    profiles: ["appliance"]
+    mem_limit: ${SWG_ENVOY_MEM_LIMIT:-4g}
+    command: ["envoy", "-c", "/etc/envoy/envoy.yaml", "--disable-hot-restart"]
+
+  envoy-b:
+    profiles: ["appliance"]
+    mem_limit: ${SWG_ENVOY_MEM_LIMIT:-4g}
+    command: ["envoy", "-c", "/etc/envoy/envoy.yaml", "--disable-hot-restart"]
+
+  sidecar-a:
+    profiles: ["appliance"]
+    mem_limit: ${SWG_SIDECAR_MEM_LIMIT:-8g}
+    # DATA control plane for Windows /pilot/* (enroll, heartbeat, DLP).
+    # !override drops base 127.0.0.1-only. Keep loopback for on-box swg-admin/QA.
+    # Never 0.0.0.0 and never SWG_MGMT_IP — .78:8010 must stay closed.
+    ports: !override
+      - "127.0.0.1:8010:8000"
+      # Data plane enrol lands on 8001 (HTTP :8010). HAProxy :8443 is 8002 (S-2).
+      - "${SWG_DATA_IP:-192.168.122.79}:8010:8001"
+    environment:
+      - ADMIN_DEV_PASSWORD=${ADMIN_DEV_PASSWORD:?required}
+      - PROMETHEUS_MULTIPROC_DIR=/tmp/prom-multiproc
+      - SWG_APPLIANCE_MODE=1
+      - SWG_SIDECAR_ROLE=control
+      # W3-P: dedicated box_key volume (not backup_data).
+      - BOX_PRIVATE_KEY_PATH=/var/lib/swg-box-key/box-private.pem
+      - SCRIPTS_ROOT=/swg-repo
+      - SWG_MODELS_ROOT=/models
+      - HF_HOME=/var/cache/sidecar
+      - TRANSFORMERS_CACHE=/var/cache/sidecar
+      - XDG_CACHE_HOME=/var/cache/sidecar
+      - SWG_AGENT_WINDOWS_DIR=/var/lib/swg/agent-windows
+      - SWG_AGENT_LINUX_DIR=/var/lib/swg/agent-linux
+      - SWG_AGENT_DARWIN_DIR=/var/lib/swg/agent-darwin
+      - LAB_BENCHMARK_UPLOAD=0
+      - DLP_TAP_REDIS_STREAM=1
+      - DLP_WORKER_EXTERNAL=1
+      - DLP_EVIDENCE_MINIO_ENDPOINT=minio:9000
+      - DLP_EVIDENCE_BUCKET=swg-dlp-evidence
+      - DLP_EVIDENCE_ACCESS_KEY=${MINIO_ROOT_USER}
+      - DLP_EVIDENCE_SECRET_KEY=${MINIO_ROOT_PASSWORD}
+      - DLP_EVIDENCE_SECURE=0
+      - DLP_EVIDENCE_RETENTION_DAYS=${DLP_EVIDENCE_RETENTION_DAYS:-30}
+      - DLP_BODY_PREVENT_EXT_PROC=0
+      - DLP_ENDPOINT_KERNEL_USB=0
+      - DLP_ENGINE_URL=http://dlp-engine:8000
+      - DLP_ENGINE_INTERNAL_TOKEN=${DLP_ENGINE_INTERNAL_TOKEN:?DLP_ENGINE_INTERNAL_TOKEN must be set to a random secret of at least 32 characters}
+      - DLP_ENGINE_CLASSIFY=0
+      - DLP_SAAS_RBI_HOSTS=${DLP_SAAS_RBI_HOSTS:-chatgpt.com,openai.com,claude.ai,gemini.google.com}
+      - SWG_SKU=${SWG_SKU:-}
+      - GOBLIN_HOP_URL=${GOBLIN_HOP_URL:-https://goblin-control:8443}
+      - GOBLIN_HOP_TOKEN_FILE=${GOBLIN_HOP_TOKEN_FILE:-/config/goblin/hop-token}
+      - GOBLIN_HOP_CA_FILE=${GOBLIN_HOP_CA_FILE:-/config/goblin/hop-ca.crt}
+      - GOBLIN_LICENCE_MAX_SESSIONS=${RBI_MAX_SESSIONS:-${GOBLIN_LICENCE_MAX_SESSIONS:-}}
+      - RBI_MAX_SESSIONS=${RBI_MAX_SESSIONS:-2}
+      - GUNICORN_WORKERS=${GUNICORN_WORKERS:-2}
+      - TRUST_PROXY_CLIENT_IP=true
+      - TRUSTED_PROXY_IPS=${TRUSTED_PROXY_IPS:-envoy-a,envoy-b}
+      - TRUSTED_TLS_PROXY_IPS=haproxy
+      - OIDC_ISSUER_URL=http://${SWG_MGMT_IP:-192.168.122.78}:8090/realms/ai-swg
+      - OIDC_JWKS_URL=http://keycloak:8080/realms/ai-swg/protocol/openid-connect/certs
+      - OIDC_CLIENT_ID=admin-ui
+      - EDGE_POLICY_SNAPSHOT_SECONDS=${EDGE_POLICY_SNAPSHOT_SECONDS:-600}
+      - ENVOY_HTTPS_LISTENER_NAME=https_listener
+      - SWG_CERTS_DIR=/certs
+      - SWG_CERT_ROTATOR_URL=http://cert-rotator:9099
+      # edge_ready: sidecar-a probes Envoy admin /ready on compose DNS (not docker.sock)
+      - DASHBOARD_ENVOY_A_ADMIN=http://envoy-a:9901
+      - DASHBOARD_ENVOY_B_ADMIN=http://envoy-b:9901
+      - LEAF_VALID_DAYS=30
+      - SWG_HOST_AGENT_TOKEN=${SWG_HOST_AGENT_TOKEN:-}
+      - NOTIFICATIONS_ROUTING_PATH=/config/notifications/routing.yaml
+      - ALERTMANAGER_URL=http://alertmanager:9093
+      - DASHBOARD_PROMETHEUS_URL=http://prometheus:9090
+      - SWG_MGMT_IP=${SWG_MGMT_IP:-192.168.122.78}
+      - SWG_DATA_IP=${SWG_DATA_IP:-192.168.122.79}
+      - TRITON_INFER_TIMEOUT_SEC=${TRITON_INFER_TIMEOUT_SEC:-5.5}
+      - HEAVY_AI_IN_DECISION=${HEAVY_AI_IN_DECISION:-1}
+      - EDGE_FETCH_BELOW=${EDGE_FETCH_BELOW:-0.99}
+      - EDGE_BLOCK_AT=${EDGE_BLOCK_AT:-0.998}
+      # Goblin hop TLS: set GOBLIN_HOP_CA_FILE when the hop uses a private CA.
+      - FAIL_OPEN=false
+      - PILOT_DEVICE_TOKEN_TTL_SECONDS=${PILOT_DEVICE_TOKEN_TTL_SECONDS:-2592000}
+      - PILOT_HTTP_STRICT=${PILOT_HTTP_STRICT:-1}
+      - CLASSIFY_SERVICE_TOKEN_TTL_SECONDS=${CLASSIFY_SERVICE_TOKEN_TTL_SECONDS:-900}
+      - IDENTITY_SAAS_ALLOW_PATH=/config/identity-saas-allow.txt
+      - BROWSER_PACKAGES_DIR=/var/lib/swg/browser-packages
+      - CLAMAV_HOST=clamav
+      - CLAMAV_PORT=3310
+      - SCAN_FAIL_MODE=detect_only
+      - MAX_SCAN_SIZE_MB=50
+      - SCAN_TIMEOUT_SECONDS=${SCAN_TIMEOUT_SECONDS:-30}
+      - FF_FILE_SCAN_ENABLED=${FF_FILE_SCAN_ENABLED:-false}
+      - SCAN_VERDICT_TTL_SECONDS=300
+      - SCAN_INFECTED_TTL_SECONDS=3600
+      - SCAN_INFLIGHT_TTL_SECONDS=30
+      - CLAMAV_POOL_SIZE=${CLAMAV_POOL_SIZE:-2}
+      - BLOCKY_API_URL=http://blocky:4000
+      - BLOCKY_API_TOKEN_FILE=${BLOCKY_API_TOKEN_FILE:-}
+      - BLOCKY_BLOCKLIST_PATH=/data/blocky/amastan-block.txt
+      - FF_DNS_BLOCKING_ENABLED=${FF_DNS_BLOCKING_ENABLED:-false}
+      - FF_INTEL_ENABLED=${FF_INTEL_ENABLED:-true}
+      - INTEL_AIRGAP_MODE=${INTEL_AIRGAP_MODE:-false}
+      - INTEL_FALLBACK_MIRROR=${INTEL_FALLBACK_MIRROR:-true}
+      - INTEL_MIRROR_DIR=/data/intel/mirror
+      - INTEL_PUSH_BLOCKY=${INTEL_PUSH_BLOCKY:-false}
+      - INTEL_BLOCKY_LIST_PATH=/data/blocky/intel-ioc.txt
+      - FF_CORRELATOR_ENABLED=${FF_CORRELATOR_ENABLED:-true}
+      - FF_ZTNA_ENABLED=${FF_ZTNA_ENABLED:-false}
+      - FF_ACCESS_ENFORCE_VALID_UNTIL=${FF_ACCESS_ENFORCE_VALID_UNTIL:-true}
+      - FF_ACCESS_GROUP_RECURSE=${FF_ACCESS_GROUP_RECURSE:-true}
+      - FF_ACCESS_KEYCLOAK_GROUPS=${FF_ACCESS_KEYCLOAK_GROUPS:-true}
+      - POMERIUM_HEALTH_URL=${POMERIUM_HEALTH_URL:-https://pomerium:443/}
+      - POMERIUM_AUTHENTICATE_URL=https://ztna-auth.lab:8445
+      - POMERIUM_CONFIG_PATH=/data/pomerium/config.yaml
+      - POMERIUM_CONFIG_TEMPLATE=/config/pomerium/config.yaml
+      - POMERIUM_OIDC_CLIENT_SECRET_FILE=/config/pomerium/oidc-client-secret
+      - FF_OPA_ENABLED=${FF_OPA_ENABLED:-false}
+      - FF_CASB_ENABLED=${FF_CASB_ENABLED:-false}
+      - FF_CASB_ACCESS_ENFORCE=${FF_CASB_ACCESS_ENFORCE:-false}
+      - CASB_ACCESS_MODE=${CASB_ACCESS_MODE:-monitor}
+      - FF_CASB_AI_SAFE=${FF_CASB_AI_SAFE:-false}
+      - FF_SAAS_POSTURE=${FF_SAAS_POSTURE:-false}
+      - FF_DLP_QUEUE=${FF_DLP_QUEUE:-false}
+      - FF_SHADOW_IT_POLISH=${FF_SHADOW_IT_POLISH:-false}
+      - FF_TRAP_WARN_INTERCEPT=${FF_TRAP_WARN_INTERCEPT:-false}
+      - FF_EMAIL_LINK_EMITTER=${FF_EMAIL_LINK_EMITTER:-false}
+      - FF_WEBHOOK_NOTIFY=${FF_WEBHOOK_NOTIFY:-false}
+      - FF_SOAR_INBOUND=${FF_SOAR_INBOUND:-false}
+      - FF_MAIL_PACK=${FF_MAIL_PACK:-false}
+      - FF_URLVET_PACK=${FF_URLVET_PACK:-false}
+      - FF_PROXY_COMPLIANCE_VISIBILITY=${FF_PROXY_COMPLIANCE_VISIBILITY:-false}
+      - CASB_AI_SAFE_HOSTS=${CASB_AI_SAFE_HOSTS:-chatgpt.com,openai.com,copilot.microsoft.com,claude.ai,gemini.google.com,bing.com,perplexity.ai,poe.com,character.ai}
+      - FF_POLICY_PACKS_ENABLED=${FF_POLICY_PACKS_ENABLED:-false}
+      - FF_AUDIT_BUNDLE_ENABLED=${FF_AUDIT_BUNDLE_ENABLED:-false}
+      - FF_FLEET_ENABLED=${FF_FLEET_ENABLED:-false}
+      - OPA_URL=${OPA_URL:-http://opa:8181}
+      - OPA_POLICY_PATH=${OPA_POLICY_PATH:-amastan/policy/allow}
+      - POLICY_PACK_LAB_DEMO_PATH=/config/policy-packs/lab-demo.yaml
+      - AUDIT_BUNDLE_DIR=/data/audit-bundles
+      - REPORT_ARTIFACT_DIR=/data/report-artifacts
+      - REPORT_SMTP_HOST=${REPORT_SMTP_HOST:-mail-processing-sidecar}
+      - REPORT_SMTP_PORT=${REPORT_SMTP_PORT:-2525}
+      - REPORT_SMTP_FROM=${REPORT_SMTP_FROM:-reports@amastan.local}
+      - REPORT_SMTP_STARTTLS=${REPORT_SMTP_STARTTLS:-false}
+      - MAIL_ENGINE_URL=${MAIL_ENGINE_URL:-}
+      - MAIL_ENGINE_TOKEN=${MAIL_ENGINE_TOKEN:-}
+      - FF_REPORTS_ENABLED=${FF_REPORTS_ENABLED:-true}
+    command: gunicorn main:app -c gunicorn_conf.py -w ${GUNICORN_WORKERS:-2} -k uvicorn.workers.UvicornWorker --bind 0.0.0.0:8000 --bind 0.0.0.0:8001 --bind 0.0.0.0:8002 --timeout 120 --backlog 4096 --max-requests 10000
+    volumes:
+      - ./sidecar-cache:/var/cache/sidecar
+      - ./models:/models
+      - ./config/jwt:/config/jwt:ro
+      - ./config/goblin:/config/goblin:ro
+      - ./config/license/vendor_ed25519.pub:/config/license/vendor_ed25519.pub:ro
+      - ./config/license/revoked.json:/config/license/revoked.json:ro
+      - ./config/notifications:/config/notifications:ro
+      - ./config/dynamic:/etc/envoy/dynamic
+      - edge_policy_data:/etc/envoy/policy
+      - backup_data:/var/lib/swg-backups
+      - box_key_data:/var/lib/swg-box-key
+      - ./dist/SWG-Agent-Windows:/var/lib/swg/agent-windows:ro
+      - ./dist/SWG-Agent-linux:/var/lib/swg/agent-linux:ro
+      - ./dist/SWG-Agent-darwin:/var/lib/swg/agent-darwin:ro
+      - .:/swg-repo:ro
+      # F-172: public CA material only (same as the product), never the whole certs tree.
+      - ./certs/public:/certs:ro
+      - /run/ai-swg:/run/ai-swg
+      - /var/lib/amastan/selftest:/var/lib/amastan/selftest:ro
+      - ./data/browser-packages:/var/lib/swg/browser-packages
+      - ./data/blocky:/data/blocky
+      - ./data/intel:/data/intel
+      - ./config/pomerium:/config/pomerium:ro
+      - ./data/pomerium:/data/pomerium
+      - ./config/opa:/config/opa:ro
+      - ./config/policy-packs:/config/policy-packs:ro
+      - ./data/audit-bundles:/data/audit-bundles
+      - ./data/report-artifacts:/data/report-artifacts
+    tmpfs:
+      - /tmp/prom-multiproc
+    networks:
+      swg-network:
+        aliases:
+          - swg-sidecar-a
+          - swg-sidecar
+          - sidecar
+
+  sidecar-b:
+    profiles: ["appliance"]
+    mem_limit: ${SWG_SIDECAR_MEM_LIMIT:-8g}
+    environment:
+      - ADMIN_DEV_PASSWORD=${ADMIN_DEV_PASSWORD:?required}
+      - PROMETHEUS_MULTIPROC_DIR=/tmp/prom-multiproc
+      - SWG_APPLIANCE_MODE=1
+      - SWG_SIDECAR_ROLE=control
+      # W3-P: dedicated box_key volume (not backup_data).
+      - BOX_PRIVATE_KEY_PATH=/var/lib/swg-box-key/box-private.pem
+      # S4: same device-token lifetime as sidecar-a when it serves :8443 as the backup.
+      - PILOT_DEVICE_TOKEN_TTL_SECONDS=${PILOT_DEVICE_TOKEN_TTL_SECONDS:-2592000}
+      - PILOT_HTTP_STRICT=${PILOT_HTTP_STRICT:-1}
+      - SCRIPTS_ROOT=/swg-repo
+      - SWG_MODELS_ROOT=/models
+      - HF_HOME=/var/cache/sidecar
+      - TRANSFORMERS_CACHE=/var/cache/sidecar
+      - XDG_CACHE_HOME=/var/cache/sidecar
+      - SWG_AGENT_WINDOWS_DIR=/var/lib/swg/agent-windows
+      - SWG_AGENT_LINUX_DIR=/var/lib/swg/agent-linux
+      - SWG_AGENT_DARWIN_DIR=/var/lib/swg/agent-darwin
+      - LAB_BENCHMARK_UPLOAD=0
+      - DLP_TAP_REDIS_STREAM=1
+      - DLP_WORKER_EXTERNAL=1
+      - DLP_EVIDENCE_MINIO_ENDPOINT=minio:9000
+      - DLP_EVIDENCE_BUCKET=swg-dlp-evidence
+      - DLP_EVIDENCE_ACCESS_KEY=${MINIO_ROOT_USER}
+      - DLP_EVIDENCE_SECRET_KEY=${MINIO_ROOT_PASSWORD}
+      - DLP_EVIDENCE_SECURE=0
+      - DLP_EVIDENCE_RETENTION_DAYS=${DLP_EVIDENCE_RETENTION_DAYS:-30}
+      - DLP_BODY_PREVENT_EXT_PROC=0
+      - DLP_ENDPOINT_KERNEL_USB=0
+      - DLP_ENGINE_URL=http://dlp-engine:8000
+      - DLP_ENGINE_INTERNAL_TOKEN=${DLP_ENGINE_INTERNAL_TOKEN:?DLP_ENGINE_INTERNAL_TOKEN must be set to a random secret of at least 32 characters}
+      - DLP_ENGINE_CLASSIFY=0
+      - DLP_SAAS_RBI_HOSTS=${DLP_SAAS_RBI_HOSTS:-chatgpt.com,openai.com,claude.ai,gemini.google.com}
+      - SWG_SKU=${SWG_SKU:-}
+      - GOBLIN_HOP_URL=${GOBLIN_HOP_URL:-https://goblin-control:8443}
+      - GOBLIN_HOP_TOKEN_FILE=${GOBLIN_HOP_TOKEN_FILE:-/config/goblin/hop-token}
+      - GOBLIN_HOP_CA_FILE=${GOBLIN_HOP_CA_FILE:-/config/goblin/hop-ca.crt}
+      - GOBLIN_LICENCE_MAX_SESSIONS=${RBI_MAX_SESSIONS:-${GOBLIN_LICENCE_MAX_SESSIONS:-}}
+      - RBI_MAX_SESSIONS=${RBI_MAX_SESSIONS:-2}
+      - GUNICORN_WORKERS=${GUNICORN_WORKERS:-2}
+      - CLASSIFY_REDIS_COALESCE=1
+      - CLASSIFY_COALESCE_LOCK_TTL_SECONDS=5
+      - CLASSIFY_COALESCE_RESULT_TTL_SECONDS=60
+      - CLASSIFY_COALESCE_WAIT_TIMEOUT_SECONDS=15
+      - TRUST_PROXY_CLIENT_IP=true
+      - TRUSTED_PROXY_IPS=${TRUSTED_PROXY_IPS:-envoy-a,envoy-b}
+      - TRUSTED_TLS_PROXY_IPS=haproxy
+      - OIDC_ISSUER_URL=http://${SWG_MGMT_IP:-192.168.122.78}:8090/realms/ai-swg
+      - OIDC_JWKS_URL=http://keycloak:8080/realms/ai-swg/protocol/openid-connect/certs
+      - OIDC_CLIENT_ID=admin-ui
+      - SWG_MGMT_IP=${SWG_MGMT_IP:-192.168.122.78}
+      - SWG_DATA_IP=${SWG_DATA_IP:-192.168.122.79}
+      # Same as sidecar-a: the Windows bundle ships this CA (/certs/ca.crt, W1-E / F-022).
+      - SWG_CERTS_DIR=/certs
+      - HEAVY_AI_IN_DECISION=${HEAVY_AI_IN_DECISION:-1}
+      - EDGE_FETCH_BELOW=${EDGE_FETCH_BELOW:-0.99}
+      - EDGE_BLOCK_AT=${EDGE_BLOCK_AT:-0.998}
+      # Keep backup sidecar Goblin hop settings aligned with sidecar-a.
+      - BROWSER_PACKAGES_DIR=/var/lib/swg/browser-packages
+      - CLAMAV_HOST=clamav
+      - CLAMAV_PORT=3310
+      - SCAN_FAIL_MODE=detect_only
+      - MAX_SCAN_SIZE_MB=50
+      - SCAN_TIMEOUT_SECONDS=${SCAN_TIMEOUT_SECONDS:-30}
+      - FF_FILE_SCAN_ENABLED=${FF_FILE_SCAN_ENABLED:-false}
+      - SCAN_VERDICT_TTL_SECONDS=300
+      - SCAN_INFECTED_TTL_SECONDS=3600
+      - SCAN_INFLIGHT_TTL_SECONDS=30
+      - CLAMAV_POOL_SIZE=${CLAMAV_POOL_SIZE:-2}
+      - BLOCKY_API_URL=http://blocky:4000
+      - BLOCKY_API_TOKEN_FILE=${BLOCKY_API_TOKEN_FILE:-}
+      - BLOCKY_BLOCKLIST_PATH=/data/blocky/amastan-block.txt
+      - FF_DNS_BLOCKING_ENABLED=${FF_DNS_BLOCKING_ENABLED:-false}
+      - FF_INTEL_ENABLED=${FF_INTEL_ENABLED:-true}
+      - INTEL_AIRGAP_MODE=${INTEL_AIRGAP_MODE:-false}
+      - INTEL_FALLBACK_MIRROR=${INTEL_FALLBACK_MIRROR:-true}
+      - INTEL_MIRROR_DIR=/data/intel/mirror
+      - INTEL_PUSH_BLOCKY=${INTEL_PUSH_BLOCKY:-false}
+      - INTEL_BLOCKY_LIST_PATH=/data/blocky/intel-ioc.txt
+      - FF_CORRELATOR_ENABLED=${FF_CORRELATOR_ENABLED:-true}
+      - FF_ZTNA_ENABLED=${FF_ZTNA_ENABLED:-false}
+      - FF_ACCESS_ENFORCE_VALID_UNTIL=${FF_ACCESS_ENFORCE_VALID_UNTIL:-true}
+      - FF_ACCESS_GROUP_RECURSE=${FF_ACCESS_GROUP_RECURSE:-true}
+      - FF_ACCESS_KEYCLOAK_GROUPS=${FF_ACCESS_KEYCLOAK_GROUPS:-true}
+      - POMERIUM_HEALTH_URL=${POMERIUM_HEALTH_URL:-https://pomerium:443/}
+      - POMERIUM_AUTHENTICATE_URL=https://ztna-auth.lab:8445
+      - POMERIUM_CONFIG_PATH=/data/pomerium/config.yaml
+      - POMERIUM_CONFIG_TEMPLATE=/config/pomerium/config.yaml
+      - POMERIUM_OIDC_CLIENT_SECRET_FILE=/config/pomerium/oidc-client-secret
+      - FF_OPA_ENABLED=${FF_OPA_ENABLED:-false}
+      - FF_CASB_ENABLED=${FF_CASB_ENABLED:-false}
+      - FF_CASB_ACCESS_ENFORCE=${FF_CASB_ACCESS_ENFORCE:-false}
+      - CASB_ACCESS_MODE=${CASB_ACCESS_MODE:-monitor}
+      - FF_CASB_AI_SAFE=${FF_CASB_AI_SAFE:-false}
+      - FF_SAAS_POSTURE=${FF_SAAS_POSTURE:-false}
+      - FF_DLP_QUEUE=${FF_DLP_QUEUE:-false}
+      - FF_SHADOW_IT_POLISH=${FF_SHADOW_IT_POLISH:-false}
+      - FF_TRAP_WARN_INTERCEPT=${FF_TRAP_WARN_INTERCEPT:-false}
+      - FF_EMAIL_LINK_EMITTER=${FF_EMAIL_LINK_EMITTER:-false}
+      - FF_WEBHOOK_NOTIFY=${FF_WEBHOOK_NOTIFY:-false}
+      - FF_SOAR_INBOUND=${FF_SOAR_INBOUND:-false}
+      - FF_MAIL_PACK=${FF_MAIL_PACK:-false}
+      - FF_URLVET_PACK=${FF_URLVET_PACK:-false}
+      - FF_PROXY_COMPLIANCE_VISIBILITY=${FF_PROXY_COMPLIANCE_VISIBILITY:-false}
+      - CASB_AI_SAFE_HOSTS=${CASB_AI_SAFE_HOSTS:-chatgpt.com,openai.com,copilot.microsoft.com,claude.ai,gemini.google.com,bing.com,perplexity.ai,poe.com,character.ai}
+      - FF_POLICY_PACKS_ENABLED=${FF_POLICY_PACKS_ENABLED:-false}
+      - FF_AUDIT_BUNDLE_ENABLED=${FF_AUDIT_BUNDLE_ENABLED:-false}
+      - FF_FLEET_ENABLED=${FF_FLEET_ENABLED:-false}
+      - OPA_URL=${OPA_URL:-http://opa:8181}
+      - OPA_POLICY_PATH=${OPA_POLICY_PATH:-amastan/policy/allow}
+      - POLICY_PACK_LAB_DEMO_PATH=/config/policy-packs/lab-demo.yaml
+      - AUDIT_BUNDLE_DIR=/data/audit-bundles
+      - REPORT_ARTIFACT_DIR=/data/report-artifacts
+      - REPORT_SMTP_HOST=${REPORT_SMTP_HOST:-mail-processing-sidecar}
+      - REPORT_SMTP_PORT=${REPORT_SMTP_PORT:-2525}
+      - REPORT_SMTP_FROM=${REPORT_SMTP_FROM:-reports@amastan.local}
+      - REPORT_SMTP_STARTTLS=${REPORT_SMTP_STARTTLS:-false}
+      - MAIL_ENGINE_URL=${MAIL_ENGINE_URL:-}
+      - MAIL_ENGINE_TOKEN=${MAIL_ENGINE_TOKEN:-}
+      - FF_REPORTS_ENABLED=${FF_REPORTS_ENABLED:-true}
+    command: gunicorn main:app -c gunicorn_conf.py -w ${GUNICORN_WORKERS:-2} -k uvicorn.workers.UvicornWorker --bind 0.0.0.0:8000 --bind 0.0.0.0:8001 --bind 0.0.0.0:8002 --timeout 120 --backlog 4096 --max-requests 10000
+    volumes:
+      - ./sidecar-cache:/var/cache/sidecar
+      - ./models:/models
+      - ./config/jwt:/config/jwt:ro
+      - ./config/goblin:/config/goblin:ro
+      - ./config/license/vendor_ed25519.pub:/config/license/vendor_ed25519.pub:ro
+      - ./config/license/revoked.json:/config/license/revoked.json:ro
+      # S4 / F-172: pilot routes read the public CA only (same as the product).
+      - ./certs/public:/certs:ro
+      - ./config/notifications:/config/notifications:ro
+      - ./config/dynamic:/etc/envoy/dynamic
+      - edge_policy_data:/etc/envoy/policy
+      - backup_data:/var/lib/swg-backups
+      - box_key_data:/var/lib/swg-box-key
+      - ./dist/SWG-Agent-Windows:/var/lib/swg/agent-windows:ro
+      - ./dist/SWG-Agent-linux:/var/lib/swg/agent-linux:ro
+      - ./dist/SWG-Agent-darwin:/var/lib/swg/agent-darwin:ro
+      - .:/swg-repo:ro
+      - /run/ai-swg:/run/ai-swg
+      - /var/lib/amastan/selftest:/var/lib/amastan/selftest:ro
+      - ./data/browser-packages:/var/lib/swg/browser-packages
+      - ./data/blocky:/data/blocky
+      - ./data/intel:/data/intel
+      - ./config/pomerium:/config/pomerium:ro
+      - ./data/pomerium:/data/pomerium
+      - ./config/opa:/config/opa:ro
+      - ./config/policy-packs:/config/policy-packs:ro
+      - ./data/audit-bundles:/data/audit-bundles
+      - ./data/report-artifacts:/data/report-artifacts
+    tmpfs:
+      - /tmp/prom-multiproc
+
+  sidecar-c:
+    profiles: ["appliance"]
+    mem_limit: ${SWG_SIDECAR_MEM_LIMIT:-8g}
+    environment:
+      - PROMETHEUS_MULTIPROC_DIR=/tmp/prom-multiproc
+      - SWG_SIDECAR_ROLE=classify
+      # W3-P: dedicated box_key volume (not backup_data).
+      - BOX_PRIVATE_KEY_PATH=/var/lib/swg-box-key/box-private.pem
+      - LAB_BENCHMARK_UPLOAD=0
+      - DLP_TAP_REDIS_STREAM=1
+      - DLP_WORKER_EXTERNAL=1
+      - DLP_EVIDENCE_MINIO_ENDPOINT=minio:9000
+      - DLP_EVIDENCE_BUCKET=swg-dlp-evidence
+      - DLP_EVIDENCE_ACCESS_KEY=${MINIO_ROOT_USER}
+      - DLP_EVIDENCE_SECRET_KEY=${MINIO_ROOT_PASSWORD}
+      - DLP_EVIDENCE_SECURE=0
+      - DLP_EVIDENCE_RETENTION_DAYS=${DLP_EVIDENCE_RETENTION_DAYS:-30}
+      - DLP_BODY_PREVENT_EXT_PROC=0
+      - DLP_ENDPOINT_KERNEL_USB=0
+      - DLP_ENGINE_URL=http://dlp-engine:8000
+      - DLP_ENGINE_INTERNAL_TOKEN=${DLP_ENGINE_INTERNAL_TOKEN:?DLP_ENGINE_INTERNAL_TOKEN must be set to a random secret of at least 32 characters}
+      - DLP_ENGINE_CLASSIFY=0
+      - DLP_SAAS_RBI_HOSTS=${DLP_SAAS_RBI_HOSTS:-chatgpt.com,openai.com,claude.ai,gemini.google.com}
+      - SWG_SKU=${SWG_SKU:-}
+      - GOBLIN_HOP_URL=${GOBLIN_HOP_URL:-https://goblin-control:8443}
+      - GOBLIN_HOP_TOKEN_FILE=${GOBLIN_HOP_TOKEN_FILE:-/config/goblin/hop-token}
+      - GOBLIN_HOP_CA_FILE=${GOBLIN_HOP_CA_FILE:-/config/goblin/hop-ca.crt}
+      - GOBLIN_LICENCE_MAX_SESSIONS=${RBI_MAX_SESSIONS:-${GOBLIN_LICENCE_MAX_SESSIONS:-}}
+      - RBI_MAX_SESSIONS=${RBI_MAX_SESSIONS:-2}
+      - GUNICORN_WORKERS=${GUNICORN_WORKERS:-2}
+      - CLASSIFY_REDIS_COALESCE=1
+      - CLASSIFY_COALESCE_LOCK_TTL_SECONDS=5
+      - CLASSIFY_COALESCE_RESULT_TTL_SECONDS=60
+      - CLASSIFY_COALESCE_WAIT_TIMEOUT_SECONDS=15
+      - TRUST_PROXY_CLIENT_IP=true
+      - TRUSTED_PROXY_IPS=${TRUSTED_PROXY_IPS:-envoy-a,envoy-b}
+      - OIDC_ISSUER_URL=http://${SWG_MGMT_IP:-192.168.122.78}:8090/realms/ai-swg
+      - OIDC_JWKS_URL=http://keycloak:8080/realms/ai-swg/protocol/openid-connect/certs
+      - OIDC_CLIENT_ID=admin-ui
+      - SWG_MGMT_IP=${SWG_MGMT_IP:-192.168.122.78}
+      - SWG_DATA_IP=${SWG_DATA_IP:-192.168.122.79}
+      - CLAMAV_HOST=clamav
+      - CLAMAV_PORT=3310
+      - SCAN_FAIL_MODE=detect_only
+      - MAX_SCAN_SIZE_MB=50
+      - SCAN_TIMEOUT_SECONDS=${SCAN_TIMEOUT_SECONDS:-30}
+      - FF_FILE_SCAN_ENABLED=${FF_FILE_SCAN_ENABLED:-false}
+      - SCAN_VERDICT_TTL_SECONDS=300
+      - SCAN_INFECTED_TTL_SECONDS=3600
+      - SCAN_INFLIGHT_TTL_SECONDS=30
+      - CLAMAV_POOL_SIZE=${CLAMAV_POOL_SIZE:-2}
+      - BLOCKY_API_URL=http://blocky:4000
+      - BLOCKY_API_TOKEN_FILE=${BLOCKY_API_TOKEN_FILE:-}
+      - BLOCKY_BLOCKLIST_PATH=/data/blocky/amastan-block.txt
+      - FF_DNS_BLOCKING_ENABLED=${FF_DNS_BLOCKING_ENABLED:-false}
+      - FF_INTEL_ENABLED=${FF_INTEL_ENABLED:-true}
+      - INTEL_AIRGAP_MODE=${INTEL_AIRGAP_MODE:-false}
+      - INTEL_FALLBACK_MIRROR=${INTEL_FALLBACK_MIRROR:-true}
+      - INTEL_MIRROR_DIR=/data/intel/mirror
+      - INTEL_PUSH_BLOCKY=${INTEL_PUSH_BLOCKY:-false}
+      - INTEL_BLOCKY_LIST_PATH=/data/blocky/intel-ioc.txt
+      - FF_CORRELATOR_ENABLED=${FF_CORRELATOR_ENABLED:-true}
+      - FF_ZTNA_ENABLED=${FF_ZTNA_ENABLED:-false}
+      - FF_ACCESS_ENFORCE_VALID_UNTIL=${FF_ACCESS_ENFORCE_VALID_UNTIL:-true}
+      - FF_ACCESS_GROUP_RECURSE=${FF_ACCESS_GROUP_RECURSE:-true}
+      - FF_ACCESS_KEYCLOAK_GROUPS=${FF_ACCESS_KEYCLOAK_GROUPS:-true}
+      - POMERIUM_HEALTH_URL=${POMERIUM_HEALTH_URL:-https://pomerium:443/}
+      - POMERIUM_AUTHENTICATE_URL=https://ztna-auth.lab:8445
+      - POMERIUM_CONFIG_PATH=/data/pomerium/config.yaml
+      - POMERIUM_CONFIG_TEMPLATE=/config/pomerium/config.yaml
+      - POMERIUM_OIDC_CLIENT_SECRET_FILE=/config/pomerium/oidc-client-secret
+      - FF_OPA_ENABLED=${FF_OPA_ENABLED:-false}
+      - FF_CASB_ENABLED=${FF_CASB_ENABLED:-false}
+      - FF_CASB_ACCESS_ENFORCE=${FF_CASB_ACCESS_ENFORCE:-false}
+      - CASB_ACCESS_MODE=${CASB_ACCESS_MODE:-monitor}
+      - FF_CASB_AI_SAFE=${FF_CASB_AI_SAFE:-false}
+      - FF_SAAS_POSTURE=${FF_SAAS_POSTURE:-false}
+      - FF_DLP_QUEUE=${FF_DLP_QUEUE:-false}
+      - FF_SHADOW_IT_POLISH=${FF_SHADOW_IT_POLISH:-false}
+      - FF_TRAP_WARN_INTERCEPT=${FF_TRAP_WARN_INTERCEPT:-false}
+      - FF_EMAIL_LINK_EMITTER=${FF_EMAIL_LINK_EMITTER:-false}
+      - FF_WEBHOOK_NOTIFY=${FF_WEBHOOK_NOTIFY:-false}
+      - FF_SOAR_INBOUND=${FF_SOAR_INBOUND:-false}
+      - FF_MAIL_PACK=${FF_MAIL_PACK:-false}
+      - FF_URLVET_PACK=${FF_URLVET_PACK:-false}
+      - FF_PROXY_COMPLIANCE_VISIBILITY=${FF_PROXY_COMPLIANCE_VISIBILITY:-false}
+      - CASB_AI_SAFE_HOSTS=${CASB_AI_SAFE_HOSTS:-chatgpt.com,openai.com,copilot.microsoft.com,claude.ai,gemini.google.com,bing.com,perplexity.ai,poe.com,character.ai}
+      - FF_POLICY_PACKS_ENABLED=${FF_POLICY_PACKS_ENABLED:-false}
+      - FF_AUDIT_BUNDLE_ENABLED=${FF_AUDIT_BUNDLE_ENABLED:-false}
+      - FF_FLEET_ENABLED=${FF_FLEET_ENABLED:-false}
+      - OPA_URL=${OPA_URL:-http://opa:8181}
+      - OPA_POLICY_PATH=${OPA_POLICY_PATH:-amastan/policy/allow}
+      - POLICY_PACK_LAB_DEMO_PATH=/config/policy-packs/lab-demo.yaml
+      - AUDIT_BUNDLE_DIR=/data/audit-bundles
+      - REPORT_ARTIFACT_DIR=/data/report-artifacts
+      - REPORT_SMTP_HOST=${REPORT_SMTP_HOST:-mail-processing-sidecar}
+      - REPORT_SMTP_PORT=${REPORT_SMTP_PORT:-2525}
+      - REPORT_SMTP_FROM=${REPORT_SMTP_FROM:-reports@amastan.local}
+      - REPORT_SMTP_STARTTLS=${REPORT_SMTP_STARTTLS:-false}
+      - MAIL_ENGINE_URL=${MAIL_ENGINE_URL:-}
+      - MAIL_ENGINE_TOKEN=${MAIL_ENGINE_TOKEN:-}
+      - FF_REPORTS_ENABLED=${FF_REPORTS_ENABLED:-true}
+    command: gunicorn main:app -c gunicorn_conf.py -w ${GUNICORN_WORKERS:-2} -k uvicorn.workers.UvicornWorker --bind 0.0.0.0:8000 --timeout 120 --backlog 4096 --max-requests 10000
+    volumes:
+      - ./sidecar-cache:/var/cache/sidecar
+      - ./models:/models
+      - ./config/jwt:/config/jwt:ro
+      - ./config/goblin:/config/goblin:ro
+      - ./config/license/vendor_ed25519.pub:/config/license/vendor_ed25519.pub:ro
+      - ./config/license/revoked.json:/config/license/revoked.json:ro
+      - ./config/dynamic:/etc/envoy/dynamic
+      - edge_policy_data:/etc/envoy/policy
+      - backup_data:/var/lib/swg-backups
+      - box_key_data:/var/lib/swg-box-key
+      - ./dist/SWG-Agent-Windows:/var/lib/swg/agent-windows:ro
+      - ./dist/SWG-Agent-linux:/var/lib/swg/agent-linux:ro
+      - ./dist/SWG-Agent-darwin:/var/lib/swg/agent-darwin:ro
+      - .:/swg-repo:ro
+      - /run/ai-swg:/run/ai-swg
+      - /var/lib/amastan/selftest:/var/lib/amastan/selftest:ro
+      - ./data/blocky:/data/blocky
+      - ./data/intel:/data/intel
+      - ./config/pomerium:/config/pomerium:ro
+      - ./data/pomerium:/data/pomerium
+      - ./config/opa:/config/opa:ro
+      - ./config/policy-packs:/config/policy-packs:ro
+      - ./data/audit-bundles:/data/audit-bundles
+      - ./data/report-artifacts:/data/report-artifacts
+    tmpfs:
+      - /tmp/prom-multiproc
+
+  sidecar-d:
+    profiles: ["appliance"]
+    mem_limit: ${SWG_SIDECAR_MEM_LIMIT:-8g}
+    environment:
+      - PROMETHEUS_MULTIPROC_DIR=/tmp/prom-multiproc
+      - SWG_SIDECAR_ROLE=classify
+      # W3-P: dedicated box_key volume (not backup_data).
+      - BOX_PRIVATE_KEY_PATH=/var/lib/swg-box-key/box-private.pem
+      - LAB_BENCHMARK_UPLOAD=0
+      - DLP_TAP_REDIS_STREAM=1
+      - DLP_WORKER_EXTERNAL=1
+      - DLP_EVIDENCE_MINIO_ENDPOINT=minio:9000
+      - DLP_EVIDENCE_BUCKET=swg-dlp-evidence
+      - DLP_EVIDENCE_ACCESS_KEY=${MINIO_ROOT_USER}
+      - DLP_EVIDENCE_SECRET_KEY=${MINIO_ROOT_PASSWORD}
+      - DLP_EVIDENCE_SECURE=0
+      - DLP_EVIDENCE_RETENTION_DAYS=${DLP_EVIDENCE_RETENTION_DAYS:-30}
+      - DLP_BODY_PREVENT_EXT_PROC=0
+      - DLP_ENDPOINT_KERNEL_USB=0
+      - DLP_ENGINE_URL=http://dlp-engine:8000
+      - DLP_ENGINE_INTERNAL_TOKEN=${DLP_ENGINE_INTERNAL_TOKEN:?DLP_ENGINE_INTERNAL_TOKEN must be set to a random secret of at least 32 characters}
+      - DLP_ENGINE_CLASSIFY=0
+      - DLP_SAAS_RBI_HOSTS=${DLP_SAAS_RBI_HOSTS:-chatgpt.com,openai.com,claude.ai,gemini.google.com}
+      - SWG_SKU=${SWG_SKU:-}
+      - GOBLIN_HOP_URL=${GOBLIN_HOP_URL:-https://goblin-control:8443}
+      - GOBLIN_HOP_TOKEN_FILE=${GOBLIN_HOP_TOKEN_FILE:-/config/goblin/hop-token}
+      - GOBLIN_HOP_CA_FILE=${GOBLIN_HOP_CA_FILE:-/config/goblin/hop-ca.crt}
+      - GOBLIN_LICENCE_MAX_SESSIONS=${RBI_MAX_SESSIONS:-${GOBLIN_LICENCE_MAX_SESSIONS:-}}
+      - RBI_MAX_SESSIONS=${RBI_MAX_SESSIONS:-2}
+      - GUNICORN_WORKERS=${GUNICORN_WORKERS:-2}
+      - CLASSIFY_REDIS_COALESCE=1
+      - CLASSIFY_COALESCE_LOCK_TTL_SECONDS=5
+      - CLASSIFY_COALESCE_RESULT_TTL_SECONDS=60
+      - CLASSIFY_COALESCE_WAIT_TIMEOUT_SECONDS=15
+      - TRUST_PROXY_CLIENT_IP=true
+      - TRUSTED_PROXY_IPS=${TRUSTED_PROXY_IPS:-envoy-a,envoy-b}
+      - OIDC_ISSUER_URL=http://${SWG_MGMT_IP:-192.168.122.78}:8090/realms/ai-swg
+      - OIDC_JWKS_URL=http://keycloak:8080/realms/ai-swg/protocol/openid-connect/certs
+      - OIDC_CLIENT_ID=admin-ui
+      - SWG_MGMT_IP=${SWG_MGMT_IP:-192.168.122.78}
+      - SWG_DATA_IP=${SWG_DATA_IP:-192.168.122.79}
+      - CLAMAV_HOST=clamav
+      - CLAMAV_PORT=3310
+      - SCAN_FAIL_MODE=detect_only
+      - MAX_SCAN_SIZE_MB=50
+      - SCAN_TIMEOUT_SECONDS=${SCAN_TIMEOUT_SECONDS:-30}
+      - FF_FILE_SCAN_ENABLED=${FF_FILE_SCAN_ENABLED:-false}
+      - SCAN_VERDICT_TTL_SECONDS=300
+      - SCAN_INFECTED_TTL_SECONDS=3600
+      - SCAN_INFLIGHT_TTL_SECONDS=30
+      - CLAMAV_POOL_SIZE=${CLAMAV_POOL_SIZE:-2}
+      - BLOCKY_API_URL=http://blocky:4000
+      - BLOCKY_API_TOKEN_FILE=${BLOCKY_API_TOKEN_FILE:-}
+      - BLOCKY_BLOCKLIST_PATH=/data/blocky/amastan-block.txt
+      - FF_DNS_BLOCKING_ENABLED=${FF_DNS_BLOCKING_ENABLED:-false}
+      - FF_INTEL_ENABLED=${FF_INTEL_ENABLED:-true}
+      - INTEL_AIRGAP_MODE=${INTEL_AIRGAP_MODE:-false}
+      - INTEL_FALLBACK_MIRROR=${INTEL_FALLBACK_MIRROR:-true}
+      - INTEL_MIRROR_DIR=/data/intel/mirror
+      - INTEL_PUSH_BLOCKY=${INTEL_PUSH_BLOCKY:-false}
+      - INTEL_BLOCKY_LIST_PATH=/data/blocky/intel-ioc.txt
+      - FF_CORRELATOR_ENABLED=${FF_CORRELATOR_ENABLED:-true}
+      - FF_ZTNA_ENABLED=${FF_ZTNA_ENABLED:-false}
+      - FF_ACCESS_ENFORCE_VALID_UNTIL=${FF_ACCESS_ENFORCE_VALID_UNTIL:-true}
+      - FF_ACCESS_GROUP_RECURSE=${FF_ACCESS_GROUP_RECURSE:-true}
+      - FF_ACCESS_KEYCLOAK_GROUPS=${FF_ACCESS_KEYCLOAK_GROUPS:-true}
+      - POMERIUM_HEALTH_URL=${POMERIUM_HEALTH_URL:-https://pomerium:443/}
+      - POMERIUM_AUTHENTICATE_URL=https://ztna-auth.lab:8445
+      - POMERIUM_CONFIG_PATH=/data/pomerium/config.yaml
+      - POMERIUM_CONFIG_TEMPLATE=/config/pomerium/config.yaml
+      - POMERIUM_OIDC_CLIENT_SECRET_FILE=/config/pomerium/oidc-client-secret
+      - FF_OPA_ENABLED=${FF_OPA_ENABLED:-false}
+      - FF_CASB_ENABLED=${FF_CASB_ENABLED:-false}
+      - FF_CASB_ACCESS_ENFORCE=${FF_CASB_ACCESS_ENFORCE:-false}
+      - CASB_ACCESS_MODE=${CASB_ACCESS_MODE:-monitor}
+      - FF_CASB_AI_SAFE=${FF_CASB_AI_SAFE:-false}
+      - FF_SAAS_POSTURE=${FF_SAAS_POSTURE:-false}
+      - FF_DLP_QUEUE=${FF_DLP_QUEUE:-false}
+      - FF_SHADOW_IT_POLISH=${FF_SHADOW_IT_POLISH:-false}
+      - FF_TRAP_WARN_INTERCEPT=${FF_TRAP_WARN_INTERCEPT:-false}
+      - FF_EMAIL_LINK_EMITTER=${FF_EMAIL_LINK_EMITTER:-false}
+      - FF_WEBHOOK_NOTIFY=${FF_WEBHOOK_NOTIFY:-false}
+      - FF_SOAR_INBOUND=${FF_SOAR_INBOUND:-false}
+      - FF_MAIL_PACK=${FF_MAIL_PACK:-false}
+      - FF_URLVET_PACK=${FF_URLVET_PACK:-false}
+      - FF_PROXY_COMPLIANCE_VISIBILITY=${FF_PROXY_COMPLIANCE_VISIBILITY:-false}
+      - CASB_AI_SAFE_HOSTS=${CASB_AI_SAFE_HOSTS:-chatgpt.com,openai.com,copilot.microsoft.com,claude.ai,gemini.google.com,bing.com,perplexity.ai,poe.com,character.ai}
+      - FF_POLICY_PACKS_ENABLED=${FF_POLICY_PACKS_ENABLED:-false}
+      - FF_AUDIT_BUNDLE_ENABLED=${FF_AUDIT_BUNDLE_ENABLED:-false}
+      - FF_FLEET_ENABLED=${FF_FLEET_ENABLED:-false}
+      - OPA_URL=${OPA_URL:-http://opa:8181}
+      - OPA_POLICY_PATH=${OPA_POLICY_PATH:-amastan/policy/allow}
+      - POLICY_PACK_LAB_DEMO_PATH=/config/policy-packs/lab-demo.yaml
+      - AUDIT_BUNDLE_DIR=/data/audit-bundles
+      - REPORT_ARTIFACT_DIR=/data/report-artifacts
+      - REPORT_SMTP_HOST=${REPORT_SMTP_HOST:-mail-processing-sidecar}
+      - REPORT_SMTP_PORT=${REPORT_SMTP_PORT:-2525}
+      - REPORT_SMTP_FROM=${REPORT_SMTP_FROM:-reports@amastan.local}
+      - REPORT_SMTP_STARTTLS=${REPORT_SMTP_STARTTLS:-false}
+      - MAIL_ENGINE_URL=${MAIL_ENGINE_URL:-}
+      - MAIL_ENGINE_TOKEN=${MAIL_ENGINE_TOKEN:-}
+      - FF_REPORTS_ENABLED=${FF_REPORTS_ENABLED:-true}
+    command: gunicorn main:app -c gunicorn_conf.py -w ${GUNICORN_WORKERS:-2} -k uvicorn.workers.UvicornWorker --bind 0.0.0.0:8000 --timeout 120 --backlog 4096 --max-requests 10000
+    volumes:
+      - ./sidecar-cache:/var/cache/sidecar
+      - ./models:/models
+      - ./config/jwt:/config/jwt:ro
+      - ./config/goblin:/config/goblin:ro
+      - ./config/license/vendor_ed25519.pub:/config/license/vendor_ed25519.pub:ro
+      - ./config/license/revoked.json:/config/license/revoked.json:ro
+      - ./config/dynamic:/etc/envoy/dynamic
+      - edge_policy_data:/etc/envoy/policy
+      - backup_data:/var/lib/swg-backups
+      - box_key_data:/var/lib/swg-box-key
+      - ./dist/SWG-Agent-Windows:/var/lib/swg/agent-windows:ro
+      - ./dist/SWG-Agent-linux:/var/lib/swg/agent-linux:ro
+      - ./dist/SWG-Agent-darwin:/var/lib/swg/agent-darwin:ro
+      - .:/swg-repo:ro
+      - /run/ai-swg:/run/ai-swg
+      - /var/lib/amastan/selftest:/var/lib/amastan/selftest:ro
+      - ./data/blocky:/data/blocky
+      - ./data/intel:/data/intel
+      - ./config/pomerium:/config/pomerium:ro
+      - ./data/pomerium:/data/pomerium
+      - ./config/opa:/config/opa:ro
+      - ./config/policy-packs:/config/policy-packs:ro
+      - ./data/audit-bundles:/data/audit-bundles
+      - ./data/report-artifacts:/data/report-artifacts
+    tmpfs:
+      - /tmp/prom-multiproc
+
+  # M1 PR1: ClamAV — compose-network only. Never publish :3310 to host/LAN / 0.0.0.0.
+  clamav:
+    labels:
+      ai.swg.logs: "swg-clamav"
+    logging: *amastan-logging
+    profiles: ["appliance"]
+    image: clamav/clamav:stable
+    mem_limit: ${SWG_CLAMAV_MEM_LIMIT:-3g}
+    networks:
+      swg-network:
+        aliases:
+          - clamav
+    healthcheck:
+      test: ["CMD-SHELL", "/usr/local/bin/clamdcheck.sh || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 12
+      start_period: 300s
+    restart: unless-stopped
+
+  # M3 PR9: OPA — compose-network only. Never publish :8181 to host/LAN / 0.0.0.0.
+  opa:
+    labels:
+      ai.swg.logs: "swg-opa"
+    logging: *amastan-logging
+    # S8: off = not running/listening; deploy enables this profile only when FF_OPA_ENABLED=true.
+    profiles: ["opa"]
+    image: openpolicyagent/opa:0.68.0
+    mem_limit: ${SWG_OPA_MEM_LIMIT:-128m}
+    command:
+      [
+        "run",
+        "--server",
+        "--addr=0.0.0.0:8181",
+        "--log-level=error",
+        "/policies",
+      ]
+    volumes:
+      - ./config/opa/policies:/policies:ro
+    networks:
+      swg-network:
+        aliases:
+          - opa
+    # Sidecar OPA_URL probe is the honesty oracle (never gates /ready).
+    restart: unless-stopped
+
+  # M2 PR8: Pomerium Core — DATA:8445 Host-split (ztna-auth.lab vs ztna-app.lab).
+  # No Headscale. No Windows agent change. Lab TLS = self-signed config/pomerium/tls.
+  pomerium:
+    labels:
+      ai.swg.logs: "swg-pomerium"
+    logging: *amastan-logging
+    # S8: off = not running/listening; deploy enables this profile only when FF_ZTNA_ENABLED=true.
+    profiles: ["ztna"]
+    image: pomerium/pomerium:v0.28.0
+    mem_limit: ${SWG_POMERIUM_MEM_LIMIT:-256m}
+    ports:
+      # App + authenticate (Host selects); optional :8446 kept for lab leftovers
+      - "${SWG_DATA_IP:-192.168.122.79}:8445:443"
+      - "${SWG_DATA_IP:-192.168.122.79}:8446:443"
+    volumes:
+      - ./data/pomerium/config.yaml:/pomerium/config.yaml:ro
+      - ./config/pomerium/tls:/pomerium/tls:ro
+    # Image ENTRYPOINT is already `pomerium` — pass flags only (not `pomerium` again).
+    command: ["--config", "/pomerium/config.yaml"]
+    depends_on:
+      keycloak:
+        condition: service_started
+        required: false
+      ztna-demo-app:
+        condition: service_started
+    networks:
+      swg-network:
+        aliases:
+          - pomerium
+    # Image is minimal; sidecar POMERIUM_HEALTH_URL probe is the honesty oracle (never gates /ready).
+    restart: unless-stopped
+
+  # Internal-only demo upstream for private apps (timesheets stand-in). Never publish.
+  ztna-demo-app:
+    labels:
+      ai.swg.logs: "swg-ztna-demo-app"
+    logging: *amastan-logging
+    # S8: off = not running/listening; deploy enables this profile only when FF_ZTNA_ENABLED=true.
+    profiles: ["ztna"]
+    image: traefik/whoami:v1.10.2
+    mem_limit: ${SWG_ZTNA_DEMO_MEM_LIMIT:-64m}
+    networks:
+      swg-network:
+        aliases:
+          - ztna-demo-app
+    restart: unless-stopped
+
+  # M1 PR2: Blocky — DNS on DATA_IP:53; API host-published only on 127.0.0.1:4000.
+  # Never put dns: [blocky] on any compose service. Never publish API on 0.0.0.0.
+  blocky:
+    labels:
+      ai.swg.logs: "swg-blocky"
+    logging: *amastan-logging
+    # S8: off = not running/listening; deploy enables this profile only when FF_DNS_BLOCKING_ENABLED=true.
+    profiles: ["dns"]
+    image: ghcr.io/0xerr0r/blocky:v0.26
+    mem_limit: ${SWG_BLOCKY_MEM_LIMIT:-256m}
+    ports:
+      - "${SWG_DATA_IP:-192.168.122.79}:53:53/tcp"
+      - "${SWG_DATA_IP:-192.168.122.79}:53:53/udp"
+      - "127.0.0.1:4000:4000"
+    volumes:
+      - ./config/blocky/config.yml:/app/config.yml:ro
+      - ./data/blocky:/data/blocky
+    networks:
+      swg-network:
+        aliases:
+          - blocky
+    # Image is minimal (no wget); use blocky built-in healthcheck.
+    healthcheck:
+      test: ["CMD", "/app/blocky", "healthcheck"]
+      interval: 15s
+      timeout: 5s
+      retries: 8
+      start_period: 20s
+    restart: unless-stopped
+
+  # HA appliance uses redis-master/replica/sentinel only — do not activate
+  # single-profile redis (swg-project-redis-1) on `docker compose --profile appliance up`.
+  redis:
+    profiles: ["single"]
+
+  # W3-P r2: HA lab Redis must run the maxmemory wrapper (archive ha-data still
+  # starts bare redis-server; env-only REDIS_MAXMEMORY is ignored by Redis).
+  redis-master:
+    environment:
+      REDIS_MAXMEMORY: ${SWG_REDIS_MAXMEMORY:-2048mb}
+      REDIS_MAXMEMORY_POLICY: volatile-lru
+    volumes:
+      - ./scripts/runtime/redis-with-requirepass.sh:/redis-with-requirepass.sh:ro
+      - ./scripts/appliance/stack-prepare/redis-with-maxmemory.sh:/redis-with-maxmemory.sh:ro
+    command: ["/bin/sh", "/redis-with-maxmemory.sh"]
+  redis-replica:
+    environment:
+      REDIS_REPLICAOF: redis-master 6379
+      REDIS_MAXMEMORY: ${SWG_REDIS_MAXMEMORY:-2048mb}
+      REDIS_MAXMEMORY_POLICY: volatile-lru
+    volumes:
+      - ./scripts/runtime/redis-with-requirepass.sh:/redis-with-requirepass.sh:ro
+      - ./scripts/appliance/stack-prepare/redis-with-maxmemory.sh:/redis-with-maxmemory.sh:ro
+    command: ["/bin/sh", "/redis-with-maxmemory.sh"]
+
+  # HA appliance uses mongo-rs-* only — do not activate single-profile mongodb here.
+  mongodb:
+    profiles: ["single"]
+
+  # W3-K r4 (F-131): mongo-rs-init creates the content workers' own Mongo accounts with the
+  # passwords in mongodb.env; each content worker below starts only after it completed.
+  mongo-rs-init:
+    env_file:
+      - ./secrets/mongodb.env
+
+  # Mail engine: HA Mongo replica set instead of the single-profile mongodb.
+  mail-engine:
+    depends_on: !override
+      mongo-rs-0:
+        condition: service_healthy
+      mongo-rs-init:
+        condition: service_completed_successfully
+
+  # Phase A dlp-worker / Phase B dlp-engine: remap deps to HA redis/mongo.
+  dlp-worker:
+    profiles: ["appliance"]
+    depends_on: !override
+      redis-master:
+        condition: service_healthy
+      mongo-rs-0:
+        condition: service_healthy
+      mongo-rs-init:
+        condition: service_completed_successfully
+    environment:
+      - DLP_EVIDENCE_MINIO_ENDPOINT=minio:9000
+      - DLP_EVIDENCE_BUCKET=swg-dlp-evidence
+      - DLP_EVIDENCE_ACCESS_KEY=${MINIO_ROOT_USER}
+      - DLP_EVIDENCE_SECRET_KEY=${MINIO_ROOT_PASSWORD}
+      - DLP_EVIDENCE_SECURE=0
+      - DLP_EVIDENCE_RETENTION_DAYS=${DLP_EVIDENCE_RETENTION_DAYS:-30}
+      - DLP_BODY_PREVENT_EXT_PROC=0
+      - DLP_ENDPOINT_KERNEL_USB=0
+
+  saas-posture-worker:
+    profiles: ["appliance"]
+    depends_on: !override
+      redis-master:
+        condition: service_healthy
+      mongo-rs-0:
+        condition: service_healthy
+      mongo-rs-init:
+        condition: service_completed_successfully
+    environment:
+      - FF_SAAS_POSTURE=${FF_SAAS_POSTURE:-false}
+      - SAAS_POSTURE_WORKER_EXTERNAL=1
+      - SAAS_POSTURE_STREAM_NAME=${SAAS_POSTURE_STREAM_NAME:-saas:posture:scan}
+
+  dlp-engine:
+    profiles: ["appliance"]
+    depends_on: !override
+      redis-master:
+        condition: service_healthy
+      mongo-rs-0:
+        condition: service_healthy
+      mongo-rs-init:
+        condition: service_completed_successfully
+    environment:
+      - DLP_ENGINE_INTERNAL_TOKEN=${DLP_ENGINE_INTERNAL_TOKEN:?DLP_ENGINE_INTERNAL_TOKEN must be set to a random secret of at least 32 characters}
+      - DLP_ENGINE_CLASSIFY=0
+      - DLP_SAAS_RBI_HOSTS=${DLP_SAAS_RBI_HOSTS:-chatgpt.com,openai.com,claude.ai,gemini.google.com}
+
+  etcd:
+    profiles: ["single", "appliance"]
+    mem_limit: ${SWG_ETCD_MEM_LIMIT:-2g}
+
+  minio:
+    profiles: ["single", "appliance"]
+    mem_limit: ${SWG_MINIO_MEM_LIMIT:-1g}
+
+  triton:
+    profiles: ["single", "appliance"]
+    mem_limit: ${SWG_TRITON_MEM_LIMIT:-5g}
+
+  milvus:
+    profiles: ["single", "appliance"]
+    mem_limit: ${SWG_MILVUS_MEM_LIMIT:-4g}
+
+  loki:
+    profiles: ["single", "appliance"]
+    mem_limit: ${LOKI_MEM_LIMIT:-2560m}
+
+  promtail:
+    profiles: ["appliance"]
+    mem_limit: ${SWG_PROMTAIL_MEM_LIMIT:-768m}
+
+  # Keycloak on MGMT only. Operators browse ${SWG_MGMT_IP}:8090.
+  # !override drops KEYCLOAK_BIND=127.0.0.1-only. Keep loopback for ssh -L 8090.
+  # Never 0.0.0.0 and never SWG_DATA_IP.
+  # Lab HA always enables Keycloak with the appliance profile (identity QA); product
+  # Lite/Community keep base profiles: ["sso"] only.
+  keycloak-db:
+    profiles: !override ["appliance", "sso"]
+    mem_limit: ${SWG_KEYCLOAK_DB_MEM_LIMIT:-512m}
+
+  keycloak:
+    profiles: !override ["appliance", "sso"]
+    mem_limit: ${SWG_KEYCLOAK_MEM_LIMIT:-2g}
+    ports: !override
+      - "${SWG_MGMT_IP:-192.168.122.78}:8090:8080"
+      - "127.0.0.1:8090:8080"
+    environment:
+      - KC_HOSTNAME=http://${SWG_MGMT_IP:-192.168.122.78}:8090
+      - KC_HOSTNAME_ADMIN=http://${SWG_MGMT_IP:-192.168.122.78}:8090
+
+  keycloak-init:
+    profiles: !override ["appliance", "sso"]
+
+  tempo:
+    profiles: ["single", "appliance"]
+    mem_limit: ${SWG_TEMPO_MEM_LIMIT:-1g}
+
+  otel-collector:
+    profiles: ["single", "appliance"]
+    mem_limit: ${SWG_OTEL_MEM_LIMIT:-768m}
+
+  cadvisor:
+    profiles: ["appliance"]
+    mem_limit: ${SWG_CADVISOR_MEM_LIMIT:-768m}
+
+  alertmanager:
+    profiles: ["single", "appliance"]
+    mem_limit: ${SWG_ALERTMANAGER_MEM_LIMIT:-384m}
+    # MGMT only. !override drops OBSERVABILITY_BIND=127.0.0.1-only (do not
+    # raise OBSERVABILITY_BIND globally — that would LAN-publish Tempo :3200).
+    ports: !override
+      - "${SWG_MGMT_IP:-192.168.122.78}:9093:9093"
+      - "127.0.0.1:9093:9093"
+
+  cert-rotator:
+    profiles: ["appliance"]
+    mem_limit: ${SWG_CERT_ROTATOR_MEM_LIMIT:-512m}
+
+  grafana_ha:
+    profiles: ["appliance"]
+    mem_limit: ${SWG_GRAFANA_MEM_LIMIT:-1536m}
+    # No HostPort. Operator path is Admin UI /grafana/ → swg-grafana:3000.
+    # !override [] drops leftover MGMT:3001 and base OBSERVABILITY_BIND:3001
+    # (never 0.0.0.0). Internal container :3000 stays for nginx/docker DNS.
+    ports: !override []
+    environment:
+      # Admin UI prod nginx proxies /grafana/ — subpath mode for same-origin embeds.
+      - GF_SERVER_ROOT_URL=http://${SWG_MGMT_IP:-192.168.122.78}:8080/grafana/
+      - GF_SERVER_SERVE_FROM_SUB_PATH=true
+    networks:
+      swg-network:
+        aliases:
+          - swg-grafana
+          - grafana
+
+  admin-ui:
+    labels:
+      ai.swg.logs: "swg-admin-ui"
+    logging: *amastan-logging
+    profiles: ["appliance"]
+    environment:
+      - ADMIN_UI_SCHEME=${ADMIN_UI_SCHEME:-http}
+      - SWG_MGMT_IP=${SWG_MGMT_IP:-192.168.122.78}
+    build:
+      context: ./admin-ui
+      dockerfile: Dockerfile.prod
+      args:
+        VITE_OIDC_AUTHORITY: http://${SWG_MGMT_IP:-192.168.122.78}:8090/realms/ai-swg
+        VITE_SWG_ENROLL_PORT: "8010"
+        VITE_SWG_DATA_IP: ${SWG_DATA_IP:-192.168.122.79}
+    ports: !override
+      # MGMT only — ignore leftover ADMIN_UI_BIND=0.0.0.0 in .env.
+      - "${SWG_MGMT_IP:-192.168.122.78}:8080:8080"
+    depends_on:
+      sidecar-a:
+        condition: service_healthy
+      grafana_ha:
+        condition: service_healthy
+    mem_limit: ${SWG_ADMIN_UI_MEM_LIMIT:-256m}
+    restart: unless-stopped
+    networks:
+      swg-network:
+        aliases:
+          - swg-admin-ui
+      keycloak-internal: {}
+
+  prometheus_ha:
+    profiles: ["appliance"]
+    mem_limit: ${SWG_PROMETHEUS_MEM_LIMIT:-2g}
+    # MGMT only. !override drops OBSERVABILITY_BIND=127.0.0.1-only.
+    ports: !override
+      - "${SWG_MGMT_IP:-192.168.122.78}:9090:9090"
+      - "127.0.0.1:9090:9090"
+
+  # mail-processing-sidecar is Python smtpd DebuggingServer in docker-compose.yml
+  # (profiles: ["single"] only). Do not add "appliance" here. Keep email-ingester
+  # via compose/archive/docker-compose.email.yml --profile email.

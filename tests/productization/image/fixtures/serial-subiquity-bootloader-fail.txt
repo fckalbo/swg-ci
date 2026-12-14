@@ -1,0 +1,5 @@
+start: subiquity/Error/load_autoinstall_data
+finish: subiquity/Error/load_autoinstall_data
+finish: subiquity/Curtin/ConfigApply/curtin apt-config
+finish: subiquity/Filesystem/apply_autoinstall_config: autoinstall config did not create needed bootloader partition
+An error occurred. Press enter to start a shell

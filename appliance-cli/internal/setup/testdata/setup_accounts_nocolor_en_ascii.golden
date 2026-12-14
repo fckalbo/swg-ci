@@ -1,0 +1,24 @@
+╭──────────────────────┬──────── Amastan Setup ────────────────────────────────╮
+│ Steps                │                                                       │
+│ + Welcome            │ Accounts                                              │
+│ + Language           │ Admin UI superadmin is not admin. Console user is     │
+│ + Pack               │ amastan. Passwords must differ.                       │
+│ + Agreement          │   Admin user          it.security                     │
+│ + Licence            │ > Alert email         soc@example.test|               │
+│ + Network            │   Admin password      ************                    │
+│ + Name & time        │   Repeat admin pw     ************                    │
+│ * Accounts           │   Console password    ************                    │
+│ o Certificates       │   Repeat console pw   ************                    │
+│ o Storage & backup   │   Console user        amastan                         │
+│ o Directory      opt │                                                       │
+│ o Alerts         opt │                                                       │
+│ o Traffic & policy   │                                                       │
+│ o Review & apply     │ Admin UI passwords do not match                       │
+│ o Self-test          │                                                       │
+│ o Done               │                                                       │
+│                      │                                                       │
+│                      │                                                       │
+│                      │                                                       │
+│                      │ Tab field  Space/arrows choice  Backspace delete      │
+├─ Step 8 of 16 ───────┴─────────────────────[ ‹ Back  Esc ]─[ Next ›  Enter ]─┤
+╰──────────────────────────────────────────────────────────────────────────────╯

@@ -1,0 +1,20 @@
+# Example systemd unit for Pilot Connector heartbeat (Linux endpoints).
+# Install:
+#   sudo cp config/pilot-connect/pilot-connect.service.example /etc/systemd/system/pilot-connect.service
+#   sudo systemctl edit pilot-connect  # set Environment=PILOT_SERVER=...
+#   sudo systemctl enable --now pilot-connect.service
+
+[Unit]
+Description=AI-SWG Pilot Connector heartbeat
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+Environment=PILOT_STATE_DIR=/var/lib/ai-swg-pilot
+Environment=PILOT_SERVER=https://192.168.122.50:8010
+ExecStart=/opt/ai-swg/scripts/pilot-connect.sh heartbeat
+# Run heartbeat every 5 minutes via timer (see pilot-connect.timer.example).
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,109 @@
+# promtool unit tests for the W2-J alert rules. Run by tests/scripts/test_alert_rules_promtool_live.py
+# (promtool from the Prometheus image, no network). The series labels are the real ones: the days
+# series comes from the certificate manager, the companion gauges from the sidecar.
+rule_files: [alert-rules.yml]
+evaluation_interval: 1m
+tests:
+  - name: imported Admin UI certificate at 100 of 397 days warns (30 % = 119 days)
+    interval: 1m
+    input_series:
+      - series: 'swg_admin_ui_cert_days_to_expiry{instance="rot:9099",job="cert-rotator"}'
+        values: '100x20'
+      - series: 'amastan_admin_ui_cert_auto_renewed{instance="sc:8000",job="sidecar"}'
+        values: '0x20'
+      - series: 'amastan_admin_ui_cert_lifetime_days{instance="sc:8000",job="sidecar"}'
+        values: '397x20'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="AdminUICertificateExpiryWarning",alertstate="firing"})
+        eval_time: 15m
+        exp_samples: [{labels: '{}', value: 1}]
+      - expr: count(ALERTS{alertname="AdminUICertificateExpiryCritical",alertstate="firing"}) or vector(0)
+        eval_time: 15m
+        exp_samples: [{labels: '{}', value: 0}]
+  - name: imported Admin UI certificate at 30 of 397 days is critical (10 % = 39 days)
+    interval: 1m
+    input_series:
+      - series: 'swg_admin_ui_cert_days_to_expiry{instance="rot:9099",job="cert-rotator"}'
+        values: '30x20'
+      - series: 'amastan_admin_ui_cert_auto_renewed{instance="sc:8000",job="sidecar"}'
+        values: '0x20'
+      - series: 'amastan_admin_ui_cert_lifetime_days{instance="sc:8000",job="sidecar"}'
+        values: '397x20'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="AdminUICertificateExpiryCritical",alertstate="firing"})
+        eval_time: 15m
+        exp_samples: [{labels: '{}', value: 1}]
+  - name: self-renewing Admin UI certificate at 100 days is quiet
+    interval: 1m
+    input_series:
+      - series: 'swg_admin_ui_cert_days_to_expiry{instance="rot:9099",job="cert-rotator"}'
+        values: '100x20'
+      - series: 'amastan_admin_ui_cert_auto_renewed{instance="sc:8000",job="sidecar"}'
+        values: '1x20'
+      - series: 'amastan_admin_ui_cert_lifetime_days{instance="sc:8000",job="sidecar"}'
+        values: '397x20'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname=~"AdminUICertificateExpiry.*",alertstate="firing"}) or vector(0)
+        eval_time: 15m
+        exp_samples: [{labels: '{}', value: 0}]
+  - name: self-renewing Admin UI certificate whose renewal is overdue (6 days) warns
+    interval: 1m
+    input_series:
+      - series: 'swg_admin_ui_cert_days_to_expiry{instance="rot:9099",job="cert-rotator"}'
+        values: '6x20'
+      - series: 'amastan_admin_ui_cert_auto_renewed{instance="sc:8000",job="sidecar"}'
+        values: '1x20'
+      - series: 'amastan_admin_ui_cert_lifetime_days{instance="sc:8000",job="sidecar"}'
+        values: '397x20'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="AdminUICertificateExpiryWarning",alertstate="firing"})
+        eval_time: 15m
+        exp_samples: [{labels: '{}', value: 1}]
+  - name: 2 days left and no companion gauges (sidecar down) is still critical
+    interval: 1m
+    input_series:
+      - series: 'swg_admin_ui_cert_days_to_expiry{instance="rot:9099",job="cert-rotator"}'
+        values: '2x20'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="AdminUICertificateExpiryCritical",alertstate="firing"})
+        eval_time: 15m
+        exp_samples: [{labels: '{}', value: 1}]
+  - name: Lite with the sidecar gone raises no AI or file-scan alert, only the module-gauge warning
+    interval: 1m
+    input_series:
+      - series: 'up{instance="rot:9099",job="cert-rotator"}'
+        values: '1x20'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname=~"AiClassificationDown|ClamAVDown",alertstate="firing"}) or vector(0)
+        eval_time: 15m
+        exp_samples: [{labels: '{}', value: 0}]
+      - expr: count(ALERTS{alertname="ModuleEditionGaugesAbsent",alertstate="firing"})
+        eval_time: 15m
+        exp_samples: [{labels: '{}', value: 1}]
+  - name: Lite running (module gauges 0) raises nothing for AI or file scanning
+    interval: 1m
+    input_series:
+      - series: 'amastan_ai_module_enabled{instance="sc:8000",job="sidecar"}'
+        values: '0x20'
+      - series: 'amastan_filescan_module_enabled{instance="sc:8000",job="sidecar"}'
+        values: '0x20'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname=~"AiClassificationDown|ClamAVDown|ModuleEditionGaugesAbsent",alertstate="firing"}) or vector(0)
+        eval_time: 15m
+        exp_samples: [{labels: '{}', value: 0}]
+  - name: an edition with AI and file scanning, both down, raises both alerts
+    interval: 1m
+    input_series:
+      - series: 'amastan_ai_module_enabled{instance="sc:8000",job="sidecar"}'
+        values: '1x20'
+      - series: 'amastan_filescan_module_enabled{instance="sc:8000",job="sidecar"}'
+        values: '1x20'
+      - series: 'swg_ai_available{instance="sc:8000",job="sidecar"}'
+        values: '0x20'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="AiClassificationDown",alertstate="firing"})
+        eval_time: 15m
+        exp_samples: [{labels: '{}', value: 1}]
+      - expr: count(ALERTS{alertname="ClamAVDown",alertstate="firing"})
+        eval_time: 15m
+        exp_samples: [{labels: '{}', value: 1}]
