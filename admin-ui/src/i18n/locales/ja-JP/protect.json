@@ -99,7 +99,8 @@
     "confirmDisableTitle": "Disable category blocking?",
     "confirmDisableDescription": "Clear all domains for {{name}} and stop blocking this category.",
     "definitions": {},
-    "pageSubtitle": "埋めて有効にする短いスターターサイト一覧です。カテゴリフィードはありません。カテゴリはその一覧のサイトだけをブロックします。常に許可ルールが優先されます。"
+    "pageSubtitle": "埋めて有効にする短いスターターサイト一覧です。カテゴリフィードはありません。カテゴリはその一覧のサイトだけをブロックします。常に許可ルールが優先されます。",
+    "appliesToEveryone": "カテゴリのオン／オフは、このゲートウェイを使うすべての人に適用されます。"
   },
   "wildcards": {
     "title": "Learner wildcards",
@@ -292,7 +293,9 @@
     "expiryDateHint": "Choose an end date",
     "expiryDateLabel": "End date",
     "expiryNever": "Never",
-    "expiryNeverHint": "Stays until someone removes it"
+    "expiryNeverHint": "Stays until someone removes it",
+    "appliesToEveryone": "このゲートウェイを使うすべての人に適用されます。個人・グループ単位のウェブ規則はまだありません。",
+    "noteNotScope": "このメモは、誰がアクセスできるかを制限しません。"
   },
   "phishing": {
     "subtitle": "アドレスが罠に見えるかを確認します。今日はここで、または API で確認できます。閲覧中の警告ページは近日公開で、警告のみでブロックしません。",
@@ -302,5 +305,14 @@
     "sizeRule": "上限を超えるファイルは未検査で通り、アクティビティに「未スキャン: 大きすぎ」と記録されます。検査はダウンロードのみで、アップロードは対象外です。スキャナが混雑していると一部は未検査で通ります。",
     "modeBlockBody": "より安全ですが、スキャナ停止中は待機またはエラーになります。サイズ上限を超えるファイルはそれでも通ります。",
     "testDisabledReason": "スキャナが停止中のため、ファイルテストは復旧まで利用できません。"
+  },
+  "access": {
+    "approveConfirmTitle": "このサイトを全員に許可しますか？",
+    "approveConfirmBody": "ゲートウェイを使う全員に対してこのサイトを7日間許可します。その後は通常の規則に戻ります。",
+    "approvedToast": "{{expiresAt}} まで全員に許可",
+    "approvalExpiryHonesty": "ここでの決定は申請者だけでなく、このゲートウェイを使う全員に適用されます。単一サイトの許可は期限付きです。承認したパターンは削除するまで残ります。",
+    "approvePatternConfirmTitle": "このパターンを全員に許可しますか？",
+    "approvePatternConfirmBody": "削除するまで、ゲートウェイを使う全員に {{pattern}} を恒久的に許可します。",
+    "patternApprovedToast": "全員にパターンを許可しました（削除するまで恒久）"
   }
 }

@@ -5,6 +5,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '@/app/AuthContext.jsx'
 import { postDirectoryLdapSync } from '@/shared/lib/adminApi.js'
 import { Button } from '@/components/ksar/Button.jsx'
+import { Notice } from '@/components/ksar/Notice.jsx'
 import { StandardPage } from '@/components/ksar/StandardPage.jsx'
 import { State } from '@/components/ksar/State.jsx'
 import { useToast } from '@/components/ksar/ToastProvider.jsx'
@@ -90,6 +91,7 @@ export default function DirectoryPage() {
       title={t('identity.title')}
       subtitle={t('identity.subtitle')}
       honesty={t('identity.honestyScope')}
+      notice={<Notice tone="info" title={t('identity.teamRulesNotEnforced')} />}
       tabs={tabs}
       tab={activeTab}
       onTab={(id) => setSearchParams({ tab: id }, { replace: true })}

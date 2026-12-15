@@ -99,7 +99,8 @@
     "confirmDisableTitle": "Disable category blocking?",
     "confirmDisableDescription": "Clear all domains for {{name}} and stop blocking this category.",
     "definitions": {},
-    "pageSubtitle": "Listas iniciales cortas de sitios que usted completa y activa. No hay un feed de categorías: una categoría solo bloquea los sitios que contiene. Sus reglas de Siempre permitir siguen ganando."
+    "pageSubtitle": "Listas iniciales cortas de sitios que usted completa y activa. No hay un feed de categorías: una categoría solo bloquea los sitios que contiene. Sus reglas de Siempre permitir siguen ganando.",
+    "appliesToEveryone": "Activar o desactivar una categoría se aplica a todos los que usan esta puerta de enlace."
   },
   "wildcards": {
     "title": "Comodines de aprendizaje",
@@ -292,7 +293,9 @@
     "expiryDateHint": "Elegir fecha de fin",
     "expiryDateLabel": "Fecha de fin",
     "expiryNever": "Nunca",
-    "expiryNeverHint": "Permanece hasta que alguien lo quite"
+    "expiryNeverHint": "Permanece hasta que alguien lo quite",
+    "appliesToEveryone": "Se aplica a todos los que usan esta puerta de enlace. Aún no hay regla web por persona o por grupo.",
+    "noteNotScope": "Esta nota no limita quién obtiene acceso."
   },
   "phishing": {
     "subtitle": "Comprueba si una dirección parece una trampa. Hoy puede comprobar aquí o por API. Una página de aviso al navegar está por llegar; avisará, no bloqueará.",
@@ -302,5 +305,14 @@
     "sizeRule": "Los archivos más grandes pasan sin comprobación y se marcan «no analizado: demasiado grande» en Actividad. Solo se comprueban descargas, no subidas. Si el analizador está muy ocupado, algunos archivos pasan sin comprobación.",
     "modeBlockBody": "Más seguro, pero la gente espera o recibe un error mientras el analizador está caído. Los archivos por encima del límite siguen pasando.",
     "testDisabledReason": "El analizador está caído: probar un archivo no está disponible hasta que se recupere."
+  },
+  "access": {
+    "approveConfirmTitle": "¿Permitir este sitio para todos?",
+    "approveConfirmBody": "Permite este sitio para todos los que usan la puerta de enlace durante 7 días. Después el sitio vuelve a seguir sus reglas normales.",
+    "approvedToast": "Permitido para todos hasta {{expiresAt}}",
+    "approvalExpiryHonesty": "Las decisiones aquí se aplican a todos los que usan la puerta de enlace, no solo a quien lo pidió. Permitir un sitio tiene límite de tiempo; un patrón aprobado permanece hasta que lo quite.",
+    "approvePatternConfirmTitle": "¿Permitir este patrón para todos?",
+    "approvePatternConfirmBody": "Permite {{pattern}} de forma permanente para todos los que usan la puerta de enlace hasta que lo quite.",
+    "patternApprovedToast": "Patrón permitido para todos (permanente hasta quitarlo)"
   }
 }

@@ -3006,7 +3006,7 @@ def build_parser(interactive: bool = False) -> argparse.ArgumentParser:
     show_computers.add_argument("--search", default="", help="optional AD computer name/DNS filter")
     show_identity_sub.add_parser(
         "team-rules",
-        help="GET /api/v1/admin/identity/team-rules (ff_2; not SSO/MFA replace)",
+        help="GET /api/v1/admin/identity/team-rules (ff_2; saved, not applied; not SSO/MFA replace)",
     )
     show_sub.add_parser(
         "runbooks",
@@ -3077,7 +3077,7 @@ def build_parser(interactive: bool = False) -> argparse.ArgumentParser:
     )
     cfg_team_rule = cfg_identity_sub.add_parser(
         "team-rule",
-        help="PUT /api/v1/admin/identity/team-rules (ff_2 group→allow|block|monitor; --confirm)",
+        help="PUT /api/v1/admin/identity/team-rules (ff_2 group→allow|block|monitor, saved not applied; --confirm)",
     )
     cfg_team_rule.add_argument("--group", required=True)
     cfg_team_rule.add_argument(

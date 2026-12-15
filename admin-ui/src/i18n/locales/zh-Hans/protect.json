@@ -99,7 +99,8 @@
     "confirmDisableTitle": "Disable category blocking?",
     "confirmDisableDescription": "Clear all domains for {{name}} and stop blocking this category.",
     "definitions": {},
-    "pageSubtitle": "供您填写并启用的短起始站点列表。没有类别订阅源：类别只阻止其中列出的站点。您的“始终允许”规则仍然优先。"
+    "pageSubtitle": "供您填写并启用的短起始站点列表。没有类别订阅源：类别只阻止其中列出的站点。您的“始终允许”规则仍然优先。",
+    "appliesToEveryone": "开启或关闭某个类别会应用于所有使用此网关的人。"
   },
   "wildcards": {
     "title": "Learner wildcards",
@@ -292,7 +293,9 @@
     "expiryDateHint": "Choose an end date",
     "expiryDateLabel": "End date",
     "expiryNever": "Never",
-    "expiryNeverHint": "Stays until someone removes it"
+    "expiryNeverHint": "Stays until someone removes it",
+    "appliesToEveryone": "适用于所有使用此网关的人。尚无按个人或按组的网页规则。",
+    "noteNotScope": "此备注不会限制谁获得访问权限。"
   },
   "phishing": {
     "subtitle": "检查地址是否像陷阱。今天可在此或通过 API 检查。浏览时的警告页即将推出；会警告，不会阻止。",
@@ -302,5 +305,14 @@
     "sizeRule": "更大的文件会未经检查通过，并在活动中标记为“未扫描：过大”。只检查下载，不检查上传。扫描器繁忙时，部分文件也会未经检查通过。",
     "modeBlockBody": "更安全，但扫描器宕机时人们会等待或报错。超过大小限制的文件仍会通过。",
     "testDisabledReason": "扫描器已宕机 — 在其恢复前无法测试文件。"
+  },
+  "access": {
+    "approveConfirmTitle": "为所有人允许此网站？",
+    "approveConfirmBody": "在 7 天内为所有使用网关的人允许此网站。之后该网站将再次遵循您的常规规则。",
+    "approvedToast": "允许所有人访问至 {{expiresAt}}",
+    "approvalExpiryHonesty": "此处的决定适用于所有使用该网关的人，而不仅是申请人。允许单个网站有时间限制；已批准的模式会保留直到您移除。",
+    "approvePatternConfirmTitle": "为所有人允许此模式？",
+    "approvePatternConfirmBody": "永久允许所有使用该网关的人访问 {{pattern}}，直到您将其移除。",
+    "patternApprovedToast": "已为所有人允许模式（移除前永久有效）"
   }
 }

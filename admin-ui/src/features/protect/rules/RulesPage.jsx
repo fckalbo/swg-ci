@@ -413,6 +413,9 @@ export default function RulesPage() {
           ) : null
         }
       />
+      <Notice tone="info" title={t('rules.appliesToEveryone')}>
+        {t('rules.noteNotScope')}
+      </Notice>
 
       {feedOpen ? (
         <SectionBoundary label={t('blocklistFeed.title')}>

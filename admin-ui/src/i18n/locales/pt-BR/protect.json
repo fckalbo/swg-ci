@@ -99,7 +99,8 @@
     "confirmDisableTitle": "Disable category blocking?",
     "confirmDisableDescription": "Clear all domains for {{name}} and stop blocking this category.",
     "definitions": {},
-    "pageSubtitle": "Listas iniciais curtas de sites que você preenche e ativa. Não há feed de categorias: uma categoria bloqueia só os sites listados. Suas regras Sempre permitir ainda vencem."
+    "pageSubtitle": "Listas iniciais curtas de sites que você preenche e ativa. Não há feed de categorias: uma categoria bloqueia só os sites listados. Suas regras Sempre permitir ainda vencem.",
+    "appliesToEveryone": "Ativar ou desativar uma categoria vale para todos que usam este gateway."
   },
   "wildcards": {
     "title": "Curingas do aluno",
@@ -292,7 +293,9 @@
     "expiryDateHint": "Escolher data de fim",
     "expiryDateLabel": "Data de fim",
     "expiryNever": "Nunca",
-    "expiryNeverHint": "Permanece até remoção manual"
+    "expiryNeverHint": "Permanece até remoção manual",
+    "appliesToEveryone": "Vale para todos que usam este gateway. Ainda não há regra web por pessoa ou por grupo.",
+    "noteNotScope": "Esta nota não limita quem obtém acesso."
   },
   "phishing": {
     "subtitle": "Verifica se um endereço parece uma armadilha. Hoje você pode verificar aqui ou pela API. Uma página de aviso ao navegar está a caminho; avisará, não bloqueará.",
@@ -302,5 +305,14 @@
     "sizeRule": "Arquivos maiores passam sem verificação e são marcados «não analisado: grande demais» em Atividade. Só downloads são verificados, não uploads. Quando o scanner está muito ocupado, alguns arquivos passam sem verificação.",
     "modeBlockBody": "Mais seguro, mas as pessoas esperam ou recebem erro enquanto o scanner está fora. Arquivos acima do limite ainda passam.",
     "testDisabledReason": "O scanner está fora — testar um arquivo fica indisponível até ele voltar."
+  },
+  "access": {
+    "approveConfirmTitle": "Permitir este site para todos?",
+    "approveConfirmBody": "Permite este site para todos que usam o gateway por 7 dias. Depois disso o site volta a seguir suas regras normais.",
+    "approvedToast": "Permitido para todos até {{expiresAt}}",
+    "approvalExpiryHonesty": "As decisões aqui valem para todos que usam o gateway, não só para quem pediu. Permitir um site é por tempo limitado; um padrão aprovado permanece até você removê-lo.",
+    "approvePatternConfirmTitle": "Permitir este padrão para todos?",
+    "approvePatternConfirmBody": "Permite {{pattern}} permanentemente para todos que usam o gateway até você removê-lo.",
+    "patternApprovedToast": "Padrão permitido para todos (permanente até remover)"
   }
 }
