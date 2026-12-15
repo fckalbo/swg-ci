@@ -1,0 +1,144 @@
+#!/usr/bin/env bash
+# W4-HW-b: qcow2 → raw / VHDX / OVA export, .sha256 sidecars, W4-S signing hook,
+# OVF (UEFI + vmxnet3 + pvscsi, no balloon), Hyper-V Gen2 no-dynamic-memory template.
+set -euo pipefail
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+ME=test_hw_b_formats
+EXPORT="$REPO_ROOT/scripts/productization/image/export-appliance-formats.sh"
+OVF_TMPL="$REPO_ROOT/packaging/image/templates/vmware/amastan.ovf.tmpl"
+HV_PS1="$REPO_ROOT/packaging/image/templates/hyperv/New-AmastanVM.ps1"
+BUILD_QCOW="$REPO_ROOT/scripts/productization/image/build-qcow2.sh"
+SIGN="$REPO_ROOT/scripts/release/sign-release-blob.sh"
+VERIFY="$REPO_ROOT/scripts/release/verify-release-signature.sh"
+
+die() { printf '%s: FAIL: %s\n' "$ME" "$*" >&2; exit 1; }
+pass() { printf '%s: OK: %s\n' "$ME" "$*"; }
+
+[[ -x $EXPORT ]] || die "missing executable $EXPORT"
+[[ -f $OVF_TMPL ]] || die "missing OVF template $OVF_TMPL"
+[[ -f $HV_PS1 ]] || die "missing Hyper-V template $HV_PS1"
+[[ -x $BUILD_QCOW ]] || die "missing $BUILD_QCOW"
+command -v qemu-img >/dev/null 2>&1 || die "qemu-img required (qemu-utils)"
+
+# OVF must declare UEFI firmware, vmxnet3 NIC, pvscsi SCSI, and must not enable ballooning.
+ovf=$(cat "$OVF_TMPL")
+printf '%s\n' "$ovf" | grep -qiE 'efi|uefi' || die "OVF must set UEFI firmware"
+printf '%s\n' "$ovf" | grep -q 'vmxnet3' || die "OVF must use vmxnet3"
+# VMware's own name for the paravirtual SCSI controller (ResourceType 6) is VirtualSCSI (ESXi exports, govmomi).
+printf '%s\n' "$ovf" | grep -qE '<rasd:ResourceSubType>VirtualSCSI</rasd:ResourceSubType>' \
+  || die "OVF SCSI controller must be VMware paravirtual: ResourceSubType VirtualSCSI"
+printf '%s\n' "$ovf" | grep -q 'vmware\.scsi\.pvscsi' \
+  && die "OVF must not use vmware.scsi.pvscsi (not a VMware ResourceSubType)"
+printf '%s\n' "$ovf" | grep -q 'VirtualSCSIController' \
+  && die "OVF must not use VirtualSCSIController ResourceSubType (use VirtualSCSI)"
+printf '%s\n' "$ovf" | grep -q 'virtualSCSIControllerType' \
+  && die "OVF must not use virtualSCSIControllerType vmw:Config (set ResourceSubType to VirtualSCSI)"
+printf '%s\n' "$ovf" | grep -qE '<rasd:ResourceSubType>lsilogic</rasd:ResourceSubType>' \
+  && die "OVF must not use lsilogic SCSI (use pvscsi for RHEL-compatible imports)"
+# Balloon / dynamic memory guidance must be absent or explicitly disabled.
+if printf '%s\n' "$ovf" | grep -qiE 'balloon|vmmemctl|VirtualMemoryBalloon'; then
+  die "OVF must not include a memory balloon device"
+fi
+if printf '%s\n' "$ovf" | grep -qiE 'dynamic.?memory|MemoryReservation.*0[^0-9]'; then
+  # Allow only explicit disable language, not enabling dynamic memory.
+  printf '%s\n' "$ovf" | grep -qiE 'dynamic.?memory.*(false|disabled|off)|no.?balloon' \
+    || die "OVF must not guide operators toward dynamic/balloon memory"
+fi
+pass "OVF declares UEFI + vmxnet3 + pvscsi without balloon device"
+
+# Hyper-V Gen2 template: Dynamic Memory off, Gen 2.
+grep -qiE 'Generation\s*=\s*2|Gen(eration)?\s*2' "$HV_PS1" || die "Hyper-V template must create Gen 2"
+grep -qiE 'DynamicMemoryEnabled\s*=\s*\$false|DynamicMemory.*off|DisableDynamicMemory' "$HV_PS1" \
+  || die "Hyper-V template must disable Dynamic Memory (no ballooning)"
+pass "Hyper-V template is Gen 2 with Dynamic Memory off"
+
+# build-qcow2 must invoke the exporter after a successful edition build (not only mention it).
+grep -q 'export-appliance-formats' "$BUILD_QCOW" \
+  || die "build-qcow2.sh must call export-appliance-formats.sh after qcow2"
+grep -q 'OVA/VHDX: planned' "$BUILD_QCOW" && die "build-qcow2.sh still says OVA/VHDX planned (slice 2.6)"
+pass "build-qcow2 wires format export"
+
+# Under the CI stub override (empty AMASTAN_RELEASE_SIGNING), sign-release-blob only accepts a throwaway key
+# minted inside AMASTAN_RELEASE_SIGNING_STUB_DIR (W4-S); otherwise a private temp dir.
+if [[ -n ${AMASTAN_RELEASE_SIGNING_STUB_DIR:-} ]]; then
+  [[ -d $AMASTAN_RELEASE_SIGNING_STUB_DIR ]] || die "AMASTAN_RELEASE_SIGNING_STUB_DIR is not a directory"
+  tmpdir=$(mktemp -d -p "$AMASTAN_RELEASE_SIGNING_STUB_DIR")
+else
+  tmpdir=$(mktemp -d)
+fi
+trap 'rm -rf "$tmpdir"' EXIT
+
+# Tiny synthetic qcow2 (no full appliance image).
+qemu-img create -f qcow2 "$tmpdir/amastan-lite-test.qcow2" 64M >/dev/null
+[[ -f $tmpdir/amastan-lite-test.qcow2 ]] || die "qemu-img create failed"
+
+"$EXPORT" --qcow2 "$tmpdir/amastan-lite-test.qcow2" --outdir "$tmpdir/out" \
+  --name amastan-lite-test || die "export-appliance-formats failed"
+
+raw="$tmpdir/out/amastan-lite-test.raw"
+vhdx="$tmpdir/out/amastan-lite-test.vhdx"
+ova="$tmpdir/out/amastan-lite-test.ova"
+[[ -f $raw ]] || die "missing raw output $raw"
+[[ -f $vhdx ]] || die "missing vhdx output $vhdx"
+[[ -f $ova ]] || die "missing ova output $ova"
+[[ -f $raw.sha256 ]] || die "missing $raw.sha256"
+[[ -f $vhdx.sha256 ]] || die "missing $vhdx.sha256"
+[[ -f $ova.sha256 ]] || die "missing $ova.sha256"
+# qcow2 also gets a sha256 next to exports when edition builds produce one; exporter may hash input too.
+pass "raw + vhdx + ova + .sha256 sidecars written"
+
+# SHA-256 files must match the blobs.
+(cd "$tmpdir/out" && sha256sum -c amastan-lite-test.raw.sha256 >/dev/null) \
+  || die "raw.sha256 does not verify"
+(cd "$tmpdir/out" && sha256sum -c amastan-lite-test.vhdx.sha256 >/dev/null) \
+  || die "vhdx.sha256 does not verify"
+(cd "$tmpdir/out" && sha256sum -c amastan-lite-test.ova.sha256 >/dev/null) \
+  || die "ova.sha256 does not verify"
+pass ".sha256 sidecars verify"
+
+# OVA is a tar containing .ovf + disk; OVF inside must keep UEFI/vmxnet3/pvscsi.
+tar -tf "$ova" | grep -qE '\.ovf$' || die "OVA must contain an .ovf"
+ovf_member=$(tar -tf "$ova" | grep -E '\.ovf$' | head -1)
+tar -xOf "$ova" "$ovf_member" | grep -q 'vmxnet3' || die "OVA-embedded OVF missing vmxnet3"
+tar -xOf "$ova" "$ovf_member" | grep -qiE 'efi|uefi' || die "OVA-embedded OVF missing UEFI"
+tar -xOf "$ova" "$ovf_member" | grep -qE '<rasd:ResourceSubType>VirtualSCSI</rasd:ResourceSubType>' \
+  || die "OVA-embedded OVF missing paravirtual SCSI (VirtualSCSI)"
+pass "OVA embeds OVF with UEFI/vmxnet3/pvscsi"
+
+# Format probes.
+qemu-img info -f raw "$raw" >/dev/null || die "raw not readable by qemu-img"
+qemu-img info -f vhdx "$vhdx" >/dev/null || die "vhdx not readable by qemu-img"
+pass "qemu-img accepts raw and vhdx"
+
+# Signing hook (same as W4-S): when IMAGE_RELEASE_SIGNING_KEY is set, each artifact gets a .sig.
+command -v cosign >/dev/null 2>&1 || die "cosign required to exercise the signing hook"
+[[ -x $SIGN && -x $VERIFY ]] || die "W4-S sign/verify scripts must exist"
+export COSIGN_PASSWORD=w4hwb-test-only
+cosign generate-key-pair --output-key-prefix "$tmpdir/stub" >/dev/null
+[[ -f $tmpdir/stub.key ]] || die "cosign generate-key-pair failed"
+
+rm -rf "$tmpdir/out"
+IMAGE_RELEASE_SIGNING_KEY="$tmpdir/stub.key" \
+  "$EXPORT" --qcow2 "$tmpdir/amastan-lite-test.qcow2" --outdir "$tmpdir/out" \
+  --name amastan-lite-test || die "export with signing key failed"
+
+for art in amastan-lite-test.raw amastan-lite-test.vhdx amastan-lite-test.ova; do
+  [[ -f $tmpdir/out/$art.sig ]] || die "missing signature for $art (signing hook)"
+  "$VERIFY" --key "$tmpdir/stub.pub" --artifact "$tmpdir/out/$art" \
+    --signature "$tmpdir/out/$art.sig" || die "verify failed for $art"
+done
+pass "IMAGE_RELEASE_SIGNING_KEY signs raw/vhdx/ova via sign-release-blob"
+
+# Without the key, no .sig files (never soft-sign).
+rm -rf "$tmpdir/out2"
+env -u IMAGE_RELEASE_SIGNING_KEY \
+  "$EXPORT" --qcow2 "$tmpdir/amastan-lite-test.qcow2" --outdir "$tmpdir/out2" \
+  --name amastan-lite-test || die "export without signing key failed"
+shopt -s nullglob
+sigs=("$tmpdir/out2"/*.sig)
+shopt -u nullglob
+[[ ${#sigs[@]} -eq 0 ]] || die "export must not write .sig without IMAGE_RELEASE_SIGNING_KEY"
+pass "no signatures without IMAGE_RELEASE_SIGNING_KEY"
+
+printf '%s: OK\n' "$ME"

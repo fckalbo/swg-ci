@@ -31,3 +31,11 @@ docker-compose-plugin
 
 # Security updates (security pocket only; never auto-reboot)
 unattended-upgrades
+
+# Platform guest tools (W4-HW-b). Each family's systemd units are gated with
+# ConditionVirtualization so they start only on their own hypervisor.
+qemu-guest-agent
+open-vm-tools
+linux-cloud-tools-common
+# + linux-cloud-tools-<running kernel> (Hyper-V daemon binaries; Ubuntu has no hyperv-daemons package)
+

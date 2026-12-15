@@ -61,11 +61,18 @@ async function flush() {
   })
 }
 
-async function waitFor(predicate, { tries = 40 } = {}) {
-  for (let i = 0; i < tries; i += 1) {
+// Polls in real time. The old version retried 40 microtask flushes (~7 ms, no timer ever ran), so it
+// passed or failed by scheduling luck: React Query delivers results through setTimeout. Same predicates.
+async function waitFor(predicate, { timeoutMs = 2000 } = {}) {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
     if (predicate()) return
     await flush()
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    })
   }
+  if (predicate()) return
   throw new Error('waitFor timed out')
 }
 

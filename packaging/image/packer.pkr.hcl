@@ -1,4 +1,4 @@
-# G2 customer qcow2 (KVM). OVA/VHDX conversion: planned slice 2.6.
+# G2 customer qcow2 (KVM). Host-side OVA/VHDX/raw export: export-appliance-formats.sh (W4-HW-b).
 packer {
   required_version = ">= 1.9.0"
   required_plugins {
@@ -231,6 +231,7 @@ build {
       "packaging/image/scripts/02-stage-appliance-tag.sh",
       "packaging/image/scripts/015-build-amastan-cli.sh",
       "packaging/image/scripts/01-install-amastan-host.sh",
+      "packaging/image/scripts/05-platform-support.sh",
       "packaging/image/scripts/04-harden-os.sh",
       "packaging/image/scripts/03-preload-images.sh",
       "packaging/image/scripts/99-sanitize.sh",
