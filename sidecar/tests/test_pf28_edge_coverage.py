@@ -8,6 +8,9 @@
   TTL and 5 s backoff ceiling were sized without the ~7 s build.
 - N25: the change-lag gauge read one "oldest uncovered" stamp from Redis: frozen during a
   Redis outage, and inflated by a stream of changes each covered in about 10 s.
+
+W4-T1: N22b tests arm faulthandler (dump_traceback_later / pytest faulthandler_timeout
+mechanism) at FAULTHANDLER_TIMEOUT_SEC so a hang dumps stacks inside the outer gate budget.
 """
 
 from __future__ import annotations
@@ -32,8 +35,32 @@ from sidecar.app.licensing import guard
 from sidecar.app.licensing import store as license_store
 from sidecar.app.licensing.schema import Feature, LicenseContext, LicensePayload, LicenseStatus
 from sidecar.app.workers import edge_policy_snapshot as edge_worker
+from sidecar.tests import faulthandler_hang as _fh
 from sidecar.tests.test_pf23_override_suffix_roundtrip import rust_lookup_l1
 from sidecar.tests.test_pf26_build_lock import TtlFakeRedis, _drain
+
+# W4-T1: N22b under load hung ~1/15 without a dump; 90s is above normal N22b bounds (~15s).
+FAULTHANDLER_TIMEOUT_SEC = 90
+
+
+@pytest.fixture(autouse=True)
+def _w4_t1_faulthandler():
+    with _fh.armed(FAULTHANDLER_TIMEOUT_SEC):
+        yield
+
+
+@pytest.fixture(autouse=True)
+def _n22b_isolate_pending():
+    """W4-T1 isolation: clear leftover edge-policy debounce tasks between tests (sync; no product asserts)."""
+    yield
+    pending = list(getattr(hooks, "_pending", {}).values())
+    for task in pending:
+        if task is not None and not task.done():
+            task.cancel()
+    if hasattr(hooks, "_pending"):
+        hooks._pending.clear()
+    if hasattr(hooks, "_rerun"):
+        hooks._rerun.clear()
 
 _LOCK_KEY = "swg:edge_snapshot:build:global"
 _GEN_KEY = "tenant:global:swg:policy_generation"

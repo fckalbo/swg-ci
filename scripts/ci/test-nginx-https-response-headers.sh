@@ -6,13 +6,25 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 WORKDIR="$(mktemp -d)"
 trap 'rm -rf "${WORKDIR}"; docker rm -f swg-nginx-https-probe >/dev/null 2>&1 || sudo docker rm -f swg-nginx-https-probe >/dev/null 2>&1 || true' EXIT
 
-if ! command -v docker >/dev/null; then
+# Under AMASTAN_REQUIRE_LIVE=1 a missing docker CLI *or* unusable daemon/runtime is FAIL
+# (plain message, non-zero). Without the gate, missing CLI stays soft-SKIP exit 0.
+if ! command -v docker >/dev/null 2>&1; then
+  if [[ "${AMASTAN_REQUIRE_LIVE:-}" == "1" ]]; then
+    echo "FAIL: AMASTAN_REQUIRE_LIVE=1 but docker is not available" >&2
+    exit 1
+  fi
   echo "SKIP: docker not available"
   exit 0
 fi
 if docker info >/dev/null 2>&1; then
   DOCKER=(docker)
+elif command -v sudo >/dev/null 2>&1 && sudo -n docker info >/dev/null 2>&1; then
+  DOCKER=(sudo docker)
+elif [[ "${AMASTAN_REQUIRE_LIVE:-}" == "1" ]]; then
+  echo "FAIL: AMASTAN_REQUIRE_LIVE=1 but docker daemon/container runtime is not available" >&2
+  exit 1
 else
+  # Keep prior non-gate behaviour: prefer sudo docker and let later commands surface errors.
   DOCKER=(sudo docker)
 fi
 

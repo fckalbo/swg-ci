@@ -11,6 +11,9 @@ one set to Arabic, load the page the real builder renders for the ``Accept-Langu
 
 Skipped without a Chromium; with ``AMASTAN_REQUIRE_LIVE=1`` a missing browser is a failure. The browser
 reaches 127.0.0.1 only (no proxy, every other name unresolvable).
+
+W4-T1 hang timeout: FAULTHANDLER_TIMEOUT_SEC=120 (Chromium subprocess timeout=90s); dumps stacks via
+faulthandler.dump_traceback_later (pytest faulthandler_timeout mechanism) if a test hangs past that.
 """
 
 from __future__ import annotations
@@ -28,6 +31,15 @@ import pytest
 
 from sidecar.app import classifier_io
 from sidecar.app.block_page_i18n import BLOCK_PAGE_STRINGS, REASON_I18N, pick_locale
+from sidecar.tests import faulthandler_hang as _fh
+
+FAULTHANDLER_TIMEOUT_SEC = 120
+
+
+@pytest.fixture(autouse=True)
+def _w4_t1_faulthandler():
+    with _fh.armed(FAULTHANDLER_TIMEOUT_SEC):
+        yield
 
 
 def _chromium() -> str | None:

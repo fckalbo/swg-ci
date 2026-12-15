@@ -87,7 +87,6 @@ function renderPage() {
   })
   return { container, cleanup: () => act(() => root.unmount()) }
 }
-const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 40)) })
 const setVal = async (el, value) => {
   await act(async () => {
     const proto = Object.getPrototypeOf(el)
@@ -96,24 +95,28 @@ const setVal = async (el, value) => {
   })
 }
 const btn = (text, root = document) => [...root.querySelectorAll('button')].find((x) => x.textContent.trim() === text)
-// Buttons that render only after a query resolves: poll (up to ~2 s) instead of a fixed settle().
-const waitForBtn = async (text, root = document, timeoutMs = 2000) => {
+/** Preview counts / query results: poll (up to ~5 s) — no fixed wall-clock race under contested CPU. */
+const waitForText = async (el, text, timeoutMs = 5000) => {
+  const deadline = Date.now() + timeoutMs
+  for (;;) {
+    if (el?.textContent?.includes(text)) return
+    if (Date.now() > deadline) throw new Error(`text "${text}" did not appear within ${timeoutMs} ms`)
+    await act(async () => { await new Promise((r) => setTimeout(r, 16)) })
+  }
+}
+// Buttons that render only after a query resolves: poll instead of a fixed settle().
+const waitForBtn = async (text, root = document, timeoutMs = 5000) => {
   const deadline = Date.now() + timeoutMs
   for (;;) {
     const b = btn(text, root)
     if (b) return b
     if (Date.now() > deadline) throw new Error(`button "${text}" did not appear within ${timeoutMs} ms`)
-    await act(async () => { await new Promise((r) => setTimeout(r, 20)) })
+    await act(async () => { await new Promise((r) => setTimeout(r, 16)) })
   }
 }
-/** Preview counts resolve async; poll instead of a fixed settle() so CI load cannot flake on resultLoading. */
-const waitForText = async (el, text, timeoutMs = 2000) => {
-  const deadline = Date.now() + timeoutMs
-  for (;;) {
-    if (el?.textContent?.includes(text)) return
-    if (Date.now() > deadline) throw new Error(`text "${text}" did not appear within ${timeoutMs} ms`)
-    await act(async () => { await new Promise((r) => setTimeout(r, 20)) })
-  }
+/** Poll until the rules page has painted its first section (replaces the old fixed 40 ms settle). */
+const settle = async (root = document, timeoutMs = 5000) => {
+  await waitForText(root.body ?? root, 'What to do with each kind of data', timeoutMs)
 }
 const click = async (text, root = document) => {
   const b = await waitForBtn(text, root)
@@ -133,6 +136,23 @@ describe('AiRulesPage', () => {
   afterEach(() => {
     document.body.innerHTML = ''
     vi.clearAllMocks()
+  })
+
+  it('waits for a deferred /rules response without a fixed wall-clock race', async () => {
+    let resolveRules
+    const deferred = new Promise((resolve) => { resolveRules = resolve })
+    m.get.mockImplementation((url) => {
+      if (url.endsWith('/rules')) return deferred.then((data) => data)
+      if (url.includes('/preview')) return Promise.resolve(PREVIEW)
+      if (url.endsWith('/tools')) return Promise.resolve({ revision: 1, apps: [{ id: 'claude', name: 'Claude', class: 'chat' }] })
+      return Promise.reject(new Error(url))
+    })
+    const { container, cleanup } = renderPage()
+    expect(container.textContent).not.toContain('Synthetic fresh')
+    await act(async () => { resolveRules(rules()) })
+    await waitForText(container, 'Synthetic fresh', 5000)
+    expect(container.textContent).toContain('What to do with each kind of data')
+    cleanup()
   })
 
   it('shows the three sections, the notes and the link to AI tools', async () => {
