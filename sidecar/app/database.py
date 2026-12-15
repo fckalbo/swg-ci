@@ -462,6 +462,23 @@ async def init_mongo():
     await db["pilot_endpoints"].create_index([("tenant_id", 1), ("status", 1), ("last_heartbeat", -1)])
     await db["pilot_enrollment_codes"].create_index("code_id", unique=True)
     await db["pilot_enrollment_codes"].create_index("code_hash", unique=True)
+    # W4-RO: refuse-enrolment rows — absolute expires_at + unique hourly rate_limited key.
+    # expireAfterSeconds=0 deletes when the document's expires_at datetime is reached.
+    # Prune-on-write in pilot.store remains; this is the idle-store bound.
+    await ensure_ttl_index(
+        db["pilot_enroll_refusals"],
+        keys=[("expires_at", 1)],
+        expire_after_seconds=0,
+        name="expires_at_1_ttl",
+    )
+    await db["pilot_enroll_refusals"].create_index(
+        [("tenant_id", 1), ("reason", 1), ("source_ip", 1), ("window_start", 1)],
+        unique=True,
+        # Non-rate_limited rows omit window_start; without a partial filter they would
+        # collide on null. Only rate_limited hourly aggregates need uniqueness.
+        partialFilterExpression={"reason": "rate_limited"},
+        name="tenant_reason_ip_window_unique",
+    )
     await db["directory_sync_policy"].create_index("tenant_id", unique=True)
     await db["directory_sync_snapshot"].create_index("tenant_id", unique=True)
     await db["browser_packages"].create_index([("tenant_id", 1), ("browser_id", 1)], unique=True)

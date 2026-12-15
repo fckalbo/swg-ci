@@ -19,5 +19,56 @@
     "reason": {
       "noBundle": "此镜像未包含代理程序包 — 请向 Amastan 获取"
     }
+  },
+  "rollout": {
+    "tab": "部署",
+    "title": "向电脑部署",
+    "subtitle": "按电脑：已注册、被拒绝或等待代理 — 仅显示本设备可见的内容。",
+    "header": "目录中 {{total}} 台电脑已注册 {{enrolled}} 台 · {{waiting}} 台等待代理 · 电脑尚未报告安装进度",
+    "headerPartial": "{{enrolled}} 台已注册 · {{refused}} 台被拒绝 · 目录列表不可用",
+    "legendNoInstall": "电脑尚未报告安装进度。",
+    "directoryUnavailable": "目录未配置或无法访问。仅显示已注册与被拒绝的电脑 — 目录中缺失的电脑不会被视为已注册。",
+    "directoryUnavailableTitle": "目录不可用",
+    "loadError": "无法加载部署视图",
+    "emptyTitle": "此部署视图中没有电脑",
+    "emptyBody": "已注册的电脑与被拒绝的注册会出现在这里。目录可达时会显示目录中的电脑。",
+    "cols": {
+      "pc": "电脑",
+      "ou": "目录 OU",
+      "state": "状态",
+      "since": "自",
+      "reason": "原因"
+    },
+    "state": {
+      "enrolled": "已注册",
+      "refused": "被拒绝",
+      "neverSeen": "等待代理"
+    },
+    "reason": {
+      "bad_code": "拒绝：错误代码",
+      "expired_code": "拒绝：代码已过期",
+      "revoked_code": "拒绝：代码已取消",
+      "used_up_code": "拒绝：代码已用尽",
+      "no_seats": "拒绝：无剩余席位",
+      "rate_limited": "拒绝：尝试过多",
+      "licence": "拒绝：许可",
+      "store_down": "拒绝：存储不可用"
+    }
+  },
+  "codesList": {
+    "title": "有效注册代码",
+    "uses": "{{used}} / {{max}}",
+    "timeLeft": "剩余时间",
+    "timeLeftMinutes": "剩余 {{count}} 分钟",
+    "timeLeftHours": "剩余 {{count}} 小时",
+    "timeLeftDays": "剩余 {{count}} 天",
+    "cancel": "取消此代码",
+    "empty": "没有有效的注册代码。",
+    "state": {
+      "active": "有效",
+      "expired": "已过期",
+      "used_up": "已用尽",
+      "revoked": "已取消"
+    }
   }
 }

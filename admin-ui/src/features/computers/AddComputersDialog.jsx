@@ -53,6 +53,15 @@ export default function AddComputersDialog({ open, onClose }) {
     refetchInterval: open && step === 'code' && Boolean(code) ? 10_000 : false,
   })
 
+  const codesQ = useQuery({
+    queryKey: ['admin-enrollment-codes'],
+    queryFn: async () => {
+      const { data } = await api.get('/admin/endpoints/enrollment-codes')
+      return data
+    },
+    enabled: open,
+  })
+
   useEffect(() => {
     if (step !== 'code' || !code || baselineIds !== null) return
     if (!liveQ.isFetched) return
@@ -85,6 +94,7 @@ export default function AddComputersDialog({ open, onClose }) {
       setCode(data)
       setStep('code')
       qc.invalidateQueries({ queryKey: ['admin-endpoints'] })
+      qc.invalidateQueries({ queryKey: ['admin-enrollment-codes'] })
     },
     onError: (err) => toast(formatApiError(err)),
   })
@@ -107,9 +117,27 @@ export default function AddComputersDialog({ open, onClose }) {
       setStep('choose')
       setBaselineIds(null)
       qc.invalidateQueries({ queryKey: ['admin-endpoints'] })
+      qc.invalidateQueries({ queryKey: ['admin-enrollment-codes'] })
     },
     onError: (err) => toast(formatApiError(err)),
   })
+
+  const activeCodes = useMemo(
+    () => (codesQ.data?.items ?? []).filter((row) => row.state === 'active'),
+    [codesQ.data],
+  )
+
+  const timeLeftLabel = (expiresAt) => {
+    const ms = Date.parse(String(expiresAt || ''))
+    if (Number.isNaN(ms)) return '—'
+    const left = ms - Date.now()
+    if (left <= 0) return t('codesList.state.expired')
+    const mins = Math.round(left / 60000)
+    if (mins < 90) return t('codesList.timeLeftMinutes', { count: mins })
+    const hours = Math.round(mins / 60)
+    if (hours < 48) return t('codesList.timeLeftHours', { count: hours })
+    return t('codesList.timeLeftDays', { count: Math.round(hours / 24) })
+  }
 
   const enrolCommand = buildEnrolCommand(code?.code, enrolmentUrl)
   const dataAddress = enrolmentUrl ? enrolmentUrl.replace(/^http:\/\//, '').replace(/:\d+$/, '') : ''
@@ -166,6 +194,13 @@ export default function AddComputersDialog({ open, onClose }) {
             />
           </div>
         ) : null}
+        <CodesList
+          items={activeCodes}
+          t={t}
+          timeLeftLabel={timeLeftLabel}
+          onCancel={(codeId) => cancelMut.mutate(codeId)}
+          cancelPending={cancelMut.isPending}
+        />
       </Dialog>
     )
   }
@@ -238,6 +273,52 @@ export default function AddComputersDialog({ open, onClose }) {
         ) : null}
       </div>
     </Dialog>
+  )
+}
+
+/**
+ * @param {{
+ *   items: Array<{ code_id: string, uses: number, max_uses: number, expires_at?: string, state?: string }>,
+ *   t: (k: string, o?: object) => string,
+ *   timeLeftLabel: (expiresAt: string | undefined) => string,
+ *   onCancel: (codeId: string) => void,
+ *   cancelPending: boolean,
+ * }} props
+ */
+export function CodesList({ items, t, timeLeftLabel, onCancel, cancelPending }) {
+  return (
+    <div className="mt-5 border-t border-seam pt-4">
+      <h3 className="text-sm font-semibold text-ink">{t('codesList.title')}</h3>
+      {items.length === 0 ? (
+        <p className="mt-2 text-sm text-ink-slate">{t('codesList.empty')}</p>
+      ) : (
+        <ul className="mt-2 space-y-2">
+          {items.map((row) => (
+            <li
+              key={row.code_id}
+              className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-seam bg-panel-sunk px-3 py-2 text-sm"
+            >
+              <div className="min-w-0">
+                <MonoText className="text-xs text-ink-slate">{row.code_id}</MonoText>
+                <p className="text-ink">
+                  {t('codesList.uses', { used: row.uses, max: row.max_uses })}
+                  {' · '}
+                  {t('codesList.timeLeft')}: {timeLeftLabel(row.expires_at)}
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="danger-outline"
+                disabled={cancelPending}
+                onClick={() => onCancel(row.code_id)}
+              >
+                {t('codesList.cancel')}
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   )
 }
 

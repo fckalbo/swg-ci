@@ -16,7 +16,7 @@ from ..auth import Identity
 from ..licensing.store import resolve_license_context
 from ..rbac import require_role
 from ..util.timezone import utc_now
-from . import store
+from . import rollout, store
 from .agent_package import (
     agent_darwin_info,
     agent_linux_info,
@@ -259,6 +259,30 @@ async def darwin_agent_download(
         media_type="application/zip",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
+
+
+@router.get("/enrollment-codes")
+async def list_enrollment_codes(
+    principal: Identity = Depends(require_role("admin")),
+) -> dict[str, Any]:
+    """List enrolment codes (metadata only — never plaintext or hash)."""
+    tenant_id = principal.tenant_id or "global"
+    try:
+        items = await store.list_enrollment_codes(tenant_id=tenant_id)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return {"items": items}
+
+
+@router.get("/rollout")
+async def endpoints_rollout(
+    principal: Identity = Depends(require_role("admin")),
+    page: int = Query(1, ge=1, le=10_000),
+    page_size: int = Query(50, ge=1, le=rollout.ROLLOUT_MAX_PAGE_SIZE),
+) -> dict[str, Any]:
+    """Per-PC roll-out view: enrolled / refused / never_seen."""
+    tenant_id = principal.tenant_id or "global"
+    return await rollout.build_rollout_page(tenant_id=tenant_id, page=page, page_size=page_size)
 
 
 @router.post("/enrollment-codes")

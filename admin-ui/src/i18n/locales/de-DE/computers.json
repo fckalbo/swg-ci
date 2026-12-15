@@ -19,5 +19,56 @@
     "reason": {
       "noBundle": "Agentenpaket ist in diesem Image nicht enthalten — holen Sie es bei Amastan"
     }
+  },
+  "rollout": {
+    "tab": "Rollout",
+    "title": "Rollout auf PCs",
+    "subtitle": "Pro PC: eingeschrieben, abgelehnt oder wartend auf den Agenten — nur was dieses Gerät sieht.",
+    "header": "{{enrolled}} von {{total}} Verzeichnis-PCs eingeschrieben · {{waiting}} warten auf den Agenten · Installationen melden die PCs noch nicht",
+    "headerPartial": "{{enrolled}} eingeschrieben · {{refused}} abgelehnt · Verzeichnisliste nicht verfügbar",
+    "legendNoInstall": "Der Installationsfortschritt wird vom PC noch nicht gemeldet.",
+    "directoryUnavailable": "Das Verzeichnis ist nicht konfiguriert oder nicht erreichbar. Es werden nur eingeschriebene und abgelehnte PCs gezeigt — fehlende Verzeichnis-PCs gelten nicht als eingeschrieben.",
+    "directoryUnavailableTitle": "Verzeichnis nicht verfügbar",
+    "loadError": "Rollout konnte nicht geladen werden",
+    "emptyTitle": "Keine PCs in dieser Rollout-Ansicht",
+    "emptyBody": "Eingeschriebene PCs und abgelehnte Einschreibungen erscheinen hier. Verzeichnis-PCs erscheinen, wenn das Verzeichnis erreichbar ist.",
+    "cols": {
+      "pc": "PC",
+      "ou": "Verzeichnis-OE",
+      "state": "Status",
+      "since": "Seit",
+      "reason": "Grund"
+    },
+    "state": {
+      "enrolled": "Eingeschrieben",
+      "refused": "Abgelehnt",
+      "neverSeen": "Wartet auf den Agenten"
+    },
+    "reason": {
+      "bad_code": "Abgelehnt: falscher Code",
+      "expired_code": "Abgelehnt: Code abgelaufen",
+      "revoked_code": "Abgelehnt: Code storniert",
+      "used_up_code": "Abgelehnt: Code aufgebraucht",
+      "no_seats": "Abgelehnt: keine Sitze mehr",
+      "rate_limited": "Abgelehnt: zu viele Versuche",
+      "licence": "Abgelehnt: Lizenz",
+      "store_down": "Abgelehnt: Speicher nicht verfügbar"
+    }
+  },
+  "codesList": {
+    "title": "Aktive Einschreibungscodes",
+    "uses": "{{used}} / {{max}}",
+    "timeLeft": "Verbleibende Zeit",
+    "timeLeftMinutes": "noch {{count}} Min.",
+    "timeLeftHours": "noch {{count}} Std.",
+    "timeLeftDays": "noch {{count}} T.",
+    "cancel": "Diesen Code stornieren",
+    "empty": "Keine aktiven Einschreibungscodes.",
+    "state": {
+      "active": "Aktiv",
+      "expired": "Abgelaufen",
+      "used_up": "Aufgebraucht",
+      "revoked": "Storniert"
+    }
   }
 }

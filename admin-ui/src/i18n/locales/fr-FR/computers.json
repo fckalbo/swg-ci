@@ -226,5 +226,56 @@
   "addressChange": {
     "hostExternalTitle": "Réseau hôte géré à l'extérieur",
     "hostExternalBody": "Les changements d'adresse se font depuis le menu support sur cette édition (change-mgmt-address / change-data-address). La passerelle client et le DNS s'appliquent toujours ici."
+  },
+  "rollout": {
+    "tab": "Déploiement",
+    "title": "Déploiement sur les PC",
+    "subtitle": "Par ordinateur : inscrit, refusé ou en attente de l’agent — uniquement ce que cet appareil voit.",
+    "header": "{{enrolled}} sur {{total}} ordinateurs de l’annuaire inscrits · {{waiting}} en attente de l’agent · les installations ne sont pas encore signalées par les PC",
+    "headerPartial": "{{enrolled}} inscrits · {{refused}} refusés · liste d’annuaire indisponible",
+    "legendNoInstall": "La progression de l’installation n’est pas encore signalée par le PC.",
+    "directoryUnavailable": "L’annuaire n’est pas configuré ou est injoignable. Affichage des ordinateurs inscrits et refusés uniquement — les ordinateurs manquants de l’annuaire ne sont pas considérés comme inscrits.",
+    "directoryUnavailableTitle": "Annuaire indisponible",
+    "loadError": "Impossible de charger le déploiement",
+    "emptyTitle": "Aucun ordinateur dans cette vue de déploiement",
+    "emptyBody": "Les PC inscrits et les refus d’inscription apparaissent ici. Les ordinateurs de l’annuaire apparaissent lorsque l’annuaire est joignable.",
+    "cols": {
+      "pc": "PC",
+      "ou": "UO d’annuaire",
+      "state": "État",
+      "since": "Depuis",
+      "reason": "Motif"
+    },
+    "state": {
+      "enrolled": "Inscrit",
+      "refused": "Refusé",
+      "neverSeen": "En attente de l’agent"
+    },
+    "reason": {
+      "bad_code": "Refusé : code erroné",
+      "expired_code": "Refusé : code expiré",
+      "revoked_code": "Refusé : code annulé",
+      "used_up_code": "Refusé : code épuisé",
+      "no_seats": "Refusé : plus de sièges",
+      "rate_limited": "Refusé : trop de tentatives",
+      "licence": "Refusé : licence",
+      "store_down": "Refusé : stockage indisponible"
+    }
+  },
+  "codesList": {
+    "title": "Codes d’inscription actifs",
+    "uses": "{{used}} / {{max}}",
+    "timeLeft": "Temps restant",
+    "timeLeftMinutes": "{{count}} min restantes",
+    "timeLeftHours": "{{count}} h restantes",
+    "timeLeftDays": "{{count}} j restants",
+    "cancel": "Annuler ce code",
+    "empty": "Aucun code d’inscription actif.",
+    "state": {
+      "active": "Actif",
+      "expired": "Expiré",
+      "used_up": "Épuisé",
+      "revoked": "Annulé"
+    }
   }
 }
