@@ -19,5 +19,56 @@
     "reason": {
       "noBundle": "El paquete del agente no está incluido en esta imagen — obténgalo de Amastan"
     }
+  },
+  "rollout": {
+    "tab": "Despliegue",
+    "title": "Despliegue en PC",
+    "subtitle": "Por PC: inscrito, rechazado o esperando el agente — solo lo que este aparato ve.",
+    "header": "{{enrolled}} de {{total}} equipos del directorio inscritos · {{waiting}} esperando el agente · los PC aún no informan de las instalaciones",
+    "headerPartial": "{{enrolled}} inscritos · {{refused}} rechazados · lista del directorio no disponible",
+    "legendNoInstall": "El progreso de instalación aún no lo informa el PC.",
+    "directoryUnavailable": "El directorio no está configurado o no es accesible. Solo se muestran equipos inscritos y rechazados; los ausentes del directorio no se tratan como inscritos.",
+    "directoryUnavailableTitle": "Directorio no disponible",
+    "loadError": "No se pudo cargar el despliegue",
+    "emptyTitle": "No hay equipos en esta vista de despliegue",
+    "emptyBody": "Aquí aparecen los PC inscritos y los rechazos. Los equipos del directorio aparecen cuando el directorio es accesible.",
+    "cols": {
+      "pc": "PC",
+      "ou": "UO del directorio",
+      "state": "Estado",
+      "since": "Desde",
+      "reason": "Motivo"
+    },
+    "state": {
+      "enrolled": "Inscrito",
+      "refused": "Rechazado",
+      "neverSeen": "Esperando el agente"
+    },
+    "reason": {
+      "bad_code": "Rechazado: código incorrecto",
+      "expired_code": "Rechazado: código caducado",
+      "revoked_code": "Rechazado: código cancelado",
+      "used_up_code": "Rechazado: código agotado",
+      "no_seats": "Rechazado: no quedan puestos",
+      "rate_limited": "Rechazado: demasiados intentos",
+      "licence": "Rechazado: licencia",
+      "store_down": "Rechazado: almacén no disponible"
+    }
+  },
+  "codesList": {
+    "title": "Códigos de inscripción activos",
+    "uses": "{{used}} / {{max}}",
+    "timeLeft": "Tiempo restante",
+    "timeLeftMinutes": "{{count}} min restantes",
+    "timeLeftHours": "{{count}} h restantes",
+    "timeLeftDays": "{{count}} d restantes",
+    "cancel": "Cancelar este código",
+    "empty": "No hay códigos de inscripción activos.",
+    "state": {
+      "active": "Activo",
+      "expired": "Caducado",
+      "used_up": "Agotado",
+      "revoked": "Cancelado"
+    }
   }
 }

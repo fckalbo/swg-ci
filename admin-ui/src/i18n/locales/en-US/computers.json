@@ -226,5 +226,56 @@
   "addressChange": {
     "hostExternalTitle": "Host network managed externally",
     "hostExternalBody": "Address changes are made from the support menu on this edition (change-mgmt-address / change-data-address). Client gateway and DNS still apply here."
+  },
+  "rollout": {
+    "tab": "Roll-out",
+    "title": "Roll-out to PCs",
+    "subtitle": "Per computer: enrolled, refused, or waiting for the agent — only what this appliance can see.",
+    "header": "{{enrolled}} of {{total}} directory computers enrolled · {{waiting}} waiting for the agent · installs are not reported by the PCs yet",
+    "headerPartial": "{{enrolled}} enrolled · {{refused}} refused · directory list unavailable",
+    "legendNoInstall": "Install progress is not reported by the PC yet.",
+    "directoryUnavailable": "The directory is not configured or unreachable. Showing enrolled and refused computers only — missing directory computers are not treated as enrolled.",
+    "directoryUnavailableTitle": "Directory unavailable",
+    "loadError": "Could not load roll-out",
+    "emptyTitle": "No computers in this roll-out view",
+    "emptyBody": "Enrolled PCs and refused enrolments appear here. Directory computers appear when the directory is reachable.",
+    "cols": {
+      "pc": "PC",
+      "ou": "Directory OU",
+      "state": "State",
+      "since": "Since",
+      "reason": "Reason"
+    },
+    "state": {
+      "enrolled": "Enrolled",
+      "refused": "Refused",
+      "neverSeen": "Waiting for the agent"
+    },
+    "reason": {
+      "bad_code": "Refused: wrong code",
+      "expired_code": "Refused: code ended",
+      "revoked_code": "Refused: code cancelled",
+      "used_up_code": "Refused: code used up",
+      "no_seats": "Refused: no seats left",
+      "rate_limited": "Refused: too many attempts",
+      "licence": "Refused: licence",
+      "store_down": "Refused: store unavailable"
+    }
+  },
+  "codesList": {
+    "title": "Active enrolment codes",
+    "uses": "{{used}} / {{max}}",
+    "timeLeft": "Time left",
+    "timeLeftMinutes": "{{count}} min left",
+    "timeLeftHours": "{{count}} h left",
+    "timeLeftDays": "{{count}} d left",
+    "cancel": "Cancel this code",
+    "empty": "No active enrolment codes.",
+    "state": {
+      "active": "Active",
+      "expired": "Expired",
+      "used_up": "Used up",
+      "revoked": "Cancelled"
+    }
   }
 }

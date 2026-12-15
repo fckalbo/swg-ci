@@ -649,3 +649,276 @@ async def rotate_token_gen(*, device_id: str, tenant_id: str) -> int:
         },
     )
     return new_gen
+
+
+# --- W4-RO: refused enrolment records + enrolment-code list (new functions only) ---
+
+REFUSALS_COLLECTION = "pilot_enroll_refusals"
+ENROLL_REFUSAL_TTL_DAYS = 30
+ENROLL_REFUSAL_ROW_CAP = 5000
+ENROLL_REFUSAL_HOSTNAME_MAX = 64
+_REFUSAL_REASONS = frozenset(
+    {
+        "bad_code",
+        "expired_code",
+        "revoked_code",
+        "used_up_code",
+        "no_seats",
+        "rate_limited",
+        "licence",
+        "store_down",
+    }
+)
+
+
+def _refusals_coll():
+    return database.authenticated_collection(REFUSALS_COLLECTION)
+
+
+def sanitize_refusal_hostname(value: str, *, max_len: int = ENROLL_REFUSAL_HOSTNAME_MAX) -> str:
+    """Normalise, keep letters/digits/_/-, truncate. Unauthenticated input only."""
+    key = normalize_hostname(value)
+    cleaned = "".join(c for c in key if c.isalnum() or c in "-_")
+    return cleaned[: max(1, int(max_len))]
+
+
+def _hour_bucket(when: datetime) -> datetime:
+    when = utc_aware(when) or utc_now()
+    return when.replace(minute=0, second=0, microsecond=0)
+
+
+async def classify_enrollment_refusal(
+    *,
+    raw_code: str | None,
+    tenant_id: str = "global",
+) -> tuple[str, str | None]:
+    """Return (reason_class, code_id_or_None). Never returns the raw code or hash."""
+    if not raw_code or not str(raw_code).strip():
+        return "bad_code", None
+    coll = _codes_coll()
+    if coll is None:
+        return "store_down", None
+    try:
+        doc = await coll.find_one({"code_hash": _hash_code(raw_code)})
+    except Exception:
+        logger.warning("enroll refusal classify failed", exc_info=True)
+        return "store_down", None
+    if not doc:
+        return "bad_code", None
+    code_id = str(doc.get("code_id") or "") or None
+    if doc.get("revoked"):
+        return "revoked_code", code_id
+    now = utc_now()
+    expires_at = utc_aware(doc.get("expires_at"))
+    if expires_at and expires_at < now:
+        return "expired_code", code_id
+    uses = int(doc.get("uses") or 0)
+    max_uses = int(doc.get("max_uses") or 1)
+    if uses >= max_uses:
+        return "used_up_code", code_id
+    if doc.get("tenant_id") not in (tenant_id, "global"):
+        return "bad_code", code_id
+    return "bad_code", code_id
+
+
+async def _prune_enroll_refusals(coll, *, tenant_id: str, now: datetime) -> None:
+    ttl_cut = now - timedelta(days=ENROLL_REFUSAL_TTL_DAYS)
+    try:
+        await coll.delete_many(
+            {
+                "tenant_id": tenant_id,
+                "$or": [
+                    {"expires_at": {"$lt": now}},
+                    {"ts": {"$lt": ttl_cut}},
+                ],
+            }
+        )
+    except Exception:
+        logger.warning("enroll refusal TTL prune failed", exc_info=True)
+        return
+    try:
+        n = await coll.count_documents({"tenant_id": tenant_id})
+    except Exception:
+        return
+    if n <= ENROLL_REFUSAL_ROW_CAP:
+        return
+    overflow = n - ENROLL_REFUSAL_ROW_CAP
+    try:
+        oldest: list[dict[str, Any]] = []
+        cursor = coll.find({"tenant_id": tenant_id}).sort("ts", 1).limit(overflow)
+        async for doc in cursor:
+            oldest.append(doc)
+        ids = [d.get("_id") for d in oldest if d.get("_id") is not None]
+        if ids:
+            await coll.delete_many({"_id": {"$in": ids}})
+    except Exception:
+        logger.warning("enroll refusal row-cap prune failed", exc_info=True)
+
+
+async def record_enroll_refusal(
+    *,
+    tenant_id: str = "global",
+    reason: str | None = None,
+    hostname: str | None = None,
+    source_ip: str | None = None,
+    raw_code: str | None = None,
+    code_id: str | None = None,
+) -> None:
+    """Persist one bounded refusal row. Never stores the raw code or its hash."""
+    coll = _refusals_coll()
+    if coll is None:
+        raise RuntimeError("MongoDB not available")
+    now = utc_now()
+    host = sanitize_refusal_hostname(hostname or "")
+    ip = (source_ip or "unknown").strip()[:64] or "unknown"
+    resolved_code_id: str | None = code_id
+    reason_class = (reason or "").strip()
+    if reason_class not in _REFUSAL_REASONS:
+        reason_class, classified_id = await classify_enrollment_refusal(
+            raw_code=raw_code, tenant_id=tenant_id
+        )
+        if resolved_code_id is None:
+            resolved_code_id = classified_id
+    expires_at = now + timedelta(days=ENROLL_REFUSAL_TTL_DAYS)
+
+    if reason_class == "rate_limited":
+        window_start = _hour_bucket(now)
+        filt = {
+            "tenant_id": tenant_id,
+            "reason": "rate_limited",
+            "source_ip": ip,
+            "window_start": window_start,
+        }
+        update = {
+            "$inc": {"count": 1},
+            "$set": {
+                "ts": now,
+                "hostname": host,
+                "expires_at": expires_at,
+            },
+            "$setOnInsert": {
+                "tenant_id": tenant_id,
+                "reason": "rate_limited",
+                "source_ip": ip,
+                "window_start": window_start,
+            },
+        }
+        # Unique index on (tenant_id, reason, source_ip, window_start): concurrent
+        # upserts can still raise DuplicateKeyError; retry as a plain update.
+        from pymongo.errors import DuplicateKeyError
+
+        for attempt in range(5):
+            try:
+                await coll.update_one(filt, update, upsert=True)
+                break
+            except DuplicateKeyError:
+                if attempt >= 4:
+                    raise
+                continue
+    else:
+        doc: dict[str, Any] = {
+            "_id": str(uuid.uuid4()),
+            "tenant_id": tenant_id,
+            "ts": now,
+            "reason": reason_class,
+            "hostname": host,
+            "source_ip": ip,
+            "expires_at": expires_at,
+        }
+        if resolved_code_id:
+            doc["code_id"] = str(resolved_code_id)[:64]
+        # Never write code / code_hash / raw_code.
+        await coll.insert_one(doc)
+
+    await _prune_enroll_refusals(coll, tenant_id=tenant_id, now=now)
+
+
+async def latest_refusals_by_hostname(*, tenant_id: str = "global") -> dict[str, dict[str, Any]]:
+    """Map normalised hostname → latest refusal summary (reason + ts).
+
+    Ignores rows past TTL (``expires_at`` / ``ts``) so idle expired refusals never
+    drive roll-out as ``refused``; prune-on-write remains the store bound.
+    """
+    coll = _refusals_coll()
+    if coll is None:
+        return {}
+    out: dict[str, dict[str, Any]] = {}
+    now = utc_now()
+    ttl_cut = now - timedelta(days=ENROLL_REFUSAL_TTL_DAYS)
+    # Live rows: expires_at still in the future, or legacy docs without expires_at
+    # whose ts is still inside the TTL window.
+    live_query: dict[str, Any] = {
+        "tenant_id": tenant_id,
+        "$or": [
+            {"expires_at": {"$gte": now}},
+            {
+                "expires_at": {"$exists": False},
+                "ts": {"$gte": ttl_cut},
+            },
+        ],
+    }
+    try:
+        cursor = coll.find(live_query).sort("ts", -1)
+        async for doc in cursor:
+            host = str(doc.get("hostname") or "")
+            if not host or host in out:
+                continue
+            # Defence in depth if a driver returns a stale cursor row.
+            expires_at = utc_aware(doc.get("expires_at"))
+            if expires_at is not None and expires_at < now:
+                continue
+            ts = utc_aware(doc.get("ts"))
+            if expires_at is None and ts is not None and ts < ttl_cut:
+                continue
+            out[host] = {
+                "hostname": host,
+                "reason": str(doc.get("reason") or ""),
+                "ts": doc.get("ts"),
+                "source_ip": doc.get("source_ip"),
+                "code_id": doc.get("code_id"),
+                "count": doc.get("count"),
+            }
+    except Exception:
+        logger.warning("latest enroll refusals read failed", exc_info=True)
+        return {}
+    return out
+
+
+def _enrollment_code_state(doc: dict[str, Any], *, now: datetime | None = None) -> str:
+    when = utc_aware(now) or utc_now()
+    if doc.get("revoked"):
+        return "revoked"
+    expires_at = utc_aware(doc.get("expires_at"))
+    if expires_at and expires_at < when:
+        return "expired"
+    uses = int(doc.get("uses") or 0)
+    max_uses = int(doc.get("max_uses") or 1)
+    if uses >= max_uses:
+        return "used_up"
+    return "active"
+
+
+async def list_enrollment_codes(*, tenant_id: str = "global") -> list[dict[str, Any]]:
+    """List enrolment codes for a tenant. Never includes plaintext or hash."""
+    coll = _codes_coll()
+    if coll is None:
+        raise RuntimeError("MongoDB not available")
+    now = utc_now()
+    rows: list[dict[str, Any]] = []
+    cursor = coll.find({"tenant_id": tenant_id}).sort("created_at", -1)
+    async for doc in cursor:
+        created_at = utc_aware(doc.get("created_at"))
+        expires_at = utc_aware(doc.get("expires_at"))
+        rows.append(
+            {
+                "code_id": str(doc.get("code_id") or ""),
+                "created_by": str(doc.get("created_by") or ""),
+                "created_at": created_at.isoformat() if created_at else None,
+                "uses": int(doc.get("uses") or 0),
+                "max_uses": int(doc.get("max_uses") or 1),
+                "expires_at": expires_at.isoformat() if expires_at else None,
+                "revoked": bool(doc.get("revoked")),
+                "state": _enrollment_code_state(doc, now=now),
+            }
+        )
+    return rows

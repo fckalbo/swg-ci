@@ -1,5 +1,5 @@
 /** Leaf keys or values that may match en-US in every locale (codes, product tokens). */
-export const COMPUTERS_LOCALE_KEY_ALLOWLIST = new Set(['enroll.serverHint'])
+export const COMPUTERS_LOCALE_KEY_ALLOWLIST = new Set(['enroll.serverHint', 'codesList.uses'])
 
 /** @param {string} path @param {string} value */
 export function isComputersLocaleValueAllowlisted(path, value) {

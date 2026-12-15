@@ -87,42 +87,112 @@ async def get_pilot_device(request: Request) -> dict[str, Any]:
     return {"device_id": device_id, "tenant_id": tenant_id}
 
 
+async def _record_refusal_safe(
+    *,
+    tenant_id: str,
+    reason: str | None,
+    hostname: str,
+    source_ip: str,
+    raw_code: str | None = None,
+) -> None:
+    """Best-effort refusal row. A write failure must never change the enrol answer."""
+    try:
+        await store.record_enroll_refusal(
+            tenant_id=tenant_id,
+            reason=reason,
+            hostname=hostname,
+            source_ip=source_ip,
+            raw_code=raw_code,
+        )
+    except Exception:
+        logger.warning("pilot enroll refusal record failed", exc_info=True)
+
+
 @router.post("/enroll")
 async def pilot_enroll(request: Request, body: EnrollBody) -> dict[str, Any]:
     """Register a pilot connector using a one-time admin enrollment code."""
     tenant_id = get_tenant_id() or "global"
-    await enforce_pilot_license()
+    client_ip = client_ip_for_rate_limit(request)
+    hostname = body.hostname.strip()
     try:
-        await store.enforce_enroll_rate_limit(client_ip_for_rate_limit(request))
+        await enforce_pilot_license()
+    except HTTPException as exc:
+        await _record_refusal_safe(
+            tenant_id=tenant_id,
+            reason="licence",
+            hostname=hostname,
+            source_ip=client_ip,
+        )
+        raise
+    try:
+        await store.enforce_enroll_rate_limit(client_ip)
     except PermissionError as exc:
+        await _record_refusal_safe(
+            tenant_id=tenant_id,
+            reason="rate_limited",
+            hostname=hostname,
+            source_ip=client_ip,
+        )
         raise HTTPException(status_code=429, detail=str(exc)) from exc
     # Authorise the code before any trail write: a wrong guess must not pollute the signed trail.
     try:
         await store.assert_enrollment_code_usable(body.code.strip(), tenant_id)
     except ValueError as exc:
-        store.record_enroll_auth_failure(reason=str(exc), hostname=body.hostname.strip())
+        store.record_enroll_auth_failure(reason=str(exc), hostname=hostname)
+        await _record_refusal_safe(
+            tenant_id=tenant_id,
+            reason=None,
+            hostname=hostname,
+            source_ip=client_ip,
+            raw_code=body.code.strip(),
+        )
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except RuntimeError as exc:
+        await _record_refusal_safe(
+            tenant_id=tenant_id,
+            reason="store_down",
+            hostname=hostname,
+            source_ip=client_ip,
+        )
         raise HTTPException(status_code=503, detail=str(exc)) from exc
-    started = {"hostname": body.hostname.strip(), "os": body.os.strip()}
+    started = {"hostname": hostname, "os": body.os.strip()}
 
     async def perform() -> dict[str, Any]:
         try:
             return await store.enroll_device(
                 raw_code=body.code.strip(),
-                hostname=body.hostname.strip(),
+                hostname=hostname,
                 os_name=body.os.strip(),
                 tenant_id=tenant_id,
             )
         except PermissionError as exc:
+            await _record_refusal_safe(
+                tenant_id=tenant_id,
+                reason="no_seats",
+                hostname=hostname,
+                source_ip=client_ip,
+            )
             raise HTTPException(
                 status_code=status.HTTP_402_PAYMENT_REQUIRED,
                 detail={"code": "SEAT_LIMIT", "message": str(exc)},
             ) from exc
         except ValueError as exc:
             # Code was usable at the pre-check; a race (last use taken) is still a 400, with trail.
+            await _record_refusal_safe(
+                tenant_id=tenant_id,
+                reason=None,
+                hostname=hostname,
+                source_ip=client_ip,
+                raw_code=body.code.strip(),
+            )
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         except RuntimeError as exc:
+            await _record_refusal_safe(
+                tenant_id=tenant_id,
+                reason="store_down",
+                hostname=hostname,
+                source_ip=client_ip,
+            )
             raise HTTPException(status_code=503, detail=str(exc)) from exc
 
     async def creator_for(doc: dict[str, Any]) -> str:

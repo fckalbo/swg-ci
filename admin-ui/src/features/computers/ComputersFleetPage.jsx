@@ -23,6 +23,7 @@ import { formatApiError } from '@/shared/lib/formatApiError.js'
 import AddComputersDialog from './AddComputersDialog.jsx'
 import ComputerDetailDrawer from './ComputerDetailDrawer.jsx'
 import DownloadAgentButton from './DownloadAgentButton.jsx'
+import RolloutPanel from './RolloutPanel.jsx'
 import { assertArchiveOnlyIds, duplicateHostnameKeys, normalizeHostKey } from './lib/endpointRegistry.js'
 import {
   filterByHealth,
@@ -86,11 +87,13 @@ export default function ComputersFleetPage() {
   })
 
   const listQ = useQuery({
-    queryKey: ['admin-endpoints', registryView],
+    queryKey: ['admin-endpoints', registryView === 'rollout' ? 'live' : registryView],
     queryFn: async () => {
-      const { data } = await api.get('/admin/endpoints', { params: { status: registryView } })
+      const status = registryView === 'rollout' ? 'live' : registryView
+      const { data } = await api.get('/admin/endpoints', { params: { status } })
       return data
     },
+    enabled: registryView !== 'rollout',
   })
 
   const deleteMut = useMutation({
@@ -167,6 +170,7 @@ export default function ComputersFleetPage() {
   const tabs = [
     { id: 'live', label: t('tabs.inUse', { count: liveItems.length }) },
     { id: 'archive', label: t('tabs.archive', { count: archiveQ.data?.items?.length ?? 0 }) },
+    ...(canEnrol ? [{ id: 'rollout', label: t('rollout.tab') }] : []),
   ]
 
 
@@ -263,6 +267,9 @@ export default function ComputersFleetPage() {
         }}
       />
 
+      {registryView === 'rollout' ? <RolloutPanel /> : null}
+
+      {registryView !== 'rollout' ? (
       <TableToolbar className="justify-end">
         <FilterField
           label={t('fleet.search')}
@@ -271,14 +278,15 @@ export default function ComputersFleetPage() {
           placeholder={t('fleet.searchPlaceholder')}
         />
       </TableToolbar>
+      ) : null}
 
-      {listQ.isPending ? <TableSkeleton rows={6} columns={6} /> : null}
-      {listQ.isError ? (
+      {registryView !== 'rollout' && listQ.isPending ? <TableSkeleton rows={6} columns={6} /> : null}
+      {registryView !== 'rollout' && listQ.isError ? (
         <State kind="error" title={t('fleet.loadError')} onAction={() => listQ.refetch()} actionLabel={t('fleet.retry')}>
           {formatApiError(listQ.error)}
         </State>
       ) : null}
-      {!listQ.isPending && !listQ.isError && processed.length === 0 ? (
+      {registryView !== 'rollout' && !listQ.isPending && !listQ.isError && processed.length === 0 ? (
         <State
           kind="empty"
           title={registryView === 'archive' ? t('archive.emptyTitle') : t('fleet.emptyTitle')}
@@ -288,6 +296,7 @@ export default function ComputersFleetPage() {
           {registryView === 'archive' ? t('archive.emptyBody') : t('fleet.emptyBody')}
         </State>
       ) : null}
+      {registryView !== 'rollout' ? (
       <SectionBoundary label={t('fleet.tableLabel')}>
         {!listQ.isPending && !listQ.isError && processed.length > 0 ? (
           <Table>
@@ -382,6 +391,7 @@ export default function ComputersFleetPage() {
           </Table>
         ) : null}
       </SectionBoundary>
+      ) : null}
 
       {registryView === 'archive' && selectedIds.size > 0 ? (
         <div className="flex justify-end">

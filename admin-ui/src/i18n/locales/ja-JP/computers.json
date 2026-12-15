@@ -19,5 +19,56 @@
     "reason": {
       "noBundle": "エージェントパッケージはこのイメージに含まれていません — Amastan から入手してください"
     }
+  },
+  "rollout": {
+    "tab": "展開",
+    "title": "PCへの展開",
+    "subtitle": "PCごと: 登録済み・拒否・エージェント待ち — この装置が見えるものだけ。",
+    "header": "ディレクトリ上の {{total}} 台中 {{enrolled}} 台が登録済み · {{waiting}} 台がエージェント待ち · PCはまだインストール状況を報告しません",
+    "headerPartial": "{{enrolled}} 台登録済み · {{refused}} 台拒否 · ディレクトリ一覧を利用できません",
+    "legendNoInstall": "インストールの進捗は、まだPCから報告されません。",
+    "directoryUnavailable": "ディレクトリが未設定、または到達できません。登録済みと拒否のみ表示します。ディレクトリにないPCを登録済みとはみなしません。",
+    "directoryUnavailableTitle": "ディレクトリを利用できません",
+    "loadError": "展開状況を読み込めませんでした",
+    "emptyTitle": "この展開ビューにPCがありません",
+    "emptyBody": "登録済みのPCと拒否された登録がここに表示されます。ディレクトリに到達できると、ディレクトリ上のPCも表示されます。",
+    "cols": {
+      "pc": "PC",
+      "ou": "ディレクトリ OU",
+      "state": "状態",
+      "since": "以降",
+      "reason": "理由"
+    },
+    "state": {
+      "enrolled": "登録済み",
+      "refused": "拒否",
+      "neverSeen": "エージェント待ち"
+    },
+    "reason": {
+      "bad_code": "拒否: コード誤り",
+      "expired_code": "拒否: コード期限切れ",
+      "revoked_code": "拒否: コード取消し",
+      "used_up_code": "拒否: コード使用済み",
+      "no_seats": "拒否: 座席なし",
+      "rate_limited": "拒否: 試行過多",
+      "licence": "拒否: ライセンス",
+      "store_down": "拒否: ストア利用不可"
+    }
+  },
+  "codesList": {
+    "title": "有効な登録コード",
+    "uses": "{{used}} / {{max}}",
+    "timeLeft": "残り時間",
+    "timeLeftMinutes": "残り {{count}} 分",
+    "timeLeftHours": "残り {{count}} 時間",
+    "timeLeftDays": "残り {{count}} 日",
+    "cancel": "このコードを取り消す",
+    "empty": "有効な登録コードはありません。",
+    "state": {
+      "active": "有効",
+      "expired": "期限切れ",
+      "used_up": "使用済み",
+      "revoked": "取消し済み"
+    }
   }
 }

@@ -165,7 +165,9 @@ CAPABILITY_API_ROUTES = [
     ("GET", "/admin/notifications/preferences", "auditor"),
     ("PUT", "/admin/notifications/preferences", "auditor"),
     ("POST", "/admin/notifications/inbox/{item_id}/ack", "admin"),
+    ("GET", "/admin/endpoints/enrollment-codes", "admin"),
     ("DELETE", "/admin/endpoints/enrollment-codes/{code_id}", "admin"),
+    ("GET", "/admin/endpoints/rollout", "admin"),
 ]
 
 
