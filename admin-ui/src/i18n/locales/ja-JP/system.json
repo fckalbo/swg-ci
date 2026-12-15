@@ -309,5 +309,43 @@
     "category_identity": "Identity",
     "category_devices": "Devices",
     "category_reports": "Reports"
+  },
+  "mailSettings": {
+    "off": "Lite にはありません — このエディションにメール通知は含まれません。",
+    "m365Unavailable": "まだ利用できません",
+    "m365Title": "Microsoft 365 mailboxes",
+    "m365Hint": "Not yet available — Microsoft 365 sync is not offered on this appliance today.",
+    "m365InboundOff": "Inbound mail sync is not available on this appliance."
+  },
+  "networkDns": {
+    "title": "Name servers",
+    "subtitle": "Name servers the gateways use to look up sites. Saving restarts the gateway copies so they pick up the new servers.",
+    "currentTitle": "Current configuration",
+    "lastUpdate": "Last update: {{when}}",
+    "never": "—",
+    "loadError": "Could not load",
+    "notSavedTitle": "Resolvers not saved yet",
+    "notSavedBody": "The list below is only in the browser until you click Apply changes.",
+    "driftTitle": "Server resolvers changed",
+    "driftBody": "The saved resolver list was refreshed while you have unsaved edits.",
+    "discardReload": "Discard my edits and reload",
+    "remove": "Remove",
+    "add": "Add resolver",
+    "testTitle": "Test resolution",
+    "testSubtitle": "Uses resolvers already saved (run Apply after editing).",
+    "hostname": "Hostname",
+    "testing": "Querying…",
+    "test": "Test resolution",
+    "answerTitle": "DNS answer",
+    "failTitle": "Lookup failed",
+    "applyTitle": "Apply changes",
+    "applySubtitle": "Saves the list and restarts the gateway copies.",
+    "applied": "Applied",
+    "partial": "Partial apply",
+    "applyFailed": "Apply failed",
+    "applying": "Applying…",
+    "apply": "Apply changes",
+    "savedOk": "Saved {{count}} resolver(s). Gateway restart calls completed.",
+    "savedPartial": "Saved, but one or more gateway restart attempts reported failure (check Health)."
   }
 }

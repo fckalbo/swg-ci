@@ -88,7 +88,7 @@
     "notLicensedTitle": "402 Payment Required: Feature Not Licensed",
     "notLicensedDescription": "Website categories are part of this box's edition (Community Lite and Standard). They are off only when a signed licence leaves category_blocking out — check Settings → Billing.",
     "title": "Website categories",
-    "subtitle": "Block high-risk site categories at the edge. Fast-path checks run in Redis; sync compiles into the Wasm bloom.",
+    "subtitle": "供您填写并启用的短起始站点列表。没有类别订阅源：类别只阻止其中列出的站点。您的“始终允许”规则仍然优先。",
     "syncComplete": "Sync complete",
     "syncSuccess": "Snapshot compiled successfully!",
     "licenseRequired": "License required",
@@ -97,7 +97,9 @@
     "updateFailed": "Category update failed",
     "loadError": "Could not load categories",
     "confirmDisableTitle": "Disable category blocking?",
-    "confirmDisableDescription": "Clear all domains for {{name}} and stop blocking this category."
+    "confirmDisableDescription": "Clear all domains for {{name}} and stop blocking this category.",
+    "definitions": {},
+    "pageSubtitle": "供您填写并启用的短起始站点列表。没有类别订阅源：类别只阻止其中列出的站点。您的“始终允许”规则仍然优先。"
   },
   "wildcards": {
     "title": "Learner wildcards",
@@ -291,5 +293,14 @@
     "expiryDateLabel": "End date",
     "expiryNever": "Never",
     "expiryNeverHint": "Stays until someone removes it"
+  },
+  "phishing": {
+    "subtitle": "检查地址是否像陷阱。今天可在此或通过 API 检查。浏览时的警告页即将推出；会警告，不会阻止。",
+    "colWarnings": "检查中的匹配"
+  },
+  "fileScan": {
+    "sizeRule": "更大的文件会未经检查通过，并在活动中标记为“未扫描：过大”。只检查下载，不检查上传。扫描器繁忙时，部分文件也会未经检查通过。",
+    "modeBlockBody": "更安全，但扫描器宕机时人们会等待或报错。超过大小限制的文件仍会通过。",
+    "testDisabledReason": "扫描器已宕机 — 在其恢复前无法测试文件。"
   }
 }

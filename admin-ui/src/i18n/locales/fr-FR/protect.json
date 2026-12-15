@@ -3,7 +3,7 @@
     "notLicensedTitle": "402 Paiement requis : fonctionnalité sans licence",
     "notLicensedDescription": "Les catégories de sites font partie de l'édition de cette boîte (Community Lite et Standard). Elles sont désactivées seulement si une licence signée omet category_blocking — voir Paramètres → Facturation.",
     "title": "Catégories de sites Web",
-    "subtitle": "Bloquez les catégories de sites à haut risque en périphérie. Les vérifications rapides s'exécutent dans Redis ; sync compile dans le bloom Wasm.",
+    "subtitle": "De courtes listes de départ que vous complétez et activez. Il n’y a pas de flux de catégories : une catégorie ne bloque que les sites qu’elle contient. Vos règles Toujours autoriser l’emportent toujours.",
     "syncComplete": "Synchronisation terminée",
     "syncSuccess": "Instantané compilé avec succès !",
     "licenseRequired": "Licence requise",
@@ -14,7 +14,7 @@
     "confirmDisableTitle": "Désactiver le blocage par catégorie ?",
     "confirmDisableDescription": "Supprime tous les domaines pour {{name}} et arrête le blocage de cette catégorie.",
     "pageTitle": "Catégories de sites",
-    "pageSubtitle": "Bloquez des catégories à la passerelle.",
+    "pageSubtitle": "De courtes listes de départ que vous complétez et activez. Il n’y a pas de flux de catégories : une catégorie ne bloque que les sites qu’elle contient. Vos règles Toujours autoriser l’emportent toujours.",
     "syncToEdge": "Envoyer aux passerelles",
     "syncing": "Envoi…",
     "enabled": "Blocage actif",
@@ -32,10 +32,6 @@
       "phishing": {
         "name": "Hameçonnage",
         "description": "Domaines connus pour l'hameçonnage et l'usurpation d'identité."
-      },
-      "adult_content": {
-        "name": "Contenu adulte",
-        "description": "Sites de médias adultes et explicites."
       }
     }
   },
@@ -452,7 +448,7 @@
     "modeDetectTitle": "Laisser passer le téléchargement et le journaliser",
     "modeDetectBody": "Recommandé. Personne n'est bloqué ; le fichier est marqué comme non analysé.",
     "modeBlockTitle": "Retenir le téléchargement",
-    "modeBlockBody": "Plus sûr, mais attente ou erreur tant que l'analyseur est arrêté.",
+    "modeBlockBody": "Plus sûr, mais les gens attendent ou reçoivent une erreur tant que l’analyseur est en panne. Les fichiers au-delà de la taille maximale passent quand même.",
     "maxSize": "Plus gros fichier analysé",
     "maxSizeValue": "{{mb}} Mo",
     "save": "Enregistrer",
@@ -475,7 +471,9 @@
     "failOpenNote": "autorisé sans analyse",
     "statusErrorKeepsWorking": "Le filtrage web et vos règles s'appliquent toujours.",
     "unsavedTitle": "Abandonner les paramètres d'analyse ?",
-    "unsavedBody": "Les modifications non enregistrées de l'analyse des fichiers seront perdues."
+    "unsavedBody": "Les modifications non enregistrées de l'analyse des fichiers seront perdues.",
+    "sizeRule": "Les fichiers plus gros passent sans contrôle et sont marqués « non analysé : trop gros » dans l’Activité. Seuls les téléchargements sont contrôlés, pas les envois. Quand l’analyseur est très chargé, certains fichiers passent sans contrôle.",
+    "testDisabledReason": "L’analyseur est hors service — le test de fichier est indisponible jusqu’à son retour."
   },
   "dnsBlocking": {
     "title": "Blocage DNS",
@@ -499,7 +497,7 @@
   },
   "phishing": {
     "title": "Alertes de phishing",
-    "subtitle": "Une page d'avertissement avec Continuer ou Revenir pour les sites qui ressemblent à des pièges. Avertit ; ne bloque pas.",
+    "subtitle": "Vérifie si une adresse ressemble à un piège. Aujourd’hui, vous pouvez vérifier une adresse ici ou par l’API. Une page d’avertissement pendant la navigation est à venir ; elle avertira sans bloquer.",
     "honesty": "Ce que c'est et ce que ce n'est pas : avertissements issus de motifs piège locaux et de flux de menaces. Aujourd'hui via la vérification d'adresse ci-dessous et l'API ; les alertes pendant la navigation arrivent plus tard. Ce n'est pas un filtre type navigation sécurisée Google et tout site risqué n'est pas détecté.",
     "loading": "Chargement de l'état phishing",
     "loadError": "Impossible de charger l'état phishing",
@@ -520,7 +518,7 @@
     "verdictWarn": "Avertir",
     "verdictMiss": "Pas de correspondance",
     "warnHeadline": "Ressemble à un piège",
-    "warnBody": "Correspond à un motif local. Les utilisateurs verraient la page d'avertissement et pourraient continuer.",
+    "warnBody": "Correspond à un motif local de fausses pages de connexion Microsoft. Quand l’avertissement pendant la navigation arrivera, les gens verront une page d’avertissement et pourront continuer.",
     "missHeadline": "Aucun piège local",
     "missBody": "Aucun motif ni flux pour cette adresse sur le capteur d'avertissement.",
     "scoreLine": "Note {{score}}",
@@ -528,7 +526,7 @@
     "patternsLoading": "Chargement des motifs",
     "patternsEmpty": "Aucun motif local chargé pour l'instant",
     "colPattern": "Motif",
-    "colWarnings": "Avertissements",
+    "colWarnings": "Correspondances dans les vérifications",
     "patternsFooter": "{{count}} motifs locaux · plus les flux de menaces",
     "loadErrorKeepsWorking": "Les règles et le contrôle IA sur le chemin web continuent de fonctionner."
   },

@@ -166,8 +166,10 @@
     "roleSuperadmin": "Control total, incluidas las cuentas de administrador.",
     "roleAdmin": "Gestionar políticas, directorio e integraciones.",
     "roleEditor": "Editar políticas y reglas de acceso.",
-    "roleAuditor": "Solo lectura en registros, informes y listas del directorio.",
-    "deleteDialogDescriptionHonest": "Quitar a {{username}} de las cuentas de consola de este appliance. Las entradas de auditoría anteriores permanecen."
+    "roleAuditor": "Lee todo, incluida Actividad y Cambios de admin. Puede marcar registros como revisados. No cambia reglas ni ajustes.",
+    "deleteDialogDescriptionHonest": "Quitar a {{username}} de las cuentas de consola de este appliance. Las entradas de auditoría anteriores permanecen.",
+    "roleBackup": "Solo súper admin",
+    "backupPermission": "Copia de políticas"
   },
   "access": {
     "groups": {
@@ -228,7 +230,7 @@
     "sessionEndedTitle": "Sesión finalizada",
     "sessionEndedBody": "Vuelva a iniciar sesión para regresar a la página anterior.",
     "errorTitle": "No se pudo iniciar sesión",
-    "failed": "Error al iniciar sesión",
+    "failed": "Nombre de cuenta o contraseña incorrectos. Tras varios intentos fallidos, el inicio de sesión se ralentiza un tiempo.",
     "callbackTitle": "Finalizando el inicio de sesión",
     "callbackSubtitle": "Intercambiando el código de autorización con su proveedor de identidad.",
     "callbackWorking": "Completando el inicio de sesión…",

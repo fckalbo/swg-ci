@@ -19,7 +19,7 @@ export default function TrafficModePanel() {
       <CardContent className="space-y-4">
         <div className="space-y-2">
           <Label htmlFor="traffic-mode">Current mode</Label>
-          <Input id="traffic-mode" readOnly value="Explicit proxy (PAC / manual proxy settings)" />
+          <Input id="traffic-mode" readOnly value="Explicit proxy (manual / GPO proxy settings)" />
         </div>
         <Alert>
           <AlertTitle>Pilot default</AlertTitle>

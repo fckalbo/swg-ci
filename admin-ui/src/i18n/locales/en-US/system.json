@@ -307,7 +307,7 @@
     "configured": "Configured",
     "notConfigured": "Not set up",
     "subtitle": "The appliance sends notifications and reports through your own mail server (Microsoft 365, Exchange, Google or any SMTP relay). It is not a mail server itself.",
-    "off": "Email is off on this appliance. Ask your installer to turn on the mail engine (FF_MAIL_ENGINE_ENABLED).",
+    "off": "Not in Lite — email notifications are not included in this edition.",
     "host": "Server",
     "security": "Security",
     "none": "None (lab only)",
@@ -356,9 +356,9 @@
     "snmpTest": "Send test trap",
     "snmpSent": "Trap sent. Check your monitoring tool (traps are not acknowledged).",
     "snmpOid": "Trap OID {{oid}}; fields .1 title, .2 severity, .3 category, .4 problem id, .5 state.",
-    "m365Title": "Microsoft 365 mailboxes (read-only)",
-    "m365Hint": "New mail in these mailboxes has its links checked, like journal mail. The mailboxes are never changed. Needs an Entra ID app with the application permission Mail.Read (admin consent).",
-    "m365InboundOff": "Inbound mail is off on this appliance (FF_MAIL_ENGINE_INBOUND); settings can be saved but nothing is synced yet.",
+    "m365Title": "Microsoft 365 mailboxes",
+    "m365Hint": "Not yet available — Microsoft 365 sync is not offered on this appliance today.",
+    "m365InboundOff": "Inbound mail sync is not available on this appliance.",
     "m365Tenant": "Directory (tenant) ID",
     "m365Client": "Application (client) ID",
     "m365Secret": "Client secret",
@@ -375,7 +375,8 @@
       "auth_failed": "Microsoft refused the sign-in (tenant, app ID or secret)",
       "unreachable": "Cannot reach Microsoft (internet access from the appliance?)",
       "mailbox_denied": "Signed in, but this mailbox cannot be read (Mail.Read consent or access policy)"
-    }
+    },
+    "m365Unavailable": "Not yet available"
   },
   "security": {
     "webhooks": {
@@ -416,8 +417,8 @@
       "envoy_a": "Gateway A",
       "envoy_b": "Gateway B"
     },
-    "oneGatewayDownTitle": "Protection is complete, no backup",
-    "oneGatewayDownBody": "One gateway node is down. Browsing still works on the other node, but you no longer have a hot spare.",
+    "oneGatewayDownTitle": "Protection is complete, but there is no spare copy",
+    "oneGatewayDownBody": "Every request still goes through the checks on the remaining gateway copy. If it stops too, staff lose web access. Both copies run on this appliance. Open the logs of the down copy, or call support.",
     "group": {
       "filtering": {
         "title": "Filtering path",
@@ -763,7 +764,6 @@
     "clientGateway": {
       "title": "Client gateway profile",
       "description": "Published proxy hostname/IP and ports for the SWG Agent direct proxy and browser manual settings.",
-      "descriptionPac": "Published proxy hostname/IP and ports for the SWG Agent direct proxy, optional PAC export, GPO, and browser manual settings.",
       "loadErrorTitle": "Could not load profile",
       "suggestedTitle": "Use appliance data-plane IPv4",
       "suggestedBody": "Gateway is still a placeholder. Set an explicit FQDN or apply the suggested appliance IP {{host}}.",
@@ -782,7 +782,6 @@
       "saveProfile": "Save profile",
       "saving": "Saving…",
       "savedToast": "Client gateway profile saved",
-      "downloadPac": "Download PAC (optional)",
       "copyGpo": "Copy GPO snippet",
       "gpoCopied": "GPO snippet copied to clipboard.",
       "gpoCopyFailed": "Could not copy — select and copy manually from the preview below."
@@ -990,5 +989,36 @@
     "requestFailed": "Request failed",
     "saving": "Saving…",
     "success": "Success"
+  },
+  "networkDns": {
+    "title": "Name servers",
+    "subtitle": "Name servers the gateways use to look up sites. Saving restarts the gateway copies so they pick up the new servers.",
+    "currentTitle": "Current configuration",
+    "lastUpdate": "Last update: {{when}}",
+    "never": "—",
+    "loadError": "Could not load",
+    "notSavedTitle": "Resolvers not saved yet",
+    "notSavedBody": "The list below is only in the browser until you click Apply changes. Test resolution reads saved values and will fail until then.",
+    "driftTitle": "Server resolvers changed",
+    "driftBody": "The saved resolver list was refreshed while you have unsaved edits. Your local rows are unchanged until you reload or apply.",
+    "discardReload": "Discard my edits and reload",
+    "remove": "Remove",
+    "add": "Add resolver",
+    "testTitle": "Test resolution",
+    "testSubtitle": "Uses resolvers already saved (run Apply after editing).",
+    "hostname": "Hostname",
+    "testing": "Querying…",
+    "test": "Test resolution",
+    "answerTitle": "DNS answer",
+    "failTitle": "Lookup failed",
+    "applyTitle": "Apply changes",
+    "applySubtitle": "Saves the list and restarts the gateway copies.",
+    "applied": "Applied",
+    "partial": "Partial apply",
+    "applyFailed": "Apply failed",
+    "applying": "Applying…",
+    "apply": "Apply changes",
+    "savedOk": "Saved {{count}} resolver(s). Gateway restart calls completed.",
+    "savedPartial": "Saved, but one or more gateway restart attempts reported failure (check Health)."
   }
 }

@@ -44,6 +44,8 @@ const CASES_OWNED = [
   'falseAlarmConfirm',
   'falseAlarmSaved',
   'investigatingToast',
+  'investigatingToastWebhook',
+  'investigatingToastNoWebhook',
   'exporting',
   'export',
   'exportDone',

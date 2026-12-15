@@ -378,9 +378,7 @@ func validateDirectory(d DirectoryDraft) []StepIssue {
 	if !strings.HasPrefix(strings.ToLower(u), "ldap://") && !strings.HasPrefix(strings.ToLower(u), "ldaps://") {
 		issues = append(issues, StepIssue{Field: "url", Level: "error", Message: "directory URL must be ldap:// or ldaps://"})
 	}
-	if strings.TrimSpace(d.BaseDN) == "" {
-		issues = append(issues, StepIssue{Field: "base", Level: "error", Message: "base DN is required unless you skip Directory"})
-	}
+	// BaseDN is not collected/applied by Setup (FullApply only derives SSO on/off from URL).
 	return issues
 }
 
@@ -388,9 +386,7 @@ func validateAlerts(a AlertsDraft) []StepIssue {
 	if a.Skipped {
 		return nil
 	}
-	if strings.TrimSpace(a.SMTPHost) == "" && strings.TrimSpace(a.SIEMTarget) == "" {
-		return []StepIssue{{Field: "alerts", Level: "error", Message: "enter SMTP or SIEM, or skip Alerts"}}
-	}
+	// SMTP host and SIEM target are not collected/applied by Setup — skip is the only gate.
 	return nil
 }
 

@@ -149,7 +149,11 @@ export default function SafeBrowserPage() {
               : t('safeBrowser.busyTitle', { active, max: capacityKnown ? maxSessions : '—' })
           }
         >
-          {overflow.isDegrade ? t('safeBrowser.busyDegrade') : t('safeBrowser.busyPage')}
+          {overflow.isDegrade
+            ? t('safeBrowser.busyDegrade')
+            : overflow.isUnknown
+              ? t('safeBrowser.busyUnknown')
+              : t('safeBrowser.busyPage')}
         </Notice>
       ) : null}
 

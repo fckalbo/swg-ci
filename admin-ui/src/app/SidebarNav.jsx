@@ -90,7 +90,14 @@ function renderItems(entries, t) {
     const label = t(entry.labelKey, entry.fallback)
     const className = ({ isActive }) =>
       cn(subitemClass(isActive), 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-petrol')
-    const badge = entry.badge === 'cases' ? <CaseCount /> : null
+    const badge =
+      entry.badge === 'cases' ? (
+        <CaseCount />
+      ) : entry.badge === 'coming' ? (
+        <span className="shrink-0 rounded border border-dashed border-seam px-1.5 py-0.5 text-[10px] font-medium text-ink-faint">
+          {t('shell.comingSoon', 'Coming soon')}
+        </span>
+      ) : null
     return (
       <NavLink key={entry.to} to={entry.to} end={entry.end} className={className}>
         <span className="min-w-0 flex-1">{label}</span>

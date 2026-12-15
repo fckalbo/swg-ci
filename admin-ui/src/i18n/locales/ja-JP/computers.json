@@ -11,5 +11,13 @@
   "addressChange": {
     "hostExternalTitle": "ホストのネットワークは外部で管理",
     "hostExternalBody": "このエディションではアドレス変更はサポートメニューから行います（change-mgmt-address / change-data-address）。クライアントゲートウェイと DNS はここで引き続き適用されます。"
+  },
+  "detail": {
+    "lockProxyUnavailableBody": "プロキシ設定のロック: まだ利用できません。PC 単位のロックはこのコンソールにありません。"
+  },
+  "agent": {
+    "reason": {
+      "noBundle": "エージェントパッケージはこのイメージに含まれていません — Amastan から入手してください"
+    }
   }
 }

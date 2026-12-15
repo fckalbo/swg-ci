@@ -50,10 +50,18 @@ export default function SiemForwardingPage() {
     },
   })
 
+  const [testResult, setTestResult] = useState(null)
   const testMut = useMutation({
     mutationFn: async () => (await api.post('/admin/integrations/log-export/test')).data,
-    onSuccess: (data) => toast(data.message || t('siem.testOk')),
-    onError: (err) => toast(formatApiError(err)),
+    onSuccess: (data) => {
+      setTestResult(data)
+      if (data?.status === 'ok' || data?.status === 'sent') toast(data.message || t('siem.testOk'))
+      else toast(data?.message || t('siem.testNotSent', { reason: data?.detail || data?.message || '—' }))
+    },
+    onError: (err) => {
+      setTestResult({ status: 'error', message: formatApiError(err) })
+      toast(formatApiError(err))
+    },
   })
 
   async function downloadSample() {
@@ -78,9 +86,14 @@ export default function SiemForwardingPage() {
         </State>
       ) : null}
 
-      {circuitOpen ? (
+      {circuitOpen && (cfg.destination_type || form.destination_type) === 'webhook' ? (
         <Notice tone="warning" title={t('siem.circuitOpenTitle')}>
           {cfg.last_error || t('siem.circuitOpenBody', { status: cfg.last_http_status ?? '—' })}
+        </Notice>
+      ) : null}
+      {circuitOpen && (cfg.destination_type || form.destination_type) === 'syslog' ? (
+        <Notice tone="warning" title={t('siem.sendFailedLocalTitle')}>
+          {t('siem.sendFailedLocal', { error: cfg.last_error || '—' })}
         </Notice>
       ) : null}
 
@@ -88,13 +101,23 @@ export default function SiemForwardingPage() {
         <article className="flex flex-col gap-4 rounded-lg border border-seam bg-panel p-4">
           <dl className="grid gap-3 sm:grid-cols-2">
             <div>
-              <dt className="text-xs text-ink-slate">{t('siem.lastDelivery')}</dt>
+              <dt className="text-xs text-ink-slate">
+                {form.destination_type === 'syslog' ? t('siem.lastSent') : t('siem.lastDelivery')}
+              </dt>
               <dd className="text-sm font-medium text-ink">{cfg.last_delivery_at || t('siem.never')}</dd>
             </div>
             <div>
-              <dt className="text-xs text-ink-slate">{t('siem.lastResult')}</dt>
+              <dt className="text-xs text-ink-slate">
+                {form.destination_type === 'syslog' ? t('siem.receipt') : t('siem.lastResult')}
+              </dt>
               <dd className="text-sm font-medium text-ink">
-                {cfg.last_delivery_ok == null ? '—' : cfg.last_delivery_ok ? t('siem.ok') : t('siem.failed')}
+                {form.destination_type === 'syslog'
+                  ? t('siem.receiptNoneUdp')
+                  : cfg.last_delivery_ok == null
+                    ? '—'
+                    : cfg.last_delivery_ok
+                      ? t('siem.ok')
+                      : t('siem.failed')}
               </dd>
             </div>
           </dl>
@@ -196,6 +219,21 @@ export default function SiemForwardingPage() {
             </Button>
           </div>
           {saveMut.isError ? <p className="text-sm text-block">{formatApiError(saveMut.error)}</p> : null}
+          {testResult ? (
+            <Notice
+              tone={testResult.status === 'ok' || testResult.status === 'sent' ? 'info' : 'warning'}
+              title={
+                testResult.status === 'ok' || testResult.status === 'sent'
+                  ? t('siem.testOk')
+                  : t('siem.testNotSent', { reason: testResult.message || testResult.detail || '—' })
+              }
+            >
+              {testResult.status_code != null ? `HTTP ${testResult.status_code}` : null}
+              {testResult.line_preview ? (
+                <pre className="mt-2 max-h-24 overflow-auto font-mono text-xs">{testResult.line_preview}</pre>
+              ) : null}
+            </Notice>
+          ) : null}
         </article>
       ) : null}
     </StandardPage>

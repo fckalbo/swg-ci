@@ -217,12 +217,14 @@ storage.enc_manual_pass_sub: Saisissez la phrase, Tab pour confirmer, Entrée de
 directory.title: Annuaire
 directory.subtitle: Optionnel. Ignorez si vous connecterez plus tard depuis l'Admin UI.
 directory.skipped: Ignoré — connectez un annuaire plus tard depuis Personnes.
+directory.sso_from_choice: Annuaire choisi — Setup active la connexion d’entreprise. Les détails de connexion se règlent plus tard dans l’Admin UI.
 directory.skip_hint: Touche s pour ignorer.
 
 alerts.title: Alertes
-alerts.subtitle: SMTP et SIEM optionnels. Ignorez si vous configurerez plus tard.
+alerts.subtitle: Optionnel. Ignorez si vous configurerez plus tard dans l’Admin UI.
 alerts.skipped: Ignoré — configurez les alertes plus tard dans Paramètres.
 alerts.skip_hint: Touche s pour ignorer.
+alerts.not_applied: SMTP et SIEM ne sont pas appliqués par Setup — configurez-les plus tard dans Paramètres.
 alerts.smtp: "SMTP  %s"
 alerts.siem: "SIEM  %s"
 

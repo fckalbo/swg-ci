@@ -11,5 +11,13 @@
   "addressChange": {
     "hostExternalTitle": "Rede do host gerenciada fora",
     "hostExternalBody": "Alterações de endereço são feitas pelo menu de suporte nesta edição (change-mgmt-address / change-data-address). O gateway do cliente e o DNS ainda se aplicam aqui."
+  },
+  "detail": {
+    "lockProxyUnavailableBody": "Bloquear configurações de proxy: ainda não disponível. O bloqueio por PC não está no console."
+  },
+  "agent": {
+    "reason": {
+      "noBundle": "Pacote do agente não incluído nesta imagem — obtenha-o com a Amastan"
+    }
   }
 }

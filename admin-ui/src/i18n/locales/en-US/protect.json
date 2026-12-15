@@ -3,7 +3,7 @@
     "notLicensedTitle": "402 Payment Required: Feature Not Licensed",
     "notLicensedDescription": "Website categories are part of this box's edition (Community Lite and Standard). They are off only when a signed licence leaves category_blocking out — check Settings → Billing.",
     "title": "Website categories",
-    "subtitle": "Block high-risk site categories at the edge. Fast-path checks run in Redis; sync compiles into the Wasm bloom.",
+    "subtitle": "Short starter lists of sites that you fill and turn on. There is no category feed: a category blocks only the sites listed in it. Your Always allow rules still win.",
     "syncComplete": "Sync complete",
     "syncSuccess": "Snapshot compiled successfully!",
     "licenseRequired": "License required",
@@ -14,7 +14,7 @@
     "confirmDisableTitle": "Disable category blocking?",
     "confirmDisableDescription": "Clear all domains for {{name}} and stop blocking this category.",
     "pageTitle": "Website categories",
-    "pageSubtitle": "Block risky categories at the edge. Sync sends the snapshot to gateways.",
+    "pageSubtitle": "Short starter lists of sites that you fill and turn on. There is no category feed: a category blocks only the sites listed in it. Your Always allow rules still win.",
     "syncToEdge": "Send to gateways",
     "syncing": "Syncing…",
     "enabled": "Blocking on",
@@ -32,10 +32,6 @@
       "phishing": {
         "name": "Phishing",
         "description": "Known credential-harvest and impersonation domains."
-      },
-      "adult_content": {
-        "name": "Adult content",
-        "description": "Adult and explicit media destinations."
       }
     }
   },
@@ -450,7 +446,7 @@
     "modeDetectTitle": "Let the download through and log it",
     "modeDetectBody": "Recommended. Nobody is stuck; the file is marked as not scanned.",
     "modeBlockTitle": "Hold the download",
-    "modeBlockBody": "Safer, but people wait or get an error while the scanner is down.",
+    "modeBlockBody": "Safer, but people wait or get an error while the scanner is down. Files above the size limit still pass.",
     "maxSize": "Largest file scanned",
     "maxSizeValue": "{{mb}} MB",
     "save": "Save",
@@ -472,7 +468,9 @@
     "knownMalware": "Known malware: {{sig}}",
     "failOpenNote": "fail-open",
     "unsavedTitle": "Discard scanner settings?",
-    "unsavedBody": "Unsaved changes to file scanning will be lost."
+    "unsavedBody": "Unsaved changes to file scanning will be lost.",
+    "sizeRule": "Bigger files pass without a check and are marked \"not scanned: too large\" in Activity. Only downloads are checked; uploads are not. When the scanner is very busy, some files pass without a check.",
+    "testDisabledReason": "The scanner is down — test a file is unavailable until it recovers."
   },
   "dnsBlocking": {
     "title": "DNS blocking",
@@ -496,7 +494,7 @@
   },
   "phishing": {
     "title": "Phishing warnings",
-    "subtitle": "A warning page with Continue or Go back for sites that look like traps. It warns; it doesn't block.",
+    "subtitle": "Checks whether an address looks like a trap. Today you can check an address here or through the API. A warning page while people browse is coming; it will warn, not block.",
     "honesty": "What this is, and what it isn't: warnings come from local trap patterns and threat feeds. Today they are given through the URL check below and the API; warnings while people browse are coming. It is not Google Safe Browsing and doesn't catch every risky site.",
     "loading": "Loading phishing status",
     "loadError": "Could not load phishing status",
@@ -518,7 +516,7 @@
     "verdictWarn": "Warn",
     "verdictMiss": "No match",
     "warnHeadline": "Looks like a trap",
-    "warnBody": "Matches a local pattern. People would see the warning page and could still continue.",
+    "warnBody": "Matches a local pattern for fake Microsoft sign-in pages. When warnings while browsing arrive, people would see a warning page and could still continue.",
     "missHeadline": "No local trap match",
     "missBody": "No pattern or feed hit for this address in the warn sensor.",
     "scoreLine": "Score {{score}}",
@@ -526,7 +524,7 @@
     "patternsLoading": "Loading patterns",
     "patternsEmpty": "No local patterns loaded yet",
     "colPattern": "Pattern",
-    "colWarnings": "Warnings",
+    "colWarnings": "Matches in checks",
     "patternsFooter": "{{count}} local patterns · plus threat feeds"
   },
   "readableRules": {

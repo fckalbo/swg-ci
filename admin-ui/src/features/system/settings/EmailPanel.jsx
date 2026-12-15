@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useAuth } from '@/app/AuthContext.jsx'
+import { useEdition } from '@/app/EditionContext.jsx'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -27,9 +28,13 @@ const DEFAULT_PORT = { starttls: 587, ssl: 465, none: 25 }
 export default function EmailSettingsPanel() {
   const { t } = useTranslation()
   const { isSuperadmin } = useAuth()
+  const { isModuleOn, moduleState } = useEdition()
   const qc = useQueryClient()
   const status = useQuery({ queryKey: ['mail-status'], queryFn: getMailStatus })
-  const enabled = status.data?.enabled === true
+  // R3: effective module state, not the edition name or an FF env string.
+  const mailModuleOn = typeof isModuleOn === 'function' ? isModuleOn('mail') : status.data?.enabled === true
+  const mailAbsent = typeof moduleState === 'function' && moduleState('mail') === 'absent'
+  const enabled = mailModuleOn && status.data?.enabled === true
   const deliveries = useQuery({
     queryKey: ['mail-deliveries'],
     queryFn: () => getMailDeliveries(50),
@@ -121,7 +126,9 @@ export default function EmailSettingsPanel() {
     return (
       <Alert>
         <AlertDescription>
-          {t('mailSettings.off', 'Email is off on this appliance. Ask your installer to turn on the mail engine (FF_MAIL_ENGINE_ENABLED).')}
+          {mailAbsent || !mailModuleOn
+            ? t('mailSettings.off', 'Not in Lite — email notifications are not included in this edition.')
+            : t('mailSettings.off', 'Not in Lite — email notifications are not included in this edition.')}
         </AlertDescription>
       </Alert>
     )

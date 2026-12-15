@@ -88,7 +88,7 @@
     "notLicensedTitle": "402 Pago requerido: función sin licencia",
     "notLicensedDescription": "Las categorías web forman parte de la edición de este equipo (Community Lite y Standard). Solo se desactivan si una licencia firmada omite category_blocking: revise Configuración → Facturación.",
     "title": "Categorías de sitios web",
-    "subtitle": "Bloquee categorías de sitios de alto riesgo en el borde. Las comprobaciones de ruta rápida se ejecutan en Redis; sync se compila en Wasm Bloom.",
+    "subtitle": "Listas iniciales cortas de sitios que usted completa y activa. No hay un feed de categorías: una categoría solo bloquea los sitios que contiene. Sus reglas de Siempre permitir siguen ganando.",
     "syncComplete": "Sincronización completa",
     "syncSuccess": "¡Instantánea compilada exitosamente!",
     "licenseRequired": "Licencia requerida",
@@ -97,7 +97,9 @@
     "updateFailed": "Error al actualizar la categoría",
     "loadError": "No se pudieron cargar categorías",
     "confirmDisableTitle": "Disable category blocking?",
-    "confirmDisableDescription": "Clear all domains for {{name}} and stop blocking this category."
+    "confirmDisableDescription": "Clear all domains for {{name}} and stop blocking this category.",
+    "definitions": {},
+    "pageSubtitle": "Listas iniciales cortas de sitios que usted completa y activa. No hay un feed de categorías: una categoría solo bloquea los sitios que contiene. Sus reglas de Siempre permitir siguen ganando."
   },
   "wildcards": {
     "title": "Comodines de aprendizaje",
@@ -291,5 +293,14 @@
     "expiryDateLabel": "Fecha de fin",
     "expiryNever": "Nunca",
     "expiryNeverHint": "Permanece hasta que alguien lo quite"
+  },
+  "phishing": {
+    "subtitle": "Comprueba si una dirección parece una trampa. Hoy puede comprobar aquí o por API. Una página de aviso al navegar está por llegar; avisará, no bloqueará.",
+    "colWarnings": "Coincidencias en comprobaciones"
+  },
+  "fileScan": {
+    "sizeRule": "Los archivos más grandes pasan sin comprobación y se marcan «no analizado: demasiado grande» en Actividad. Solo se comprueban descargas, no subidas. Si el analizador está muy ocupado, algunos archivos pasan sin comprobación.",
+    "modeBlockBody": "Más seguro, pero la gente espera o recibe un error mientras el analizador está caído. Los archivos por encima del límite siguen pasando.",
+    "testDisabledReason": "El analizador está caído: probar un archivo no está disponible hasta que se recupere."
   }
 }

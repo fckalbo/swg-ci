@@ -104,7 +104,7 @@
     "roleSuperadmin": "Controle total, incluindo contas de administrador.",
     "roleAdmin": "Gerenciar políticas, diretório e integrações.",
     "roleEditor": "Editar políticas e regras de acesso.",
-    "roleAuditor": "Somente leitura em logs, relatórios e listas do diretório.",
+    "roleAuditor": "Lê tudo, incluindo Atividade e Alterações de admin. Pode marcar logs como revisados. Não altera regras nem configurações.",
     "deleteDialogDescriptionHonest": "Remover {{username}} das contas do console neste appliance. As entradas de auditoria anteriores permanecem.",
     "addUser": "Adicionar usuário",
     "newAdminTitle": "Novo administrador",
@@ -167,7 +167,9 @@
     "totpResetFailed": "Não foi possível redefinir o início de sessão em duas etapas.",
     "deleteDialogSessions": "Remover {{username}} das contas do console. As sessões e os tokens de API são encerrados. As entradas de auditoria permanecem. Digite o nome de usuário para confirmar.",
     "createFailed": "Não foi possível criar a conta.",
-    "deleteFailed": "Não foi possível excluir a conta."
+    "deleteFailed": "Não foi possível excluir a conta.",
+    "roleBackup": "Somente super admin",
+    "backupPermission": "Backup de políticas"
   },
   "access": {
     "groups": {
@@ -228,7 +230,7 @@
     "sessionEndedTitle": "Sessão encerrada",
     "sessionEndedBody": "Entre novamente para voltar à página anterior.",
     "errorTitle": "Não foi possível entrar",
-    "failed": "Falha ao entrar",
+    "failed": "Nome de conta ou senha incorretos. Após várias tentativas erradas, o login fica mais lento por um tempo.",
     "callbackTitle": "Concluindo o início de sessão",
     "callbackSubtitle": "Trocando o código de autorização com o provedor de identidade.",
     "callbackWorking": "Concluindo o início de sessão…",

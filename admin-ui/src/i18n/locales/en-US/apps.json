@@ -224,5 +224,10 @@
     "inventory": "Inventory (external/anonymous shares)",
     "noFindings": "No open findings.",
     "remediationNote": "Remediation (revoke share) is P1 — copy guidance only in this band. Not full SaaS API CASB."
+  },
+  "physicalAccess": {
+    "title": "Physical access",
+    "badge": "Coming soon",
+    "body": "Coming soon: decide who may enter which area by connecting your door-access system. Not available yet — nothing on this page controls a door today."
   }
 }

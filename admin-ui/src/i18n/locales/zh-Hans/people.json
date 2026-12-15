@@ -166,8 +166,10 @@
     "roleSuperadmin": "完全控制，包括管理员账户。",
     "roleAdmin": "管理策略、目录和集成。",
     "roleEditor": "编辑策略和访问规则。",
-    "roleAuditor": "对日志、报告和目录列表只读。",
-    "deleteDialogDescriptionHonest": "从此设备的控制台账户中移除 {{username}}。过去的审计条目保留。"
+    "roleAuditor": "可读取全部内容，包括活动和管理员变更。可将日志标记为已审阅。不更改任何规则或设置。",
+    "deleteDialogDescriptionHonest": "从此设备的控制台账户中移除 {{username}}。过去的审计条目保留。",
+    "roleBackup": "仅限超级管理员",
+    "backupPermission": "策略备份"
   },
   "access": {
     "groups": {
@@ -228,7 +230,7 @@
     "sessionEndedTitle": "会话已结束",
     "sessionEndedBody": "请重新登录以返回上一页。",
     "errorTitle": "无法登录",
-    "failed": "登录失败",
+    "failed": "账户名或密码错误。多次错误尝试后，登录会暂时变慢。",
     "callbackTitle": "正在完成登录",
     "callbackSubtitle": "正在与身份提供商交换授权码。",
     "callbackWorking": "正在完成登录…",

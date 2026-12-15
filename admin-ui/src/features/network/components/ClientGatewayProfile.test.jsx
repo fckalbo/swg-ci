@@ -55,7 +55,7 @@ async function render(profile) {
     root.render(
       <QueryClientProvider client={qc}>
         <ToastProvider>
-          <ClientGatewayProfile hidePacExport />
+          <ClientGatewayProfile />
         </ToastProvider>
       </QueryClientProvider>,
     )

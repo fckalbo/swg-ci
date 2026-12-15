@@ -107,6 +107,9 @@ func runFromAnswers(path string, dryRun, apply, confirm bool, hw Hardware, stdou
 		return 2
 	}
 	d := DraftFromAnswers(f, hw)
+	if notice := AnswersIgnoredNotice(f); notice != "" {
+		fmt.Fprintln(stderr, notice)
+	}
 	issues := append(ValidateAnswersNetworkFlags(f), validateAnswersDraft(d, false)...)
 	msg := formatAnswerIssues(issues)
 	if len(issues) > 0 {

@@ -129,7 +129,25 @@
     "loadingSession": "Sitzung wird geladen…",
     "accessDenied": "Zugriff verweigert. Sie haben keine Berechtigung für diese Seite. Weiterleitung zum Dashboard.",
     "roleDeniedTitle": "This page is not allowed for your role",
-    "roleDeniedDetail": "Your role ({{role}}) cannot open {{page}}. Ask {{ask}}."
+    "roleDeniedDetail": "Your role ({{role}}) cannot open {{page}}. Ask {{ask}}.",
+    "gatewaysHealthy": "Gateways aktiv",
+    "gatewayAttention": "Ein Gateway braucht Aufmerksamkeit",
+    "gatewayChecking": "Checking gateways",
+    "gatewayUnavailable": "Gateway status unavailable",
+    "gatewaysUp": "{{up}} of {{total}} gateways up",
+    "nodesUp": "Gateways {{up}} von {{total}} aktiv",
+    "gatewayBarOf": "{{up}} von {{total}}",
+    "gatewayBarOfUp": "{{up}} von {{total}} aktiv",
+    "gatewayCountTitle": "Was diese Zahl zählt",
+    "gatewayCountBody": "Zustand der Gateway-Kopien auf dieser Appliance beim letzten Check ({{when}}). Zeigt nicht, ob Ihre letzte Änderung jedes Gateway erreicht hat.",
+    "openHealth": "Gesundheit öffnen",
+    "entryPointDown": "Eingangspunkt ausgefallen · kein Webverkehr",
+    "entryPoint": "Eingangspunkt",
+    "gatewayCopy": "Gateway-Kopie {{id}}",
+    "partUp": "Aktiv",
+    "partDown": "Aus",
+    "checkedJustNow": "just now",
+    "comingSoon": "Demnächst"
   },
   "errorCard": {
     "title": "Etwas ist schief gelaufen",
@@ -204,5 +222,8 @@
       "flagsOn": "{{flags}}",
       "flagsDefault": "Default compile options"
     }
+  },
+  "nav2": {
+    "physicalAccess": "Physischer Zugang"
   }
 }

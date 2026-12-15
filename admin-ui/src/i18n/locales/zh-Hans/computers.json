@@ -11,5 +11,13 @@
   "addressChange": {
     "hostExternalTitle": "主机网络由外部管理",
     "hostExternalBody": "此版本中地址变更通过支持菜单进行（change-mgmt-address / change-data-address）。客户端网关与 DNS 仍在此页生效。"
+  },
+  "detail": {
+    "lockProxyUnavailableBody": "锁定代理设置：尚不可用。按电脑锁定不在此控制台中。"
+  },
+  "agent": {
+    "reason": {
+      "noBundle": "此镜像未包含代理程序包 — 请向 Amastan 获取"
+    }
   }
 }

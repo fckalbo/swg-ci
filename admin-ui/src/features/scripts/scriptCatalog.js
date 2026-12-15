@@ -30,17 +30,19 @@ export const SCRIPT_CATEGORIES = [
  * @property {string} [updated] Human note on compose/stack alignment
  */
 
+/** Break-glass only — shown when the sidecar reports it allowed (V-04). */
+export const GENERATE_JWT_ENTRY = {
+  name: 'generate_jwt',
+  category: 'runnable',
+  kind: 'python',
+  runnableApi: true,
+  description: 'Mint RS256/ES256 JWT for classify and admin API (lab tokens).',
+  example: 'python3 scripts/identity/generate_jwt.py --sub ops --tenant_id global --roles admin,auditor',
+  updated: 'Current',
+}
+
 /** @type {ScriptCatalogEntry[]} */
 export const SCRIPT_CATALOG = [
-  {
-    name: 'generate_jwt',
-    category: 'runnable',
-    kind: 'python',
-    runnableApi: true,
-    description: 'Mint RS256/ES256 JWT for classify and admin API (lab tokens).',
-    example: 'python3 scripts/identity/generate_jwt.py --sub ops --tenant_id global --roles admin,auditor',
-    updated: 'Current',
-  },
   {
     name: 'cert_generator',
     category: 'runnable',

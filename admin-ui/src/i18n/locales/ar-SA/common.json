@@ -187,7 +187,8 @@
     "mailPack": "حزمة البريد",
     "sites": "المواقع",
     "runbooks": "دلائل التشغيل",
-    "aboutEdition": "حول هذا الإصدار"
+    "aboutEdition": "حول هذا الإصدار",
+    "physicalAccess": "الوصول المادي"
   },
   "shell": {
     "loadingSession": "جارٍ تحميل الجلسة…",
@@ -198,12 +199,11 @@
     "searchEmpty": "لا توجد نتائج.",
     "searchType": "اكتب للبحث…",
     "searchFailed": "تعذر البحث",
-    "gatewaysInSync": "البوابات متزامنة",
     "gatewayAttention": "بوابة تحتاج إلى انتباه",
     "gatewayChecking": "جارٍ التحقق من البوابات",
     "gatewayUnavailable": "حالة البوابات غير متاحة",
     "gatewaysUp": "{{up}} من {{total}} بوابات تعمل",
-    "nodesUp": "{{up}} من {{total}} عقد تعمل",
+    "nodesUp": "البوابات {{up}} من {{total}} تعمل",
     "checkedAgo": "تم التحقق {{when}}",
     "openNavigation": "فتح التنقل",
     "closeNavigation": "إغلاق التنقل",
@@ -218,7 +218,20 @@
     "breadcrumb": "مسار التنقل",
     "readableRules": "قواعد مقروءة",
     "roleDeniedTitle": "This page is not allowed for your role",
-    "roleDeniedDetail": "Your role ({{role}}) cannot open {{page}}. Ask {{ask}}."
+    "roleDeniedDetail": "Your role ({{role}}) cannot open {{page}}. Ask {{ask}}.",
+    "gatewaysHealthy": "البوابات تعمل",
+    "gatewayBarOf": "{{up}} من {{total}}",
+    "gatewayBarOfUp": "{{up}} من {{total}} تعمل",
+    "gatewayCountTitle": "ما الذي يُحسب هنا",
+    "gatewayCountBody": "سلامة نُسخ البوابة على هذا الجهاز، حسب آخر فحص ({{when}}). ولا يبيّن ما إذا كان آخر تغيير أجريتَه قد وصل إلى كل بوابة.",
+    "openHealth": "فتح السلامة",
+    "entryPointDown": "نقطة الدخول متوقفة · لا مرور ويب",
+    "entryPoint": "نقطة الدخول",
+    "gatewayCopy": "نسخة البوابة {{id}}",
+    "partUp": "تعمل",
+    "partDown": "متوقفة",
+    "checkedJustNow": "الآن",
+    "comingSoon": "قريبًا"
   },
   "errorCard": {
     "title": "حدث خطأ ما",

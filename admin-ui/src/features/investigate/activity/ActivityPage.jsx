@@ -138,34 +138,36 @@ export default function ActivityPage() {
         title={t('activity.title')}
         subtitle={t('activity.subtitle')}
         actions={
-          <Button
-            type="button"
-            variant="secondary"
-            disabled={!rows.length && !(q.data?.total > 0)}
-            onClick={async () => {
-              const params = new URLSearchParams({
-                hours,
-                channel,
-                exclude_noise: hideNoise ? 'true' : 'false',
-              })
-              if (verdict !== 'all') params.set('verdict', verdict)
-              if (search.trim()) params.set('search', search.trim())
-              if (from) params.set('from', from)
-              if (to) params.set('to', to)
-              const { data } = await api.get(`/api/dashboard/traffic-requests/export?${params}`, {
-                responseType: 'blob',
-              })
-              const blob = data instanceof Blob ? data : new Blob([data], { type: 'text/csv' })
-              const url = URL.createObjectURL(blob)
-              const a = document.createElement('a')
-              a.href = url
-              a.download = 'activity-export.csv'
-              a.click()
-              URL.revokeObjectURL(url)
-            }}
-          >
-            {t('activity.export')}
-          </Button>
+          !historyBlocked ? (
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={!rows.length && !(q.data?.total > 0)}
+              onClick={async () => {
+                const params = new URLSearchParams({
+                  hours,
+                  channel,
+                  exclude_noise: hideNoise ? 'true' : 'false',
+                })
+                if (verdict !== 'all') params.set('verdict', verdict)
+                if (search.trim()) params.set('search', search.trim())
+                if (from) params.set('from', from)
+                if (to) params.set('to', to)
+                const { data } = await api.get(`/api/dashboard/traffic-requests/export?${params}`, {
+                  responseType: 'blob',
+                })
+                const blob = data instanceof Blob ? data : new Blob([data], { type: 'text/csv' })
+                const url = URL.createObjectURL(blob)
+                const a = document.createElement('a')
+                a.href = url
+                a.download = 'activity-export.csv'
+                a.click()
+                URL.revokeObjectURL(url)
+              }}
+            >
+              {t('activity.export')}
+            </Button>
+          ) : null
         }
       />
 

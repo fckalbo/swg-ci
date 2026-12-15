@@ -8,7 +8,7 @@
     "sessionEndedTitle": "Session ended",
     "sessionEndedBody": "Sign in again to return to your previous page.",
     "errorTitle": "Could not sign in",
-    "failed": "Sign-in failed",
+    "failed": "Wrong account name or password. After several wrong tries, sign-in slows down for a while.",
     "callbackTitle": "Finishing sign-in",
     "callbackSubtitle": "Exchanging the authorization code with your identity provider.",
     "callbackWorking": "Completing sign-in…",
@@ -420,7 +420,7 @@
     "roleSuperadmin": "Full control, including admin accounts.",
     "roleAdmin": "Manage policies, directory, and integrations.",
     "roleEditor": "Edit policies and access rules.",
-    "roleAuditor": "Read-only across logs, reports, and directory lists.",
+    "roleAuditor": "Reads everything, including Activity and Admin changes. Can mark logs as reviewed. Changes no rules or settings.",
     "deleteDialogDescriptionHonest": "Remove {{username}} from console accounts on this appliance. Past audit entries remain.",
     "addUser": "Add user",
     "newAdminTitle": "New admin",
@@ -483,7 +483,9 @@
     "totpResetFailed": "Could not reset two-step sign-in.",
     "deleteDialogSessions": "Remove {{username}} from console accounts. Their sessions and API tokens end now. Past audit entries remain. Type the username to confirm.",
     "createFailed": "Could not create the account.",
-    "deleteFailed": "Could not delete the account."
+    "deleteFailed": "Could not delete the account.",
+    "roleBackup": "Super admin only",
+    "backupPermission": "Policy backup"
   },
   "access": {
     "groups": {

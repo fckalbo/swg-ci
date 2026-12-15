@@ -50,11 +50,12 @@ function rail(edition) {
 }
 
 describe('edition navigation', () => {
-  it('Lite shows core and safe browser pages only; App access disappears', () => {
+  it('Lite shows core and safe browser pages only; App access is Physical access only', () => {
     expect(rail(LITE)).toEqual([
       'Overview',
       'Protect web | Rules | Test a site | Access requests | Website categories | Sector packs | Phishing warnings | Readable rules',
       'People & devices | Directory | Groups | Computers | Admins',
+      'App access | Physical access',
       'Investigate | Activity | Safe browser sessions | Admin changes',
       'Reports | Reports | Audit evidence | Send to SIEM',
       'System | Health | Certificates | Network | Policy backup | Alerts | Settings | Logs | About this edition | Scripts | Threat intel | Proxy compliance | Runbooks',
@@ -66,7 +67,7 @@ describe('edition navigation', () => {
       'Overview',
       'Protect web | Rules | Test a site | Access requests | Website categories | Sector packs | Email links | File scanning | Phishing warnings | Readable rules | AI tools | AI rules | AI proof',
       'People & devices | Directory | Groups | Computers | Admins',
-      'App access | Cloud apps | Cloud app rules',
+      'App access | Cloud apps | Cloud app rules | Physical access',
       'Investigate | Activity | Cases | Data leaks | Unapproved apps | Safe browser sessions | Admin changes',
       'Reports | Reports | Audit evidence | Send to SIEM | Case webhooks',
       'System | Health | Certificates | Network | Policy backup | Alerts | Settings | Logs | About this edition | Scripts | Threat intel | Proxy compliance | Runbooks',
@@ -76,7 +77,7 @@ describe('edition navigation', () => {
   it('fails open: no edition answer hides nothing', () => {
     const lines = rail(null)
     expect(lines.find((line) => line.startsWith('App access'))).toBe(
-      'App access | Internal apps | Cloud apps | Who can reach what | Cloud app rules',
+      'App access | Internal apps | Cloud apps | Who can reach what | Cloud app rules | Physical access',
     )
     expect(lines.at(-1)).toContain('Honesty gates')
     expect(lines.at(-1)).toContain('Optional packs')

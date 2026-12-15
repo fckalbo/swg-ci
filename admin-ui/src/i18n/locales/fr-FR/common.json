@@ -115,7 +115,8 @@
     "sendToSiem": "Envoyer au SIEM",
     "optionalPacks": "Packs optionnels",
     "readableRules": "Règles lisibles",
-    "aboutEdition": "À propos de cette édition"
+    "aboutEdition": "À propos de cette édition",
+    "physicalAccess": "Accès physique"
   },
   "common": {
     "search": "Recherche",
@@ -211,12 +212,11 @@
     "searchEmpty": "Aucun résultat.",
     "searchType": "Saisir pour rechercher…",
     "searchFailed": "La recherche a échoué",
-    "gatewaysInSync": "Passerelles synchronisées",
     "gatewayAttention": "Une passerelle demande attention",
     "gatewayChecking": "Vérification des passerelles",
     "gatewayUnavailable": "État des passerelles indisponible",
     "gatewaysUp": "{{up}} sur {{total}} passerelles actives",
-    "nodesUp": "{{up}} sur {{total}} nœuds actifs",
+    "nodesUp": "passerelles {{up}} sur {{total}} actives",
     "checkedAgo": "Vérifié {{when}}",
     "openNavigation": "Ouvrir la navigation",
     "closeNavigation": "Fermer la navigation",
@@ -231,7 +231,20 @@
     "breadcrumb": "Fil d’Ariane",
     "readableRules": "Règles lisibles",
     "roleDeniedTitle": "This page is not allowed for your role",
-    "roleDeniedDetail": "Your role ({{role}}) cannot open {{page}}. Ask {{ask}}."
+    "roleDeniedDetail": "Your role ({{role}}) cannot open {{page}}. Ask {{ask}}.",
+    "gatewaysHealthy": "Passerelles actives",
+    "gatewayBarOf": "{{up}} sur {{total}}",
+    "gatewayBarOfUp": "{{up}} sur {{total}} actives",
+    "gatewayCountTitle": "Ce que ce chiffre compte",
+    "gatewayCountBody": "La santé des copies de passerelle de cette appliance, au dernier contrôle ({{when}}). Il ne dit pas si votre dernier changement est arrivé sur chaque passerelle.",
+    "openHealth": "Ouvrir Santé",
+    "entryPointDown": "Point d’entrée en panne · aucun trafic web",
+    "entryPoint": "Point d’entrée",
+    "gatewayCopy": "Copie de passerelle {{id}}",
+    "partUp": "Active",
+    "partDown": "Hors service",
+    "checkedJustNow": "à l’instant",
+    "comingSoon": "À venir"
   },
   "errorCard": {
     "title": "Quelque chose s'est mal passé",

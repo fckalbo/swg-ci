@@ -156,11 +156,14 @@
     "accept": "Accept the pack…",
     "turnOff": "Turn off",
     "acceptConfirmTitle": "Accept optional pack?",
-    "acceptConfirmBody": "This enables an optional check on the appliance. Confirm only if you intend to turn it on.",
+    "acceptConfirmBody": "Accepting this pack turns on the optional url.vet checks. Link addresses are sent to the configured URL reputation service and leave the appliance, unless that service runs on this appliance.",
     "acceptWord": "ACCEPT",
     "ffDisabled": "Not available on this appliance yet",
     "cleared": "Pack turned off",
-    "accepted": "Pack accepted"
+    "accepted": "Pack accepted",
+    "urlvetLeavesAppliance": "Link addresses are sent to the configured URL reputation service ({{url}}) and leave the appliance, unless that service runs on this appliance.",
+    "urlvetLeavesLocal": "Checks run on this appliance — nothing leaves for url.vet.",
+    "urlvetDescription": "A second opinion on links. Link addresses may be sent to the configured URL reputation service."
   },
   "sites": {
     "title": "Sites",

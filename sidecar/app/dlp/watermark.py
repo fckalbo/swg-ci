@@ -1,7 +1,9 @@
-"""Outbound PDF watermark helpers (attribution metadata + visible footer text).
+"""Outbound PDF stamp helpers (attribution metadata for the agent log).
 
 Full PDF rewriting is optional (pypdf). When unavailable, returns a text stamp
-payload the endpoint agent can embed as a sidecar ``.swg-wm.txt`` next to the file.
+payload the endpoint agent can record as a sidecar ``.swg-wm.txt`` next to the
+file. This does **not** mark or watermark the file contents for the user; the
+agent logs the stamp for attribution.
 """
 
 from __future__ import annotations
@@ -30,7 +32,10 @@ def build_watermark_stamp(
 
 
 def try_watermark_pdf(blob: bytes, stamp: dict[str, Any]) -> bytes | None:
-    """Return watermarked PDF bytes when pypdf can annotate; else None."""
+    """Return PDF bytes with attribution metadata when pypdf can annotate; else None.
+
+    Metadata only — does not draw a visible mark on the page.
+    """
     try:
         from io import BytesIO
 

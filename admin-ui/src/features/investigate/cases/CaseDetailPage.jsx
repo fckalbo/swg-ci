@@ -79,8 +79,25 @@ export default function CaseDetailPage() {
   const patchMut = useMutation({
     mutationFn: async (status) =>
       (await api.patch(`/api/v1/cases/${encodeURIComponent(caseId)}`, { status })).data,
-    onSuccess: () => {
-      toast(t('cases.investigatingToast'))
+    onSuccess: async () => {
+      let webhookActive = false
+      try {
+        const { data } = await api.get('/api/v1/security/webhooks/status')
+        const events = Array.isArray(data?.events) ? data.events : []
+        webhookActive = Boolean(
+          data?.configured &&
+            data?.enabled &&
+            data?.status === 'active' &&
+            (events.includes('case.escalated') || events.length === 0),
+        )
+      } catch {
+        webhookActive = false
+      }
+      toast(
+        webhookActive
+          ? t('cases.investigatingToastWebhook', { id: caseId })
+          : t('cases.investigatingToastNoWebhook', { id: caseId }),
+      )
       queryClient.invalidateQueries({ queryKey: ['investigate', 'cases'] })
     },
   })

@@ -88,7 +88,7 @@
     "notLicensedTitle": "402 Payment Required: Feature Not Licensed",
     "notLicensedDescription": "Website categories are part of this box's edition (Community Lite and Standard). They are off only when a signed licence leaves category_blocking out — check Settings → Billing.",
     "title": "Website categories",
-    "subtitle": "Block high-risk site categories at the edge. Fast-path checks run in Redis; sync compiles into the Wasm bloom.",
+    "subtitle": "埋めて有効にする短いスターターサイト一覧です。カテゴリフィードはありません。カテゴリはその一覧のサイトだけをブロックします。常に許可ルールが優先されます。",
     "syncComplete": "Sync complete",
     "syncSuccess": "Snapshot compiled successfully!",
     "licenseRequired": "License required",
@@ -97,7 +97,9 @@
     "updateFailed": "Category update failed",
     "loadError": "Could not load categories",
     "confirmDisableTitle": "Disable category blocking?",
-    "confirmDisableDescription": "Clear all domains for {{name}} and stop blocking this category."
+    "confirmDisableDescription": "Clear all domains for {{name}} and stop blocking this category.",
+    "definitions": {},
+    "pageSubtitle": "埋めて有効にする短いスターターサイト一覧です。カテゴリフィードはありません。カテゴリはその一覧のサイトだけをブロックします。常に許可ルールが優先されます。"
   },
   "wildcards": {
     "title": "Learner wildcards",
@@ -291,5 +293,14 @@
     "expiryDateLabel": "End date",
     "expiryNever": "Never",
     "expiryNeverHint": "Stays until someone removes it"
+  },
+  "phishing": {
+    "subtitle": "アドレスが罠に見えるかを確認します。今日はここで、または API で確認できます。閲覧中の警告ページは近日公開で、警告のみでブロックしません。",
+    "colWarnings": "チェックでの一致"
+  },
+  "fileScan": {
+    "sizeRule": "上限を超えるファイルは未検査で通り、アクティビティに「未スキャン: 大きすぎ」と記録されます。検査はダウンロードのみで、アップロードは対象外です。スキャナが混雑していると一部は未検査で通ります。",
+    "modeBlockBody": "より安全ですが、スキャナ停止中は待機またはエラーになります。サイズ上限を超えるファイルはそれでも通ります。",
+    "testDisabledReason": "スキャナが停止中のため、ファイルテストは復旧まで利用できません。"
   }
 }

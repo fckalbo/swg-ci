@@ -11,5 +11,13 @@
   "addressChange": {
     "hostExternalTitle": "Host-Netzwerk wird extern verwaltet",
     "hostExternalBody": "Adressänderungen erfolgen über das Support-Menü dieser Edition (change-mgmt-address / change-data-address). Client-Gateway und DNS gelten hier weiterhin."
+  },
+  "detail": {
+    "lockProxyUnavailableBody": "Proxy-Einstellungen sperren: noch nicht verfügbar. Die Sperre pro PC ist nicht in der Konsole."
+  },
+  "agent": {
+    "reason": {
+      "noBundle": "Agentenpaket ist in diesem Image nicht enthalten — holen Sie es bei Amastan"
+    }
   }
 }

@@ -88,7 +88,7 @@
     "notLicensedTitle": "402 Pagamento necessário: recurso não licenciado",
     "notLicensedDescription": "As categorias de sites fazem parte da edição deste appliance (Community Lite e Standard). Só ficam desligadas quando uma licença assinada omite category_blocking — veja Configurações → Faturamento.",
     "title": "Categorias de sites",
-    "subtitle": "Bloqueie categorias de sites de alto risco na borda. As verificações de atalho são executadas no Redis; sincronizar é compilado no florescimento do Wasm.",
+    "subtitle": "Listas iniciais curtas de sites que você preenche e ativa. Não há feed de categorias: uma categoria bloqueia só os sites listados. Suas regras Sempre permitir ainda vencem.",
     "syncComplete": "Sincronização concluída",
     "syncSuccess": "Instantâneo compilado com sucesso!",
     "licenseRequired": "Licença necessária",
@@ -97,7 +97,9 @@
     "updateFailed": "Falha na atualização da categoria",
     "loadError": "Não foi possível carregar categorias",
     "confirmDisableTitle": "Disable category blocking?",
-    "confirmDisableDescription": "Clear all domains for {{name}} and stop blocking this category."
+    "confirmDisableDescription": "Clear all domains for {{name}} and stop blocking this category.",
+    "definitions": {},
+    "pageSubtitle": "Listas iniciais curtas de sites que você preenche e ativa. Não há feed de categorias: uma categoria bloqueia só os sites listados. Suas regras Sempre permitir ainda vencem."
   },
   "wildcards": {
     "title": "Curingas do aluno",
@@ -291,5 +293,14 @@
     "expiryDateLabel": "Data de fim",
     "expiryNever": "Nunca",
     "expiryNeverHint": "Permanece até remoção manual"
+  },
+  "phishing": {
+    "subtitle": "Verifica se um endereço parece uma armadilha. Hoje você pode verificar aqui ou pela API. Uma página de aviso ao navegar está a caminho; avisará, não bloqueará.",
+    "colWarnings": "Correspondências nas verificações"
+  },
+  "fileScan": {
+    "sizeRule": "Arquivos maiores passam sem verificação e são marcados «não analisado: grande demais» em Atividade. Só downloads são verificados, não uploads. Quando o scanner está muito ocupado, alguns arquivos passam sem verificação.",
+    "modeBlockBody": "Mais seguro, mas as pessoas esperam ou recebem erro enquanto o scanner está fora. Arquivos acima do limite ainda passam.",
+    "testDisabledReason": "O scanner está fora — testar um arquivo fica indisponível até ele voltar."
   }
 }

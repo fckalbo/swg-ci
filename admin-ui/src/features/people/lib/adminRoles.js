@@ -6,6 +6,10 @@ export function adminRoleLabels(t) {
     superadmin: t('adminUsers.roleSuperadmin', { defaultValue: 'Full control, including admin accounts.' }),
     admin: t('adminUsers.roleAdmin', { defaultValue: 'Manage policies, directory, and integrations.' }),
     policy_editor: t('adminUsers.roleEditor', { defaultValue: 'Edit policies and access rules.' }),
-    auditor: t('adminUsers.roleAuditor', { defaultValue: 'Read-only across logs, reports, and directory lists.' }),
+    auditor: t('adminUsers.roleAuditor', {
+      defaultValue:
+        'Reads everything, including Activity and Admin changes. Can mark logs as reviewed. Changes no rules or settings.',
+    }),
+    backup: t('adminUsers.roleBackup', { defaultValue: 'Super admin only' }),
   }
 }

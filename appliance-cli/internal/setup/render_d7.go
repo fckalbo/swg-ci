@@ -137,8 +137,9 @@ func renderDirectory(t ui.Theme, cat *ui.Catalog, d Draft, vs ViewState) string 
 	if d.Directory.Skipped {
 		g.PutString(6, contentX, clipLine(cat.T("directory.skipped"), contentWidth), t.Yellow, t.Background, false)
 	} else {
-		g.PutString(6, contentX, clipLine(d.Directory.URL, contentWidth), t.Text, t.Background, false)
-		g.PutString(7, contentX, clipLine(d.Directory.BaseDN, contentWidth), t.Muted, t.Background, false)
+		// FullApply only derives SSO on/off from Directory answers — do not display URL/BaseDN
+		// as if they were applied as a directory connection.
+		g.PutString(6, contentX, clipLine(cat.T("directory.sso_from_choice"), contentWidth), t.Text, t.Background, false)
 	}
 	g.PutString(10, contentX, cat.T("directory.skip_hint"), t.Dim, t.Background, false)
 	putIssues(g, t, 12, ValidateStep(StepDirectory, d))
@@ -152,8 +153,8 @@ func renderAlerts(t ui.Theme, cat *ui.Catalog, d Draft, _ ViewState) string {
 	if d.Alerts.Skipped {
 		g.PutString(6, contentX, clipLine(cat.T("alerts.skipped"), contentWidth), t.Yellow, t.Background, false)
 	} else {
-		g.PutString(6, contentX, cat.Tf("alerts.smtp", d.Alerts.SMTPHost), t.Text, t.Background, false)
-		g.PutString(7, contentX, cat.Tf("alerts.siem", d.Alerts.SIEMTarget), t.Muted, t.Background, false)
+		// SMTP host and SIEM target are not applied by FullApply — do not display them as collected config.
+		g.PutString(6, contentX, clipLine(cat.T("alerts.not_applied"), contentWidth), t.Muted, t.Background, false)
 	}
 	g.PutString(10, contentX, cat.T("alerts.skip_hint"), t.Dim, t.Background, false)
 	putIssues(g, t, 12, ValidateStep(StepAlerts, d))

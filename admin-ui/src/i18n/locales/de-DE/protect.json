@@ -88,7 +88,7 @@
     "notLicensedTitle": "402 Zahlung erforderlich: Funktion nicht lizenziert",
     "notLicensedDescription": "Website-Kategorien gehören zur Edition dieser Appliance (Community Lite und Standard). Sie sind nur aus, wenn eine signierte Lizenz „category_blocking“ weglässt — siehe Einstellungen → Abrechnung.",
     "title": "Website-Kategorien",
-    "subtitle": "Blockieren Sie Website-Kategorien mit hohem Risiko am Rand. Fast-Path-Prüfungen werden in Redis ausgeführt; sync wird in die Wasm-Blüte kompiliert.",
+    "subtitle": "Kurze Starterlisten von Sites, die Sie füllen und einschalten. Es gibt keinen Kategorie-Feed: eine Kategorie blockiert nur die darin gelisteten Sites. Ihre Immer-erlauben-Regeln haben Vorrang.",
     "syncComplete": "Synchronisierung abgeschlossen",
     "syncSuccess": "Schnappschuss erfolgreich kompiliert!",
     "licenseRequired": "Lizenz erforderlich",
@@ -97,7 +97,9 @@
     "updateFailed": "Die Kategorieaktualisierung ist fehlgeschlagen",
     "loadError": "Kategorien konnten nicht geladen werden",
     "confirmDisableTitle": "Disable category blocking?",
-    "confirmDisableDescription": "Clear all domains for {{name}} and stop blocking this category."
+    "confirmDisableDescription": "Clear all domains for {{name}} and stop blocking this category.",
+    "definitions": {},
+    "pageSubtitle": "Kurze Starterlisten von Sites, die Sie füllen und einschalten. Es gibt keinen Kategorie-Feed: eine Kategorie blockiert nur die darin gelisteten Sites. Ihre Immer-erlauben-Regeln haben Vorrang."
   },
   "wildcards": {
     "title": "Platzhalter für Lernende",
@@ -291,5 +293,14 @@
     "expiryDateLabel": "Enddatum",
     "expiryNever": "Nie",
     "expiryNeverHint": "Bleibt bis zur manuellen Entfernung"
+  },
+  "phishing": {
+    "subtitle": "Prüft, ob eine Adresse wie eine Falle aussieht. Heute können Sie hier oder per API prüfen. Eine Warnseite beim Surfen kommt noch; sie warnt, blockiert nicht.",
+    "colWarnings": "Treffer in Prüfungen"
+  },
+  "fileScan": {
+    "sizeRule": "Größere Dateien passieren ohne Prüfung und werden in Aktivität als „nicht gescannt: zu groß“ markiert. Nur Downloads werden geprüft, keine Uploads. Bei hoher Last können einige Dateien ungeprüft passieren.",
+    "modeBlockBody": "Sicherer, aber Nutzer warten oder erhalten einen Fehler, solange der Scanner ausfällt. Dateien über dem Größenlimit passieren trotzdem.",
+    "testDisabledReason": "Scanner ist ausgefallen — Dateitest nicht verfügbar, bis er wieder da ist."
   }
 }

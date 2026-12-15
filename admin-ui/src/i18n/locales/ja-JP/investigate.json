@@ -148,7 +148,7 @@
     "policyEndpointVisibility": "可視化",
     "policyEndpointEnforce": "強制",
     "policyEndpointJustify": "理由を必須にする",
-    "policyEndpointWatermark": "送信に透かし",
+    "policyEndpointWatermark": "送信スタンプ（エージェントログ）",
     "policyEndpointEncryptUsb": "USB へ暗号化",
     "policySave": "ポリシーを保存",
     "policyReadOnly": "DLP ポリシーの閲覧はできますが、変更には管理者ロールが必要です。",
@@ -378,5 +378,11 @@
       "backup_create": "Created a backup",
       "backup_restore": "Restored a backup"
     }
+  },
+  "cases": {
+    "listHonestyTitle": "初期版",
+    "scaffoldTitle": "初期版",
+    "investigatingToastWebhook": "ケース {{id}} の調査を開始しました。ケース webhook に呼び出しを送りました。応答はレポート › ケース webhook にあります。",
+    "investigatingToastNoWebhook": "ケース {{id}} の調査を開始しました。ケース webhook は未設定のため、このコンソール外には通知していません。"
   }
 }
