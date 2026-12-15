@@ -139,10 +139,10 @@ docker run -d --name $P-envoy --network $P-front --network-alias envoy-a --cap-a
   envoy -c /etc/envoy/envoy.yaml --disable-hot-restart >/dev/null
 docker network connect $P-bump $P-envoy --alias envoy-a
 
-for _ in $(seq 1 30); do
-  docker logs $P-envoy 2>&1 | grep -q "starting main dispatch loop" && break; sleep 1
-done
-docker logs $P-envoy 2>&1 | grep -q "starting main dispatch loop" || { docker logs --tail 20 $P-envoy 2>&1; die "Envoy did not start"; }
+# F-318: bounded backoff wait (default 90s) — fixed 30×1s was flaky under host load.
+# shellcheck disable=SC1091
+source "$HERE/wait_envoy_ready.inc.sh"
+wait_envoy_ready_docker "$P-envoy" "${E2E_ENVOY_READY_TIMEOUT_SEC:-90}" || die "Envoy did not start"
 # The site network through the router (a test aid in Envoy's netns, after the entrypoint ran).
 docker run --rm --network container:$P-envoy --cap-add NET_ADMIN "$PY_IMAGE" \
   ip route add "$SITE_SUBNET" via "$ROUTER_FRONT" || die "route to the site network"

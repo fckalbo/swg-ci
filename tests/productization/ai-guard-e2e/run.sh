@@ -21,8 +21,9 @@
 # and a last phase restarts the guard with no policy.
 #
 # Usage: run.sh [TLS_BUMP_IMAGE]   (default: the bump built here from this tree). Local images only, no pulls:
-# a missing image is a SKIP (no sidecar image: 29b alone is skipped); the Envoy, bump and guard images are built
-# from this tree, and a build that fails is a FAIL. No host ports. E2E_KEEP=1 keeps everything for debugging.
+# a missing image is a SKIP (or FAIL under AMASTAN_REQUIRE_LIVE=1); no sidecar image: 29b alone is skipped.
+# The Envoy, bump and guard images are built from this tree, and a build that fails is a FAIL. No host ports.
+# E2E_KEEP=1 keeps everything for debugging.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 HERE="$ROOT/tests/productization/ai-guard-e2e"
@@ -109,8 +110,18 @@ fi
 if [[ -z ${AI_GUARD_E2E_IMAGE:-} ]]; then
   docker build -q --pull=false -f "$ROOT/ai-guard/Dockerfile" -t "$GUARD_IMAGE" "$ROOT" >/dev/null || die "cannot build $GUARD_IMAGE"
 fi
+# Under AMASTAN_REQUIRE_LIVE=1 a missing local image is FAIL (plain message,
+# non-zero). Without the gate, soft-SKIP exit 0 remains (same pattern as
+# scripts/ci/test-nginx-https-response-headers.sh).
 for img in "$ENVOY_IMAGE" "$PY_IMAGE" "$BUMP_IMAGE" "$GUARD_IMAGE" "$REDIS_IMAGE"; do
-  docker image inspect "$img" >/dev/null 2>&1 || { echo "SKIP: image not available locally: $img"; exit 0; }
+  if ! docker image inspect "$img" >/dev/null 2>&1; then
+    if [[ "${AMASTAN_REQUIRE_LIVE:-}" == "1" ]]; then
+      echo "FAIL: AMASTAN_REQUIRE_LIVE=1 but image not available locally: $img" >&2
+      exit 1
+    fi
+    echo "SKIP: image not available locally: $img"
+    exit 0
+  fi
 done
 for sn in "$BUMP_SUBNET" "$GUARD_SUBNET" "$FRONT_SUBNET" "$SITE_SUBNET"; do
   if docker network inspect $(docker network ls -q) -f '{{range .IPAM.Config}}{{.Subnet}} {{end}}' 2>/dev/null | tr ' ' '\n' | grep -qx "$sn"; then

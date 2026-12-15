@@ -6,7 +6,16 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 REF="${1:-HEAD}"
-command -v docker >/dev/null && docker compose version >/dev/null 2>&1 || { echo "SKIP: docker compose not available"; exit 0; }
+# Under AMASTAN_REQUIRE_LIVE=1 a missing docker CLI or compose plugin is FAIL
+# (plain message, non-zero). Without the gate, soft-SKIP exit 0 remains.
+if ! command -v docker >/dev/null 2>&1 || ! docker compose version >/dev/null 2>&1; then
+  if [[ "${AMASTAN_REQUIRE_LIVE:-}" == "1" ]]; then
+    echo "FAIL: AMASTAN_REQUIRE_LIVE=1 but docker compose is not available" >&2
+    exit 1
+  fi
+  echo "SKIP: docker compose not available"
+  exit 0
+fi
 
 # Paths (relative to /opt/amastan) created on the appliance before compose up:
 # Setup Apply (stack-dotenv-install, EnsureJWTKeypair, goblin-render-env) or

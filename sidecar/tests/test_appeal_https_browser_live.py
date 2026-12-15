@@ -25,6 +25,9 @@ form's button and "Send anyway", as a user does. Checked:
 Needs node, playwright-core (``AMASTAN_PLAYWRIGHT_PATH``, else ``admin-ui/node_modules``), a full Chromium
 (``AMASTAN_CHROMIUM``, else Playwright's under ``~/.cache/ms-playwright``) and openssl. Skipped without
 them; with ``AMASTAN_REQUIRE_LIVE=1`` a missing piece is a failure.
+
+W4-T1 hang timeout: FAULTHANDLER_TIMEOUT_SEC=300 (Playwright driver subprocess timeout=240s); dumps
+stacks via faulthandler.dump_traceback_later (pytest faulthandler_timeout mechanism) on hang.
 """
 
 from __future__ import annotations
@@ -50,9 +53,18 @@ from sidecar.app import config as config_mod
 from sidecar.app import database as database_mod
 from sidecar.app import main as app_main
 from sidecar.app.block_page_i18n import BLOCK_PAGE_STRINGS, pick_locale
+from sidecar.tests import faulthandler_hang as _fh
 from sidecar.tests.test_admin_routes_coverage import PolicyRedis
 from sidecar.tests.test_appeals_and_block_html import fake_appeals_store  # noqa: F401 (fixture)
 from sidecar.tests.test_logs_api import _patch_lifespan_deps
+
+FAULTHANDLER_TIMEOUT_SEC = 300
+
+
+@pytest.fixture(autouse=True)
+def _w4_t1_faulthandler():
+    with _fh.armed(FAULTHANDLER_TIMEOUT_SEC):
+        yield
 
 ROOT = Path(__file__).resolve().parents[2]
 DRIVER = Path(__file__).resolve().parent / "browser" / "appeal_submit.cjs"

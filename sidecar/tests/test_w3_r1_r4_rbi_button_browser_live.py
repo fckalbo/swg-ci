@@ -14,6 +14,9 @@ origin with the token header and replaces the page with the hop URL; the browser
 The control: the same page whose ``form-action`` does not name the appliance never leaves it.
 
 Skipped without a Chromium; with ``AMASTAN_REQUIRE_LIVE=1`` a missing browser is a failure.
+
+W4-T1 hang timeout: FAULTHANDLER_TIMEOUT_SEC=180 (Chromium subprocess timeout=120s); dumps stacks via
+faulthandler.dump_traceback_later (pytest faulthandler_timeout mechanism) if a test hangs past that.
 """
 
 from __future__ import annotations
@@ -40,8 +43,17 @@ from sidecar.app import database as database_mod
 from sidecar.app import main as app_main
 from sidecar.app import rbi_service
 from sidecar.app.rbi import engine as rbi_engine
+from sidecar.tests import faulthandler_hang as _fh
 from sidecar.tests.fake_rbi_mongo import FakeRbiMongoStore
 from sidecar.tests.test_admin_routes_coverage import PolicyRedis
+
+FAULTHANDLER_TIMEOUT_SEC = 180
+
+
+@pytest.fixture(autouse=True)
+def _w4_t1_faulthandler():
+    with _fh.armed(FAULTHANDLER_TIMEOUT_SEC):
+        yield
 
 
 def _chromium() -> str | None:
