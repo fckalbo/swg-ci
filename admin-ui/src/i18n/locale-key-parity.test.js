@@ -10,6 +10,7 @@ const SRC = join(dirname(fileURLToPath(import.meta.url)), '..')
 /** Namespaces rewritten for Ksar — leftover English keys were deleted, so full key-set match is required. */
 const STRICT_NAMESPACES = [
   'overview',
+  'views',
   'protect',
   'apps',
   'dataleaks',

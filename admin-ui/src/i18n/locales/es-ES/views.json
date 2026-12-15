@@ -1,0 +1,244 @@
+{
+  "page": {
+    "title": "Role view"
+  },
+  "switcher": {
+    "label": "Landing view",
+    "classicOverview": "Resumen clásico"
+  },
+  "wallboard": {
+    "autoRefresh": "Auto-refresh every {{seconds}}s",
+    "noticeTitle": "Wallboard mode",
+    "noticeDetail": "Large type, auto-refresh, no editing controls. Switch view to leave wallboard mode."
+  },
+  "soc": {
+    "casesHonestyTitle": "Cases are early scaffolding",
+    "casesHonestyDetail": "One Story joins what the gateways on this appliance saw. It is not a full SOC case platform."
+  },
+  "tile": {
+    "notMeasured": "Not measured yet",
+    "loading": "Loading…",
+    "loadError": "Could not load",
+    "openDetail": "Open detail"
+  },
+  "tileValue": {
+    "gatewaysUp": "{{up}} of {{total}} gateways up",
+    "latencyMs": "{{ms}} ms avg probe",
+    "requests": "{{count}} requests (24 h)",
+    "errors": "{{count}} error counters",
+    "rbiUnavailable": "Safe browser unavailable",
+    "rbiSessions": "{{active}} of {{max}} safe-browser sessions",
+    "rbiActive": "{{active}} safe-browser sessions",
+    "reachable": "Reachable",
+    "unreachable": "Unreachable",
+    "lastSync": "Last sync {{when}}",
+    "siemOn": "Forwarding on",
+    "siemOff": "Forwarding off",
+    "siemConfigured": "Destination set",
+    "certDays": "{{days}} days left on leaf",
+    "alertsCritical": "{{count}} critical alerts",
+    "alertsOpen": "{{count}} open alerts",
+    "cases": "{{count}} cases",
+    "dlpFlags": "{{count}} DLP flags (detect)",
+    "recentBlocks": "{{count}} recent blocks",
+    "servicesDetail": "{{unhealthy}} of {{total}} unhealthy",
+    "version": "Version {{version}}",
+    "backups": "{{count}} backups on box",
+    "adminChanges": "{{count}} recent admin changes",
+    "consoleUsers": "{{count}} console users",
+    "auditOk": "Audit chain intact",
+    "auditBroken": "Audit chain problem",
+    "appeals": "{{count}} pending appeals",
+    "seats": "{{active}} of {{max}} seats",
+    "blocked": "{{count}} blocked (7 d)",
+    "topBlocked": "{{count}} sitios más bloqueados",
+    "syncInProgress": "Sincronización de directorio en curso",
+    "directorySsoOff": "SSO de directorio desactivado"
+  },
+  "views": {
+    "noc": {
+      "short": "NOC",
+      "title": "NOC — is it up",
+      "subtitle": "Gateway health, traffic, capacity and open alerts. Wallboard-ready."
+    },
+    "soc": {
+      "short": "SOC",
+      "title": "SOC — security work queue",
+      "subtitle": "Cases, DLP flags and recent blocks from APIs your role may call."
+    },
+    "systems": {
+      "short": "Systems",
+      "title": "Systems engineer — platform",
+      "subtitle": "Services, certificates, backups and integrations on this appliance."
+    },
+    "auditor": {
+      "short": "Auditor",
+      "title": "Auditor — read-only proof",
+      "subtitle": "Admin changes, access review and evidence. Nothing here changes settings."
+    },
+    "technician": {
+      "short": "Help desk",
+      "title": "Technician — help desk",
+      "subtitle": "Find a person or PC, see why they were blocked, repair the agent. No policy rights."
+    },
+    "manager": {
+      "short": "Manager",
+      "title": "Manager / CISO — weekly summary",
+      "subtitle": "Coverage, blocks and open cases from measured APIs only."
+    }
+  },
+  "tiles": {
+    "noc.gateways": {
+      "title": "Gateways and HA"
+    },
+    "noc.traffic": {
+      "title": "Traffic flowing"
+    },
+    "noc.errors": {
+      "title": "Runtime errors"
+    },
+    "noc.latency": {
+      "title": "Probe latency"
+    },
+    "noc.sessions": {
+      "title": "Safe-browser sessions"
+    },
+    "noc.dns": {
+      "title": "DNS reachability"
+    },
+    "noc.directory": {
+      "title": "Directory reachability"
+    },
+    "noc.siem": {
+      "title": "SIEM forward health"
+    },
+    "noc.cert": {
+      "title": "Certificate expiry"
+    },
+    "noc.alerts": {
+      "title": "Open alerts"
+    },
+    "noc.whomToCall": {
+      "title": "Whom to call"
+    },
+    "noc.capacitySeats": {
+      "title": "Capacity"
+    },
+    "soc.cases": {
+      "title": "Cases (One Story)"
+    },
+    "soc.dlp": {
+      "title": "DLP flags"
+    },
+    "soc.blocks": {
+      "title": "Recent blocks"
+    },
+    "soc.siem": {
+      "title": "SIEM forward health"
+    },
+    "soc.alerts": {
+      "title": "Alerts to triage"
+    },
+    "soc.phish": {
+      "title": "Phishing warnings"
+    },
+    "soc.scan": {
+      "title": "Download-scan hits"
+    },
+    "soc.riskyPeople": {
+      "title": "Top risky people and PCs"
+    },
+    "soc.trends": {
+      "title": "Blocked / warned trends"
+    },
+    "systems.services": {
+      "title": "Services health"
+    },
+    "systems.details": {
+      "title": "Service detail"
+    },
+    "systems.about": {
+      "title": "Version"
+    },
+    "systems.cert": {
+      "title": "Certificates"
+    },
+    "systems.backups": {
+      "title": "Backups on this box"
+    },
+    "systems.directory": {
+      "title": "Directory integration"
+    },
+    "systems.siem": {
+      "title": "SIEM integration"
+    },
+    "systems.cpuRamDisk": {
+      "title": "CPU / RAM / disk"
+    },
+    "systems.storageRetention": {
+      "title": "Storage and retention"
+    },
+    "systems.tasks": {
+      "title": "Tasks"
+    },
+    "systems.tpmEncryption": {
+      "title": "TPM and encryption"
+    },
+    "systems.updates": {
+      "title": "Updates"
+    },
+    "auditor.adminChanges": {
+      "title": "Admin-change history"
+    },
+    "auditor.roles": {
+      "title": "Who holds which role"
+    },
+    "auditor.evidence": {
+      "title": "Evidence chain"
+    },
+    "auditor.reports": {
+      "title": "Report archive"
+    },
+    "auditor.policyVersions": {
+      "title": "Policy versions"
+    },
+    "auditor.retention": {
+      "title": "Retention settings"
+    },
+    "technician.search": {
+      "title": "Search person / PC / IP"
+    },
+    "technician.whyBlocked": {
+      "title": "Why blocked"
+    },
+    "technician.agent": {
+      "title": "Agent status"
+    },
+    "technician.appeals": {
+      "title": "Appeals assigned"
+    },
+    "manager.licence": {
+      "title": "Licence seats"
+    },
+    "manager.blocks": {
+      "title": "Blocked threats"
+    },
+    "manager.topBlocked": {
+      "title": "Risky categories"
+    },
+    "manager.cases": {
+      "title": "Open cases"
+    },
+    "manager.coveragePct": {
+      "title": "Protection coverage"
+    },
+    "manager.weeklyTrends": {
+      "title": "Weekly trends"
+    },
+    "manager": {
+      "topBlocked": {
+        "title": "Sitios más bloqueados"
+      }
+    }
+  }
+}

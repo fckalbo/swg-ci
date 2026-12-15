@@ -150,6 +150,7 @@ const REDIRECT_CASES = [
   ['/settings/billing', '/settings/licence', ''],
   ['/network/dns', '/network', '?tab=name-servers'],
   ['/', '/', ''],
+  ['/overview', '/overview', ''],
   ['/onboarding', '/setup', ''],
   ['/endpoints', '/computers', ''],
   ['/traffic', '/activity', ''],

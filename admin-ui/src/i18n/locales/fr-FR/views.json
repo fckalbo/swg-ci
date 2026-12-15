@@ -1,0 +1,244 @@
+{
+  "page": {
+    "title": "Vue par rôle"
+  },
+  "switcher": {
+    "label": "Vue d'accueil",
+    "classicOverview": "Vue d’ensemble classique"
+  },
+  "wallboard": {
+    "autoRefresh": "Actualisation automatique toutes les {{seconds}} s",
+    "noticeTitle": "Mode mural",
+    "noticeDetail": "Grandes polices, actualisation automatique, pas de commandes d'édition. Changez de vue pour quitter le mode mural."
+  },
+  "soc": {
+    "casesHonestyTitle": "Les dossiers sont une ébauche",
+    "casesHonestyDetail": "One Story relie ce que les passerelles de cet appareil ont vu. Ce n'est pas une plateforme SOC complète."
+  },
+  "tile": {
+    "notMeasured": "Pas encore mesuré",
+    "loading": "Chargement…",
+    "loadError": "Chargement impossible",
+    "openDetail": "Ouvrir le détail"
+  },
+  "tileValue": {
+    "gatewaysUp": "{{up}} passerelles sur {{total}} actives",
+    "latencyMs": "{{ms}} ms de sonde en moyenne",
+    "requests": "{{count}} requêtes (24 h)",
+    "errors": "{{count}} compteurs d'erreur",
+    "rbiUnavailable": "Navigateur isolé indisponible",
+    "rbiSessions": "{{active}} sessions navigateur isolé sur {{max}}",
+    "rbiActive": "{{active}} sessions navigateur isolé",
+    "reachable": "Joignable",
+    "unreachable": "Injoignable",
+    "lastSync": "Dernière sync {{when}}",
+    "siemOn": "Transfert activé",
+    "siemOff": "Transfert désactivé",
+    "siemConfigured": "Destination définie",
+    "certDays": "{{days}} jours restants sur le certificat",
+    "alertsCritical": "{{count}} alertes critiques",
+    "alertsOpen": "{{count}} alertes ouvertes",
+    "cases": "{{count}} dossiers",
+    "dlpFlags": "{{count}} signalements DLP (détection)",
+    "recentBlocks": "{{count}} blocages récents",
+    "servicesDetail": "{{unhealthy}} services sur {{total}} en défaut",
+    "version": "Version logicielle {{version}}",
+    "backups": "{{count}} sauvegardes sur l'appareil",
+    "adminChanges": "{{count}} changements d'admin récents",
+    "consoleUsers": "{{count}} utilisateurs console",
+    "auditOk": "Chaîne d'audit intacte",
+    "auditBroken": "Problème de chaîne d'audit",
+    "appeals": "{{count}} demandes en attente",
+    "seats": "{{active}} sièges sur {{max}}",
+    "blocked": "{{count}} blocages (7 j)",
+    "topBlocked": "{{count}} sites les plus bloqués",
+    "syncInProgress": "Synchronisation d’annuaire en cours",
+    "directorySsoOff": "SSO d’annuaire désactivé"
+  },
+  "views": {
+    "noc": {
+      "short": "NOC",
+      "title": "NOC — est-ce en service",
+      "subtitle": "Santé des passerelles, trafic, capacité et alertes ouvertes. Prêt pour un mur d'écran."
+    },
+    "soc": {
+      "short": "SOC",
+      "title": "SOC — file de travail sécurité",
+      "subtitle": "Dossiers, signalements DLP et blocages récents selon les API autorisées pour votre rôle."
+    },
+    "systems": {
+      "short": "Systèmes",
+      "title": "Ingénieur systèmes — plateforme",
+      "subtitle": "Services, certificats, sauvegardes et intégrations sur cet appareil."
+    },
+    "auditor": {
+      "short": "Auditeur",
+      "title": "Auditeur — preuve en lecture seule",
+      "subtitle": "Changements d'admin, revue d'accès et preuves. Rien ici ne modifie les réglages."
+    },
+    "technician": {
+      "short": "Support",
+      "title": "Technicien — assistance",
+      "subtitle": "Trouver une personne ou un PC, voir pourquoi c'est bloqué, réparer l'agent. Aucun droit de politique."
+    },
+    "manager": {
+      "short": "Direction",
+      "title": "Direction / RSSI — résumé hebdomadaire",
+      "subtitle": "Couverture, blocages et dossiers ouverts à partir des seules API mesurées."
+    }
+  },
+  "tiles": {
+    "noc.gateways": {
+      "title": "Passerelles et HA"
+    },
+    "noc.traffic": {
+      "title": "Trafic en cours"
+    },
+    "noc.errors": {
+      "title": "Erreurs d'exécution"
+    },
+    "noc.latency": {
+      "title": "Latence des sondes"
+    },
+    "noc.sessions": {
+      "title": "Sessions navigateur isolé"
+    },
+    "noc.dns": {
+      "title": "Joignabilité DNS"
+    },
+    "noc.directory": {
+      "title": "Joignabilité de l'annuaire"
+    },
+    "noc.siem": {
+      "title": "Santé du transfert SIEM"
+    },
+    "noc.cert": {
+      "title": "Expiration du certificat"
+    },
+    "noc.alerts": {
+      "title": "Alertes ouvertes"
+    },
+    "noc.whomToCall": {
+      "title": "Qui appeler"
+    },
+    "noc.capacitySeats": {
+      "title": "Capacité"
+    },
+    "soc.cases": {
+      "title": "Dossiers (One Story)"
+    },
+    "soc.dlp": {
+      "title": "Signalements DLP"
+    },
+    "soc.blocks": {
+      "title": "Blocages récents"
+    },
+    "soc.siem": {
+      "title": "Santé du transfert SIEM"
+    },
+    "soc.alerts": {
+      "title": "Alertes à traiter"
+    },
+    "soc.phish": {
+      "title": "Alertes d'hameçonnage"
+    },
+    "soc.scan": {
+      "title": "Détections scan de téléchargement"
+    },
+    "soc.riskyPeople": {
+      "title": "Personnes et PC les plus à risque"
+    },
+    "soc.trends": {
+      "title": "Tendances bloqué / averti"
+    },
+    "systems.services": {
+      "title": "Santé des services"
+    },
+    "systems.details": {
+      "title": "Détail des services"
+    },
+    "systems.about": {
+      "title": "Version logicielle"
+    },
+    "systems.cert": {
+      "title": "Certificats"
+    },
+    "systems.backups": {
+      "title": "Sauvegardes sur cet appareil"
+    },
+    "systems.directory": {
+      "title": "Intégration annuaire"
+    },
+    "systems.siem": {
+      "title": "Intégration SIEM"
+    },
+    "systems.cpuRamDisk": {
+      "title": "CPU / RAM / disque"
+    },
+    "systems.storageRetention": {
+      "title": "Stockage et rétention"
+    },
+    "systems.tasks": {
+      "title": "Tâches"
+    },
+    "systems.tpmEncryption": {
+      "title": "TPM et chiffrement"
+    },
+    "systems.updates": {
+      "title": "Mises à jour"
+    },
+    "auditor.adminChanges": {
+      "title": "Historique des changements d'admin"
+    },
+    "auditor.roles": {
+      "title": "Qui détient quel rôle"
+    },
+    "auditor.evidence": {
+      "title": "Chaîne de preuve"
+    },
+    "auditor.reports": {
+      "title": "Archives de rapports"
+    },
+    "auditor.policyVersions": {
+      "title": "Versions de politique"
+    },
+    "auditor.retention": {
+      "title": "Réglages de rétention"
+    },
+    "technician.search": {
+      "title": "Chercher personne / PC / IP"
+    },
+    "technician.whyBlocked": {
+      "title": "Pourquoi bloqué"
+    },
+    "technician.agent": {
+      "title": "État de l'agent"
+    },
+    "technician.appeals": {
+      "title": "Demandes assignées"
+    },
+    "manager.licence": {
+      "title": "Sièges de licence"
+    },
+    "manager.blocks": {
+      "title": "Menaces bloquées"
+    },
+    "manager.topBlocked": {
+      "title": "Catégories à risque"
+    },
+    "manager.cases": {
+      "title": "Dossiers ouverts"
+    },
+    "manager.coveragePct": {
+      "title": "Couverture de protection"
+    },
+    "manager.weeklyTrends": {
+      "title": "Tendances hebdomadaires"
+    },
+    "manager": {
+      "topBlocked": {
+        "title": "Sites les plus bloqués"
+      }
+    }
+  }
+}

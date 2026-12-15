@@ -1,0 +1,244 @@
+{
+  "page": {
+    "title": "عرض الدور"
+  },
+  "switcher": {
+    "label": "عرض البداية",
+    "classicOverview": "نظرة عامة كلاسيكية"
+  },
+  "wallboard": {
+    "autoRefresh": "تحديث تلقائي كل {{seconds}} ث",
+    "noticeTitle": "وضع لوحة الحائط",
+    "noticeDetail": "خط كبير وتحديث تلقائي بلا عناصر تحرير. غيّر العرض لمغادرة وضع اللوحة."
+  },
+  "soc": {
+    "casesHonestyTitle": "الحالات نسخة أولية",
+    "casesHonestyDetail": "One Story يربط ما رأته بوابات هذا الجهاز. ليس منصة SOC كاملة."
+  },
+  "tile": {
+    "notMeasured": "غير مقيس بعد",
+    "loading": "جارٍ التحميل…",
+    "loadError": "تعذّر التحميل",
+    "openDetail": "فتح التفاصيل"
+  },
+  "tileValue": {
+    "gatewaysUp": "{{up}} من {{total}} بوابات تعمل",
+    "latencyMs": "متوسط {{ms}} مللي ثانية للفحص",
+    "requests": "{{count}} طلبات (24 س)",
+    "errors": "{{count}} عدّادات أخطاء",
+    "rbiUnavailable": "المتصفح الآمن غير متاح",
+    "rbiSessions": "{{active}} من {{max}} جلسات متصفح آمن",
+    "rbiActive": "{{active}} جلسات متصفح آمن",
+    "reachable": "يمكن الوصول",
+    "unreachable": "لا يمكن الوصول",
+    "lastSync": "آخر مزامنة {{when}}",
+    "siemOn": "إعادة التوجيه مفعّلة",
+    "siemOff": "إعادة التوجيه معطّلة",
+    "siemConfigured": "الوجهة مضبوطة",
+    "certDays": "{{days}} يوماً متبقية للشهادة",
+    "alertsCritical": "{{count}} تنبيهات حرجة",
+    "alertsOpen": "{{count}} تنبيهات مفتوحة",
+    "cases": "{{count}} حالات",
+    "dlpFlags": "{{count}} إشارات DLP (اكتشاف)",
+    "recentBlocks": "{{count}} عمليات حظر حديثة",
+    "servicesDetail": "{{unhealthy}} من {{total}} غير سليمة",
+    "version": "الإصدار {{version}}",
+    "backups": "{{count}} نسخ احتياطية على الجهاز",
+    "adminChanges": "{{count}} تغييرات مسؤول حديثة",
+    "consoleUsers": "{{count}} مستخدمي وحدة التحكم",
+    "auditOk": "سلسلة التدقيق سليمة",
+    "auditBroken": "مشكلة في سلسلة التدقيق",
+    "appeals": "{{count}} طلبات معلّقة",
+    "seats": "{{active}} من {{max}} مقاعد",
+    "blocked": "{{count}} محظور (7 أ)",
+    "topBlocked": "{{count}} أكثر المواقع حظرًا",
+    "syncInProgress": "مزامنة الدليل جارية",
+    "directorySsoOff": "تسجيل الدخول الموحد للدليل متوقف"
+  },
+  "views": {
+    "noc": {
+      "short": "NOC",
+      "title": "NOC — هل يعمل",
+      "subtitle": "صحة البوابات والحركة والسعة والتنبيهات المفتوحة. جاهز للوحة حائط."
+    },
+    "soc": {
+      "short": "SOC",
+      "title": "SOC — قائمة عمل الأمن",
+      "subtitle": "الحالات وإشارات DLP والحظر الحديث من واجهات دورك."
+    },
+    "systems": {
+      "short": "الأنظمة",
+      "title": "مهندس الأنظمة — المنصة",
+      "subtitle": "الخدمات والشهادات والنسخ والتكاملات على هذا الجهاز."
+    },
+    "auditor": {
+      "short": "المدقق",
+      "title": "المدقق — إثبات للقراءة فقط",
+      "subtitle": "تغييرات المسؤول ومراجعة الوصول والأدلة. لا شيء هنا يغيّر الإعدادات."
+    },
+    "technician": {
+      "short": "الدعم",
+      "title": "الفني — مكتب المساعدة",
+      "subtitle": "ابحث عن شخص أو جهاز، واعرف سبب الحظر، وأصلح الوكيل. بلا صلاحيات سياسة."
+    },
+    "manager": {
+      "short": "الإدارة",
+      "title": "المدير / CISO — ملخص أسبوعي",
+      "subtitle": "التغطية والحظر والحالات المفتوحة من الواجهات المقاسة فقط."
+    }
+  },
+  "tiles": {
+    "noc.gateways": {
+      "title": "البوابات والتوافر العالي"
+    },
+    "noc.traffic": {
+      "title": "حركة المرور"
+    },
+    "noc.errors": {
+      "title": "أخطاء التشغيل"
+    },
+    "noc.latency": {
+      "title": "زمن الفحص"
+    },
+    "noc.sessions": {
+      "title": "جلسات المتصفح الآمن"
+    },
+    "noc.dns": {
+      "title": "وصول DNS"
+    },
+    "noc.directory": {
+      "title": "وصول الدليل"
+    },
+    "noc.siem": {
+      "title": "صحة إعادة توجيه SIEM"
+    },
+    "noc.cert": {
+      "title": "انتهاء الشهادة"
+    },
+    "noc.alerts": {
+      "title": "تنبيهات مفتوحة"
+    },
+    "noc.whomToCall": {
+      "title": "من تتصل به"
+    },
+    "noc.capacitySeats": {
+      "title": "السعة"
+    },
+    "soc.cases": {
+      "title": "الحالات (One Story)"
+    },
+    "soc.dlp": {
+      "title": "إشارات DLP"
+    },
+    "soc.blocks": {
+      "title": "حظر حديث"
+    },
+    "soc.siem": {
+      "title": "صحة إعادة توجيه SIEM"
+    },
+    "soc.alerts": {
+      "title": "تنبيهات للمعالجة"
+    },
+    "soc.phish": {
+      "title": "تحذيرات التصيد"
+    },
+    "soc.scan": {
+      "title": "إصابات فحص التنزيل"
+    },
+    "soc.riskyPeople": {
+      "title": "الأشخاص والأجهزة الأكثر خطراً"
+    },
+    "soc.trends": {
+      "title": "اتجاهات الحظر / التحذير"
+    },
+    "systems.services": {
+      "title": "صحة الخدمات"
+    },
+    "systems.details": {
+      "title": "تفاصيل الخدمات"
+    },
+    "systems.about": {
+      "title": "الإصدار"
+    },
+    "systems.cert": {
+      "title": "الشهادات"
+    },
+    "systems.backups": {
+      "title": "النسخ على هذا الجهاز"
+    },
+    "systems.directory": {
+      "title": "تكامل الدليل"
+    },
+    "systems.siem": {
+      "title": "تكامل SIEM"
+    },
+    "systems.cpuRamDisk": {
+      "title": "المعالج / الذاكرة / القرص"
+    },
+    "systems.storageRetention": {
+      "title": "التخزين والاحتفاظ"
+    },
+    "systems.tasks": {
+      "title": "المهام"
+    },
+    "systems.tpmEncryption": {
+      "title": "TPM والتشفير"
+    },
+    "systems.updates": {
+      "title": "التحديثات"
+    },
+    "auditor.adminChanges": {
+      "title": "سجل تغييرات المسؤول"
+    },
+    "auditor.roles": {
+      "title": "من يملك أي دور"
+    },
+    "auditor.evidence": {
+      "title": "سلسلة الأدلة"
+    },
+    "auditor.reports": {
+      "title": "أرشيف التقارير"
+    },
+    "auditor.policyVersions": {
+      "title": "إصدارات السياسة"
+    },
+    "auditor.retention": {
+      "title": "إعدادات الاحتفاظ"
+    },
+    "technician.search": {
+      "title": "بحث عن شخص / جهاز / IP"
+    },
+    "technician.whyBlocked": {
+      "title": "سبب الحظر"
+    },
+    "technician.agent": {
+      "title": "حالة الوكيل"
+    },
+    "technician.appeals": {
+      "title": "الطلبات المعيّنة"
+    },
+    "manager.licence": {
+      "title": "مقاعد الترخيص"
+    },
+    "manager.blocks": {
+      "title": "تهديدات محظورة"
+    },
+    "manager.topBlocked": {
+      "title": "فئات خطرة"
+    },
+    "manager.cases": {
+      "title": "حالات مفتوحة"
+    },
+    "manager.coveragePct": {
+      "title": "تغطية الحماية"
+    },
+    "manager.weeklyTrends": {
+      "title": "اتجاهات أسبوعية"
+    },
+    "manager": {
+      "topBlocked": {
+        "title": "أكثر المواقع حظرًا"
+      }
+    }
+  }
+}
