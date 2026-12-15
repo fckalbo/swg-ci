@@ -75,8 +75,9 @@ autoinstall:
         keyfile: /var/tmp/bootstrap-luks.key
       - {type: lvm_volgroup, id: vg-0, name: vg0, devices: [dm-root]}
       # Sizes fit the smallest build disk (Lite 80G: ~77G VG after EFI/boot/LUKS): 47G fixed, Docker gets the rest
-      # and grows when the customer enlarges the disk (first boot / grow-later). /var holds the containerd image
-      # store (daemon.json containerd-snapshotter) sized for two product image sets (W4-U keeps one previous).
+      # and grows when the customer enlarges the disk (first boot / grow-later). The Docker volume also holds the
+      # containerd image store (/var/lib/docker/containerd-store, 00-install-docker.sh), so the two product image
+      # sets of an update (W4-U keeps one previous) grow with the disk instead of filling the fixed /var.
       - {type: lvm_partition, id: lv-root, name: root, volgroup: vg-0, size: 10G}
       - {type: lvm_partition, id: lv-tmp, name: tmp, volgroup: vg-0, size: 2G}
       - {type: lvm_partition, id: lv-var, name: var, volgroup: vg-0, size: 24G}

@@ -16,6 +16,7 @@ import (
 
 	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/agent"
 	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/breakglass"
+	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/diskusage"
 	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/plan"
 	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/priv"
 )
@@ -34,6 +35,9 @@ func main() {
 	if err != nil {
 		log.Fatalf("amastan-agent: token: %v", err)
 	}
+	// System › Health disk card: the host's own volumes (the sidecar only sees its container).
+	disk := &diskusage.Collector{MaxAge: 5 * time.Minute}
+	go disk.Refresh()
 	srv := agent.New(agent.Config{
 		Token:        token,
 		RuntimeEnv:   breakglass.RuntimeMgmtEnvFile,
@@ -49,7 +53,9 @@ func main() {
 			id, _ := breakglass.ReadLocalApplianceID()
 			return id
 		},
-		Logf: log.Printf,
+		DiskUsage: disk.Report,
+		GrowRoot:  growRoot,
+		Logf:      log.Printf,
 	})
 	ln, err := agent.Listen(*socket)
 	if err != nil {
@@ -73,12 +79,26 @@ func setAdminName(name string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 	defer cancel()
 	out, err := exec.CommandContext(ctx, plan.ResolvePrivBin(), priv.VerbAdminNameSet, arg).CombinedOutput() //nolint:gosec // fixed verb, validated name
-	if err != nil {
-		lines := strings.Split(strings.TrimSpace(string(out)), "\n")
-		if msg := strings.TrimSpace(lines[len(lines)-1]); msg != "" {
-			return fmt.Errorf("%s", msg)
-		}
-		return err
+	return privError(out, err)
+}
+
+// growRoot runs the same allowlisted verb as the console's "Use new disk space"
+// (amastan-priv grow-root: free disk space into the Docker volume).
+func growRoot() error {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, plan.ResolvePrivBin(), priv.VerbGrowRoot).CombinedOutput() //nolint:gosec // fixed verb, no arguments
+	return privError(out, err)
+}
+
+// privError turns a failed amastan-priv run into its last output line.
+func privError(out []byte, err error) error {
+	if err == nil {
+		return nil
 	}
-	return nil
+	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	if msg := strings.TrimSpace(lines[len(lines)-1]); msg != "" {
+		return fmt.Errorf("%s", msg)
+	}
+	return err
 }

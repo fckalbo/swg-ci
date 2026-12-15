@@ -86,20 +86,27 @@ if [[ -f $MANIFEST ]]; then
   done
   shopt -u nullglob
 
-  # W4-HW-d layout gate. Docker 29 keeps images in the containerd store (/var/lib/containerd) on the fixed /var
-  # volume; growing the disk only extends the Docker volume. W4-U keeps one previous image set, so /var must hold
-  # a second set of the size just loaded. Build staging (removed by 99-sanitize) counts as free.
+  # W4-HW-d / W4 exit layout gate. Docker 29 keeps images in the containerd store, which 00-install-docker.sh puts
+  # on the Docker volume (it grows with the disk; /var is fixed). W4-U keeps one previous image set, so the Docker
+  # volume must hold a second set of the size just loaded; / and /var keep 2G each. Build staging (removed by
+  # 99-sanitize) counts as free on /var.
   GIB=$((1024 * 1024 * 1024))
-  store_b=$(du -sxB1 /var/lib/containerd | awk '{print $1}')
+  STORE=/var/lib/docker/containerd-store
+  [[ ! -e /var/lib/containerd ]] || die "a containerd store exists on /var (/var/lib/containerd): images must be on the Docker volume"
+  [[ $(stat -c %d "$STORE") == "$(stat -c %d /var/lib/docker)" ]] || die "$STORE is not on the Docker volume"
+  [[ $(stat -c %d /var/lib/docker) != "$(stat -c %d /var)" ]] || die "/var/lib/docker is not its own volume"
+  store_b=$(du -sxB1 "$STORE" | awk '{print $1}')
   stage_b=$(du -sxB1 /var/lib/amastan-build 2>/dev/null | awk '{print $1}')
+  docker_free_b=$(df -B1 --output=avail /var/lib/docker | tail -1)
   var_free_b=$(( $(df -B1 --output=avail /var | tail -1) + ${stage_b:-0} ))
   root_free_b=$(df -B1 --output=avail / | tail -1)
   for m in / /var /var/log /var/lib/docker; do
     echo "03-preload-images: volume $(df -h --output=target,size,used,avail "$m" | tail -1 | tr -s ' ')"
   done
-  echo "03-preload-images: image store $((store_b / 1024 / 1024))M on /var; /var free after build $((var_free_b / 1024 / 1024))M; / free $((root_free_b / 1024 / 1024))M"
-  (( var_free_b >= store_b + 2 * GIB )) || \
-    die "/var cannot hold a second image set for update keep-previous (store $((store_b / 1024 / 1024))M, free $((var_free_b / 1024 / 1024))M, need store + 2G)"
+  echo "03-preload-images: image store $((store_b / 1024 / 1024))M on the Docker volume; Docker volume free $((docker_free_b / 1024 / 1024))M; /var free after build $((var_free_b / 1024 / 1024))M; / free $((root_free_b / 1024 / 1024))M"
+  (( docker_free_b >= store_b + 2 * GIB )) || \
+    die "the Docker volume cannot hold a second image set for update keep-previous (store $((store_b / 1024 / 1024))M, free $((docker_free_b / 1024 / 1024))M, need store + 2G)"
+  (( var_free_b >= 2 * GIB )) || die "/var has only $((var_free_b / 1024 / 1024))M free after build (need 2G)"
   (( root_free_b >= 2 * GIB )) || die "/ has only $((root_free_b / 1024 / 1024))M free after build (need 2G)"
 fi
 

@@ -1,5 +1,5 @@
 [Unit]
-Description=Amastan host agent (Admin UI settings: Admin UI name, support access status)
+Description=Amastan host agent (Admin UI name, support access status, disk usage and Use new disk space)
 Documentation=file:///opt/amastan/docs/manuals/ADMIN-MANUAL.md
 # The socket must exist before compose bind-mounts /run/amastan-agent into sidecar-a.
 After=local-fs.target
@@ -16,7 +16,7 @@ RuntimeDirectoryPreserve=yes
 UMask=0077
 Restart=on-failure
 RestartSec=3
-# Children (amastan-priv admin-name-set, break-glass close) inherit these.
+# Children (amastan-priv admin-name-set and grow-root, break-glass close) inherit these.
 # /etc and /opt stay writable: the name change writes runtime.env and the stack .env.
 NoNewPrivileges=yes
 PrivateTmp=yes

@@ -311,6 +311,21 @@
     "dataDiskMissing": "数据磁盘缺失",
     "dataDiskJournalsNote": "系统日志仍保留在根磁盘上。",
     "diskBytes": "字节",
+    "diskUsageUnknown": "无法测量此设备上的任何磁盘。",
+    "diskAlertVolume": "（{{mount}}）",
+    "diskVolumeLine": "{{name}}（{{mount}}）：已使用 {{percent}}%，{{used}} GB / {{total}} GB",
+    "diskVolume": {
+      "root": "系统",
+      "var": "应用数据",
+      "var_log": "系统日志",
+      "var_log_audit": "审计日志",
+      "docker": "容器",
+      "data": "数据磁盘",
+      "other": "其他"
+    },
+    "diskCategoriesPending": "正在测量空间占用…",
+    "diskGrowInProgress": "正在将可用空间添加到卷…",
+    "diskGrowLastFailed": "上次扩展失败：{{detail}}",
     "diskCategory": {
       "logs": "日志",
       "activity": "活动",

@@ -21,6 +21,7 @@ import { formatApiError } from '@/shared/lib/formatApiError.js'
 import { api } from '@/shared/lib/api.js'
 import { gatewayRedundancy, groupHealthComponents } from '../lib/healthPlainGroups.js'
 import { healthComponentLabel } from '../lib/healthComponentLabel.js'
+import { DISK_CATEGORIES, diskUsageView } from '../lib/diskUsageView.js'
 
 /** @param {string | undefined} status */
 function rowChip(status) {
@@ -123,26 +124,28 @@ function SelfTestCard() {
   )
 }
 
-/** W4-HW-d: disk usage by category + Use new disk space. */
+/** W4-HW-d: the appliance's volumes (measured on the host), what fills them, Use new disk space. */
 function DiskUsageCard() {
   const { t } = useTranslation()
   const auth = useAuth()
   const { isSuperadmin } = auth
   const toast = useToast()
+  const queryClient = useQueryClient()
   const usageQ = useQuery({
     queryKey: ['dashboard', 'disk-usage'],
     queryFn: async () => (await api.get('/api/dashboard/disk-usage')).data,
     retry: false,
+    refetchInterval: (q) => (q.state.data?.grow?.running || q.state.data?.categories_pending ? 5000 : false),
   })
   const growMut = useMutation({
     mutationFn: async () => (await api.post('/api/dashboard/disk-grow')).data,
-    onSuccess: () => toast(t('healthPage.diskGrowStarted')),
+    onSuccess: () => {
+      toast(t('healthPage.diskGrowStarted'))
+      queryClient.invalidateQueries({ queryKey: ['dashboard', 'disk-usage'] })
+    },
     onError: (err) => toast(t('healthPage.diskGrowFailed', { detail: formatApiError(err) })),
   })
-  const cats = usageQ.data?.by_category || {}
-  const alert = usageQ.data?.alert || ''
-  const missing = Boolean(usageQ.data?.data_disk_missing)
-  const growVolume = usageQ.data?.grow_volume || 'vg0/docker'
+  const view = diskUsageView(usageQ.data)
   return (
     <section className="rounded-lg border border-seam bg-panel p-4" data-testid="disk-usage">
       <h2 className="font-heading text-base font-semibold text-ink">{t('healthPage.diskUsageTitle')}</h2>
@@ -155,7 +158,7 @@ function DiskUsageCard() {
       ) : null}
       {usageQ.data ? (
         <div className="mt-3 space-y-2 text-sm">
-          {missing ? (
+          {view.dataDiskMissing ? (
             <div data-testid="data-disk-missing">
               <p className="text-red-700">{t('healthPage.dataDiskMissing')}</p>
               <p className="mt-1 text-sm text-ink-slate" data-testid="data-disk-journals-note">
@@ -163,37 +166,76 @@ function DiskUsageCard() {
               </p>
             </div>
           ) : null}
-          <p>
-            {t('healthPage.diskUsageSummary', { percent: usageQ.data.used_percent ?? 0 })}
-            {alert === 'warn' ? (
-              <span className="ms-2 text-amber-700">{t('healthPage.diskUsageWarn')}</span>
-            ) : null}
-            {alert === 'crit' ? (
-              <span className="ms-2 text-red-700">{t('healthPage.diskUsageCrit')}</span>
-            ) : null}
-          </p>
-          <ul className="list-disc ps-5 text-ink-slate">
-            {['logs', 'activity', 'evidence', 'backups', 'images'].map((k) => (
-              <li key={k}>
-                {t(`healthPage.diskCategory.${k}`)}: {Number(cats[k] || 0).toLocaleString()}{' '}
-                {t('healthPage.diskBytes')}
-              </li>
-            ))}
-          </ul>
+          {view.unknown ? (
+            <p className="text-red-700" data-testid="disk-usage-unknown">
+              {t('healthPage.diskUsageUnknown')}
+            </p>
+          ) : (
+            <>
+              <p>
+                {t('healthPage.diskUsageSummary', { percent: view.percent ?? 0 })}
+                {view.alert === 'warn' ? (
+                  <span className="ms-2 text-amber-700">{t('healthPage.diskUsageWarn')}</span>
+                ) : null}
+                {view.alert === 'crit' ? (
+                  <span className="ms-2 text-red-700">{t('healthPage.diskUsageCrit')}</span>
+                ) : null}
+                {view.alert && view.alertVolume ? (
+                  <span className="ms-1 text-ink-slate">
+                    {t('healthPage.diskAlertVolume', { mount: view.alertVolume })}
+                  </span>
+                ) : null}
+              </p>
+              <ul className="space-y-1" data-testid="disk-volumes">
+                {view.volumes.map((v) => (
+                  <li
+                    key={v.mount}
+                    className={
+                      v.alert === 'crit' ? 'text-red-700' : v.alert === 'warn' ? 'text-amber-700' : 'text-ink'
+                    }
+                  >
+                    {t('healthPage.diskVolumeLine', {
+                      name: t(`healthPage.diskVolume.${v.name}`),
+                      mount: v.mount,
+                      percent: v.percent ?? '?',
+                      used: v.usedGb ?? '?',
+                      total: v.totalGb ?? '?',
+                    })}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          {view.categoriesPending ? (
+            <p className="text-ink-slate">{t('healthPage.diskCategoriesPending')}</p>
+          ) : (
+            <ul className="list-disc ps-5 text-ink-slate">
+              {DISK_CATEGORIES.map((k) => (
+                <li key={k}>
+                  {t(`healthPage.diskCategory.${k}`)}: {Number(view.categories[k] || 0).toLocaleString()}{' '}
+                  {t('healthPage.diskBytes')}
+                </li>
+              ))}
+            </ul>
+          )}
+          {view.growRunning ? <p className="text-ink-slate">{t('healthPage.diskGrowInProgress')}</p> : null}
+          {view.growError ? (
+            <p className="text-red-700">{t('healthPage.diskGrowLastFailed', { detail: view.growError })}</p>
+          ) : null}
           {isSuperadmin ? (
             <div className="mt-3">
               <Button
                 type="button"
                 variant="secondary"
-                disabled={growMut.isPending || missing}
+                disabled={growMut.isPending || view.growRunning || view.dataDiskMissing}
                 onClick={() => {
                   const ok = window.confirm(
-                    t('healthPage.diskGrowConfirm', { volume: growVolume }),
+                    t('healthPage.diskGrowConfirm', { volume: view.growVolume }),
                   )
                   if (ok) growMut.mutate()
                 }}
               >
-                {growMut.isPending ? t('healthPage.diskGrowRunning') : t('healthPage.diskGrow')}
+                {growMut.isPending || view.growRunning ? t('healthPage.diskGrowRunning') : t('healthPage.diskGrow')}
               </Button>
             </div>
           ) : null}
