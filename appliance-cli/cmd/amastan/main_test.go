@@ -43,6 +43,7 @@ Usage:
   amastan tasks [--json] [--state running|waiting|failed|done|cancelled] [--since 24h|7d|30d] [--mine]
   amastan tasks show <id> [--json]
   amastan tasks follow <id>
+  amastan update status|verify PATH|apply PATH|rollback [--json]
   amastan help
 `
 	for _, args := range [][]string{{"help"}, {"--help"}, {}} {

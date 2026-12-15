@@ -54,7 +54,15 @@ const (
 	VerbGrowRoot = "grow-root"
 	// VerbDataDiskEnrol: encrypt and mount an empty extra data disk (W4-HW-d).
 	VerbDataDiskEnrol = "data-disk-enrol"
+	// W4-U offline update (console/root only — never over SSH).
+	VerbUpdateStage       = "update-stage"
+	VerbUpdateApply       = "update-apply"
+	VerbUpdateRollback    = "update-rollback"
+	VerbUpdateBootRecover = "update-boot-recover"
 )
+
+// updatePathRe confines privileged update args under /var/lib/amastan/update/ (no ..).
+var updatePathRe = regexp.MustCompile(`^/var/lib/amastan/update/[a-zA-Z0-9._/-]+$`)
 
 var stagingPathRe = regexp.MustCompile(`^(/run/amastan/[a-zA-Z0-9._/-]+|/tmp/amastan-test/[a-zA-Z0-9._/-]+)$`)
 
@@ -232,10 +240,28 @@ func Parse(verb string, args []string) error {
 		if err := datadisk.ValidateShape(args[0]); err != nil {
 			return fmt.Errorf("priv: data-disk-enrol: %w", err)
 		}
+	case VerbUpdateStage, VerbUpdateApply:
+		if len(args) != 1 || !validUpdatePath(args[0]) {
+			return fmt.Errorf("priv: %s needs one path under /var/lib/amastan/update/", verb)
+		}
+	case VerbUpdateRollback, VerbUpdateBootRecover:
+		if len(args) != 0 {
+			return fmt.Errorf("priv: %s takes no arguments", verb)
+		}
 	default:
 		return fmt.Errorf("priv: unknown verb %q", verb)
 	}
 	return nil
+}
+
+func validUpdatePath(p string) bool {
+	if !updatePathRe.MatchString(p) {
+		return false
+	}
+	if path.Clean(p) != p || strings.Contains(p, "..") {
+		return false
+	}
+	return true
 }
 
 // ValidatePlaneAddressCIDR is Setup's plane-address rule for post-Setup changes (F-110).

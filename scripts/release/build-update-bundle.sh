@@ -1,0 +1,211 @@
+#!/usr/bin/env bash
+# Assemble an offline Amastan update bundle from export-images output + SBOM + cosign.
+#
+# Signing uses sign-release-blob.sh (offline host only). CI must never hold the
+# release key. The appliance verifies against the pinned on-box public key
+# (/etc/amastan/release/cosign.pub); RELEASE.pub in the bundle is informational.
+set -euo pipefail
+
+die() { printf 'build-update-bundle: %s\n' "$*" >&2; exit 1; }
+log() { printf 'build-update-bundle: %s\n' "$*" >&2; }
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+EXPORT_DIR=""
+OUT_DIR=""
+EDITION=""
+RELEASE_VERSION=""
+KEY=""
+GIT_REF=""
+
+usage() {
+  cat <<'EOF'
+Usage: build-update-bundle.sh --export-dir DIR --out DIR --edition lite|community \
+  --release-version VER [--git-ref REF] [--key PATH]
+
+Assembles amastan-update-<edition>-<version>.d/ with manifest.json (+ .sig),
+images/, sbom/, wasm/, migrations/, optional agent/, and informational RELEASE.pub.
+EOF
+}
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --export-dir) shift; EXPORT_DIR=${1:?}; shift ;;
+    --out) shift; OUT_DIR=${1:?}; shift ;;
+    --edition) shift; EDITION=${1:?}; shift ;;
+    --release-version) shift; RELEASE_VERSION=${1:?}; shift ;;
+    --git-ref) shift; GIT_REF=${1:?}; shift ;;
+    --key) shift; KEY=${1:?}; shift ;;
+    -h|--help) usage; exit 0 ;;
+    *) die "unknown option: $1" ;;
+  esac
+done
+
+[[ -n $EXPORT_DIR && -n $OUT_DIR && -n $EDITION && -n $RELEASE_VERSION ]] \
+  || die "--export-dir, --out, --edition and --release-version are required"
+[[ $EDITION == lite || $EDITION == community ]] || die "edition must be lite or community"
+[[ -d $EXPORT_DIR ]] || die "export dir not found: $EXPORT_DIR"
+
+EMIT="$REPO_ROOT/scripts/release/emit-release-sbom.py"
+SIGN="$REPO_ROOT/scripts/release/sign-release-blob.sh"
+[[ -f $EMIT ]] || die "missing $EMIT"
+[[ -x $SIGN ]] || die "missing executable $SIGN"
+
+BUNDLE="$OUT_DIR/amastan-update-${EDITION}-${RELEASE_VERSION}.d"
+rm -rf "$BUNDLE"
+mkdir -p "$BUNDLE"/{images,sbom,wasm,migrations,config,agent}
+
+# Copy image tarballs from export-images layout (bundle_format 2).
+if [[ -d $EXPORT_DIR/images ]]; then
+  cp -a "$EXPORT_DIR"/images/. "$BUNDLE/images/"
+elif compgen -G "$EXPORT_DIR"/*.tar.zst >/dev/null; then
+  cp -a "$EXPORT_DIR"/*.tar.zst "$BUNDLE/images/"
+else
+  die "no images found under $EXPORT_DIR"
+fi
+
+# Wasm: prefer export tree, else committed artifact path if present.
+if [[ -f $EXPORT_DIR/wasm/my_wasm_filter.wasm ]]; then
+  cp -a "$EXPORT_DIR/wasm/my_wasm_filter.wasm" "$BUNDLE/wasm/"
+elif [[ -f $REPO_ROOT/config/my_wasm_filter.wasm ]]; then
+  cp -a "$REPO_ROOT/config/my_wasm_filter.wasm" "$BUNDLE/wasm/"
+fi
+
+# Optional agent bytes (never applied by round-2 update).
+if [[ -d $EXPORT_DIR/agent ]]; then
+  cp -a "$EXPORT_DIR/agent/." "$BUNDLE/agent/"
+fi
+
+GIT_REF=${GIT_REF:-$(git -C "$REPO_ROOT" rev-parse HEAD 2>/dev/null || true)}
+[[ -n $GIT_REF ]] || die "git-ref required (pass --git-ref)"
+
+# Build SBOM input from image digests when export manifest exists.
+EXPORT_MANIFEST="$EXPORT_DIR/manifest.json"
+SBOM_INPUT=$(mktemp)
+trap 'rm -f "$SBOM_INPUT"' EXIT
+python3 - "$EXPORT_MANIFEST" "$SBOM_INPUT" "$RELEASE_VERSION" "$GIT_REF" "$BUNDLE" <<'PY'
+import hashlib, json, os, sys, pathlib
+export_manifest, out_path, release_version, git_ref, bundle = sys.argv[1:6]
+images = []
+export = {}
+if os.path.isfile(export_manifest):
+    export = json.load(open(export_manifest, encoding="utf-8"))
+    for img in export.get("images") or []:
+        images.append({"name": img["name"], "digest": img["digest"]})
+if not images:
+    # Digest each tarball as sha256 of file contents (fixture / incomplete export).
+    img_dir = pathlib.Path(bundle) / "images"
+    for p in sorted(img_dir.glob("*")):
+        if not p.is_file():
+            continue
+        h = hashlib.sha256(p.read_bytes()).hexdigest()
+        images.append({"name": f"amastan/{p.stem}", "digest": f"sha256:{h}", "bundle": f"images/{p.name}"})
+doc = {"release_tag": release_version, "git_ref": git_ref, "images": [
+    {"name": i["name"], "digest": i["digest"]} for i in images
+]}
+wasm = pathlib.Path(bundle) / "wasm" / "my_wasm_filter.wasm"
+if wasm.is_file():
+    doc.setdefault("inputs", []).append({
+        "name": "config/my_wasm_filter.wasm",
+        "digest": "sha256:" + hashlib.sha256(wasm.read_bytes()).hexdigest(),
+    })
+json.dump(doc, open(out_path, "w", encoding="utf-8"), indent=2)
+# Stash image list for manifest builder
+json.dump(images, open(out_path + ".images", "w", encoding="utf-8"))
+PY
+
+python3 "$EMIT" --input "$SBOM_INPUT" --out-dir "$BUNDLE/sbom" --formats cyclonedx,spdx \
+  || die "emit-release-sbom failed"
+# Normalise SBOM filenames
+if [[ -f $BUNDLE/sbom/sbom.cyclonedx.json ]]; then
+  mv "$BUNDLE/sbom/sbom.cyclonedx.json" "$BUNDLE/sbom/cyclonedx.json"
+fi
+if [[ -f $BUNDLE/sbom/sbom.spdx.json ]]; then
+  mv "$BUNDLE/sbom/sbom.spdx.json" "$BUNDLE/sbom/spdx.json"
+fi
+
+# Round 2: zero irreversible migrations.
+printf '%s\n' '[]' >"$BUNDLE/migrations/manifest.json"
+
+# Informational pubkey fingerprint file (never used to verify).
+if [[ -n ${KEY:-} && -f ${KEY%.key}.pub ]]; then
+  cp -a "${KEY%.key}.pub" "$BUNDLE/RELEASE.pub"
+elif [[ -f $REPO_ROOT/tests/fixtures/supply-chain/cosign-stub.pub ]]; then
+  # CI/stub builds only — real appliances pin a different on-box key.
+  printf 'ci-stub-informational\n' >"$BUNDLE/RELEASE.pub"
+else
+  printf 'release-pub-informational\n' >"$BUNDLE/RELEASE.pub"
+fi
+
+python3 - "$BUNDLE" "$RELEASE_VERSION" "$GIT_REF" "$EDITION" "$SBOM_INPUT.images" <<'PY'
+import hashlib, json, os, sys, pathlib, datetime
+bundle, release_version, git_ref, edition, images_path = sys.argv[1:6]
+images = json.load(open(images_path, encoding="utf-8"))
+root = pathlib.Path(bundle)
+
+def sha256(p: pathlib.Path) -> str:
+    return hashlib.sha256(p.read_bytes()).hexdigest()
+
+members = {}
+size = 0
+for p in root.rglob("*"):
+    if not p.is_file():
+        continue
+    rel = str(p.relative_to(root)).replace("\\", "/")
+    if rel in ("manifest.json", "manifest.json.sig"):
+        continue
+    members[rel] = sha256(p)
+    size += p.stat().st_size
+
+img_entries = []
+for img in images:
+    bundle_rel = img.get("bundle")
+    if not bundle_rel:
+        # match by digest file content
+        dig = img["digest"].removeprefix("sha256:")
+        for rel, hx in members.items():
+            if rel.startswith("images/") and hx == dig:
+                bundle_rel = rel
+                break
+    if not bundle_rel:
+        raise SystemExit(f"cannot map image blob for {img}")
+    img_entries.append({"name": img["name"], "digest": img["digest"], "bundle": bundle_rel})
+
+wasm_path = "wasm/my_wasm_filter.wasm"
+wasm = None
+if (root / wasm_path).is_file():
+    wasm = {"sha256": members[wasm_path], "path": wasm_path}
+
+agent = None
+agent_files = [r for r in members if r.startswith("agent/") and r != "agent/"]
+if agent_files:
+    # directory marker only
+    agent = {"present": True, "path": "agent/"}
+
+man = {
+    "release_version": release_version,
+    "git_ref": git_ref,
+    "edition": edition,
+    "layout": "standard",
+    "created_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    "images": img_entries,
+    "config_paths": [],
+    "wasm": wasm,
+    "sbom": [r for r in ("sbom/cyclonedx.json", "sbom/spdx.json") if r in members],
+    "migrations": [],  # round 2: zero irreversible; empty list of steps
+    "agent_package": agent,
+    "size_bytes": size,
+    "members": members,
+}
+(root / "manifest.json").write_text(json.dumps(man, indent=2) + "\n", encoding="utf-8")
+print(f"build-update-bundle: wrote manifest {root / 'manifest.json'}", file=sys.stderr)
+PY
+
+if [[ -n ${KEY:-} ]]; then
+  "$SIGN" --key "$KEY" --artifact "$BUNDLE/manifest.json" --signature "$BUNDLE/manifest.json.sig" \
+    || die "sign failed"
+else
+  log "WARNING: --key not set; manifest.json.sig not written (unsigned bundle)"
+fi
+
+log "wrote $BUNDLE"
+printf '%s\n' "$BUNDLE"

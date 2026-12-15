@@ -48,6 +48,7 @@ from .admin_ops_api import router as admin_ops_router
 from .admin_models_api import router as admin_models_router
 from .auth_login import router as auth_login_router
 from .backup_api import router as backup_router
+from .update_api import router as update_router
 from .metrics_api import router as dashboard_metrics_router
 from .search_api import router as search_router
 from .logs_api import router as logs_router
@@ -633,6 +634,7 @@ ROUTER_GROUPS = [
         ("control", search_router),
         ("control", logs_router),
         ("control", backup_router),
+        ("control", update_router),
         ("control", admin_whitelist_router),
         ("control", admin_router),
         ("control", admin_wildcards_router),

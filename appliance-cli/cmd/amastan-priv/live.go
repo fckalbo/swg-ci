@@ -99,6 +99,8 @@ func runLiveVerb(verb string, args []string) error {
 			return fmt.Errorf("data-disk-enrol needs one /dev/… path")
 		}
 		return liveDataDiskEnrol(args[0])
+	case priv.VerbUpdateStage, priv.VerbUpdateApply, priv.VerbUpdateRollback, priv.VerbUpdateBootRecover:
+		return runUpdateVerb(verb, args)
 	default:
 		return fmt.Errorf("live verb %s not implemented", verb)
 	}

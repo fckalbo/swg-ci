@@ -427,5 +427,20 @@
     "revoked": "Zeitlich begrenzte Ausnahme widerrufen",
     "revokeFailed": "Konnte nicht widerrufen",
     "loadError": "Zeitlich begrenzte Ausnahmen konnten nicht geladen werden"
+  },
+  "update": {
+    "pageTitle": "Updates",
+    "current": "Dieses Gerät hat Version {{version}}.",
+    "intro": "Installieren Sie eine signierte Update-Datei von Amastan. Die Datei wird geprüft, bevor etwas geändert wird.",
+    "downtimeLite": "Das Update nimmt den Webfilter auf diesem Gerät für etwa 5 bis 15 Minuten offline, während Images geladen und Dienste neu gestartet werden.",
+    "noPowerOff": "Schalten Sie das Gerät nicht aus und starten Sie es nicht neu.",
+    "refuseUnverified": "Diese Update-Datei konnte nicht verifiziert werden. Es wurde nichts geändert.",
+    "refuseDowngrade": "Diese Datei ist nicht neuer als die Software auf diesem Gerät. Es wurde nichts geändert.",
+    "refuseNoBackup": "Erstellen Sie zuerst eine Konfigurationssicherung (oder eine aus den letzten {{n}} Minuten). Es wurde nichts geändert.",
+    "refuseHealth": "Das Gerät ist nicht gesund genug für ein Update. Öffnen Sie den Gesundheitsstatus, beheben Sie die Fehler und versuchen Sie es erneut.",
+    "rollbackOffer": "Auf {{previous_version}} zurücksetzen.",
+    "rollbackForwardOnly": "Dieses Update hat gespeicherte Daten so geändert, dass sie nicht allein durch Software rückgängig gemacht werden können. Ein Rollback stellt Ihre letzte Sicherheitssicherung und die vorherige Software wieder her.",
+    "agentDeferred": "In dieser Datei kann ein neuerer PC-Agent enthalten sein. Die Installation auf PCs ist ein separater, freigegebener Schritt — dieses Update ändert keine Agenten auf Ihren PCs.",
+    "haPeerIfHealthy": "Aktualisieren Sie als Nächstes den anderen Knoten; der Datenverkehr bleibt auf dem Peer, während dieser Knoten neu startet, wenn HA gesund ist. Das ist keine Null-Ausfallzeit-Garantie."
   }
 }

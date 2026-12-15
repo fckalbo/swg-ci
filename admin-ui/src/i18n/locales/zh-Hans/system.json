@@ -429,5 +429,20 @@
     "revoked": "已撤销限时例外",
     "revokeFailed": "无法撤销",
     "loadError": "无法加载限时例外"
+  },
+  "update": {
+    "pageTitle": "更新",
+    "current": "此设备版本为 {{version}}。",
+    "intro": "安装来自 Amastan 的已签名更新文件。更改前会先检查该文件。",
+    "downtimeLite": "更新时，此设备上的 Web 过滤会在加载镜像并重启服务期间离线约 5 到 15 分钟。",
+    "noPowerOff": "请勿关闭或重启设备。",
+    "refuseUnverified": "无法验证此更新文件。未做任何更改。",
+    "refuseDowngrade": "此文件不比设备上的软件更新。未做任何更改。",
+    "refuseNoBackup": "请先做配置备份（或使用最近 {{n}} 分钟内的备份）。未做任何更改。",
+    "refuseHealth": "设备健康状况不足以更新。请打开健康页，修复故障后重试。",
+    "rollbackOffer": "回滚到 {{previous_version}}。",
+    "rollbackForwardOnly": "此更新以仅靠软件无法撤销的方式更改了存储数据。回滚会恢复您最近的安全备份和先前软件。",
+    "agentDeferred": "此文件可能包含较新的 PC 代理。在 PC 上安装是单独的、经批准的步骤——此更新不会更改您 PC 上的代理。",
+    "haPeerIfHealthy": "接下来更新另一节点；若 HA 健康，本节点重启期间流量仍由对端承载。这不是零停机保证。"
   }
 }

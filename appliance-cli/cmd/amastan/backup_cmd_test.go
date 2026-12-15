@@ -27,9 +27,19 @@ func TestBackupRootUsageVerbsOnceAndBareNeedsSubverb(t *testing.T) {
 		t.Fatalf("help: code=%d stderr=%q", code, stderr.String())
 	}
 	usageOut := stdout.String()
+	backupLine := ""
+	for _, line := range strings.Split(usageOut, "\n") {
+		if strings.Contains(line, "amastan backup") {
+			backupLine = line
+			break
+		}
+	}
+	if backupLine == "" {
+		t.Fatalf("root usage missing amastan backup line:\n%s", usageOut)
+	}
 	for _, verb := range []string{"create", "list", "verify", "restore"} {
-		if n := strings.Count(usageOut, verb); n != 1 {
-			t.Errorf("root usage: backup verb %q appears %d times, want exactly 1:\n%s", verb, n, usageOut)
+		if n := strings.Count(backupLine, verb); n != 1 {
+			t.Errorf("backup usage line: verb %q appears %d times, want exactly 1:\n%s", verb, n, backupLine)
 		}
 	}
 

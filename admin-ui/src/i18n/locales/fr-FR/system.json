@@ -1107,5 +1107,20 @@
     "revoked": "Exception temporaire révoquée",
     "revokeFailed": "Impossible de révoquer",
     "loadError": "Impossible de charger les exceptions temporaires"
+  },
+  "update": {
+    "pageTitle": "Mises à jour",
+    "current": "Cet appareil est en version {{version}}.",
+    "intro": "Installez un fichier de mise à jour signé d’Amastan. Le fichier est vérifié avant toute modification.",
+    "downtimeLite": "La mise à jour met le filtre web hors ligne pendant environ 5 à 15 minutes sur cet appareil pendant le chargement des images et le redémarrage des services.",
+    "noPowerOff": "N’éteignez pas et ne redémarrez pas l’appareil.",
+    "refuseUnverified": "Ce fichier de mise à jour n’a pas pu être vérifié. Rien n’a été modifié.",
+    "refuseDowngrade": "Ce fichier n’est pas plus récent que le logiciel de cet appareil. Rien n’a été modifié.",
+    "refuseNoBackup": "Faites d’abord une sauvegarde de configuration (ou une datant de moins de {{n}} minutes). Rien n’a été modifié.",
+    "refuseHealth": "L’appareil n’est pas assez sain pour être mis à jour. Ouvrez Santé, corrigez les défauts, puis réessayez.",
+    "rollbackOffer": "Revenir à {{previous_version}}.",
+    "rollbackForwardOnly": "Cette mise à jour a modifié des données stockées d’une façon qui ne peut pas être annulée par le seul logiciel. Le retour en arrière restaure votre dernière sauvegarde de sécurité et le logiciel précédent.",
+    "agentDeferred": "Un agent PC plus récent peut être inclus dans ce fichier. Son installation sur les PC est une étape séparée et approuvée — cette mise à jour ne change pas les agents sur vos PC.",
+    "haPeerIfHealthy": "Mettez à jour l’autre nœud ensuite ; le trafic reste sur le pair pendant le redémarrage de ce nœud si le HA est sain. Ce n’est pas une garantie de disponibilité continue."
   }
 }
