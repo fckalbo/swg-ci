@@ -44,6 +44,20 @@ func fullapplyFixture(t *testing.T) (Draft, string, string) {
 	}
 	d := GoldenDraft(GoldenHardware())
 	d.Storage.DiskEncAck = true
+	// Production staging pins by MAC; fixture drafts carry explicit MACs.
+	d.Network.MgmtMAC = "52:54:00:11:22:33"
+	d.Network.DataMAC = "52:54:00:44:55:66"
+	sys := filepath.Join(dir, "sys", "class", "net")
+	for nic, mac := range map[string]string{"ens3": d.Network.MgmtMAC, "ens4": d.Network.DataMAC} {
+		if err := os.MkdirAll(filepath.Join(sys, nic), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(sys, nic, "address"), []byte(mac+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	plan.SetNetplanSysfsRootForTest(sys)
+	t.Cleanup(plan.ResetNetplanSysfsRootForTest)
 	return d, dir, dotenv
 }
 

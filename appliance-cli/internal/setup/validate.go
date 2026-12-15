@@ -6,6 +6,7 @@ import (
 	"net/mail"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -29,18 +30,21 @@ type StepIssue struct {
 func ValidateStep(step int, d Draft) []StepIssue {
 	switch step {
 	case StepWelcome:
-		return nil
+		return preflightAVXIssues(d)
 	case StepLanguage:
 		if d.Lang != ui.LangEN && d.Lang != ui.LangFR {
 			return []StepIssue{{Field: "lang", Level: "error", Message: "choose English or Français"}}
 		}
 	case StepPack:
+		var issues []StepIssue
 		if _, ok := PackByID(d.Pack); !ok {
-			return []StepIssue{{Field: "pack", Level: "error", Message: "choose a pack"}}
+			issues = append(issues, StepIssue{Field: "pack", Level: "error", Message: "choose a pack"})
 		}
-		if issues := presetFitIssue(d); len(issues) > 0 {
-			return issues
+		if fit := presetFitIssue(d); len(fit) > 0 {
+			issues = append(issues, fit...)
 		}
+		issues = append(issues, preflightAVXIssues(d)...)
+		return issues
 	case StepAgreement:
 		var issues []StepIssue
 		if !d.EULAAtEnd {
@@ -154,14 +158,35 @@ func validateNetwork(d Draft) []StepIssue {
 	if len(nics) == 0 && d.Hardware.NICCount > 0 {
 		// names unknown — still enforce count for Isolated
 	}
+	issues = append(issues, validateVLANField("mgmt_vlan", n.MgmtVLAN)...)
+	issues = append(issues, validateVLANField("data_vlan", n.DataVLAN)...)
+	if legacy := strings.TrimSpace(n.VLAN); legacy != "" && strings.TrimSpace(n.MgmtVLAN) == "" && strings.TrimSpace(n.DataVLAN) == "" {
+		issues = append(issues, validateVLANField("vlan", legacy)...)
+	}
+	issues = append(issues, validateMTUField("mgmt_mtu", n.MgmtMTU)...)
+	issues = append(issues, validateMTUField("data_mtu", n.DataMTU)...)
+	issues = append(issues, validateBond("mgmt_bond", n.MgmtBondMode, n.MgmtBondMembers)...)
+	issues = append(issues, validateBond("data_bond", n.DataBondMode, n.DataBondMembers)...)
+	if share := sharedBondMembers(n.MgmtBondMembers, n.DataBondMembers); len(share) > 0 {
+		issues = append(issues, StepIssue{Field: "bond", Level: "error", Message: "management and data roles must not share a bond member"})
+	}
 	if mode == "isolated" {
-		if d.Hardware.NICCount < 2 {
+		phys := d.Hardware.PhysicalNICCount
+		if phys == 0 {
+			phys = d.Hardware.NICCount
+		}
+		// Two VLANs or one bond are not two physical NICs.
+		if phys < 2 {
 			issues = append(issues, StepIssue{Field: "mode", Level: "error", Message: "Isolated needs two NICs"})
 		}
 		if strings.TrimSpace(n.MgmtNIC) == "" || strings.TrimSpace(n.DataNIC) == "" {
 			issues = append(issues, StepIssue{Field: "nic", Level: "error", Message: "Isolated needs distinct management and data NICs"})
 		} else if n.MgmtNIC == n.DataNIC {
 			issues = append(issues, StepIssue{Field: "nic", Level: "error", Message: "Isolated needs two distinct NICs"})
+		}
+		// Explicit refusals for configurations that look like two planes on one L2 device.
+		if samePhysicalRole(n) {
+			issues = append(issues, StepIssue{Field: "nic", Level: "error", Message: "Isolated needs two distinct physical NICs (two VLANs or one bond are not enough)"})
 		}
 	}
 	if err := rejectUnspecified(n.MgmtAddr); err != nil {
@@ -453,6 +478,118 @@ func sameHost(a, b string) bool {
 	ha, _, _ := strings.Cut(strings.TrimSpace(a), "/")
 	hb, _, _ := strings.Cut(strings.TrimSpace(b), "/")
 	return ha != "" && ha == hb
+}
+
+func preflightAVXIssues(d Draft) []StepIssue {
+	if OfferAIParts(d) {
+		return nil
+	}
+	// Zero preflight (never run): do not invent a block on every welcome screen.
+	if !d.Preflight.AIBlocked && !d.Preflight.HasAVX && d.Preflight.AIBlockMessage == "" && len(d.Preflight.Issues) == 0 {
+		return nil
+	}
+	msg := AIPartsBlockMessage(d)
+	if msg == "" {
+		return nil
+	}
+	return []StepIssue{{Field: "avx", Level: "warn", Message: msg}}
+}
+
+func validateVLANField(field, raw string) []StepIssue {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil || n < 1 || n > 4094 {
+		return []StepIssue{{Field: field, Level: "error", Message: "VLAN id must be between 1 and 4094"}}
+	}
+	return nil
+}
+
+func validateMTUField(field, raw string) []StepIssue {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil || n < 1280 || n > 9000 {
+		return []StepIssue{{Field: field, Level: "error", Message: "MTU must be between 1280 and 9000"}}
+	}
+	return nil
+}
+
+func validateBond(field, mode string, members []string) []StepIssue {
+	mode = strings.TrimSpace(mode)
+	var cleaned []string
+	for _, m := range members {
+		if m = strings.TrimSpace(m); m != "" {
+			cleaned = append(cleaned, m)
+		}
+	}
+	if mode == "" && len(cleaned) == 0 {
+		return nil
+	}
+	var issues []StepIssue
+	switch mode {
+	case "active-backup", "802.3ad":
+	default:
+		issues = append(issues, StepIssue{Field: field, Level: "error", Message: "bond mode must be active-backup or 802.3ad"})
+	}
+	if len(cleaned) < 2 {
+		issues = append(issues, StepIssue{Field: field, Level: "error", Message: "a bond needs at least two member NICs"})
+	}
+	return issues
+}
+
+func sharedBondMembers(a, b []string) []string {
+	if len(a) == 0 || len(b) == 0 {
+		return nil
+	}
+	set := map[string]bool{}
+	for _, m := range a {
+		m = strings.TrimSpace(m)
+		if m != "" {
+			set[m] = true
+		}
+	}
+	var share []string
+	for _, m := range b {
+		m = strings.TrimSpace(m)
+		if m != "" && set[m] {
+			share = append(share, m)
+		}
+	}
+	return share
+}
+
+// samePhysicalRole is true when Isolated planes collapse onto one L2 device
+// (same NIC with VLANs, or shared physical members across any mix of plain NIC / bond / VLAN).
+func samePhysicalRole(n NetworkDraft) bool {
+	if strings.TrimSpace(n.MgmtNIC) != "" && n.MgmtNIC == n.DataNIC {
+		return true
+	}
+	mgmt := rolePhysicalMembers(n.MgmtNIC, n.MgmtBondMode, n.MgmtBondMembers)
+	data := rolePhysicalMembers(n.DataNIC, n.DataBondMode, n.DataBondMembers)
+	return len(sharedBondMembers(mgmt, data)) > 0
+}
+
+// rolePhysicalMembers lists the underlying physical NICs for a role.
+// A bond uses its members; a plain NIC (with or without VLAN) is itself.
+func rolePhysicalMembers(nic, bondMode string, bondMembers []string) []string {
+	var members []string
+	for _, m := range bondMembers {
+		if m = strings.TrimSpace(m); m != "" {
+			members = append(members, m)
+		}
+	}
+	if strings.TrimSpace(bondMode) != "" || len(members) > 0 {
+		return members
+	}
+	if nic = strings.TrimSpace(nic); nic != "" {
+		return []string{nic}
+	}
+	return nil
 }
 
 // PasswordStrength returns 0 empty, 1 weak, 2 ok, 3 strong. Never logs the secret.

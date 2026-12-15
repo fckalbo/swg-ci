@@ -18,6 +18,11 @@ func WriteNetworkStaging(d Desired) error {
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return err
 	}
+	// W4-HW-a production path: always resolve MACs from sysfs (or explicit Desired
+	// MAC). Missing MAC fails closed with a plain message — never silently fall
+	// back to name-only. Legacy Desired rendered without LookupMAC (old stored
+	// plans / unit tests of the renderer) stays byte-identical.
+	d.LookupMAC = true
 	body, err := RenderNetplanYAML(d)
 	if err != nil {
 		return err

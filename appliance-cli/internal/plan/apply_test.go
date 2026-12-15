@@ -19,6 +19,22 @@ func stagingEnv(t *testing.T) {
 	diskencrypt.SetDisposableMarkerPathForTest(marker)
 	t.Cleanup(diskencrypt.ClearDisposableMarkerOverrideForTest)
 	t.Setenv("AMASTAN_APPLY_STATEDIR", filepath.Join(dir, "statedir"))
+	// Production staging pins by MAC; give goldenDesired NICs a sysfs address.
+	sys := filepath.Join(dir, "sys", "class", "net")
+	for _, nic := range []string{"ens3", "ens4"} {
+		if err := os.MkdirAll(filepath.Join(sys, nic), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		mac := "52:54:00:11:22:33"
+		if nic == "ens4" {
+			mac = "52:54:00:44:55:66"
+		}
+		if err := os.WriteFile(filepath.Join(sys, nic, "address"), []byte(mac+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	SetNetplanSysfsRootForTest(sys)
+	t.Cleanup(ResetNetplanSysfsRootForTest)
 }
 
 func TestApplyOrderNetworkLastAndRollback(t *testing.T) {

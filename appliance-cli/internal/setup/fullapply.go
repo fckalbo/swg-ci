@@ -35,9 +35,11 @@ type ApplyConfig struct {
 
 // ApplyResult is the honest outcome shown on the final wizard screen.
 type ApplyResult struct {
-	Verbs       []string
-	StackActive bool
-	StackDetail string
+	Verbs         []string
+	StackActive   bool
+	StackDetail   string
+	AIBlocked     bool
+	AIBlockReason string
 }
 
 // FullApply runs disk enrolment gate → identity → secrets → runtime → network → host firewall
@@ -170,9 +172,19 @@ func FullApply(d Draft, cur plan.Current, cfg ApplyConfig) (ApplyResult, error) 
 		return ApplyResult{}, err
 	}
 
+	// Re-run platform preflight at apply time. Never trust a missing or stale draft snapshot
+	// (OfferAIParts used to treat "never run" as AI allowed).
+	d.Preflight = RunPreflight()
+
 	// An operator-named module list (AMASTAN_COMMUNITY_MODULES) is written to runtime.env with the
 	// resolved list, so the stack and the overlay see what Setup used. No override: the pack defaults.
-	moduleOverride := strings.TrimSpace(os.Getenv("AMASTAN_COMMUNITY_MODULES"))
+	// Without AVX/SSE4.2, force a module list that never starts Triton (or other AI services).
+	envModules := strings.TrimSpace(os.Getenv("AMASTAN_COMMUNITY_MODULES"))
+	stackPlan := PlanApplyStack(d, envModules)
+	moduleOverride := envModules
+	if stackPlan.AIBlocked {
+		moduleOverride = stackPlan.ModulesCSV
+	}
 	// The SSO switch of this apply decides the sso profile of the argv (W2-L): the value just
 	// put in `generated`, not the one of an earlier .env. So the compose validation below covers
 	// the Keycloak services when a directory was chosen, and the stored command agrees with
@@ -247,6 +259,9 @@ func FullApply(d Draft, cur plan.Current, cfg ApplyConfig) (ApplyResult, error) 
 			"AMASTAN_COMMUNITY_MODULES="+moduleOverride,
 			"SWG_MODULES_ENABLED="+modulesEnabled)
 	}
+	// SWG_ML_DISABLED from pack × AI block (RuntimeMLDisabledValue): Lite always "1";
+	// AI-capable + blocked → "1"; AI-capable + AVX → explicit empty clear of a prior AI-off.
+	runtimeSets = append(runtimeSets, "SWG_ML_DISABLED="+RuntimeMLDisabledValue(d.Pack, stackPlan.AIBlocked))
 	if disk := strings.TrimSpace(d.Storage.DataDisk); disk == "none" {
 		if err := cfg.Runner.Run("runtime-set", "SWG_DATA_DISK=none"); err != nil {
 			return ApplyResult{Verbs: applied}, fmt.Errorf("step storage: %w", err)
@@ -291,9 +306,11 @@ func FullApply(d Draft, cur plan.Current, cfg ApplyConfig) (ApplyResult, error) 
 			return ApplyResult{Verbs: applied}, fmt.Errorf("step setup.done: %w", err)
 		}
 		return ApplyResult{
-			Verbs:       applied,
-			StackActive: false,
-			StackDetail: proofBuildNote() + "fixture apply — stack not started (AMASTAN_SETUP_APPLY_FAKE)" + firewallNote,
+			Verbs:         applied,
+			StackActive:   false,
+			StackDetail:   proofBuildNote() + "fixture apply — stack not started (AMASTAN_SETUP_APPLY_FAKE)" + firewallNote,
+			AIBlocked:     stackPlan.AIBlocked,
+			AIBlockReason: stackPlan.AIReason,
 		}, nil
 	}
 
@@ -304,9 +321,11 @@ func FullApply(d Draft, cur plan.Current, cfg ApplyConfig) (ApplyResult, error) 
 
 	active, detail := stackState(cfg)
 	return ApplyResult{
-		Verbs:       applied,
-		StackActive: active,
-		StackDetail: proofBuildNote() + detail + firewallNote,
+		Verbs:         applied,
+		StackActive:   active,
+		StackDetail:   proofBuildNote() + detail + firewallNote,
+		AIBlocked:     stackPlan.AIBlocked,
+		AIBlockReason: stackPlan.AIReason,
 	}, nil
 }
 

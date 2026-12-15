@@ -2,6 +2,7 @@ package setup
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/answers"
@@ -35,9 +36,32 @@ func DraftFromAnswers(f answers.File, hw Hardware) Draft {
 		Gateway:     firstNonEmpty(f.Network.Management.Gateway, f.Network.Data.Gateway),
 		DNS:         f.Network.DNS,
 		VLAN:        f.Network.VLAN,
+		MgmtVLAN:    vlanString(f.Network.Management.VLAN),
+		DataVLAN:    vlanString(f.Network.Data.VLAN),
+		MgmtMTU:     mtuString(f.Network.Management.MTU),
+		DataMTU:     mtuString(f.Network.Data.MTU),
+		MgmtMAC:     f.Network.Management.MAC,
+		DataMAC:     f.Network.Data.MAC,
 		InternetVia: f.Network.Internet.Via,
 		ProxyURL:    f.Network.Internet.URL,
 		ProxyUser:   f.Network.Internet.AuthUser,
+	}
+	if f.Network.Management.Bond != nil {
+		d.Network.MgmtBondMode = f.Network.Management.Bond.Mode
+		d.Network.MgmtBondMembers = append([]string{}, f.Network.Management.Bond.Members...)
+		if name := strings.TrimSpace(f.Network.Management.Bond.Name); name != "" {
+			d.Network.MgmtNIC = name
+		}
+	}
+	if f.Network.Data.Bond != nil {
+		d.Network.DataBondMode = f.Network.Data.Bond.Mode
+		d.Network.DataBondMembers = append([]string{}, f.Network.Data.Bond.Members...)
+		if name := strings.TrimSpace(f.Network.Data.Bond.Name); name != "" {
+			d.Network.DataNIC = name
+		}
+	}
+	if d.Network.MgmtVLAN == "" && d.Network.DataVLAN == "" && strings.TrimSpace(f.Network.VLAN) != "" {
+		d.Network.MgmtVLAN = strings.TrimSpace(f.Network.VLAN)
 	}
 	d.Identity = IdentityDraft{
 		Hostname:  f.Identity.Hostname,
@@ -152,7 +176,7 @@ func formatAnswerIssues(issues []StepIssue) string {
 }
 
 func DesiredFromDraft(d Draft) plan.Desired {
-	return plan.Desired{
+	des := plan.Desired{
 		Hostname: d.Identity.Hostname, Timezone: d.Identity.Timezone, NTP: d.Identity.NTP,
 		AdminFQDN: d.Identity.AdminFQDN, AdminUser: d.Accounts.AdminUser, ConsoleUser: d.Accounts.ConsoleUser,
 		Inspection: d.Certs.Inspection, AdminUICert: d.Certs.AdminUI,
@@ -162,7 +186,49 @@ func DesiredFromDraft(d Draft) plan.Desired {
 		MgmtAddr: d.Network.MgmtAddr, DataAddr: d.Network.DataAddr, Gateway: d.Network.Gateway,
 		DNS:      d.Network.DNS,
 		FailMode: d.Traffic.FailMode, StartPolicy: d.Traffic.StartPolicy,
+		// LookupMAC stays false here: WriteNetworkStaging sets it on the production path
+		// (fail closed when MAC cannot be read). Explicit MACs from the draft/answers win.
+		MgmtMAC:         strings.TrimSpace(d.Network.MgmtMAC),
+		DataMAC:         strings.TrimSpace(d.Network.DataMAC),
+		MgmtVLAN:        parseOptionalInt(d.Network.MgmtVLAN),
+		DataVLAN:        parseOptionalInt(d.Network.DataVLAN),
+		MgmtMTU:         parseOptionalInt(d.Network.MgmtMTU),
+		DataMTU:         parseOptionalInt(d.Network.DataMTU),
+		MgmtBondMode:    strings.TrimSpace(d.Network.MgmtBondMode),
+		MgmtBondMembers: append([]string{}, d.Network.MgmtBondMembers...),
+		DataBondMode:    strings.TrimSpace(d.Network.DataBondMode),
+		DataBondMembers: append([]string{}, d.Network.DataBondMembers...),
 	}
+	if des.MgmtVLAN == 0 && des.DataVLAN == 0 {
+		des.MgmtVLAN = parseOptionalInt(d.Network.VLAN)
+	}
+	return des
+}
+
+func vlanString(v int) string {
+	if v <= 0 {
+		return ""
+	}
+	return strconv.Itoa(v)
+}
+
+func mtuString(v int) string {
+	if v <= 0 {
+		return ""
+	}
+	return strconv.Itoa(v)
+}
+
+func parseOptionalInt(s string) int {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return 0
+	}
+	n, err := strconv.Atoi(s)
+	if err != nil {
+		return 0
+	}
+	return n
 }
 
 func normalizeDataDisk(disk string) string {

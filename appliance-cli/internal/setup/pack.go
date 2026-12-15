@@ -83,6 +83,11 @@ func AssessFit(hw Hardware, p PackDef) Fit {
 		return FitFail
 	}
 	if !ramOK {
+		// Ballooning makes MemTotal read low — warn rather than hard-fail when the
+		// rest of the box fits (operator should reserve memory; see preflight).
+		if hw.MemoryBallooned && cpuOK && diskOK {
+			return FitWarn
+		}
 		if hw.RAMGiB+2 >= p.MinRAMGiB && cpuOK && diskOK {
 			return FitWarn
 		}

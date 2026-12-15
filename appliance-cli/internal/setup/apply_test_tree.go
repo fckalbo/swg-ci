@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/diskencrypt"
+	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/plan"
 	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/stackenv"
 )
 
@@ -52,4 +53,20 @@ func applyFixtureEnv(t *testing.T, dir string) {
 	t.Setenv("AMASTAN_SETUP_DONE", filepath.Join(dir, "setup.done"))
 	t.Setenv("AMASTAN_CONSOLE_PASSWORD_STAGING", filepath.Join(dir, "console-password.staging"))
 	t.Setenv("AMASTAN_CONSOLE_PASSWORD_HASH", filepath.Join(dir, "console-password.argon2"))
+	// Production staging pins by MAC (answers Example uses nic0).
+	sys := filepath.Join(dir, "sys", "class", "net")
+	for nic, mac := range map[string]string{
+		"nic0": "52:54:00:10:00:01",
+		"ens3": "52:54:00:11:22:33",
+		"ens4": "52:54:00:44:55:66",
+	} {
+		if err := os.MkdirAll(filepath.Join(sys, nic), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(sys, nic, "address"), []byte(mac+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	plan.SetNetplanSysfsRootForTest(sys)
+	t.Cleanup(plan.ResetNetplanSysfsRootForTest)
 }

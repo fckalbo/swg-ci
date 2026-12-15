@@ -87,6 +87,12 @@ compose_for_layout() {
   HA_COMPOSE="$(compose_base_for_layout "${layout}")"
   amastan_apply_modules_to_compose "${layout}" "${MODULES}"
   HA_COMPOSE="$(amastan_compose_for_admin_ui_scheme "${HA_COMPOSE}" "${ADMIN_UI_SCHEME}")"
+  # W4-HW-a round 8: Lite pin must win by -f order after modules passthrough
+  # (same last-writer rule as lib-community-compose.sh). Pin-only overlay —
+  # never re-append lite-pack.yml (Compose 2.40.3 duplicate-list rejection).
+  if [[ "${layout}" == "lite" && "${SWG_PACK}" == "lite" ]]; then
+    HA_COMPOSE="${HA_COMPOSE} -f compose/packs/lite-ml-pin.yml"
+  fi
   printf '%s' "${HA_COMPOSE}"
 }
 

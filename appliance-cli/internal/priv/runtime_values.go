@@ -106,6 +106,14 @@ func ValidateRuntimeValue(key, value string) error {
 		default:
 			return fmt.Errorf("priv: SWG_SSO_ENABLED must be 0 or 1")
 		}
+	case "SWG_ML_DISABLED":
+		// Exact values only (no trim): 1 = AI off; empty or 0 = AI on / clear stale off.
+		switch value {
+		case "0", "1", "":
+			return nil
+		default:
+			return fmt.Errorf("priv: SWG_ML_DISABLED must be 0, 1, or empty")
+		}
 	case "GOBLIN_LICENCE_MAX_SESSIONS":
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 0 || n > 10 {

@@ -67,6 +67,26 @@ func changeAddressFixture(t *testing.T) string {
 	}
 	t.Setenv("AMASTAN_APPLY_STATEDIR", stateDir)
 	markSetupDone(t, root)
+	// W4-HW-a MAC fail-closed: WriteNetworkStaging looks up sysfs address files.
+	// Fixture only — point plan.SetNetplanSysfsRootForTest at a temp tree with
+	// address files for the NICs these change-address tests use (do not change
+	// their assertions).
+	sys := filepath.Join(root, "sys", "class", "net")
+	for nic, mac := range map[string]string{
+		"ens3":   "52:54:00:11:22:33",
+		"ens4":   "52:54:00:44:55:66",
+		"enp1s0": "52:54:00:01:00:01",
+		"enp8s0": "52:54:00:08:00:08",
+	} {
+		if err := os.MkdirAll(filepath.Join(sys, nic), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(sys, nic, "address"), []byte(mac+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	plan.SetNetplanSysfsRootForTest(sys)
+	t.Cleanup(plan.ResetNetplanSysfsRootForTest)
 	seedPlaneRuntime(t, root, "192.0.2.10", "198.51.100.10", "ens3", "ens4")
 	testStackRestarter = func() error { return nil }
 	t.Cleanup(func() { testStackRestarter = nil })

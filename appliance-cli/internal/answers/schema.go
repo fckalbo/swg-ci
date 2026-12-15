@@ -37,11 +37,22 @@ type EULA struct {
 	SHA256     string `yaml:"sha256"`
 }
 
+// Bond is an optional L2 bond for a plane (active-backup or 802.3ad only).
+type Bond struct {
+	Mode    string   `yaml:"mode"`
+	Members []string `yaml:"members"`
+	Name    string   `yaml:"name,omitempty"` // e.g. bond0; defaults to the plane nic
+}
+
 type Plane struct {
 	NIC     string `yaml:"nic"`
 	Address string `yaml:"address,omitempty"`
 	Gateway string `yaml:"gateway,omitempty"`
 	DHCP    bool   `yaml:"dhcp,omitempty"`
+	MAC     string `yaml:"mac,omitempty"`
+	VLAN    int    `yaml:"vlan,omitempty"` // 1–4094
+	MTU     int    `yaml:"mtu,omitempty"`  // 1280–9000
+	Bond    *Bond  `yaml:"bond,omitempty"`
 }
 
 type Network struct {
@@ -49,7 +60,7 @@ type Network struct {
 	Management Plane    `yaml:"management"`
 	Data       Plane    `yaml:"data"`
 	DNS        []string `yaml:"dns"`
-	VLAN       string   `yaml:"vlan,omitempty"`
+	VLAN       string   `yaml:"vlan,omitempty"` // legacy; prefer Plane.VLAN
 	Internet   Internet `yaml:"internet"`
 }
 
@@ -252,8 +263,8 @@ func Example() File {
 		EULA:    EULA{AcceptedAt: time.Date(2026, 11, 2, 10, 0, 0, 0, time.UTC).Format(time.RFC3339), SHA256: "abc"},
 		Network: Network{
 			Mode:       "linked",
-			Management: Plane{NIC: "ens3", Address: "192.0.2.10/24", Gateway: "192.0.2.1"},
-			Data:       Plane{NIC: "ens3", Address: "192.0.2.11/24"},
+			Management: Plane{NIC: "nic0", Address: "192.0.2.10/24", Gateway: "192.0.2.1"},
+			Data:       Plane{NIC: "nic0", Address: "192.0.2.11/24"},
 			DNS:        []string{"192.0.2.53"},
 			Internet:   Internet{Via: "direct"},
 		},
@@ -270,7 +281,7 @@ func Example() File {
 		},
 		Certificates: Certificates{Inspection: "generate", AdminUI: "ca-issued"},
 		Storage: Storage{
-			DataDisk:      "/dev/sdb",
+			DataDisk:      "/dev/disk/by-id/data-disk",
 			RetentionDays: 90,
 			Backup:        Backup{Type: "local", Path: "/var/lib/amastan/backup", Schedule: "0 2 * * *", Keep: 14},
 			DiskEncAck:    false,

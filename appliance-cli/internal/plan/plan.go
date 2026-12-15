@@ -26,6 +26,17 @@ type Current struct {
 	MgmtAddr      string
 	DataAddr      string
 	Gateway       string
+	// W4-HW-a network extras (for NetworkChanged / re-apply).
+	MgmtMAC         string
+	DataMAC         string
+	MgmtVLAN        int
+	DataVLAN        int
+	MgmtMTU         int
+	DataMTU         int
+	MgmtBondMode    string
+	MgmtBondMembers []string
+	DataBondMode    string
+	DataBondMembers []string
 }
 
 // Desired is the answers.yaml intent. No password fields.
@@ -51,6 +62,19 @@ type Desired struct {
 	DNS           []string
 	FailMode      string
 	StartPolicy   string
+
+	// W4-HW-a network extras. Empty MAC / zero VLAN / zero MTU / empty bond = legacy name-only render.
+	LookupMAC       bool   // when true, resolve MACs from sysfs (fail closed if missing)
+	MgmtMAC         string // optional explicit MAC; also filled by LookupMAC
+	DataMAC         string
+	MgmtVLAN        int // 0 = none; 1–4094
+	DataVLAN        int
+	MgmtMTU         int // 0 = none; 1280–9000
+	DataMTU         int
+	MgmtBondMode    string // active-backup | 802.3ad
+	MgmtBondMembers []string
+	DataBondMode    string
+	DataBondMembers []string
 }
 
 // Step is one ordered apply unit. Plan only — no Apply method by design.

@@ -25,7 +25,10 @@ services:
   sidecar-a:
     environment:
       # Lite has no AI service. Without this the sidecar still calls it and fails
-      # closed on every request (rc11: every website blocked).
+      # closed on every request (rc11: every website blocked). Pin is literal 1 (not
+      # ${SWG_ML_DISABLED:-}) so an empty/unset host value cannot clear it. Setup
+      # appends compose/packs/lite-ml-pin.yml after sidecar-runtime-env.yml so the
+      # pin is the last -f writer without listing this file twice.
       - SWG_ML_DISABLED=1
       # Sites the rules do not know: allow (and log) | block | rbi_then_allow.
       - SWG_NO_AI_UNKNOWN_ACTION=${SWG_NO_AI_UNKNOWN_ACTION:-allow}
@@ -37,6 +40,19 @@ services:
         condition: service_healthy
       mongo-rs-0:
         condition: service_healthy
+
+  # standard.yml also names sidecar-b/c/d; pin the same no-AI switch on every plane sidecar.
+  sidecar-b:
+    environment:
+      - SWG_ML_DISABLED=1
+
+  sidecar-c:
+    environment:
+      - SWG_ML_DISABLED=1
+
+  sidecar-d:
+    environment:
+      - SWG_ML_DISABLED=1
 
   goblin-runner:
     environment:

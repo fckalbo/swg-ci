@@ -1,0 +1,21 @@
+# Lite last-writer for SWG_ML_DISABLED only.
+# Appended after compose/modules/sidecar-runtime-env.yml so the pin wins by -f
+# order without re-including lite-pack.yml (Compose 2.40.3 rejects duplicate
+# list fields such as security_opt when the same file is merged twice).
+
+services:
+  sidecar-a:
+    environment:
+      - SWG_ML_DISABLED=1
+
+  sidecar-b:
+    environment:
+      - SWG_ML_DISABLED=1
+
+  sidecar-c:
+    environment:
+      - SWG_ML_DISABLED=1
+
+  sidecar-d:
+    environment:
+      - SWG_ML_DISABLED=1

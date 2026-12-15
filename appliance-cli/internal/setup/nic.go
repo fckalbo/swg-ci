@@ -14,6 +14,7 @@ type NICInfo struct {
 	MAC   string
 	Up    bool
 	Speed string // e.g. "1000Mb/s" or ""
+	Role  string // "member" for bond-capable physical NICs; empty otherwise
 }
 
 var nicSysRoot = "/sys/class/net"
@@ -72,7 +73,7 @@ func ListNICs() ([]NICInfo, error) {
 		if isVirtualIface(name) {
 			continue
 		}
-		info := NICInfo{Name: name}
+		info := NICInfo{Name: name, Role: "member"} // physical NICs are bond member candidates
 		if mac, err := os.ReadFile(filepath.Join(nicSysRoot, name, "address")); err == nil {
 			info.MAC = strings.TrimSpace(string(mac))
 		}
@@ -90,4 +91,17 @@ func ListNICs() ([]NICInfo, error) {
 		out = append(out, info)
 	}
 	return out, nil
+}
+
+// PhysicalNICCount counts distinct physical NICs (bond members / type=1 with a device).
+// Bonds and VLAN interfaces are not physical NICs for the Isolated gate.
+func CountPhysicalNICs(infos []NICInfo) int {
+	n := 0
+	for _, i := range infos {
+		if i.Role == "member" || i.Role == "" {
+			// ListNICs only returns physical-ish interfaces; count them all.
+			n++
+		}
+	}
+	return n
 }

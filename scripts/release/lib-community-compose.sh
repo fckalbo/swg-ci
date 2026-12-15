@@ -78,6 +78,13 @@ amastan_community_compose_argv() {
       *) HA_COMPOSE="${HA_COMPOSE} --profile sso" ;;
     esac
   fi
+  # W4-HW-a round 8: Lite's SWG_ML_DISABLED=1 must be the last -f writer after
+  # compose/modules/sidecar-runtime-env.yml (shared ${SWG_ML_DISABLED:-} passthrough).
+  # Use a pin-only overlay — never re-append lite-pack.yml (Compose 2.40.3 rejects
+  # duplicate list fields when the same file appears twice).
+  if [[ "${pack}" == "lite" ]]; then
+    HA_COMPOSE="${HA_COMPOSE} -f compose/packs/lite-ml-pin.yml"
+  fi
   printf '%s' "$HA_COMPOSE"
 }
 

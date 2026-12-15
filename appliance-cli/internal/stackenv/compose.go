@@ -9,11 +9,46 @@ import (
 	"strings"
 )
 
-const communityComposeHelper = "scripts/release/lib-community-compose.sh"
+const (
+	communityComposeHelper = "scripts/release/lib-community-compose.sh"
+	haComposePrintScript   = "scripts/appliance/deploy-appliance.sh"
+)
 
 // CommunityComposeCmd returns SWG_COMPOSE_CMD for the Community image (lite layout + pack).
 func CommunityComposeCmd(installRoot, wizardPack string) (string, error) {
 	return CommunityComposeCmdForScheme(installRoot, wizardPack, strings.TrimSpace(os.Getenv("ADMIN_UI_SCHEME")))
+}
+
+// HAComposeCmd returns the HA layout compose argv (deploy-appliance.sh --layout ha
+// --print-compose): base lab stack plus amastan_modules_files(ha), no pack file.
+// ADMIN_UI_SCHEME=http keeps the argv free of the HTTPS overlay for stable tests.
+func HAComposeCmd(installRoot string) (string, error) {
+	script := filepath.Join(installRoot, haComposePrintScript)
+	if _, err := os.Stat(script); err != nil {
+		return "", fmt.Errorf("HA compose helper missing at %s", script)
+	}
+	cmd := exec.Command("bash", haComposePrintScript, "--layout", "ha", "--print-compose") //nolint:gosec
+	cmd.Dir = installRoot
+	var env []string
+	for _, e := range os.Environ() {
+		if strings.HasPrefix(e, "ADMIN_UI_SCHEME=") {
+			continue
+		}
+		env = append(env, e)
+	}
+	env = append(env, "ADMIN_UI_SCHEME=http", "AMASTAN_ADMIN_UI_SCHEME_DEFAULT=http")
+	cmd.Env = env
+	var stdout, stderr strings.Builder
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		return "", fmt.Errorf("HA compose argv: %w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	argv := strings.TrimSpace(stdout.String())
+	if argv == "" {
+		return "", fmt.Errorf("HA compose argv: empty stdout")
+	}
+	return ValidateComposeCmd(installRoot, argv)
 }
 
 // CommunityComposeCmdForScheme builds the compose argv for an explicit Admin UI

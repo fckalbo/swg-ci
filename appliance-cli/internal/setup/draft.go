@@ -29,22 +29,33 @@ type Draft struct {
 	Alerts    AlertsDraft
 	Traffic   TrafficDraft
 	Probe     ProbeResult
+	Preflight PreflightReport
 }
 
 type NetworkDraft struct {
-	Mode        string // linked | isolated
-	MgmtNIC     string
-	DataNIC     string
-	MgmtAddr    string // CIDR or empty when DHCP
-	DataAddr    string
-	MgmtDHCP    bool
-	DataDHCP    bool
-	Gateway     string
-	DNS         []string
-	VLAN        string
-	InternetVia string // direct | proxy
-	ProxyURL    string
-	ProxyUser   string // username only — no password field
+	Mode            string // linked | isolated
+	MgmtNIC         string
+	DataNIC         string
+	MgmtAddr        string // CIDR or empty when DHCP
+	DataAddr        string
+	MgmtDHCP        bool
+	DataDHCP        bool
+	Gateway         string
+	DNS             []string
+	VLAN            string // legacy single VLAN (answers.network.vlan); prefer per-role fields
+	MgmtVLAN        string // 1–4094 as decimal text, or empty
+	DataVLAN        string
+	MgmtMTU         string // 1280–9000 as decimal text, or empty
+	DataMTU         string
+	MgmtMAC         string
+	DataMAC         string
+	MgmtBondMode    string // active-backup | 802.3ad
+	MgmtBondMembers []string
+	DataBondMode    string
+	DataBondMembers []string
+	InternetVia     string // direct | proxy
+	ProxyURL        string
+	ProxyUser       string // username only — no password field
 }
 
 type IdentityDraft struct {
