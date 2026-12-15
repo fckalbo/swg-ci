@@ -158,7 +158,28 @@ func (m *model) nudgeChoice(delta int) {
 		case 1:
 			cycleStr(&c.AdminUI, []string{"ca-issued", "import"}, delta)
 		}
+	case StepStorage:
+		if m.view.Field == 1 {
+			cycleRetentionCap(&m.draft.Storage.RetentionCapPercent, delta)
+		}
 	}
+}
+
+func cycleRetentionCap(cur *int, delta int) {
+	opts := []int{0, 10, 20, 50, 80}
+	idx := 0
+	for i, o := range opts {
+		if o == *cur {
+			idx = i
+			break
+		}
+	}
+	idx += delta
+	for idx < 0 {
+		idx += len(opts)
+	}
+	idx %= len(opts)
+	*cur = opts[idx]
 }
 
 func cycleStr(cur *string, opts []string, delta int) {

@@ -101,16 +101,23 @@ ensure_source_archive() {
 # before Packer (CIS-aligned subset — not a CIS Level 1 / OpenSCAP run).
 verify_hardening_hooks() {
   local cis="$REPO_ROOT/packaging/image/scripts/check-cis-l1.sh"
+  local oscap="$REPO_ROOT/packaging/image/scripts/check-cis-oscap.sh"
   local pkg="$REPO_ROOT/packaging/image/scripts/check-package-set.sh"
   local exc="$REPO_ROOT/packaging/image/cis-exceptions.txt"
+  local oexc="$REPO_ROOT/packaging/image/cis-oscap-exceptions.txt"
+  local pin="$REPO_ROOT/packaging/image/cis-oscap.pin"
   local forb="$REPO_ROOT/packaging/image/package-forbidden.txt"
   [[ -x $cis ]] || die "missing executable $cis"
+  [[ -x $oscap ]] || die "missing executable $oscap"
   [[ -x $pkg ]] || die "missing executable $pkg"
   [[ -f $exc ]] || die "missing $exc"
+  [[ -f $oexc ]] || die "missing $oexc"
+  [[ -f $pin ]] || die "missing $pin"
   [[ -f $forb ]] || die "missing $forb"
   "$cis" --validate-exceptions "$exc" || die "cis-exceptions.txt failed validation"
+  "$oscap" --validate-exceptions "$oexc" || die "cis-oscap-exceptions.txt failed OpenSCAP gate validation"
   "$pkg" --validate-list "$forb" || die "package-forbidden.txt failed validation"
-  log "hardening hooks OK (Amastan baseline check-cis-l1.sh + check-package-set.sh)"
+  log "hardening hooks OK (check-cis-l1.sh + check-cis-oscap.sh + check-package-set.sh)"
 }
 
 verify_build_firmware() {

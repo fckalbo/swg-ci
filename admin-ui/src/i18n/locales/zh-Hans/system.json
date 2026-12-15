@@ -296,7 +296,28 @@
     "readySince": "代理就绪自",
     "imagesLoaded": "已加载镜像 {{loaded}} / {{total}}",
     "imagesLoadedLabel": "已加载镜像",
-    "policyAppliedTitle": "策略已应用"
+    "policyAppliedTitle": "策略已应用",
+    "diskUsageTitle": "磁盘空间",
+    "diskUsageHint": "此设备上的空间占用。在 80% 和 90% 时告警。",
+    "diskUsageSummary": "已使用 {{percent}}%",
+    "diskUsageWarn": "警告：超过 80%",
+    "diskUsageCrit": "严重：超过 90%",
+    "diskUsageLoadError": "无法加载磁盘使用情况",
+    "diskGrow": "使用新增磁盘空间",
+    "diskGrowRunning": "正在扩展…",
+    "diskGrowStarted": "已开始扩展",
+    "diskGrowFailed": "扩展失败：{{detail}}",
+    "diskGrowConfirm": "可用空间将添加到卷 {{volume}}。继续？",
+    "dataDiskMissing": "数据磁盘缺失",
+    "dataDiskJournalsNote": "系统日志仍保留在根磁盘上。",
+    "diskBytes": "字节",
+    "diskCategory": {
+      "logs": "日志",
+      "activity": "活动",
+      "evidence": "证据",
+      "backups": "备份",
+      "images": "镜像"
+    }
   },
   "certificates": {
     "endsOn": "Ends on {{when}}"

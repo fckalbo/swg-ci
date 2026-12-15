@@ -2,10 +2,15 @@ package diskencrypt
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os/exec"
 	"strings"
 )
+
+// ErrRootNotEncrypted means a successful block-layer probe found no dm-crypt
+// under / (TYPE=part|disk). Distinct from probe failures, which return other errors.
+var ErrRootNotEncrypted = errors.New("root filesystem is not LUKS-encrypted")
 
 // LUKSMetadata is a safe subset of cryptsetup luksDump --dump-json-metadata.
 type LUKSMetadata struct {
@@ -56,28 +61,109 @@ func ProbeLUKS(device string) (LUKSMetadata, error) {
 	return meta, nil
 }
 
+// knownLsblkTypes are the only TYPE values RootSourceDevice accepts (W4-HW-d r6).
+// Anything other than exactly one of these lines is a probe error.
+var knownLsblkTypes = map[string]bool{
+	"crypt": true,
+	"lvm":   true,
+	"part":  true,
+	"disk":  true,
+}
+
+// parseLsblkType requires exactly one known TYPE line (Go and shell agree; r6 P3).
+func parseLsblkType(out string) (string, error) {
+	var lines []string
+	for _, line := range strings.Split(out, "\n") {
+		line = strings.TrimSpace(line)
+		if line != "" {
+			lines = append(lines, line)
+		}
+	}
+	if len(lines) != 1 {
+		return "", fmt.Errorf("lsblk TYPE: want exactly one known line, got %d", len(lines))
+	}
+	typ := lines[0]
+	if !knownLsblkTypes[typ] {
+		return "", fmt.Errorf("lsblk TYPE: unknown type %q", typ)
+	}
+	return typ, nil
+}
+
 // RootSourceDevice returns the LUKS block device backing / when mounted via dm-crypt.
+// Walks LVM inside LUKS: / → LV → PV (dm) → crypt → partition (W4-HW-d / W4-OS-CIS).
+//
+// Distinction (W4-HW-d r5/r6):
+//   - success + device path: crypt layer found and resolved
+//   - ErrRootNotEncrypted: successful probe showed TYPE=part|disk (no crypt)
+//   - any other error: probe failed or ambiguous — callers must fail closed
+//     (including non-/dev/ findmnt SOURCE such as overlay/tmpfs/nfs)
 func RootSourceDevice() (string, error) {
 	out, err := exec.Command("findmnt", "-n", "-o", "SOURCE", "/").Output()
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("findmnt root SOURCE: %w", err)
 	}
-	src := strings.TrimSpace(string(out))
-	if !strings.HasPrefix(src, "/dev/mapper/") {
-		return src, nil
+	cur := strings.TrimSpace(string(out))
+	if cur == "" {
+		return "", fmt.Errorf("empty root source")
 	}
-	mapper := strings.TrimPrefix(src, "/dev/mapper/")
-	st, err := exec.Command("cryptsetup", "status", mapper).Output()
-	if err != nil {
-		return "", err
+	if !strings.HasPrefix(cur, "/dev/") {
+		return "", fmt.Errorf("root SOURCE %q is not a block device", cur)
 	}
-	for _, line := range strings.Split(string(st), "\n") {
-		if strings.Contains(line, "device:") {
-			fields := strings.Fields(line)
-			if len(fields) >= 2 {
-				return fields[1], nil
+
+	for i := 0; i < 8; i++ {
+		typOut, err := exec.Command("lsblk", "-no", "TYPE", cur).Output()
+		if err != nil {
+			return "", fmt.Errorf("lsblk TYPE %s: %w", cur, err)
+		}
+		typ, err := parseLsblkType(string(typOut))
+		if err != nil {
+			return "", fmt.Errorf("lsblk TYPE %s: %w", cur, err)
+		}
+		switch typ {
+		case "crypt":
+			name := mapperName(cur)
+			st, err := exec.Command("cryptsetup", "status", name).Output()
+			if err != nil {
+				return "", fmt.Errorf("cryptsetup status %s: %w", name, err)
 			}
+			for _, line := range strings.Split(string(st), "\n") {
+				if strings.Contains(line, "device:") {
+					fields := strings.Fields(line)
+					if len(fields) >= 2 {
+						return fields[1], nil
+					}
+				}
+			}
+			return "", fmt.Errorf("cannot resolve LUKS device for %s", cur)
+		case "lvm":
+			parent, err := exec.Command("lsblk", "-ndo", "PKNAME", cur).Output()
+			if err != nil {
+				return "", fmt.Errorf("lsblk PKNAME %s: %w", cur, err)
+			}
+			pk := strings.TrimSpace(string(parent))
+			if pk == "" {
+				return "", fmt.Errorf("LVM parent for %s not found", cur)
+			}
+			cur = "/dev/" + pk
+			continue
+		case "part", "disk":
+			// Successful probe: no crypt layer under root.
+			return "", ErrRootNotEncrypted
+		default:
+			// Unreachable: parseLsblkType only returns known types.
+			return "", fmt.Errorf("cannot resolve LUKS device for %s (type %s)", cur, typ)
 		}
 	}
-	return "", fmt.Errorf("cannot resolve LUKS device for %s", src)
+	return "", fmt.Errorf("cannot resolve LUKS device for root")
+}
+
+func mapperName(dev string) string {
+	if strings.HasPrefix(dev, "/dev/mapper/") {
+		return strings.TrimPrefix(dev, "/dev/mapper/")
+	}
+	out, err := exec.Command("lsblk", "-no", "NAME", dev).Output()
+	if err != nil {
+		return strings.TrimPrefix(dev, "/dev/")
+	}
+	return strings.TrimSpace(string(out))
 }

@@ -28,7 +28,7 @@ func runDiskStatus() int {
 	}
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")
-	if err := enc.Encode(diskencrypt.FromState(st)); err != nil {
+	if err := enc.Encode(diskencrypt.FromStateRoot(st, "")); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}

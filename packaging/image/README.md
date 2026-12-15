@@ -67,7 +67,7 @@ bootloader partition” — the ESP in `user-data` is UEFI-only.
 
 Console banner: `DEVELOPMENT IMAGE: not for customers` (`/etc/amastan/image-policy`).
 
-Packer uploads **`lib-provision.sh`** to `/tmp/lib-provision.sh`, **`amastan-payload`** (host-built `amastan` / `amastan-priv`, licence token, breakglass pubkey), and **`amastan-images`** (docker saves), then sets **`AMASTAN_IMAGE_BUILD=1`** and writes **`/etc/amastan/image-build-in-progress`** so productization scripts accept the VM as an image build (not lab, not disposable-test). Shell scripts run as **`packer`** via `sudo`. Guest env paths are only under **`/tmp/`** (never host `$HOME` or repo paths). The factory LUKS key is read from **`/etc/cryptsetup-initramfs/cryptroot.key`** (never the process environment). Built-in licence token and breakglass pubkey come from **`/tmp/amastan-payload/`** into `/etc/amastan/`; keyring **`config/license/keyring/amastan-2026-1.pub`** only (no `vendor_ed25519.pub` in the image). Image bundles: **`scripts/release/export-images.sh`** → `artifacts/images/`, loaded by `03-preload-images.sh` from `/tmp/amastan-images` (release builds fail if missing). Host **`build-qcow2.sh`** builds CLI with Go **≥ 1.23** (`IMAGE_GO`, else `go`, else `~/.local/go/bin/go`). **`99-sanitize.sh`** removes build markers, `packer`, and sudoers before `scan-image-secrets.sh`.
+Packer uploads **`lib-provision.sh`** to `/var/lib/amastan-build/lib-provision.sh`, **`amastan-payload`** (host-built `amastan` / `amastan-priv`, licence token, breakglass pubkey), and **`amastan-images`** (docker saves), then sets **`AMASTAN_IMAGE_BUILD=1`** and writes **`/etc/amastan/image-build-in-progress`** so productization scripts accept the VM as an image build (not lab, not disposable-test). Shell scripts run as **`packer`** via `sudo`. Guest env paths are only under **`/var/lib/amastan-build/`** (never host `$HOME` or repo paths); the installed OS mounts `/tmp` small and `noexec` (W4-HW-d), so staging lives there, every shell step runs through `bash`, and `99-sanitize.sh` deletes the directory before the scan (a leftover fails the build). The factory LUKS key is read from **`/etc/cryptsetup-initramfs/cryptroot.key`** (never the process environment). Built-in licence token and breakglass pubkey come from **`/var/lib/amastan-build/amastan-payload/`** into `/etc/amastan/`; keyring **`config/license/keyring/amastan-2026-1.pub`** only (no `vendor_ed25519.pub` in the image). Image bundles: **`scripts/release/export-images.sh`** → `artifacts/images/`, loaded by `03-preload-images.sh` from `/var/lib/amastan-build/amastan-images` (release builds fail if missing). Host **`build-qcow2.sh`** builds CLI with Go **≥ 1.23** (`IMAGE_GO`, else `go`, else `~/.local/go/bin/go`). **`99-sanitize.sh`** removes build markers, `packer`, and sudoers before `scan-image-secrets.sh`.
 
 ## Container image bundle
 
@@ -98,17 +98,22 @@ Hardening gate: an **Amastan hardening baseline** (CIS-aligned subset of ~26 con
 | `files/apt-conf.d-20auto-upgrades` / `50unattended-upgrades` | Unattended upgrades: **security pocket only**, **never auto-reboot** |
 | `files/apt-preferences.d-amastan-holds` | Hold/blacklist `linux-*`, `docker*`, `containerd*` until **W4-U** |
 | `files/systemd-apt-daily*.service.d-amastan-timeout.conf` | Short `TimeoutStartSec` so offline mirrors do **not stall boot** |
-| `cis-exceptions.txt` | Amastan baseline exceptions (**id + reason**, including `AMASTAN-n`); unexplained fails fail the build |
+| `cis-exceptions.txt` | Baseline exceptions for `check-cis-l1.sh` (short ids `1.1.x` / `AMASTAN-n`; **id + reason + compensating control + owner**, tab-separated); unexplained FAILs fail every build |
+| `cis-oscap-exceptions.txt` | OpenSCAP exceptions for `check-cis-oscap.sh` (full XCCDF rule ids, same four fields; a reason-only line is refused) |
+| `cis-oscap.pin` | OpenSCAP / ComplianceAsCode pin: `CONTENT_SHA256`, `PROFILE=cis_level1_server`, benchmark version |
 | `package-set.txt` | Documented intentional host package set (autoinstall + provision) |
 | `package-forbidden.txt` | Forbidden package names/globs (`gcc-*`, `linux-headers-*`, Pro clients, …) |
-| `scripts/check-cis-l1.sh` | Amastan hardening baseline checker (CIS-aligned subset; no OpenSCAP; ask CTO before adding oscap) |
+| `scripts/check-cis-l1.sh` | Amastan hardening baseline checker (CIS-aligned subset) |
+| `scripts/check-cis-oscap.sh` | W4-OS-CIS gate: verify content sha256, evaluate ARF vs exceptions, optional `docker --network none` oscap |
 | `scripts/check-package-set.sh` | Fails the build when a forbidden package (exact or glob) is installed |
 
-`build-qcow2.sh` validates the exceptions/forbidden lists on the host before Packer. The live image re-runs both checkers inside `04-harden-os.sh`.
+`build-qcow2.sh` validates the exceptions/forbidden lists and the OpenSCAP gate script on the host before Packer. The live image re-runs the Amastan baseline checkers inside `04-harden-os.sh`. Full OpenSCAP assessment uses a digest-pinned content image (`--network none`); replace the placeholder `OSCAP_IMAGE` digest in `cis-oscap.pin` before a proof assess. Release notes may say only: assessed against CIS Ubuntu 24.04 Level 1 Server (benchmark vX): N pass, M documented exceptions — never "CIS certified".
+
+**Disk layout (W4-OS-CIS §3 / W4-HW-d):** ESP + `/boot` outside LUKS; LVM `vg0` inside LUKS2 with separate `/`, `/tmp`, `/var`, `/var/tmp`, `/var/log`, `/var/log/audit`, `/home`, and `/var/lib/docker`.
 
 **Proof builds** (`--proof-build`) use the same hardening profile; they differ only by the known boot-menu password marker and banners (`proof_build=yes`). They are **LabDocs / QA test-only** and must never be published as customer images without founder sign-off.
 
-Offline fixture tests: `tests/productization/image/test_os_hardening.sh`.
+Offline fixture tests: `tests/productization/image/test_os_hardening.sh`, `test_w4_os_cis_gate.sh`, `test_w4_os_cis_lvm_layout.sh`.
 
 ## Platform formats & guest support (W4-HW-b)
 
@@ -130,7 +135,7 @@ Offline gates: `tests/productization/image/test_hw_b_*.sh`.
 | Path | Role |
 |------|------|
 | `packer.pkr.hcl` | QEMU builder + provisioners |
-| `http/user-data` | Subiquity autoinstall: LUKS2 + bootstrap key |
+| `http/user-data` | Subiquity autoinstall: LUKS2 + LVM inside cryptroot + bootstrap key |
 | `scripts/00-…99-sanitize.sh` | Docker, host, tag extract, preload, sanitize |
 | `artifacts/` | Build host logs, source archive, image bundle (`images/`) |
 | `artifacts/qcow2/` | Packer QEMU output only (deleted/recreated on `-force`) |
@@ -222,7 +227,7 @@ qemu-system-x86_64 -enable-kvm -m 4096 -smp 4 \
 # Boot test (after image is built — mount or live VM):
 #   id packer; id swg; id build                    # must fail
 #   find / -xdev -name authorized_keys 2>/dev/null # empty
-#   test ! -e /tmp/amastan-payload
+#   test ! -e /var/lib/amastan-build
 #
 # Boot test (Storage step — G1 enrolment):
 #   1. Complete setup wizard through Storage (disk encryption).

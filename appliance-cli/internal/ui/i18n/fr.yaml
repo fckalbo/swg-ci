@@ -165,6 +165,7 @@ field.storage.disk: "Disque donnees"
 field.storage.none_row: "Pas de disque dedie"
 field.storage.none_value: "(aucun — donnees sur disque systeme)"
 field.storage.disk_nav: "Haut/Bas  n=aucun"
+field.storage.retention_cap: "Limiter a"
 
 nametime.title: Nom et heure
 nametime.subtitle: "Nom d'hôte, nom Admin UI (facultatif), fuseau, NTP. L'horloge n'est pas changée."
@@ -199,9 +200,12 @@ storage.title: Stockage et sauvegarde
 storage.subtitle: Disque de données, rétention, cible de sauvegarde. Rien n'est formaté.
 storage.disk: "Disque       %s"
 storage.retention: "Rétention    %d jours"
+storage.retention_cap: "garder dans %d%% du disque"
+storage.retention_cap_off: "jours seulement (pas de plafond %%)"
 storage.backup: "Sauvegarde   %s  %s"
 storage.keep: "Conserver %d  %s"
-storage.enc_busy: En cours… le chiffrement disque peut prendre plusieurs minutes.
+storage.enc_busy: En cours… chiffrement disque (octets mesurés quand disponibles).
+storage.enc_plan: "Ce disque fait %d Go. Amastan l'utilisera entièrement, chiffré — environ %d minutes."
 storage.enc_start_hint: Touche e pour lancer le chiffrement disque et afficher le code de secours.
 storage.enc_done: Code de secours disque confirmé.
 storage.enc_title: Code de secours — chiffrement disque

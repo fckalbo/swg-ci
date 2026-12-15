@@ -67,7 +67,10 @@ func certFields() []formField {
 }
 
 func storageFields() []formField {
-	return []formField{{"field.storage.disk", FieldDiskList}}
+	return []formField{
+		{"field.storage.disk", FieldDiskList},
+		{"field.storage.retention_cap", FieldChoice}, // keep within X% of the disk
+	}
 }
 
 func stepFormFields(step int, d Draft) []formField {
@@ -160,11 +163,17 @@ func fieldValue(step, idx int, d Draft, vs ViewState, cat *ui.Catalog, theme ui.
 			return certAdminUILabel(c.AdminUI, cat)
 		}
 	case StepStorage:
-		if idx == 0 {
+		switch idx {
+		case 0:
 			if d.Storage.DataDisk == "none" {
 				return cat.T("field.storage.none_value")
 			}
 			return d.Storage.DataDisk
+		case 1:
+			if d.Storage.RetentionCapPercent == 0 {
+				return cat.T("storage.retention_cap_off")
+			}
+			return cat.Tf("storage.retention_cap", d.Storage.RetentionCapPercent)
 		}
 	}
 	return ""

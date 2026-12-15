@@ -137,15 +137,13 @@ func partitionedInUse(sys, name string) bool {
 		return false
 	}
 	for _, c := range children {
-		if !strings.Contains(c.Name(), name) {
+		// Partition sysfs nodes are named like sda1 / nvme0n1p1 (contain the disk name).
+		if c.Name() == name || !strings.Contains(c.Name(), name) {
 			continue
 		}
-		mp := filepath.Join(sys, name, c.Name(), "holders")
-		if ents, err := os.ReadDir(mp); err == nil && len(ents) > 0 {
-			return true
-		}
+		return true
 	}
-	return len(children) > 0
+	return false
 }
 
 type lsblkJSON struct {

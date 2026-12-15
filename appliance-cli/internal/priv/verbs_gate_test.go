@@ -40,6 +40,8 @@ func TestSSHGateVerbListMatchesPriv(t *testing.T) {
 	consoleOnly := map[string]bool{
 		VerbStackRestart: true, VerbHostFirewallApply: true, VerbGrubPasswordInstall: true,
 		VerbChangeMgmtAddress: true, VerbChangeDataAddress: true, VerbStackDotenvMergeMissing: true,
+		// W4-HW-d: grow-root / data-disk-enrol are console or Health→host-agent only.
+		VerbGrowRoot: true, VerbDataDiskEnrol: true,
 	}
 	var want []string
 	for _, v := range AllVerbNames() {

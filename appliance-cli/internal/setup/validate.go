@@ -19,6 +19,9 @@ var hostnameRE = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])
 
 var allowedRetention = map[int]struct{}{30: {}, 90: {}, 180: {}, 365: {}}
 
+// allowedRetentionCap: keep-within X% of the disk for logs/activity (W4-HW-d).
+var allowedRetentionCap = map[int]struct{}{10: {}, 20: {}, 50: {}, 80: {}}
+
 // StepIssue is a validation message for one field (no secrets in text).
 type StepIssue struct {
 	Field   string
@@ -338,6 +341,11 @@ func validateStorage(s StorageDraft, pack PackID) []StepIssue {
 	}
 	if _, ok := allowedRetention[s.RetentionDays]; !ok {
 		issues = append(issues, StepIssue{Field: "retention", Level: "error", Message: "retention must be 30, 90, 180 or 365 days"})
+	}
+	if s.RetentionCapPercent != 0 {
+		if _, ok := allowedRetentionCap[s.RetentionCapPercent]; !ok {
+			issues = append(issues, StepIssue{Field: "retention_cap", Level: "error", Message: "keep-within disk percent must be 10, 20, 50 or 80"})
+		}
 	}
 	switch strings.ToLower(strings.TrimSpace(s.BackupType)) {
 	case "local", "nfs", "smb", "s3":

@@ -8,24 +8,25 @@ import (
 
 // Current is observed host state. Tests inject a fake; D-9 never mutates it.
 type Current struct {
-	Hostname      string
-	Timezone      string
-	NTP           []string
-	AdminFQDN     string
-	AdminUser     string
-	ConsoleUser   string
-	Inspection    string
-	AdminUICert   string
-	DataDisk      string
-	RetentionDays int
-	BackupType    string
-	BackupPath    string
-	NetMode       string
-	MgmtNIC       string
-	DataNIC       string
-	MgmtAddr      string
-	DataAddr      string
-	Gateway       string
+	Hostname            string
+	Timezone            string
+	NTP                 []string
+	AdminFQDN           string
+	AdminUser           string
+	ConsoleUser         string
+	Inspection          string
+	AdminUICert         string
+	DataDisk            string
+	RetentionDays       int
+	RetentionCapPercent int
+	BackupType          string
+	BackupPath          string
+	NetMode             string
+	MgmtNIC             string
+	DataNIC             string
+	MgmtAddr            string
+	DataAddr            string
+	Gateway             string
 	// W4-HW-a network extras (for NetworkChanged / re-apply).
 	MgmtMAC         string
 	DataMAC         string
@@ -41,27 +42,28 @@ type Current struct {
 
 // Desired is the answers.yaml intent. No password fields.
 type Desired struct {
-	Hostname      string
-	Timezone      string
-	NTP           []string
-	AdminFQDN     string
-	AdminUser     string
-	ConsoleUser   string
-	Inspection    string
-	AdminUICert   string
-	DataDisk      string
-	RetentionDays int
-	BackupType    string
-	BackupPath    string
-	NetMode       string
-	MgmtNIC       string
-	DataNIC       string
-	MgmtAddr      string
-	DataAddr      string
-	Gateway       string
-	DNS           []string
-	FailMode      string
-	StartPolicy   string
+	Hostname            string
+	Timezone            string
+	NTP                 []string
+	AdminFQDN           string
+	AdminUser           string
+	ConsoleUser         string
+	Inspection          string
+	AdminUICert         string
+	DataDisk            string
+	RetentionDays       int
+	RetentionCapPercent int
+	BackupType          string
+	BackupPath          string
+	NetMode             string
+	MgmtNIC             string
+	DataNIC             string
+	MgmtAddr            string
+	DataAddr            string
+	Gateway             string
+	DNS                 []string
+	FailMode            string
+	StartPolicy         string
 
 	// W4-HW-a network extras. Empty MAC / zero VLAN / zero MTU / empty bond = legacy name-only render.
 	LookupMAC       bool   // when true, resolve MACs from sysfs (fail closed if missing)

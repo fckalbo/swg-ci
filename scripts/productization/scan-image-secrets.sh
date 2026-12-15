@@ -62,6 +62,8 @@ EOF
 fi
 
 [[ -d $ROOT ]] || die "ROOT is not a directory: $ROOT"
+# Packer build staging (W4-HW-d) holds the built-in licence token: it must never ship.
+[[ ! -e $ROOT_STRIP/var/lib/amastan-build ]] || die "build staging var/lib/amastan-build left in the image"
 
 LIVE_BUILD_USER="${SCAN_LIVE_BUILD_USER:-}"
 if [[ -n $LIVE_BUILD_USER ]]; then

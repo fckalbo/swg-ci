@@ -104,6 +104,9 @@ func renderStorage(t ui.Theme, cat *ui.Catalog, d Draft, vs ViewState) string {
 	drawFormStep(g, t, cat, StepStorage, d, vs, 5)
 	row := 12
 	if vs.StorageBusy {
+		plan := EncryptPlan(d.Hardware.DiskGiB)
+		g.PutString(row, contentX, clipLine(cat.Tf("storage.enc_plan", plan.DiskGiB, plan.EstimateMinutes), contentWidth), t.Muted, t.Background, false)
+		row++
 		g.PutString(row, contentX, clipLine(cat.T("storage.enc_busy"), contentWidth), t.Yellow, t.Background, false)
 		row++
 	}

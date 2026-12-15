@@ -1,0 +1,23 @@
+# /etc/fstab: static file system information.
+# Fixture: the shape curtin/subiquity writes for the W4-HW-d LVM-in-LUKS2 layout (packaging/image/http/user-data):
+# dm-uuid device paths, one "was on ... during curtin installation" comment per mount, options replace defaults.
+# / was on /dev/vg-0/root during curtin installation
+/dev/disk/by-id/dm-uuid-LVM-0f3c1a7e2b9d4c6e8a1b5d7f9c2e4a6b8d0f1a3c5e7b9d1f3a5c7e9b1d3f5a7c / ext4 defaults 0 1
+# /tmp was on /dev/vg-0/tmp during curtin installation
+/dev/disk/by-id/dm-uuid-LVM-0f3c1a7e2b9d4c6e8a1b5d7f9c2e4a6b1c3e5a7b9d1f3e5a7c9b1d3f5e7a9c1b /tmp ext4 nodev,nosuid,noexec 0 1
+# /var was on /dev/vg-0/var during curtin installation
+/dev/disk/by-id/dm-uuid-LVM-0f3c1a7e2b9d4c6e8a1b5d7f9c2e4a6b2d4f6a8c0e2b4d6f8a0c2e4b6d8f0a2c /var ext4 nodev 0 1
+# /var/tmp was on /dev/vg-0/vartmp during curtin installation
+/dev/disk/by-id/dm-uuid-LVM-0f3c1a7e2b9d4c6e8a1b5d7f9c2e4a6b3e5a7c9e1b3d5f7a9c1e3b5d7f9a1c3e /var/tmp ext4 nodev,nosuid,noexec 0 1
+# /var/log was on /dev/vg-0/varlog during curtin installation
+/dev/disk/by-id/dm-uuid-LVM-0f3c1a7e2b9d4c6e8a1b5d7f9c2e4a6b4f6b8d0f2c4e6a8b0d2f4c6e8a0b2d4f /var/log ext4 nodev,nosuid,noexec 0 1
+# /var/log/audit was on /dev/vg-0/varlogaudit during curtin installation
+/dev/disk/by-id/dm-uuid-LVM-0f3c1a7e2b9d4c6e8a1b5d7f9c2e4a6b5a7c9e1a3d5f7b9c1e3a5d7f9b1c3e5a /var/log/audit ext4 nodev,nosuid,noexec 0 1
+# /home was on /dev/vg-0/home during curtin installation
+/dev/disk/by-id/dm-uuid-LVM-0f3c1a7e2b9d4c6e8a1b5d7f9c2e4a6b6b8d0f2b4e6a8c0d2f4b6e8a0c2d4f6b /home ext4 nodev,nosuid 0 1
+# /var/lib/docker was on /dev/vg-0/docker during curtin installation
+/dev/disk/by-id/dm-uuid-LVM-0f3c1a7e2b9d4c6e8a1b5d7f9c2e4a6b7c9e1a3c5f7b9d1e3a5c7f9b1d3e5a7c /var/lib/docker ext4 nodev,nosuid 0 1
+# /boot was on /dev/vda2 during curtin installation
+/dev/disk/by-uuid/5b1d2c3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e /boot ext4 defaults 0 1
+# /boot/efi was on /dev/vda1 during curtin installation
+/dev/disk/by-uuid/A1B2-C3D4 /boot/efi vfat defaults 0 1

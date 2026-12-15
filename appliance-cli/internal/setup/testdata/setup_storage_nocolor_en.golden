@@ -6,7 +6,7 @@
 │ ✓ Agreement          │   No data disk                                        │
 │ ✓ Licence            │ ▸                     /dev/sdb  200 GiB  VDISK▏       │
 │ ✓ Network            │ Up/Down move  n=none                                  │
-│ ✓ Name & time        │                                                       │
+│ ✓ Name & time        │ ▸ Keep within         days only (no disk % cap)▏      │
 │ ✓ Accounts           │                                                       │
 │ ✓ Certificates       │                                                       │
 │ ● Storage & backup   │                                                       │

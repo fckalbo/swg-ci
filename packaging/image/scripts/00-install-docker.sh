@@ -4,8 +4,8 @@ set -euo pipefail
 
 # shellcheck disable=SC2034  # read by lib-provision.sh after source
 AMASTAN_PROVISION_SCRIPT=00-install-docker.sh
-# shellcheck source=/tmp/lib-provision.sh
-source /tmp/lib-provision.sh
+# shellcheck source=/var/lib/amastan-build/lib-provision.sh
+source /var/lib/amastan-build/lib-provision.sh
 trap amastan_provision_end EXIT
 amastan_provision_begin
 

@@ -70,13 +70,13 @@ variable "git_ref" {
 
 variable "amastan_payload_dir" {
   type        = string
-  description = "Host directory uploaded to guest /tmp/amastan-payload (binaries, licence token, breakglass pubkey)"
+  description = "Host directory uploaded to guest /var/lib/amastan-build/amastan-payload (binaries, licence token, breakglass pubkey)"
   default     = "packaging/image/artifacts/amastan-payload"
 }
 
 variable "amastan_image_bundle_dir" {
   type        = string
-  description = "Host directory of docker save bundles uploaded to guest /tmp/amastan-images"
+  description = "Host directory of docker save bundles uploaded to guest /var/lib/amastan-build/amastan-images"
   default     = "packaging/image/artifacts/images"
 }
 
@@ -185,30 +185,35 @@ build {
   name    = "amastan-community-qcow2"
   sources = ["source.qemu.amastan"]
 
-  provisioner "file" {
-    source      = var.amastan_source_archive
-    destination = "/tmp/amastan-source.tar.zst"
-  }
-
-  provisioner "file" {
-    source      = "packaging/image/scripts/lib-provision.sh"
-    destination = "/tmp/lib-provision.sh"
-  }
-
+  # The installed OS mounts /tmp 2G with nodev,nosuid,noexec (W4-HW-d CIS layout). Build staging
+  # therefore lives in /var/lib/amastan-build (exec allowed, room for the image bundles), created first
+  # and owned by the build user for the uploads. Every shell step runs through bash, so Packer's own
+  # script upload in /tmp is read, never executed. 99-sanitize deletes the staging directory.
   provisioner "shell" {
+    execute_command = "echo 'packer' | sudo -S env {{ .Vars }} bash -eu '{{ .Path }}'"
     inline = [
-      "mkdir -p /tmp/amastan-payload /tmp/amastan-images",
+      "install -d -m 0700 -o packer -g packer /var/lib/amastan-build /var/lib/amastan-build/amastan-payload /var/lib/amastan-build/amastan-images",
     ]
   }
 
   provisioner "file" {
+    source      = var.amastan_source_archive
+    destination = "/var/lib/amastan-build/amastan-source.tar.zst"
+  }
+
+  provisioner "file" {
+    source      = "packaging/image/scripts/lib-provision.sh"
+    destination = "/var/lib/amastan-build/lib-provision.sh"
+  }
+
+  provisioner "file" {
     source      = "${var.amastan_payload_dir}/"
-    destination = "/tmp/amastan-payload"
+    destination = "/var/lib/amastan-build/amastan-payload"
   }
 
   provisioner "file" {
     source      = "${var.amastan_image_bundle_dir}/"
-    destination = "/tmp/amastan-images"
+    destination = "/var/lib/amastan-build/amastan-images"
   }
 
   provisioner "shell" {
@@ -220,10 +225,10 @@ build {
       "AMASTAN_IMAGE_DEV=${var.image_dev}",
       "AMASTAN_SSH_POLICY=${var.ssh_policy}",
       "AMASTAN_GIT_REF=${var.git_ref}",
-      "IMAGE_COMMUNITY_TOKEN_FILE=/tmp/amastan-payload/community.token",
-      "IMAGE_BREAKGLASS_PUBKEY_FILE=/tmp/amastan-payload/vendor_breakglass_ed25519.pub",
-      "AMASTAN_IMAGE_BUNDLE_DIR=/tmp/amastan-images",
-      "AMASTAN_SOURCE_ARCHIVE=/tmp/amastan-source.tar.zst",
+      "IMAGE_COMMUNITY_TOKEN_FILE=/var/lib/amastan-build/amastan-payload/community.token",
+      "IMAGE_BREAKGLASS_PUBKEY_FILE=/var/lib/amastan-build/amastan-payload/vendor_breakglass_ed25519.pub",
+      "AMASTAN_IMAGE_BUNDLE_DIR=/var/lib/amastan-build/amastan-images",
+      "AMASTAN_SOURCE_ARCHIVE=/var/lib/amastan-build/amastan-source.tar.zst",
     ]
     scripts = [
       "packaging/image/scripts/000-image-build-mode.sh",

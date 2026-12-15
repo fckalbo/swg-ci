@@ -43,5 +43,12 @@ func presetFitIssue(d Draft) []StepIssue {
 	if !ok || AssessFit(d.Hardware, p) != FitFail {
 		return nil
 	}
-	return []StepIssue{{Field: "pack", Level: "error", Message: "this server is below the minimum for " + displayPackIDName(d.Pack)}}
+	msg := "this server is below the minimum for " + displayPackIDName(d.Pack)
+	// Plain disk-floor fix text when the disk alone is why the box fails (CPU/RAM OK).
+	cpuOK := p.SizedWithUs || d.Hardware.CPUCores >= p.MinCPU
+	ramOK := p.SizedWithUs || d.Hardware.RAMGiB >= p.MinRAMGiB
+	if cpuOK && ramOK && d.Hardware.DiskKnown && d.Hardware.DiskGiB < EffectiveMinDiskGiB(p) {
+		msg = DiskFloorRefusalMessage(d.Pack, d.Hardware.DiskGiB)
+	}
+	return []StepIssue{{Field: "pack", Level: "error", Message: msg}}
 }

@@ -202,6 +202,18 @@ jobs:
       - name: packer provisioner uploads
         run: bash tests/productization/image/test_packer_provision_uploads.sh
 
+      # W4-HW-d: these ran only on the build host before; CI now runs every one (a new file is picked up).
+      - name: W4-HW-d disk layout, CIS and data-disk tests
+        run: |
+          set -euo pipefail
+          for t in tests/productization/image/test_w4_os_cis_*.sh \
+                   tests/productization/image/test_w4hwd_*.sh \
+                   tests/productization/image/test_os_hardening.sh \
+                   tests/productization/image/test_sanitize_journal_order.sh; do
+            echo "== $t"
+            bash "$t"
+          done
+
       - name: initramfs hook scripts
         run: bash tests/productization/image/test_initramfs_hooks.sh
 

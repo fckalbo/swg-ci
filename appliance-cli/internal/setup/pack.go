@@ -1,5 +1,7 @@
 package setup
 
+import "fmt"
+
 // PackID is the commercial pack (answers.pack).
 type PackID string
 
@@ -32,6 +34,10 @@ const (
 	LayoutHA       Layout = "ha"
 )
 
+// GlobalMinDiskGiB is the founder floor for every pack (W4-HW-d, 2026-12-10).
+// Pack sheet minima below this are raised by EffectiveMinDiskGiB.
+const GlobalMinDiskGiB = 150
+
 // PackDef describes one selectable pack in the wizard.
 type PackDef struct {
 	ID            PackID
@@ -43,6 +49,30 @@ type PackDef struct {
 	DefaultLayout Layout
 	Community     bool
 	SizedWithUs   bool
+}
+
+// EffectiveMinDiskGiB is max(pack sheet min, global floor). Sized-with-us packs
+// still honor the global floor so Setup never installs below 150 GB.
+func EffectiveMinDiskGiB(p PackDef) int {
+	if p.SizedWithUs {
+		return GlobalMinDiskGiB
+	}
+	if p.MinDiskGiB < GlobalMinDiskGiB {
+		return GlobalMinDiskGiB
+	}
+	return p.MinDiskGiB
+}
+
+// DiskFloorRefusalMessage is the plain-words Setup refusal when the disk is too small.
+func DiskFloorRefusalMessage(pack PackID, haveGiB int) string {
+	need := GlobalMinDiskGiB
+	if p, ok := PackByID(pack); ok {
+		need = EffectiveMinDiskGiB(p)
+	}
+	return fmt.Sprintf(
+		"This disk is %d GB; Amastan needs at least %d GB. Shut down, grow the disk to %d GB in your hypervisor, start again.",
+		haveGiB, need, need,
+	)
 }
 
 // Packs returns the seven packs in display order (doc 24 §D3).
@@ -71,11 +101,16 @@ func PackByID(id PackID) (PackDef, bool) {
 // AssessFit compares hardware to pack minimums (records choice only; does not block selection).
 func AssessFit(hw Hardware, p PackDef) Fit {
 	if p.SizedWithUs {
+		// Still refuse below the global disk floor.
+		if hw.DiskKnown && hw.DiskGiB < GlobalMinDiskGiB {
+			return FitFail
+		}
 		return FitDot
 	}
 	cpuOK := hw.CPUCores >= p.MinCPU
 	ramOK := hw.RAMGiB >= p.MinRAMGiB
-	diskOK := !hw.DiskKnown || hw.DiskGiB >= p.MinDiskGiB
+	minDisk := EffectiveMinDiskGiB(p)
+	diskOK := !hw.DiskKnown || hw.DiskGiB >= minDisk
 	if !cpuOK {
 		return FitFail
 	}

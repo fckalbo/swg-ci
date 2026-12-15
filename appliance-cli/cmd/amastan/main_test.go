@@ -165,6 +165,9 @@ esac
 	writeCommand(t, binDir, "ss", "#!/bin/sh\nexit 0\n")
 	writeCommand(t, binDir, "timedatectl", "#!/bin/sh\nprintf 'yes\\n'\n")
 	writeCommand(t, binDir, "findmnt", "#!/bin/sh\nif [ \"$1\" = \"-n\" ]; then printf '/dev/sda1\\n'; else exit 1; fi\n")
+	// Successful TYPE=part probe: root is not on LUKS (W4-HW-d r5). Missing lsblk is a
+	// probe error and must not be treated as "not encrypted".
+	writeCommand(t, binDir, "lsblk", "#!/bin/sh\ncase \"$*\" in *TYPE*) printf 'part\\n';; *) exit 0;; esac\n")
 	writeCommand(t, binDir, "cryptsetup", "#!/bin/sh\nif [ \"$1\" = \"luksDump\" ] && [ \"$2\" = \"--dump-json-metadata\" ]; then printf '{\"keyslots\":{}}\\n'; exit 0; fi\nexit 1\n")
 
 	cmd := exec.Command(executable, "-test.run=^TestCLIHelperProcess$")

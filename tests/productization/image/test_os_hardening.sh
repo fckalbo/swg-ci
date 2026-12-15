@@ -180,7 +180,7 @@ grep -qiE 'Ubuntu Pro|ubuntu pro' "$README" || die "README must state Ubuntu Pro
 pass "README documents hardening, exceptions, proof vs customer, no Ubuntu Pro"
 
 # Harden / files must source lib-provision when run as packer provisioner.
-grep -q 'source /tmp/lib-provision.sh' "$HARDEN" || die "04-harden-os.sh must source /tmp/lib-provision.sh"
+grep -q 'source /var/lib/amastan-build/lib-provision.sh' "$HARDEN" || die "04-harden-os.sh must source /var/lib/amastan-build/lib-provision.sh"
 
 # No Ubuntu Pro enablement in owned image packaging (mentions in purge/forbid/checks are OK).
 if grep -RniE 'ubuntu-pro|ubuntu-advantage|esm\.ubuntu' \

@@ -59,6 +59,7 @@ autoinstall:
   storage:
     version: 1
     config:
+      # W4-OS-CIS §3 / W4-HW-d: ESP + /boot outside LUKS; LVM volumes inside LUKS2.
       - {type: disk, id: disk-main, match: {size: largest}, ptable: gpt, wipe: superblock-recursive}
       - {type: partition, id: partition-efi, device: disk-main, size: 512M, flag: boot, grub_device: true}
       - {type: format, id: format-efi, volume: partition-efi, fstype: fat32}
@@ -72,10 +73,37 @@ autoinstall:
         volume: partition-root
         dm_name: cryptroot
         keyfile: /var/tmp/bootstrap-luks.key
-      - {type: format, id: format-root, volume: dm-root, fstype: ext4}
+      - {type: lvm_volgroup, id: vg-0, name: vg0, devices: [dm-root]}
+      # Sizes fit the smallest build disk (Lite 80G: ~77G VG after EFI/boot/LUKS): 47G fixed, Docker gets the rest
+      # and grows when the customer enlarges the disk (first boot / grow-later). /var holds the containerd image
+      # store (daemon.json containerd-snapshotter) sized for two product image sets (W4-U keeps one previous).
+      - {type: lvm_partition, id: lv-root, name: root, volgroup: vg-0, size: 10G}
+      - {type: lvm_partition, id: lv-tmp, name: tmp, volgroup: vg-0, size: 2G}
+      - {type: lvm_partition, id: lv-var, name: var, volgroup: vg-0, size: 24G}
+      - {type: lvm_partition, id: lv-var-tmp, name: vartmp, volgroup: vg-0, size: 2G}
+      - {type: lvm_partition, id: lv-var-log, name: varlog, volgroup: vg-0, size: 6G}
+      - {type: lvm_partition, id: lv-var-log-audit, name: varlogaudit, volgroup: vg-0, size: 2G}
+      - {type: lvm_partition, id: lv-home, name: home, volgroup: vg-0, size: 1G}
+      - {type: lvm_partition, id: lv-docker, name: docker, volgroup: vg-0, size: -1}
+      - {type: format, id: format-root, volume: lv-root, fstype: ext4}
+      - {type: format, id: format-tmp, volume: lv-tmp, fstype: ext4}
+      - {type: format, id: format-var, volume: lv-var, fstype: ext4}
+      - {type: format, id: format-var-tmp, volume: lv-var-tmp, fstype: ext4}
+      - {type: format, id: format-var-log, volume: lv-var-log, fstype: ext4}
+      - {type: format, id: format-var-log-audit, volume: lv-var-log-audit, fstype: ext4}
+      - {type: format, id: format-home, volume: lv-home, fstype: ext4}
+      - {type: format, id: format-docker, volume: lv-docker, fstype: ext4}
       - {type: mount, id: mount-root, device: format-root, path: /}
+      - {type: mount, id: mount-tmp, device: format-tmp, path: /tmp, options: 'nodev,nosuid,noexec'}
+      - {type: mount, id: mount-var, device: format-var, path: /var, options: 'nodev'}
+      - {type: mount, id: mount-var-tmp, device: format-var-tmp, path: /var/tmp, options: 'nodev,nosuid,noexec'}
+      - {type: mount, id: mount-var-log, device: format-var-log, path: /var/log, options: 'nodev,nosuid,noexec'}
+      - {type: mount, id: mount-var-log-audit, device: format-var-log-audit, path: /var/log/audit, options: 'nodev,nosuid,noexec'}
+      - {type: mount, id: mount-home, device: format-home, path: /home, options: 'nodev,nosuid'}
+      - {type: mount, id: mount-docker, device: format-docker, path: /var/lib/docker, options: 'nodev,nosuid'}
   packages:
     - cryptsetup
+    - lvm2
     - clevis
     - clevis-luks
     - clevis-tpm2

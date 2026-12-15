@@ -4,8 +4,8 @@ set -euo pipefail
 
 # shellcheck disable=SC2034  # read by lib-provision.sh after source
 AMASTAN_PROVISION_SCRIPT=99-sanitize.sh
-# shellcheck source=/tmp/lib-provision.sh
-source /tmp/lib-provision.sh
+# shellcheck source=/var/lib/amastan-build/lib-provision.sh
+source /var/lib/amastan-build/lib-provision.sh
 trap amastan_provision_end EXIT
 amastan_provision_begin
 
@@ -42,7 +42,12 @@ rm -rf "$REPO/.git" 2>/dev/null || true
 
 find "$REPO" -type f -name '.env' ! -name '.env.example' -delete 2>/dev/null || true
 
-rm -rf /tmp/amastan-payload /tmp/amastan-images /tmp/amastan-source.tar.zst 2>/dev/null || true
+# Build staging (payload with the built-in licence token, image bundles, source archive) lives in
+# /var/lib/amastan-build because the customer layout mounts /tmp small and noexec (W4-HW-d).
+# It must be gone before the secret scan; a leftover fails the build.
+BUILD_STAGE=/var/lib/amastan-build
+rm -rf "$BUILD_STAGE" || die "failed to remove build staging $BUILD_STAGE"
+[[ ! -e $BUILD_STAGE ]] || die "build staging $BUILD_STAGE still present"
 
 ROOT_AK=/root/.ssh/authorized_keys
 if [[ -f $ROOT_AK ]]; then

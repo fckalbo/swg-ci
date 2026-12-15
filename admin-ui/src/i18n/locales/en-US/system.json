@@ -448,6 +448,16 @@
     },
     "copySupport": "Copy for support",
     "copyNotAvailable": "Support summary not available yet",
+    "diskUsageTitle": "Disk space",
+    "diskUsageHint": "What uses space on this appliance. Alerts at 80% and 90%.",
+    "diskUsageSummary": "{{percent}}% used",
+    "diskUsageWarn": "Warning: over 80%",
+    "diskUsageCrit": "Critical: over 90%",
+    "diskUsageLoadError": "Could not load disk usage",
+    "diskGrow": "Use new disk space",
+    "diskGrowRunning": "Growing…",
+    "diskGrowStarted": "Grow started",
+    "diskGrowFailed": "Grow failed: {{detail}}",
     "selfTestTitle": "Self-test",
     "selfTestHint": "Checks that prove the appliance can filter, store policy, and alert.",
     "selfTestNotAvailable": "In-console self-test is not available yet on this build.",
@@ -510,7 +520,18 @@
     "readySince": "Proxy ready since",
     "imagesLoaded": "Images loaded {{loaded}} of {{total}}",
     "imagesLoadedLabel": "Images loaded",
-    "policyAppliedTitle": "Policy applied"
+    "policyAppliedTitle": "Policy applied",
+    "diskGrowConfirm": "Free space will be added to volume {{volume}}. Continue?",
+    "dataDiskMissing": "data disk missing",
+    "dataDiskJournalsNote": "System journals stay on the root disk.",
+    "diskBytes": "bytes",
+    "diskCategory": {
+      "logs": "Logs",
+      "activity": "Activity",
+      "evidence": "Evidence",
+      "backups": "Backups",
+      "images": "Images"
+    }
   },
   "certificates": {
     "title": "Certificates",

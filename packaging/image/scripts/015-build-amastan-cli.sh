@@ -4,12 +4,12 @@ set -euo pipefail
 
 # shellcheck disable=SC2034  # read by lib-provision.sh after source
 AMASTAN_PROVISION_SCRIPT=015-build-amastan-cli.sh
-# shellcheck source=/tmp/lib-provision.sh
-source /tmp/lib-provision.sh
+# shellcheck source=/var/lib/amastan-build/lib-provision.sh
+source /var/lib/amastan-build/lib-provision.sh
 trap amastan_provision_end EXIT
 amastan_provision_begin
 
-PAYLOAD=/tmp/amastan-payload
+PAYLOAD=/var/lib/amastan-build/amastan-payload
 BIN="$PAYLOAD/bin"
 
 die() { echo "015-build-amastan-cli: $*" >&2; exit 1; }

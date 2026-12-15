@@ -135,6 +135,67 @@ resolved_mapper_name() {
   printf '%s' "${LUKS_MAPPER:-cryptroot}"
 }
 
+# Walk / → LV (vg0-root) → PV (dm/crypt) → LUKS partition (W4-OS-CIS LVM-in-LUKS).
+# Exit codes (W4-HW-d r5):
+#   0 — prints LUKS backing device (crypt layer found)
+#   2 — not encrypted: successful probe, TYPE=part|disk (no crypt)
+#   1 — probe error or ambiguous result (fail closed)
+detect_luks_via_lvm_walk() {
+  local cur typ name parent part typ_lines typ_n name_lines name_n parent_lines parent_n
+  cur=$(findmnt -n -o SOURCE /) || return 1
+  [[ -n $cur ]] || return 1
+  # Non-/dev/ SOURCE (overlay, tmpfs, nfs, …) is a probe error — never encrypted (r6).
+  [[ $cur == /dev/* ]] || return 1
+  for _ in 1 2 3 4 5 6 7 8; do
+    # Capture lsblk alone (no pipe) so a probe failure is exit 1, not empty TYPE.
+    typ=$(lsblk -no TYPE "$cur") || return 1
+    # Exactly one known TYPE line (same rule as Go parseLsblkType; r6 P3).
+    typ_lines=$(printf '%s\n' "$typ" | sed '/^[[:space:]]*$/d')
+    typ_n=$(printf '%s\n' "$typ_lines" | grep -c . || true)
+    [[ $typ_n -eq 1 ]] || return 1
+    typ=$typ_lines
+    typ=${typ#"${typ%%[![:space:]]*}"}
+    typ=${typ%"${typ##*[![:space:]]}"}
+    case $typ in
+      crypt)
+        name=$cur
+        name=${name#/dev/mapper/}
+        if [[ $name == "$cur" ]]; then
+          name=$(lsblk -no NAME "$cur") || return 1
+          name_lines=$(printf '%s\n' "$name" | sed '/^[[:space:]]*$/d')
+          name_n=$(printf '%s\n' "$name_lines" | grep -c . || true)
+          [[ $name_n -eq 1 ]] || return 1
+          name=$name_lines
+          [[ -n $name ]] || return 1
+        fi
+        part=$(cryptsetup status "$name" | awk '/device:/ {print $2; exit}') || return 1
+        [[ -n $part ]] || return 1
+        printf '%s' "$part"
+        return 0
+        ;;
+      lvm)
+        parent=$(lsblk -ndo PKNAME "$cur") || return 1
+        parent_lines=$(printf '%s\n' "$parent" | sed '/^[[:space:]]*$/d')
+        parent_n=$(printf '%s\n' "$parent_lines" | grep -c . || true)
+        [[ $parent_n -eq 1 ]] || return 1
+        parent=$parent_lines
+        [[ -n $parent ]] || return 1
+        cur=/dev/$parent
+        continue
+        ;;
+      part|disk)
+        # Successful probe: root is not wrapped in crypt.
+        return 2
+        ;;
+      *)
+        # Odd/unknown TYPE: probe error (aligned with Go; never soft-pass).
+        return 1
+        ;;
+    esac
+  done
+  return 1
+}
+
 detect_device() {
   if [[ -n $LUKS_DEVICE ]]; then
     printf '%s' "$LUKS_DEVICE"
@@ -149,13 +210,29 @@ detect_device() {
     printf '/dev/sda3'
     return
   fi
+  local walked walk_rc
+  set +e
+  walked=$(detect_luks_via_lvm_walk)
+  walk_rc=$?
+  set -e
+  case $walk_rc in
+    0)
+      LUKS_DEVICE=$walked
+      printf '%s' "$LUKS_DEVICE"
+      return
+      ;;
+    2)
+      die "root is not LUKS-encrypted"
+      ;;
+  esac
+  # Legacy single-mapper root (pre-LVM-in-LUKS images) after a probe miss (exit 1).
   local dev
   dev=$(findmnt -n -o SOURCE /) || true
   dev=${dev#/dev/mapper/}
   if [[ -n $dev ]]; then
     cryptsetup status "$dev" >/dev/null 2>&1 && LUKS_DEVICE=$(cryptsetup status "$dev" | awk '/device:/ {print $2}')
   fi
-  [[ -n $LUKS_DEVICE ]] || die "cannot detect LUKS device; pass --device"
+  [[ -n $LUKS_DEVICE ]] || die "cannot detect LUKS device (probe failed); pass --device"
   printf '%s' "$LUKS_DEVICE"
 }
 
@@ -494,6 +571,36 @@ luks_active_mapper_for_device() {
   return 1
 }
 
+# Latest measured cryptsetup --progress-json line (W4-HW-d); Setup/console read it.
+reencrypt_progress_path() { prefix /run/amastan/reencrypt-progress.json; }
+
+tee_reencrypt_progress() {
+  local progress
+  progress=$(reencrypt_progress_path)
+  mkdir -p "$(dirname "$progress")"
+  # Forward JSON lines to the status file and to stdout (journal / Setup tee).
+  python3 - "$progress" <<'PY'
+import json, os, sys
+path = sys.argv[1]
+for line in sys.stdin:
+    sys.stdout.write(line)
+    sys.stdout.flush()
+    s = line.strip()
+    if not s:
+        continue
+    try:
+        o = json.loads(s)
+    except json.JSONDecodeError:
+        continue
+    if o.get("type") and o.get("type") != "progress":
+        continue
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(s + "\n")
+    os.replace(tmp, path)
+PY
+}
+
 run_luks_reencrypt() {
   local dev=$1 bootstrap_key=$2 resume_only=${3:-0}
   local args=()
@@ -502,14 +609,16 @@ run_luks_reencrypt() {
   if mapper=$(luks_active_mapper_for_device "$dev"); then
     log "online LUKS2 reencrypt on $dev (active map $mapper)"
     run_cmd cryptsetup reencrypt "${args[@]}" "$dev" --active-name="$mapper" \
-      --key-file="$bootstrap_key" --resilience "$REENCRYPT_RESILIENCE" --progress-json -
+      --key-file="$bootstrap_key" --resilience "$REENCRYPT_RESILIENCE" --progress-json - \
+      | tee_reencrypt_progress
     return 0
   fi
   if [[ $resume_only -eq 1 ]]; then
     die "interrupted reencrypt on $dev requires active dm-crypt map after boot (use initramfs open, then --active-name)"
   fi
   run_cmd cryptsetup reencrypt "${args[@]}" "$dev" --key-file="$bootstrap_key" \
-    --resilience "$REENCRYPT_RESILIENCE" --progress-json -
+    --resilience "$REENCRYPT_RESILIENCE" --progress-json - \
+    | tee_reencrypt_progress
 }
 
 publish_recovery_code_tty() {

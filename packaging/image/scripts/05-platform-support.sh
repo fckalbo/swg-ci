@@ -7,7 +7,7 @@ set -euo pipefail
 export AMASTAN_PROVISION_SCRIPT=05-platform-support.sh
 # shellcheck source=packaging/image/scripts/lib-provision.sh
 # shellcheck disable=SC1091
-source /tmp/lib-provision.sh
+source /var/lib/amastan-build/lib-provision.sh
 trap amastan_provision_end EXIT
 amastan_provision_begin
 

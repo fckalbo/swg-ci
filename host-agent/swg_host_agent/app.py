@@ -24,6 +24,7 @@ from .models import (
     NetworkStatusResponse,
     RollbackResponse,
 )
+from . import grow_ops
 from .link_status import collect_role_link_status
 from .nics import discover_interfaces
 from .node_facts import collect_node_facts
@@ -96,6 +97,16 @@ def network_link_status() -> dict:
 def node_facts() -> dict:
     """Disk encryption, clock sync, images loaded (W4-OBS D05/C03)."""
     return collect_node_facts()
+
+
+@app.post("/v1/priv/grow-root")
+def priv_grow_root() -> dict:
+    """W4-HW-d: Use new disk space (amastan-priv grow-root)."""
+    _mutation_guard()
+    try:
+        return grow_ops.run_grow_root()
+    except RuntimeError as exc:
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc)) from exc
 
 
 @app.get("/v1/interface")

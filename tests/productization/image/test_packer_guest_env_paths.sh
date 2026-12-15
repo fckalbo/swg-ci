@@ -19,20 +19,20 @@ for line in "${env_lines[@]}"; do
       *\$\{var.*\}*) die "guest file/dir env must not reference packer host var: $line" ;;
       *"$REPO_ROOT"*) die "guest file/dir env must not embed repo root: $line" ;;
       /home/*|/Users/*) die "guest file/dir env must not use host home: $line" ;;
-      /tmp/*) ;;
-      *) die "IMAGE_* / *_DIR guest paths must be under /tmp: $line" ;;
+      /var/lib/amastan-build/*) ;;
+      *) die "IMAGE_* / *_DIR guest paths must be under /var/lib/amastan-build (W4-HW-d: /tmp is noexec): $line" ;;
     esac
   fi
 done
 
-grep -q 'IMAGE_COMMUNITY_TOKEN_FILE=/tmp/amastan-payload/community.token' "$PKR" || \
-  die "expected guest IMAGE_COMMUNITY_TOKEN_FILE under /tmp/amastan-payload"
-grep -q 'IMAGE_BREAKGLASS_PUBKEY_FILE=/tmp/amastan-payload/vendor_breakglass_ed25519.pub' "$PKR" || \
-  die "expected guest breakglass path under /tmp/amastan-payload"
-grep -q 'AMASTAN_IMAGE_BUNDLE_DIR=/tmp/amastan-images' "$PKR" || \
-  die "expected guest AMASTAN_IMAGE_BUNDLE_DIR=/tmp/amastan-images"
+grep -q 'IMAGE_COMMUNITY_TOKEN_FILE=/var/lib/amastan-build/amastan-payload/community.token' "$PKR" || \
+  die "expected guest IMAGE_COMMUNITY_TOKEN_FILE under /var/lib/amastan-build/amastan-payload"
+grep -q 'IMAGE_BREAKGLASS_PUBKEY_FILE=/var/lib/amastan-build/amastan-payload/vendor_breakglass_ed25519.pub' "$PKR" || \
+  die "expected guest breakglass path under /var/lib/amastan-build/amastan-payload"
+grep -q 'AMASTAN_IMAGE_BUNDLE_DIR=/var/lib/amastan-build/amastan-images' "$PKR" || \
+  die "expected guest AMASTAN_IMAGE_BUNDLE_DIR=/var/lib/amastan-build/amastan-images"
 grep -q 'amastan_payload_dir' "$PKR" || die "missing amastan_payload_dir variable"
-grep -q 'destination = "/tmp/amastan-payload"' "$PKR" || die "missing payload file provisioner"
-grep -q 'destination = "/tmp/amastan-images"' "$PKR" || die "missing image bundle file provisioner"
+grep -q 'destination = "/var/lib/amastan-build/amastan-payload"' "$PKR" || die "missing payload file provisioner"
+grep -q 'destination = "/var/lib/amastan-build/amastan-images"' "$PKR" || die "missing image bundle file provisioner"
 
 printf 'test_packer_guest_env_paths: OK\n'

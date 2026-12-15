@@ -165,6 +165,7 @@ field.storage.disk: "Data disk"
 field.storage.none_row: "No data disk"
 field.storage.none_value: "(none — data on system disk)"
 field.storage.disk_nav: "Up/Down move  n=none"
+field.storage.retention_cap: "Keep within"
 
 nametime.title: Name and time
 nametime.subtitle: Hostname, Admin UI name (optional), time zone, NTP. Clock is not changed yet.
@@ -199,9 +200,12 @@ storage.title: Storage and backup
 storage.subtitle: Data disk, log retention, backup target. Nothing is formatted yet.
 storage.disk: "Data disk   %s"
 storage.retention: "Retention   %d days"
+storage.retention_cap: "keep within %d%% of the disk"
+storage.retention_cap_off: "days only (no disk % cap)"
 storage.backup: "Backup      %s  %s"
 storage.keep: "Keep %d     %s"
-storage.enc_busy: Working… disk encryption can take several minutes.
+storage.enc_busy: Working… disk encryption in progress (measured bytes when available).
+storage.enc_plan: "This disk is %d GB. Amastan will use all of it, encrypted — about %d minutes."
 storage.enc_start_hint: Press e to run disk encryption enrolment and show the recovery code.
 storage.enc_done: Disk encryption recovery code acknowledged.
 storage.enc_title: Disk encryption recovery
