@@ -13,15 +13,46 @@ from typing import Any
 
 SESSION_USERNAME = "user"
 
-_DEFAULT_POLICY = {"clipboard": False, "upload": False, "download": False, "mic": False}
+# W4-RB defaults: clipboard out / upload / download blocked. Clipboard in also
+# fail-closed unless the policy explicitly allows it.
+_DEFAULT_POLICY = {
+    "clipboard_in": False,
+    "clipboard_out": False,
+    "upload": False,
+    "download": False,
+    "mic": False,
+}
+
+
+def normalize_session_policy(policy: dict[str, Any] | None) -> dict[str, bool]:
+    """Normalize create-session policy to explicit boolean controls.
+
+    Legacy ``clipboard`` (single flag) sets both clipboard_in and clipboard_out
+    when neither directional key is present.
+    """
+    raw = dict(policy or {})
+    if "clipboard" in raw and "clipboard_in" not in raw and "clipboard_out" not in raw:
+        both = bool(raw.get("clipboard"))
+        raw["clipboard_in"] = both
+        raw["clipboard_out"] = both
+    merged = {**_DEFAULT_POLICY, **raw}
+    return {
+        "clipboard_in": bool(merged.get("clipboard_in")),
+        "clipboard_out": bool(merged.get("clipboard_out")),
+        "upload": bool(merged.get("upload")),
+        "download": bool(merged.get("download")),
+        "mic": bool(merged.get("mic")),
+    }
 
 
 def member_env(username: str, password: str, policy: dict[str, Any] | None) -> dict[str, str]:
     """Build Neko v3 env for the object member provider with exactly one user."""
-    pol = {**_DEFAULT_POLICY, **(policy or {})}
-    clipboard = bool(pol.get("clipboard"))
-    upload = bool(pol.get("upload"))
-    share_media = bool(pol.get("upload"))
+    pol = normalize_session_policy(policy)
+    # Neko exposes one clipboard channel; enable only when out is allowed so a
+    # blocked clipboard_out cannot exfiltrate to the client viewer.
+    clipboard = bool(pol["clipboard_out"])
+    upload = bool(pol["upload"])
+    share_media = bool(pol["upload"])
 
     profile = {
         # profile.name — authentication docs member profile table
@@ -39,7 +70,7 @@ def member_env(username: str, password: str, policy: dict[str, Any] | None) -> d
         "can_host": True,
         # profile.can_share_media
         "can_share_media": share_media,
-        # profile.can_access_clipboard — tied to stored session policy
+        # profile.can_access_clipboard — tied to clipboard_out (exfil path)
         "can_access_clipboard": clipboard,
         # profile.sends_inactive_cursor
         "sends_inactive_cursor": False,
@@ -55,6 +86,11 @@ def member_env(username: str, password: str, policy: dict[str, Any] | None) -> d
         "NEKO_DESKTOP_UPLOAD_DROP": "true" if upload else "false",
         "NEKO_DESKTOP_FILE_CHOOSER_DIALOG": "false",
         "NEKO_PLUGINS_ENABLED": "false",
+        # Directional clipboard hints for future Neko builds / operators.
+        "GOBLIN_CLIPBOARD_IN": "true" if pol["clipboard_in"] else "false",
+        "GOBLIN_CLIPBOARD_OUT": "true" if pol["clipboard_out"] else "false",
+        "GOBLIN_FILE_DOWNLOAD": "true" if pol["download"] else "false",
+        "GOBLIN_FILE_UPLOAD": "true" if pol["upload"] else "false",
     }
     return env
 

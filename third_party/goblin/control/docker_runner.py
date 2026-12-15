@@ -524,10 +524,25 @@ class DockerRunner:
             raise ImageNotPulledError(spec.image_ref)
         mem_bytes = int(spec.mem_limit_mib) * 1024 * 1024
         soft_bytes = int(spec.mem_soft_mib or (spec.mem_limit_mib * 9) // 10) * 1024 * 1024
-        # W3-R2 F-019: host-path seccomp for dockerd; appliance fail-closed if missing.
-        seccomp = security_opt_with_neko_seccomp(
+        # W4-RB: optional gVisor runsc; refuse if selected but missing (no runc downgrade).
+        from .session_runtime import (
+            RuntimeUnavailableError,
+            docker_run_kwargs_for_runtime,
+            resolve_session_runtime,
+            security_opt_for_runtime,
+        )
+
+        try:
+            runtime = resolve_session_runtime(client=client)
+        except RuntimeUnavailableError:
+            raise
+        # W3-R2 F-019: host-path seccomp for dockerd under runc; under runsc gVisor
+        # is the syscall boundary (see deploy/appliance/seccomp/RUNSC.md).
+        seccomp = security_opt_for_runtime(
             list(spec.security_opt),
+            runtime=runtime,
             appliance=is_appliance_env(),
+            attach_neko_seccomp=security_opt_with_neko_seccomp,
         )
         run_kw: dict[str, Any] = {
             "name": f"goblin-{spec.session_id}",
@@ -550,6 +565,7 @@ class DockerRunner:
             "extra_hosts": {},
             "read_only": bool(spec.read_only),
         }
+        run_kw.update(docker_run_kwargs_for_runtime(runtime))
         if spec.tmpfs:
             run_kw["tmpfs"] = dict(spec.tmpfs)
         if spec.binds:

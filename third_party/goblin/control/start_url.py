@@ -154,8 +154,10 @@ def merge_gateway_proxy_policy(
     existing: dict[str, Any],
     data_proxy: str,
     ca_container_path: str | None = None,
+    *,
+    install_ca: bool = True,
 ) -> dict[str, Any]:
-    """Lock a manual Firefox proxy through the SWG data address and install the appliance CA."""
+    """Lock a manual Firefox proxy through the SWG data address and optionally install the CA."""
     out = json.loads(json.dumps(existing)) if existing else {"policies": {}}
     policies = out.setdefault("policies", {})
     _bare, proxy_host = normalize_data_proxy(data_proxy)
@@ -169,12 +171,36 @@ def merge_gateway_proxy_policy(
         "UseHTTPProxyForAllProtocols": True,
         "Passthrough": ["localhost", "127.0.0.1"],
     }
-    ca = (ca_container_path or APPLIANCE_CA_CONTAINER).strip()
-    if ca:
-        policies["Certificates"] = {
-            "ImportEnterpriseRoots": True,
-            "Install": [ca],
-        }
+    if install_ca:
+        ca = (ca_container_path or APPLIANCE_CA_CONTAINER).strip()
+        if ca:
+            policies["Certificates"] = {
+                "ImportEnterpriseRoots": True,
+                "Install": [ca],
+            }
+    return out
+
+
+def merge_session_controls_policy(
+    existing: dict[str, Any],
+    policy: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """Apply Goblin session controls to Firefox enterprise policies.
+
+    DownloadRestrictions=3 blocks all downloads when download is disallowed.
+    Clipboard direction is enforced primarily via Neko (see neko_policy); Firefox
+    has no directional clipboard enterprise policy.
+    """
+    from .neko_policy import normalize_session_policy
+
+    out = json.loads(json.dumps(existing)) if existing else {"policies": {}}
+    policies = out.setdefault("policies", {})
+    pol = normalize_session_policy(policy)
+    if not pol["download"]:
+        # 3 = Block all downloads (Mozilla enterprise policy).
+        policies["DownloadRestrictions"] = 3
+    else:
+        policies.pop("DownloadRestrictions", None)
     return out
 
 
@@ -313,17 +339,23 @@ def prepare_policy_bind(
     data_proxy: str | None = None,
     ca_container_path: str | None = None,
     require_gateway_proxy: bool = False,
+    install_ca: bool = True,
+    session_controls: dict[str, Any] | None = None,
 ) -> PolicyBind | None:
     """Build overlay JSON on disk; return ro bind mount for the session container.
 
-    When ``require_gateway_proxy`` is set (appliance filtered sessions), a locked
-    manual Proxy + CA install is mandatory even without a start URL.
+    When ``require_gateway_proxy`` is set, a locked manual Proxy is mandatory even
+    without a start URL. ``install_ca`` is appliance-only (standalone may lock the
+    proxy without an enterprise CA bind). ``session_controls`` always merge into
+    Firefox-family overlays when provided (download block, etc.).
     """
     url = (url or "").strip()
     proxy = (data_proxy or "").strip()
+    controls = session_controls
     if require_gateway_proxy and not proxy:
         raise ValueError("gateway proxy address is required")
-    if not url and not (require_gateway_proxy and proxy):
+    need_controls = controls is not None
+    if not url and not (require_gateway_proxy and proxy) and not need_controls:
         return None
     iid = (image_id or "firefox").strip().lower()
     if iid not in _IMAGE_POLICY:
@@ -357,11 +389,16 @@ def prepare_policy_bind(
         merged = merge_gateway_proxy_policy(
             merged,
             data_proxy=proxy,
-            ca_container_path=ca_container_path or APPLIANCE_CA_CONTAINER,
+            ca_container_path=(ca_container_path or APPLIANCE_CA_CONTAINER) if install_ca else None,
+            install_ca=install_ca,
         )
         policies = merged.get("policies") or {}
         if not isinstance(policies.get("Proxy"), dict) or not policies["Proxy"].get("Locked"):
             raise ValueError("session policy missing locked Proxy")
+    if need_controls and firefox_wrap:
+        merged = merge_session_controls_policy(merged, controls)
+    elif need_controls and not firefox_wrap:
+        logger.warning("session controls Firefox policies skipped for image_id=%s", iid)
     host = session_overlay_path(cache_root, digest, iid, session_id)
     write_session_overlay(host, merged)
     return PolicyBind(host_path=host, container_path=container_path)

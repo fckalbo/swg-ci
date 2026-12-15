@@ -72,6 +72,8 @@ PROXY_ARGS=()
 if [[ "${GOBLIN_PROXY_ENABLED:-}" == "true" || "${GOBLIN_PROXY_ENABLED:-}" == "1" || "${GOBLIN_PROXY_ENABLED:-}" == "yes" ]]; then
   PROXY_ARGS=(--proxy-ip "${PROXY_IP:-172.30.0.2}")
 fi
+# F-018: standalone path previously dropped the data-proxy ACCEPT; always forward when set.
+DATA_PROXY_IP="${GOBLIN_DATA_PROXY_IP:-}"
 
 emit_rules() {
   export PYTHONPATH="${ROOT}${PYTHONPATH:+:$PYTHONPATH}"
@@ -94,6 +96,9 @@ emit_rules() {
   )
   [[ "$TURN" == 1 ]] && cmd+=(--turn)
   if ((${#PROXY_ARGS[@]})); then cmd+=("${PROXY_ARGS[@]}"); fi
+  if [[ -n "$DATA_PROXY_IP" ]]; then
+    cmd+=(--data-proxy-ip "$DATA_PROXY_IP")
+  fi
   IFS=',' read -r -a _blk_cidr <<<"${GOBLIN_INTERNAL_BLOCK_SUBNETS:-}"
   for c in "${_blk_cidr[@]}"; do
     [[ -n "$c" ]] && cmd+=(--block-cidr "$c")

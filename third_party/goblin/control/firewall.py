@@ -633,6 +633,11 @@ def _cli() -> int:
         help="When set, allow Caddy (proxy) to reach session Neko on :8080 only",
     )
     parser.add_argument(
+        "--data-proxy-ip",
+        default="",
+        help="SWG data-plane address sessions may reach on :80/:443 (F-018)",
+    )
+    parser.add_argument(
         "--block-cidr",
         action="append",
         default=[],
@@ -660,12 +665,18 @@ def _cli() -> int:
         if not bind:
             parser.error("the following arguments are required: --bind-ip")
         proxy = (args.proxy_ip or "").strip() or None
+        data_proxy = (
+            (args.data_proxy_ip or "").strip()
+            or (os.environ.get("GOBLIN_DATA_PROXY_IP") or "").strip()
+            or None
+        )
         for rule in session_firewall_rules(
             args.subnet,
             args.bridge,
             bind,
             turn_enabled=bool(args.turn),
             proxy_ip=proxy,
+            data_proxy_ip=data_proxy,
             extra_block_cidrs=tuple(args.block_cidrs or ()),
             block_host_ips=tuple(args.block_hosts or ()),
             chain_prefix=prefix,
@@ -710,6 +721,11 @@ def _cli() -> int:
             path.unlink()
         return 1
     proxy = (args.proxy_ip or "").strip() or None
+    data_proxy = (
+        (args.data_proxy_ip or "").strip()
+        or (os.environ.get("GOBLIN_DATA_PROXY_IP") or "").strip()
+        or None
+    )
     prefix = (args.chain_prefix or "GOBLIN-SESSIONS").strip()
     for rule in session_firewall_rules(
         args.subnet,
@@ -717,6 +733,7 @@ def _cli() -> int:
         args.bind_ip,
         turn_enabled=bool(args.turn),
         proxy_ip=proxy,
+        data_proxy_ip=data_proxy,
         extra_block_cidrs=tuple(args.block_cidrs or ()),
         block_host_ips=tuple(args.block_hosts or ()),
         chain_prefix=prefix,
