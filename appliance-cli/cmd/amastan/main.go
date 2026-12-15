@@ -17,6 +17,7 @@ import (
 	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/setup"
 	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/stackenv"
 	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/status"
+	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/update"
 	"github.com/spf13/cobra"
 )
 
@@ -38,6 +39,7 @@ Usage:
   amastan tasks [--json] [--state running|waiting|failed|done|cancelled] [--since 24h|7d|30d] [--mine]
   amastan tasks show <id> [--json]
   amastan tasks follow <id>
+  amastan update status|verify PATH|apply PATH|rollback [--json]
   amastan help
 `
 
@@ -246,7 +248,15 @@ func execute(args []string, stdout, stderr io.Writer) int {
 	}
 	backupRestore.Flags().BoolVar(&backupConfirm, "confirm", false, "required: restore overwrites Redis policy keys")
 	backupCommand.AddCommand(backupCreate, backupList, backupVerify, backupRestore)
-	root.AddCommand(modulesCommand, statusCommand, selftestCommand, consoleCommand, setupCommand, adminUI, diskCommand, backupCommand)
+	updateCommand := &cobra.Command{
+		Use:                "update",
+		Short:              "Verify, apply, or roll back a signed offline update (superadmin / console)",
+		DisableFlagParsing: true,
+		Run: func(cmd *cobra.Command, args []string) {
+			exitCode = update.RunCLI(args, cmd.OutOrStdout(), cmd.ErrOrStderr())
+		},
+	}
+	root.AddCommand(modulesCommand, statusCommand, selftestCommand, consoleCommand, setupCommand, adminUI, diskCommand, backupCommand, updateCommand)
 	addTasksCommand(root, func(code int) { exitCode = code })
 
 	err := root.Execute()
@@ -258,7 +268,8 @@ func execute(args []string, stdout, stderr io.Writer) int {
 	}
 	if len(args) > 0 && args[0] != "help" && args[0] != "-h" && args[0] != "--help" &&
 		args[0] != "status" && args[0] != "selftest" && args[0] != "console" && args[0] != "setup" &&
-		args[0] != "admin-ui" && args[0] != "disk" && args[0] != "modules" && args[0] != "backup" && args[0] != "tasks" {
+		args[0] != "admin-ui" && args[0] != "disk" && args[0] != "modules" && args[0] != "backup" && args[0] != "tasks" &&
+		args[0] != "update" {
 		_, _ = fmt.Fprintf(stderr, "unknown command %q\n\n%s", args[0], usage)
 		return 2
 	}

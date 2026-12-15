@@ -1,0 +1,542 @@
+package update
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/priv"
+	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/stackenv"
+	"golang.org/x/sys/unix"
+)
+
+// afterStageHook runs after members are staged and before the first re-verify /
+// DockerLoad. Production leaves it nil; tests set it from export_test.go only.
+var afterStageHook func(stageDir string)
+
+// ApplyOptions controls apply.
+type ApplyOptions struct {
+	BundleDir string
+	StartedBy string
+	Deps      Deps
+	// SkipAgentApply is always true in round 2 (agent bytes may ride; never applied).
+	SkipAgentApply bool
+}
+
+// Apply runs verify-before-write → pre-checks → snapshot previous → load →
+// stage config → reversible migrations → atomic release.env → restart → health wait.
+// On health timeout, starts rollback automatically.
+//
+// Ordering (CTO W4-U r3): signature + member digests + SBOM + version are read
+// from the bundle IN PLACE before any byte is copied under the update root;
+// size/free-space is checked before any copy; staging happens only after verify;
+// src==dst never deletes.
+func Apply(opts ApplyOptions) (*Task, error) {
+	deps := opts.Deps
+	if deps.Now == nil {
+		deps.Now = time.Now
+	}
+	if deps.After == nil {
+		deps.After = time.After
+	}
+	opts.SkipAgentApply = true // round 2 lock
+
+	installed, err := RequireInstalledVersion(deps)
+	if err != nil {
+		return earlyRefuseTask(opts.StartedBy, err)
+	}
+
+	// §1.2: free-space then verify IN PLACE — no EnsureLayout / lock / state yet
+	// (tampered / refuse → zero content bytes under /var/lib/amastan/update).
+	if err := precheckFreeSpace(opts.BundleDir, deps); err != nil {
+		return earlyRefuseTask(opts.StartedBy, err)
+	}
+	vr, err := VerifyBundle(opts.BundleDir, deps, installed)
+	if err != nil {
+		return earlyRefuseTask(opts.StartedBy, err)
+	}
+
+	// Shared pre-check before any write under the update root (fail closed).
+	if err := SharedPreCheck(vr.Manifest, deps); err != nil {
+		return earlyRefuseTask(opts.StartedBy, err)
+	}
+
+	// Staging / lock / state only after verify + pre-check.
+	if err := EnsureLayout(); err != nil {
+		return nil, err
+	}
+	if err := AcquireLock(); err != nil {
+		return nil, err
+	}
+	defer func() { _ = ReleaseLock() }()
+
+	task := NewUpdateTask(opts.StartedBy, int64(len(vr.Manifest.Images)), vr.Manifest.SizeBytes)
+	_ = WriteTask(task)
+
+	st := &State{Phase: PhaseVerifying, TaskID: task.ID, BundleID: vr.ManifestSHA256, ReleaseVersion: vr.Manifest.ReleaseVersion, ManifestSHA256: vr.ManifestSHA256}
+	_ = SaveState(st)
+
+	task.SetStep(1, "task.now.updateVerify", nil)
+	task.Result = map[string]any{
+		"image_total":    len(vr.Manifest.Images),
+		"agent_deferred": vr.Manifest.AgentPackage != nil && vr.Manifest.AgentPackage.Present,
+	}
+	imgTotal := int64(len(vr.Manifest.Images))
+	task.SetStep(0, "task.now.updateRead", &Measure{Unit: "bytes", Done: vr.Manifest.SizeBytes, Total: &vr.Manifest.SizeBytes})
+	_ = WriteTask(task)
+
+	st.Phase = PhaseStaging
+	_ = SaveState(st)
+
+	stageID := vr.ManifestSHA256[:min(12, len(vr.ManifestSHA256))]
+	stageDir := filepath.Join(StagingDir(), stageID)
+	if err := refuseSymlinks(StagingDir()); err != nil {
+		return failApply(task, st, err)
+	}
+	// Stage ONLY signed members (never the whole tree — post-sign pads stay out).
+	if err := stageManifestMembers(vr.BundleDir, stageDir, vr.Manifest); err != nil {
+		return failApply(task, st, err)
+	}
+	if afterStageHook != nil {
+		afterStageHook(stageDir)
+	}
+
+	st.Phase = PhaseSnapshotting
+	_ = SaveState(st)
+	if err := snapshotPrevious(deps); err != nil {
+		return failApply(task, st, err)
+	}
+
+	task.SetStep(2, "task.now.updateLoad", &Measure{Unit: "images", Done: 0, Total: &imgTotal})
+	_ = WriteTask(task)
+	st.Phase = PhaseLoadingImages
+	_ = SaveState(st)
+
+	// TOCTOU: re-verify ALL staged inputs (members/images/config/Wasm/SBOM/agent)
+	// before the first DockerLoad so a late mismatch never leaves images loaded.
+	if err := reverifyStagedOrWipe(stageDir, vr.Manifest); err != nil {
+		return failApply(task, st, err)
+	}
+
+	for i, img := range vr.Manifest.Images {
+		tarPath := filepath.Join(stageDir, img.Bundle)
+		if deps.DockerLoad == nil {
+			return failApply(task, st, fmt.Errorf("update: docker load not configured"))
+		}
+		if err := deps.DockerLoad(tarPath); err != nil {
+			return failApply(task, st, err)
+		}
+		done := int64(i + 1)
+		task.SetStep(2, "task.now.updateLoad", &Measure{Unit: "images", Done: done, Total: &imgTotal})
+		_ = WriteTask(task)
+	}
+
+	st.Phase = PhaseInstallingConfig
+	_ = SaveState(st)
+	if err := installConfigAndWasm(stageDir, vr.Manifest); err != nil {
+		return failApply(task, st, err)
+	}
+
+	st.Phase = PhaseMigrating
+	_ = SaveState(st)
+	// Round 2: only reversible (already refused irreversible at verify).
+	for _, step := range vr.Manifest.Migrations {
+		if !step.Reversible {
+			return failApply(task, st, fmt.Errorf("update: refuse irreversible migration %q", step.Name))
+		}
+		// Idempotent ensures are no-ops here; real runners land with later trains.
+	}
+	_ = opts.SkipAgentApply // agent never applied
+
+	// Atomic release.env ONLY after images loaded and config staged.
+	st.Phase = PhaseWritingRelease
+	_ = SaveState(st)
+	if err := writeReleaseEnvAtomic(vr.Manifest); err != nil {
+		return failApply(task, st, err)
+	}
+
+	task.SetStep(3, "task.now.updateRestart", &Measure{Unit: "services", Done: 0, Total: nil})
+	_ = WriteTask(task)
+	st.Phase = PhaseRestarting
+	_ = SaveState(st)
+	if deps.StackRestart != nil {
+		if err := deps.StackRestart(); err != nil {
+			_, _ = Rollback(RollbackOptions{StartedBy: "auto", Deps: deps, Reason: "restart_failed", HoldLock: true})
+			return failApply(task, st, err)
+		}
+	}
+
+	task.SetStep(4, "task.now.updateHealth", nil)
+	_ = WriteTask(task)
+	st.Phase = PhaseHealthWait
+	_ = SaveState(st)
+
+	deadline := deps.Now().Add(time.Duration(HealthWaitSeconds) * time.Second)
+	healthy := false
+	for deps.Now().Before(deadline) {
+		if deps.EdgeReady != nil {
+			ok, err := deps.EdgeReady()
+			if err == nil && ok {
+				healthy = true
+				break
+			}
+		}
+		select {
+		case <-deps.After(2 * time.Second):
+		}
+	}
+	if !healthy {
+		task.Fail("health not green within wait window; starting automatic rollback", "update.rollbackOffer")
+		_ = WriteTask(task)
+		_, rbErr := Rollback(RollbackOptions{StartedBy: "auto", Deps: deps, Reason: "health_timeout", HoldLock: true})
+		if rbErr != nil {
+			st.Phase = PhaseFailed
+			st.Error = rbErr.Error()
+			_ = SaveState(st)
+			return task, fmt.Errorf("update: health timeout and rollback failed: %w", rbErr)
+		}
+		st.Phase = PhaseFailed
+		st.Error = "health_timeout"
+		_ = SaveState(st)
+		return task, fmt.Errorf("update: health not green within %d minutes; rolled back", HealthWaitSeconds/60)
+	}
+
+	// Persist health_ok before PhaseDone so a crash after health success does not
+	// boot-recover-rollback a good update (P2).
+	st.Phase = PhaseHealthOK
+	st.LastAppliedVersion = vr.Manifest.ReleaseVersion
+	st.LastAppliedSHA256 = vr.ManifestSHA256
+	st.PreviousVersion = installed
+	st.Error = ""
+	_ = SaveState(st)
+
+	st.Phase = PhaseDone
+	_ = SaveState(st)
+	task.Done()
+	_ = WriteTask(task)
+	return task, nil
+}
+
+func refuseKey(err error) string {
+	if re, ok := err.(*RefuseError); ok && re.Key != "" {
+		return re.Key
+	}
+	return "update.refuseHealth"
+}
+
+// earlyRefuseTask records a failed host task under TasksDir only — never creates
+// files under the update root (verify-before-write).
+func earlyRefuseTask(startedBy string, err error) (*Task, error) {
+	task := NewUpdateTask(startedBy, 0, 0)
+	task.Fail(err.Error(), refuseKey(err))
+	_ = WriteTask(task)
+	return task, err
+}
+
+func failApply(task *Task, st *State, err error) (*Task, error) {
+	task.Fail(err.Error(), refuseKey(err))
+	_ = WriteTask(task)
+	st.Phase = PhaseFailed
+	st.Error = err.Error()
+	_ = SaveState(st)
+	return task, err
+}
+
+func snapshotPrevious(deps Deps) error {
+	prev := PreviousDir()
+	_ = os.RemoveAll(prev)
+	if err := os.MkdirAll(prev, 0o750); err != nil {
+		return err
+	}
+	relPath := stackenv.ReleaseEnvPath()
+	if data, err := os.ReadFile(relPath); err == nil {
+		if err := atomicWrite(filepath.Join(prev, "release.env"), data, 0o640); err != nil {
+			return err
+		}
+	}
+	// Digest list of running images is best-effort for unit tests.
+	_ = os.WriteFile(filepath.Join(prev, "images.txt"), []byte("# previous image digests\n"), 0o640)
+	return nil
+}
+
+func installConfigAndWasm(stageDir string, m *Manifest) error {
+	if len(m.ConfigPaths) == 0 && (m.Wasm == nil || strings.TrimSpace(m.Wasm.Path) == "") {
+		return nil
+	}
+
+	destRoot := priv.PathInRoot("/opt/amastan")
+	if err := os.MkdirAll(destRoot, 0o755); err != nil {
+		return err
+	}
+	// Stage every payload into a temp tree on the same filesystem first. A
+	// refusal here leaves live config untouched; only after the full tree is
+	// ready do we rename into place.
+	tmp, err := os.MkdirTemp(destRoot, ".update-cfg-*")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(tmp) }()
+	if err := os.Chmod(tmp, 0o700); err != nil {
+		return err
+	}
+
+	type staged struct {
+		tmpPath  string
+		livePath string
+		label    string
+	}
+	var items []staged
+
+	for _, rel := range m.ConfigPaths {
+		rel = filepath.Clean(rel)
+		if strings.HasPrefix(rel, "..") || filepath.IsAbs(rel) {
+			return fmt.Errorf("update: bad config path %q", rel)
+		}
+		srcRel := filepath.ToSlash(filepath.Join("config", rel))
+		tmpPath := filepath.Join(tmp, rel)
+		if err := copyMemberToPath(stageDir, srcRel, tmpPath); err != nil {
+			return fmt.Errorf("update: staged config %s: %w", rel, err)
+		}
+		items = append(items, staged{
+			tmpPath:  tmpPath,
+			livePath: filepath.Join(destRoot, rel),
+			label:    "config " + rel,
+		})
+	}
+	if m.Wasm != nil && strings.TrimSpace(m.Wasm.Path) != "" {
+		wasmRel := filepath.Clean(m.Wasm.Path)
+		if strings.HasPrefix(wasmRel, "..") || filepath.IsAbs(wasmRel) {
+			return fmt.Errorf("update: bad wasm path %q", m.Wasm.Path)
+		}
+		tmpPath := filepath.Join(tmp, "my_wasm_filter.wasm")
+		if err := copyMemberToPath(stageDir, wasmRel, tmpPath); err != nil {
+			return fmt.Errorf("update: staged wasm %s: %w", m.Wasm.Path, err)
+		}
+		items = append(items, staged{
+			tmpPath:  tmpPath,
+			livePath: priv.PathInRoot("/opt/amastan/config/my_wasm_filter.wasm"),
+			label:    "wasm " + m.Wasm.Path,
+		})
+	}
+
+	for _, it := range items {
+		if err := os.MkdirAll(filepath.Dir(it.livePath), 0o750); err != nil {
+			return fmt.Errorf("update: %s: %w", it.label, err)
+		}
+		if err := os.Rename(it.tmpPath, it.livePath); err != nil {
+			return fmt.Errorf("update: %s: %w", it.label, err)
+		}
+	}
+	return nil
+}
+
+func writeReleaseEnvAtomic(m *Manifest) error {
+	path := stackenv.ReleaseEnvPath()
+	body := fmt.Sprintf("AMASTAN_PRODUCT_IMAGE_TAG=%s\nAMASTAN_RELEASE_VERSION=%s\n", m.GitRef, m.ReleaseVersion)
+	return atomicWrite(path, []byte(body), 0o644)
+}
+
+// samePath reports whether two paths name the same filesystem location.
+func samePath(a, b string) bool {
+	ca := filepath.Clean(a)
+	cb := filepath.Clean(b)
+	if ca == cb {
+		return true
+	}
+	ra, err1 := filepath.EvalSymlinks(ca)
+	rb, err2 := filepath.EvalSymlinks(cb)
+	if err1 == nil && err2 == nil && ra == rb {
+		return true
+	}
+	return false
+}
+
+// stageManifestMembers copies only paths listed in m.Members into dst.
+// The destination directory is created mode 0700 (root-owned when euid==0).
+// A listed member that is missing refuses; unlisted source files are not copied.
+// Each member is opened with O_NOFOLLOW; hash and copy use the same fd.
+func stageManifestMembers(src, dst string, m *Manifest) error {
+	if m == nil || m.Members == nil {
+		return fmt.Errorf("update: cannot stage without members")
+	}
+	// Never delete when source and destination are the same tree (API src==dst).
+	if samePath(src, dst) {
+		return hardenStagingDir(dst)
+	}
+	if err := os.RemoveAll(dst); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(dst, 0o700); err != nil {
+		return err
+	}
+	if err := os.Chmod(dst, 0o700); err != nil {
+		return err
+	}
+	for rel, want := range m.Members {
+		rel = filepath.Clean(rel)
+		if strings.HasPrefix(rel, "..") || filepath.IsAbs(rel) {
+			return fmt.Errorf("update: bad member path %q", rel)
+		}
+		to := filepath.Join(dst, rel)
+		if err := hashAndCopyMember(src, rel, to, want); err != nil {
+			return err
+		}
+	}
+	return hardenStagingDir(dst)
+}
+
+// hashAndCopyMember opens an untrusted member under srcRoot with
+// openat2 RESOLVE_NO_SYMLINKS (or Lstat walk) + O_NOFOLLOW|O_NONBLOCK, requires
+// a regular file on the opened fd, hashes and copies from that same fd (no
+// hash-then-reopen), and refuses on digest mismatch.
+func hashAndCopyMember(srcRoot, rel, to, wantHex string) error {
+	in, err := openUntrustedUnder(srcRoot, rel)
+	if err != nil {
+		return fmt.Errorf("update: listed member %s: %w", rel, err)
+	}
+	defer in.Close()
+
+	h := sha256.New()
+	if _, err := io.Copy(h, in); err != nil {
+		return fmt.Errorf("update: member %s: %w", rel, err)
+	}
+	got := hex.EncodeToString(h.Sum(nil))
+	want := strings.TrimPrefix(strings.TrimSpace(wantHex), "sha256:")
+	if !strings.EqualFold(got, want) {
+		return fmt.Errorf("update: member digest mismatch for %s", rel)
+	}
+	if _, err := in.Seek(0, io.SeekStart); err != nil {
+		return fmt.Errorf("update: member %s rewind: %w", rel, err)
+	}
+	if err := os.MkdirAll(filepath.Dir(to), 0o700); err != nil {
+		return err
+	}
+	outFd, err := unix.Open(to, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0o640)
+	if err != nil {
+		return err
+	}
+	out := os.NewFile(uintptr(outFd), to)
+	if _, err := io.Copy(out, in); err != nil {
+		_ = out.Close()
+		_ = os.Remove(to)
+		return err
+	}
+	return out.Close()
+}
+
+func hardenStagingDir(dir string) error {
+	if err := os.Chmod(dir, 0o700); err != nil {
+		return err
+	}
+	return hardenStagingOwnership(dir)
+}
+
+func hardenStagingOwnership(dir string) error {
+	if os.Geteuid() != 0 {
+		return nil
+	}
+	return os.Chown(dir, 0, 0)
+}
+
+// reverifyStagedOrWipe re-checks staged members, SBOM, and agent identity.
+// On mismatch it removes the staging tree and returns the error so nothing is
+// applied (must run before the first DockerLoad).
+func reverifyStagedOrWipe(stageDir string, m *Manifest) error {
+	wipe := func(err error) error {
+		_ = os.RemoveAll(stageDir)
+		return fmt.Errorf("update: staged re-verify failed (nothing applied): %w", err)
+	}
+	if err := VerifyMemberDigests(stageDir, m); err != nil {
+		return wipe(err)
+	}
+	if err := VerifySBOM(stageDir, m); err != nil {
+		return wipe(err)
+	}
+	if err := VerifyAgentPackage(stageDir, m); err != nil {
+		return wipe(err)
+	}
+	return nil
+}
+
+// copyMemberToPath copies rel under srcRoot into dst (created exclusively).
+// Source open refuses symlinks in every path component and non-regular files.
+func copyMemberToPath(srcRoot, rel, dst string) error {
+	in, err := openUntrustedUnder(srcRoot, rel)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
+		return err
+	}
+	outFd, err := unix.Open(dst, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0o640)
+	if err != nil {
+		return err
+	}
+	out := os.NewFile(uintptr(outFd), dst)
+	if _, err := io.Copy(out, in); err != nil {
+		_ = out.Close()
+		_ = os.Remove(dst)
+		return err
+	}
+	return out.Close()
+}
+
+func min(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
+}
+
+// StageBundleAfterVerify copies only signed members into IncomingDir when the
+// source is outside the update root. When src is already the destination (or
+// the same tree), it is a no-op and never deletes. Callers must have verified
+// first and checked free space.
+func StageBundleAfterVerify(src string, m *Manifest) (dest string, err error) {
+	abs, err := filepath.Abs(src)
+	if err != nil {
+		return "", err
+	}
+	if err := EnsureLayout(); err != nil {
+		return "", err
+	}
+	dest = filepath.Join(IncomingDir(), filepath.Base(abs))
+	if samePath(abs, dest) {
+		return dest, nil
+	}
+	// Also skip when abs is already under IncomingDir (API upload shape).
+	inc := IncomingDir()
+	if abs == inc || strings.HasPrefix(abs, inc+string(os.PathSeparator)) {
+		return abs, nil
+	}
+	if err := stageManifestMembers(abs, dest, m); err != nil {
+		return "", err
+	}
+	return dest, nil
+}
+
+// CountBytesUnderUpdateRoot sums regular-file sizes under the update root
+// (tests: tampered refuse must leave zero content bytes).
+func CountBytesUnderUpdateRoot() (int64, error) {
+	root := Root()
+	var total int64
+	err := filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			if os.IsNotExist(err) {
+				return nil
+			}
+			return err
+		}
+		if info.Mode().IsRegular() {
+			total += info.Size()
+		}
+		return nil
+	})
+	return total, err
+}

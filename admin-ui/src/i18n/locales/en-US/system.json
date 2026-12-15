@@ -1100,5 +1100,20 @@
     "revoked": "Timed exception revoked",
     "revokeFailed": "Could not revoke",
     "loadError": "Could not load timed exceptions"
+  },
+  "update": {
+    "pageTitle": "Updates",
+    "current": "This appliance is on version {{version}}.",
+    "intro": "Install a signed update file from Amastan. The file is checked before anything is changed.",
+    "downtimeLite": "Updating takes the web filter offline for about 5 to 15 minutes on this appliance while images load and services restart.",
+    "noPowerOff": "Do not power off or restart the appliance.",
+    "refuseUnverified": "This update file could not be verified. Nothing was changed.",
+    "refuseDowngrade": "This file is not newer than the software on this appliance. Nothing was changed.",
+    "refuseNoBackup": "Make a configuration backup first (or one taken in the last {{n}} minutes). Nothing was changed.",
+    "refuseHealth": "The appliance is not healthy enough to update. Open Health, fix the faults, then try again.",
+    "rollbackOffer": "Roll back to {{previous_version}}.",
+    "rollbackForwardOnly": "This update changed stored data that cannot be undone by software alone. Rollback restores your last safety backup and the previous software.",
+    "agentDeferred": "A newer PC agent may be included in this file. Installing it on PCs is a separate, approved step — this update does not change agents on your PCs.",
+    "haPeerIfHealthy": "Update the other node next; traffic stays on the peer while this node restarts if HA is healthy. This is not a zero-downtime guarantee."
   }
 }

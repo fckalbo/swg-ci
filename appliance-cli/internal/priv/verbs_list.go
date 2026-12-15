@@ -33,5 +33,10 @@ func AllVerbNames() []string {
 		// W4-HW-d storage: console / Health only (not on ssh-gate).
 		VerbGrowRoot,
 		VerbDataDiskEnrol,
+		// W4-U: console/root only; never over SSH.
+		VerbUpdateStage,
+		VerbUpdateApply,
+		VerbUpdateRollback,
+		VerbUpdateBootRecover,
 	}
 }

@@ -427,5 +427,20 @@
     "revoked": "Excepción temporal revocada",
     "revokeFailed": "No se pudo revocar",
     "loadError": "No se pudieron cargar las excepciones temporales"
+  },
+  "update": {
+    "pageTitle": "Actualizaciones",
+    "current": "Este dispositivo está en la versión {{version}}.",
+    "intro": "Instale un archivo de actualización firmado de Amastan. El archivo se comprueba antes de cambiar nada.",
+    "downtimeLite": "La actualización deja el filtro web fuera de línea durante unos 5 a 15 minutos en este dispositivo mientras se cargan las imágenes y se reinician los servicios.",
+    "noPowerOff": "No apague ni reinicie el dispositivo.",
+    "refuseUnverified": "No se pudo verificar este archivo de actualización. No se cambió nada.",
+    "refuseDowngrade": "Este archivo no es más reciente que el software de este dispositivo. No se cambió nada.",
+    "refuseNoBackup": "Haga primero una copia de seguridad de la configuración (o una de los últimos {{n}} minutos). No se cambió nada.",
+    "refuseHealth": "El dispositivo no está lo bastante sano para actualizarse. Abra Salud, corrija los fallos e inténtelo de nuevo.",
+    "rollbackOffer": "Volver a {{previous_version}}.",
+    "rollbackForwardOnly": "Esta actualización cambió datos almacenados de un modo que el software solo no puede deshacer. La reversión restaura su última copia de seguridad de seguridad y el software anterior.",
+    "agentDeferred": "Este archivo puede incluir un agente de PC más reciente. Instalarlo en los PC es un paso separado y aprobado: esta actualización no cambia los agentes en sus PC.",
+    "haPeerIfHealthy": "Actualice el otro nodo a continuación; el tráfico permanece en el par mientras este nodo se reinicia si el HA está sano. No es una garantía de cero tiempo de inactividad."
   }
 }

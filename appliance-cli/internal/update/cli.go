@@ -1,0 +1,247 @@
+package update
+
+import (
+	"encoding/json"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+
+	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/diskencrypt"
+)
+
+// RunCLI implements `amastan update status|verify|apply|rollback|precheck`.
+func RunCLI(args []string, stdout, stderr io.Writer) int {
+	if len(args) < 1 {
+		fmt.Fprintln(stderr, "usage: amastan update status|verify PATH|apply PATH|rollback|precheck PATH [--json]")
+		return 2
+	}
+	sub, rest := args[0], args[1:]
+	fs := flag.NewFlagSet("update", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	jsonOut := fs.Bool("json", false, "machine-readable JSON")
+	_ = fs.Parse(rest)
+	pos := fs.Args()
+
+	switch sub {
+	case "status":
+		st, err := ReadStatus()
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		if *jsonOut {
+			enc := json.NewEncoder(stdout)
+			enc.SetIndent("", "  ")
+			_ = enc.Encode(st)
+			return 0
+		}
+		fmt.Fprintf(stdout, "phase=%s installed=%s previous=%s\n", st.Phase, st.InstalledVersion, st.PreviousVersion)
+		return 0
+	case "verify":
+		if len(pos) != 1 {
+			fmt.Fprintln(stderr, "usage: amastan update verify PATH")
+			return 2
+		}
+		deps := DefaultDeps()
+		installed, err := RequireInstalledVersion(deps)
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		vr, err := VerifyBundle(pos[0], deps, installed)
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		if *jsonOut {
+			_ = json.NewEncoder(stdout).Encode(map[string]any{
+				"ok":              true,
+				"release_version": vr.Manifest.ReleaseVersion,
+				"manifest_sha256": vr.ManifestSHA256,
+				"edition":         vr.Manifest.Edition,
+				"agent_deferred":  vr.Manifest.AgentPackage != nil && vr.Manifest.AgentPackage.Present,
+			})
+			return 0
+		}
+		fmt.Fprintf(stdout, "OK %s edition=%s sha256=%s\n", vr.Manifest.ReleaseVersion, vr.Manifest.Edition, vr.ManifestSHA256)
+		return 0
+	case "precheck":
+		if len(pos) != 1 {
+			fmt.Fprintln(stderr, "usage: amastan update precheck PATH")
+			return 2
+		}
+		return runPrecheck(pos[0], stdout, stderr, *jsonOut)
+	case "apply":
+		if len(pos) != 1 {
+			fmt.Fprintln(stderr, "usage: amastan update apply PATH")
+			return 2
+		}
+		return runApplyViaPriv(pos[0], stdout, stderr, *jsonOut)
+	case "rollback":
+		return runRollbackViaPriv(stdout, stderr, *jsonOut)
+	default:
+		fmt.Fprintf(stderr, "unknown update subcommand %q\n", sub)
+		return 2
+	}
+}
+
+func runPrecheck(bundlePath string, stdout, stderr io.Writer, jsonOut bool) int {
+	deps := DefaultDeps()
+	installed, err := RequireInstalledVersion(deps)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	if err := precheckFreeSpace(bundlePath, deps); err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	vr, err := VerifyBundle(bundlePath, deps, installed)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	if err := SharedPreCheck(vr.Manifest, deps); err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	if jsonOut {
+		_ = json.NewEncoder(stdout).Encode(map[string]any{"ok": true, "release_version": vr.Manifest.ReleaseVersion})
+	} else {
+		fmt.Fprintln(stdout, "OK precheck")
+	}
+	return 0
+}
+
+func runApplyViaPriv(bundlePath string, stdout, stderr io.Writer, jsonOut bool) int {
+	abs, err := filepath.Abs(bundlePath)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	deps := DefaultDeps()
+	installed, err := RequireInstalledVersion(deps)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	// Verify-before-write: read the bundle IN PLACE; refuse before any copy under
+	// /var/lib/amastan/update (tampered → zero content bytes under the update root).
+	if err := precheckFreeSpace(abs, deps); err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	vr, err := VerifyBundle(abs, deps, installed)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	if err := SharedPreCheck(vr.Manifest, deps); err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+
+	staged, err := StageBundleAfterVerify(abs, vr.Manifest)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	logical, err := logicalUpdatePath(staged)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	code, out := invokePriv("update-apply", logical)
+	if jsonOut {
+		_ = json.NewEncoder(stdout).Encode(map[string]any{"exit": code, "output": strings.TrimSpace(out)})
+	} else if strings.TrimSpace(out) != "" {
+		fmt.Fprintln(stdout, strings.TrimSpace(out))
+	}
+	if code != 0 {
+		fmt.Fprintln(stderr, "update apply failed")
+		return 1
+	}
+	return 0
+}
+
+func logicalUpdatePath(abs string) (string, error) {
+	abs = filepath.Clean(abs)
+	root := Root()
+	if abs == root || strings.HasPrefix(abs, root+string(os.PathSeparator)) {
+		rel, err := filepath.Rel(root, abs)
+		if err != nil {
+			return "", err
+		}
+		return filepath.Join(UpdateRootLogical, rel), nil
+	}
+	logical := UpdateRootLogical
+	if abs == logical || strings.HasPrefix(abs, logical+string(os.PathSeparator)) {
+		return abs, nil
+	}
+	return "", fmt.Errorf("update: staged path %s is not under update root", abs)
+}
+
+func runRollbackViaPriv(stdout, stderr io.Writer, jsonOut bool) int {
+	code, out := invokePriv("update-rollback")
+	if jsonOut {
+		_ = json.NewEncoder(stdout).Encode(map[string]any{"exit": code, "output": strings.TrimSpace(out)})
+	} else if strings.TrimSpace(out) != "" {
+		fmt.Fprintln(stdout, strings.TrimSpace(out))
+	}
+	if code != 0 {
+		fmt.Fprintln(stderr, "update rollback failed")
+		return 1
+	}
+	return 0
+}
+
+func invokePriv(verb string, args ...string) (int, string) {
+	bin := diskencrypt.DefaultPrivBin
+	if p, ok := diskencrypt.ResolveTestEnv("AMASTAN_PRIV_BIN"); ok && strings.TrimSpace(p) != "" {
+		bin = strings.TrimSpace(p)
+	}
+	cmd := exec.Command(bin, append([]string{verb}, args...)...) //nolint:gosec
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		if ee, ok := err.(*exec.ExitError); ok {
+			return ee.ExitCode(), string(out)
+		}
+		return 1, err.Error() + "\n" + string(out)
+	}
+	return 0, string(out)
+}
+
+// StatusJSON is used by the sidecar status API shape.
+type StatusJSON struct {
+	Phase              string `json:"phase"`
+	ReleaseVersion     string `json:"release_version,omitempty"`
+	LastAppliedVersion string `json:"last_applied_version,omitempty"`
+	PreviousVersion    string `json:"previous_version,omitempty"`
+	TaskID             string `json:"task_id,omitempty"`
+	InstalledVersion   string `json:"installed_version,omitempty"`
+	PinnedKey          string `json:"pinned_key"`
+}
+
+// ReadStatus builds a status document for CLI/API.
+func ReadStatus() (*StatusJSON, error) {
+	st, err := LoadState()
+	if err != nil {
+		return nil, err
+	}
+	out := &StatusJSON{
+		Phase:              st.Phase,
+		ReleaseVersion:     st.ReleaseVersion,
+		LastAppliedVersion: st.LastAppliedVersion,
+		PreviousVersion:    st.PreviousVersion,
+		TaskID:             st.TaskID,
+		PinnedKey:          PinnedCosignPub,
+	}
+	if v, err := installedReleaseVersion(); err == nil {
+		out.InstalledVersion = v
+	}
+	return out, nil
+}
