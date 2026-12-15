@@ -169,7 +169,9 @@
     "roleAuditor": "Liest alles, inklusive Aktivität und Admin-Änderungen. Kann Protokolle als geprüft markieren. Ändert keine Regeln oder Einstellungen.",
     "deleteDialogDescriptionHonest": "{{username}} aus Konsolenkonten dieser Appliance entfernen. Frühere Audit-Einträge bleiben.",
     "roleBackup": "Nur Super-Admin",
-    "backupPermission": "Richtlinien-Backup"
+    "backupPermission": "Richtlinien-Backup",
+    "roleSocAnalyst": "Liest Aktivität, Protokolle, Datenlecks, Fälle und Verlauf des sicheren Browsers; darf Fälle kommentieren, zuweisen und schließen sowie Protokolle als geprüft markieren; ändert keine Regeln, Listen, Einstellungen, Benutzer oder Schlüssel.",
+    "tabConsoleRoles": "Konsolenrollen"
   },
   "access": {
     "groups": {
@@ -378,5 +380,31 @@
     "ssoTitle": "API-Token für lokale Automatisierung",
     "ssoBody": "Sie sind mit dem Unternehmenskonto angemeldet. Token von einer lokalen Superadmin-Sitzung erstellen und widerrufen, wenn die Appliance lokale Konsolenkonten für Automatisierung nutzt.",
     "expiresInvalid": "Geben Sie eine ganze Zahl von 1 bis 365 ein."
+  },
+  "consoleRoles": {
+    "title": "Konsolenrollen",
+    "mappings": "Gruppe-zu-Rolle-Zuordnungen",
+    "colGroup": "Verzeichnisgruppe",
+    "colRole": "Konsolenrolle",
+    "colActions": "Aktionen",
+    "empty": "Noch keine Gruppenzuordnungen.",
+    "add": "Zuordnung hinzufügen",
+    "remove": "Entfernen",
+    "saved": "Zuordnung gespeichert. Wirkt ab der nächsten Anmeldung.",
+    "saveFailed": "Zuordnung konnte nicht gespeichert werden.",
+    "removed": "Zuordnung entfernt. Wirkt ab der nächsten Anmeldung.",
+    "removeFailed": "Zuordnung konnte nicht entfernt werden.",
+    "loadError": "Konsolenrollen-Zuordnungen konnten nicht geladen werden",
+    "effectTitle": "Wirkt ab der nächsten Anmeldung",
+    "effectBody": "Änderungen gelten bei der nächsten Anmeldung oder dem nächsten SSO-Refresh. Entfernte Zuordnungen entziehen die Rolle beim nächsten Refresh.",
+    "superadminTitle": "Superadmin-Zuordnungen (hervorgehoben)",
+    "superadminHint": "Eine Verzeichnisgruppe auf Superadmin zu mappen erfordert eine ausdrückliche zweite Bestätigung.",
+    "superadminEmpty": "Keine Gruppe ist auf Superadmin gemappt.",
+    "groupPlaceholder": "z. B. SOC-Analysts",
+    "confirmSuperadmin": "Ich bestätige, diese Gruppe auf Superadmin zu mappen.",
+    "confirmSuperadminTitle": "Gruppe auf Superadmin mappen?",
+    "confirmSuperadminBody": "Allen Mitgliedern der Gruppe {{group}} über die Verzeichniszuordnung die volle Konsolen-Superadmin-Rolle geben.",
+    "confirmSuperadminAction": "Superadmin-Zuordnung bestätigen",
+    "cancel": "Abbrechen"
   }
 }

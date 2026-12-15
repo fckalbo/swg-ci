@@ -25,6 +25,7 @@ import {
 import { describeRbiOverflow } from '@/features/reports/lib/rbiOverflow.js'
 import { KSAR_SELECT_CLASS } from '@/features/reports/lib/selectClass.js'
 import { browserOptionsFromImages } from '@/features/rbi/browserOptions.js'
+import { useAuth } from '@/app/AuthContext.jsx'
 
 const DURATION_PRESETS = [15, 30, 60]
 
@@ -54,12 +55,15 @@ function launchErrorMessage(err, t) {
 
 export default function SafeBrowserPage() {
   const { t } = useTranslation('reports')
+  const { isAdmin } = useAuth()
   const qc = useQueryClient()
   const toast = useToast()
   const [url, setUrl] = useState('')
   const [browser, setBrowser] = useState('firefox')
   const [duration, setDuration] = useState('30')
   const [endId, setEndId] = useState(null)
+  // Launch / end are admin write paths; soc_analyst may only read history.
+  const canWriteSessions = Boolean(isAdmin)
 
   const statusQ = useQuery({ queryKey: ['rbi-status'], queryFn: getRbiStatus, refetchInterval: 15_000 })
   const sessionsQ = useQuery({
@@ -188,57 +192,59 @@ export default function SafeBrowserPage() {
         </dl>
       ) : null}
 
-      <article className="rounded-lg border border-seam bg-panel p-4">
-        <h2 className="text-base font-semibold text-ink">{t('safeBrowser.launchTitle')}</h2>
-        <form
-          className="mt-3 flex flex-col gap-3"
-          onSubmit={(e) => {
-            e.preventDefault()
-            createMut.mutate()
-          }}
-        >
-          <Field id="rbi-url" label={t('safeBrowser.urlLabel')} value={url} onChange={(e) => setUrl(e.target.value)} placeholder={t('safeBrowser.urlPlaceholder')} />
-          <div className="flex flex-wrap gap-4">
-            <div className="min-w-[10rem] flex-1">
-              <label className="text-[0.8125rem] font-medium text-ink" htmlFor="rbi-browser">
-                {t('safeBrowser.browserLabel')}
-              </label>
-              <select id="rbi-browser" className={KSAR_SELECT_CLASS} value={browser} onChange={(e) => setBrowser(e.target.value)}>
-                {browserOptions.length === 0 ? (
-                  <option value="" disabled>
-                    —
-                  </option>
-                ) : (
-                  browserOptions.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))
-                )}
-              </select>
-            </div>
-            <div className="min-w-[8rem]">
-              <label className="text-[0.8125rem] font-medium text-ink" htmlFor="rbi-duration">
-                {t('safeBrowser.durationLabel')}
-              </label>
-              <select id="rbi-duration" className={KSAR_SELECT_CLASS} value={duration} onChange={(e) => setDuration(e.target.value)}>
-                {DURATION_PRESETS.map((m) => (
-                  <option key={m} value={String(m)}>
-                    {t('safeBrowser.minutes', { count: m })}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-          <Button
-            type="submit"
-            disabled={serviceDown || allBusy || createMut.isPending || (remainingKnown && remaining <= 0)}
+      {canWriteSessions ? (
+        <article className="rounded-lg border border-seam bg-panel p-4">
+          <h2 className="text-base font-semibold text-ink">{t('safeBrowser.launchTitle')}</h2>
+          <form
+            className="mt-3 flex flex-col gap-3"
+            onSubmit={(e) => {
+              e.preventDefault()
+              createMut.mutate()
+            }}
           >
-            {createMut.isPending ? t('safeBrowser.launching') : t('safeBrowser.launch')}
-          </Button>
-          {createMut.isError ? <p className="text-sm text-block">{launchErrorMessage(createMut.error, t)}</p> : null}
-        </form>
-      </article>
+            <Field id="rbi-url" label={t('safeBrowser.urlLabel')} value={url} onChange={(e) => setUrl(e.target.value)} placeholder={t('safeBrowser.urlPlaceholder')} />
+            <div className="flex flex-wrap gap-4">
+              <div className="min-w-[10rem] flex-1">
+                <label className="text-[0.8125rem] font-medium text-ink" htmlFor="rbi-browser">
+                  {t('safeBrowser.browserLabel')}
+                </label>
+                <select id="rbi-browser" className={KSAR_SELECT_CLASS} value={browser} onChange={(e) => setBrowser(e.target.value)}>
+                  {browserOptions.length === 0 ? (
+                    <option value="" disabled>
+                      —
+                    </option>
+                  ) : (
+                    browserOptions.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))
+                  )}
+                </select>
+              </div>
+              <div className="min-w-[8rem]">
+                <label className="text-[0.8125rem] font-medium text-ink" htmlFor="rbi-duration">
+                  {t('safeBrowser.durationLabel')}
+                </label>
+                <select id="rbi-duration" className={KSAR_SELECT_CLASS} value={duration} onChange={(e) => setDuration(e.target.value)}>
+                  {DURATION_PRESETS.map((m) => (
+                    <option key={m} value={String(m)}>
+                      {t('safeBrowser.minutes', { count: m })}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            <Button
+              type="submit"
+              disabled={serviceDown || allBusy || createMut.isPending || (remainingKnown && remaining <= 0)}
+            >
+              {createMut.isPending ? t('safeBrowser.launching') : t('safeBrowser.launch')}
+            </Button>
+            {createMut.isError ? <p className="text-sm text-block">{launchErrorMessage(createMut.error, t)}</p> : null}
+          </form>
+        </article>
+      ) : null}
 
       <Table className="mt-4">
         <TableFrame label={t('safeBrowser.sessionsTitle')}>
@@ -248,21 +254,23 @@ export default function SafeBrowserPage() {
               <TableCell header>{t('safeBrowser.colWho')}</TableCell>
               <TableCell header>{t('safeBrowser.colUrl')}</TableCell>
               <TableCell header>{t('safeBrowser.colRemaining')}</TableCell>
-              <TableCell header className="text-end">
-                {t('safeBrowser.colActions')}
-              </TableCell>
+              {canWriteSessions ? (
+                <TableCell header className="text-end">
+                  {t('safeBrowser.colActions')}
+                </TableCell>
+              ) : null}
             </tr>
           </TableHead>
           <tbody>
             {sessionsQ.isPending ? (
               <TableRow>
-                <TableCell colSpan={5}>
+                <TableCell colSpan={canWriteSessions ? 5 : 4}>
                   <State kind="skeleton" title={t('safeBrowser.sessionsLoading')} />
                 </TableCell>
               </TableRow>
             ) : sessions.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={5}>
+                <TableCell colSpan={canWriteSessions ? 5 : 4}>
                   <State kind="empty" title={t('safeBrowser.sessionsEmpty')} />
                 </TableCell>
               </TableRow>
@@ -283,25 +291,27 @@ export default function SafeBrowserPage() {
                       {s.target_url || t('safeBrowser.noUrl')}
                     </TableCell>
                     <TableCell className="font-mono text-xs">{formatRemaining(s.remaining_seconds)}</TableCell>
-                    <TableCell className="text-end">
-                      <div className="flex flex-wrap justify-end gap-1">
-                        {s.connect_url ? (
-                          <a
-                            href={s.connect_url}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex min-h-8 items-center rounded-md border border-seam-strong bg-panel px-3 text-xs font-medium text-ink hover:bg-panel-sunk"
-                          >
-                            {t('safeBrowser.open')}
-                          </a>
-                        ) : null}
-                        {sid ? (
-                          <Button size="sm" variant="danger" onClick={() => setEndId(sid)}>
-                            {t('safeBrowser.end')}
-                          </Button>
-                        ) : null}
-                      </div>
-                    </TableCell>
+                    {canWriteSessions ? (
+                      <TableCell className="text-end">
+                        <div className="flex flex-wrap justify-end gap-1">
+                          {s.connect_url ? (
+                            <a
+                              href={s.connect_url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex min-h-8 items-center rounded-md border border-seam-strong bg-panel px-3 text-xs font-medium text-ink hover:bg-panel-sunk"
+                            >
+                              {t('safeBrowser.open')}
+                            </a>
+                          ) : null}
+                          {sid ? (
+                            <Button size="sm" variant="danger" onClick={() => setEndId(sid)}>
+                              {t('safeBrowser.end')}
+                            </Button>
+                          ) : null}
+                        </div>
+                      </TableCell>
+                    ) : null}
                   </TableRow>
                 )
               })
@@ -310,16 +320,18 @@ export default function SafeBrowserPage() {
         </TableFrame>
       </Table>
 
-      <Dialog
-        open={Boolean(endId)}
-        title={t('safeBrowser.endTitle')}
-        description={t('safeBrowser.endBody')}
-        danger
-        onClose={() => setEndId(null)}
-        onConfirm={() => endId && destroyMut.mutate(endId)}
-        confirmLabel={t('safeBrowser.endConfirm')}
-        confirmDisabled={destroyMut.isPending}
-      />
+      {canWriteSessions ? (
+        <Dialog
+          open={Boolean(endId)}
+          title={t('safeBrowser.endTitle')}
+          description={t('safeBrowser.endBody')}
+          danger
+          onClose={() => setEndId(null)}
+          onConfirm={() => endId && destroyMut.mutate(endId)}
+          confirmLabel={t('safeBrowser.endConfirm')}
+          confirmDisabled={destroyMut.isPending}
+        />
+      ) : null}
     </StandardPage>
   )
 }

@@ -98,8 +98,23 @@ export function roleSatisfies(access, minRole) {
   if (minRole === 'appeals_view') {
     return Boolean(access?.canPolicyEdit || access?.canAuditRead || access?.isAdmin || access?.isSuperadmin)
   }
-  if (minRole === 'audit_reader' || minRole === 'auditor') {
+  if (minRole === 'soc_reader') {
+    return Boolean(
+      access?.canSocRead ||
+        access?.canAuditRead ||
+        access?.isSocAnalyst ||
+        access?.isAdmin ||
+        access?.isSuperadmin,
+    )
+  }
+  if (minRole === 'audit_reader') {
     return Boolean(access?.canAuditRead || access?.isAdmin || access?.isSuperadmin)
+  }
+  if (minRole === 'auditor') {
+    // Server require_role("auditor"): elevated | auditor | policy_editor (not soc).
+    return Boolean(
+      access?.canAuditRead || access?.canPolicyEdit || access?.isAdmin || access?.isSuperadmin,
+    )
   }
   if (minRole === 'directory_reader') {
     return Boolean(access?.canAuditRead || access?.canPolicyEdit || access?.isAdmin || access?.isSuperadmin)
@@ -132,8 +147,14 @@ export function canPerform(access, actionId, edition = null) {
   if (!spec) return false
   if (!moduleOn(spec.module, edition)) return false
   if (spec.minRole === 'auditor' || actionId === 'investigate.activityLink' || actionId === 'investigate.seeCases') {
-    // Activity / cases: audit_reader only (policy editors are excluded by ruling C-2).
-    if (!access?.canAuditRead && !access?.isAdmin && !access?.isSuperadmin) return false
+    // Activity / cases: auditor-class or soc_analyst (policy editors excluded by ruling C-2).
+    const ok =
+      access?.canAuditRead ||
+      access?.canSocRead ||
+      access?.isSocAnalyst ||
+      access?.isAdmin ||
+      access?.isSuperadmin
+    if (!ok) return false
     if (actionId === 'investigate.seeCases') return moduleOn('onestory', edition)
     return true
   }
@@ -165,18 +186,26 @@ export function askRoleForNeed(need) {
   if (need === 'policy_view' || need === 'appeals_view' || need === 'directory_reader' || need === 'identity_hub') {
     return 'a policy editor or auditor'
   }
-  if (need === 'audit_reader' || need === 'auditor') return 'an auditor'
+  if (need === 'audit_reader') return 'an auditor'
+  if (need === 'auditor') return 'a policy editor or auditor'
+  if (need === 'soc_reader') return 'an auditor or SOC analyst'
+  if (need === 'admin_or_soc') return 'an admin or SOC analyst'
   return 'an admin'
 }
 
 /**
- * @param {{ roles?: string[], isSuperadmin?: boolean, isAdmin?: boolean, canPolicyEdit?: boolean, canAuditRead?: boolean }} access
+ * @param {{ roles?: string[], isSuperadmin?: boolean, isAdmin?: boolean, canPolicyEdit?: boolean, canAuditRead?: boolean, isSocAnalyst?: boolean }} access
  */
 export function roleLabel(access) {
   const r = effectiveRole(access)
   if (r === 'superadmin') return 'superadmin'
   if (r === 'admin') return 'admin'
   if (r === 'policy_editor') return 'policy editor'
+  if (access?.isSocAnalyst || access?.roles?.includes('soc_analyst')) {
+    if (!access?.roles?.includes('auditor') && !access?.isAdmin && !access?.isSuperadmin) {
+      return 'SOC analyst'
+    }
+  }
   if (r === 'auditor') return 'auditor'
   return 'unknown'
 }

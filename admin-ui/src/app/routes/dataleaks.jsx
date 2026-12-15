@@ -14,7 +14,7 @@ function LegacyComplianceRedirect() {
 
 export const dataleakRoutes = (
   <>
-    <Route element={<RequireRole need="audit_reader" />}>
+    <Route element={<RequireRole need="soc_reader" />}>
       <Route element={<RequireModule module="dlp" />}>
         <Route path="/data-leaks" element={<DataLeaksPage />} />
       </Route>

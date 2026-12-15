@@ -485,7 +485,9 @@
     "createFailed": "Could not create the account.",
     "deleteFailed": "Could not delete the account.",
     "roleBackup": "Super admin only",
-    "backupPermission": "Policy backup"
+    "backupPermission": "Policy backup",
+    "roleSocAnalyst": "Reads Activity, Logs, Data leaks, Cases and Safe browser history; may annotate, assign and close cases and mark logs reviewed; changes no rules, lists, settings, users or keys.",
+    "tabConsoleRoles": "Console roles"
   },
   "access": {
     "groups": {
@@ -618,5 +620,31 @@
     "limitsBody": "An API token cannot administer accounts, roles, passwords, two-step sign-in settings, or other tokens. Those actions need a signed-in console session.",
     "ssoTitle": "API tokens for local automation",
     "ssoBody": "You signed in with your company account. Create and revoke API tokens from a local superadmin session when your appliance uses local console accounts for automation."
+  },
+  "consoleRoles": {
+    "title": "Console roles",
+    "mappings": "Group to role mappings",
+    "colGroup": "Directory group",
+    "colRole": "Console role",
+    "colActions": "Actions",
+    "empty": "No group mappings yet.",
+    "add": "Add mapping",
+    "remove": "Remove",
+    "saved": "Mapping saved. Takes effect at next sign-in.",
+    "saveFailed": "Could not save mapping.",
+    "removed": "Mapping removed. Takes effect at next sign-in.",
+    "removeFailed": "Could not remove mapping.",
+    "loadError": "Failed to load console role mappings",
+    "effectTitle": "Takes effect at next sign-in",
+    "effectBody": "Mapping changes apply the next time the operator signs in or their SSO session refreshes. Removing a mapping removes the role at the next refresh.",
+    "superadminTitle": "Superadmin mappings (highlighted)",
+    "superadminHint": "Mapping a directory group to superadmin needs an explicit second confirmation.",
+    "superadminEmpty": "No group is mapped to superadmin.",
+    "groupPlaceholder": "e.g. SOC-Analysts",
+    "confirmSuperadmin": "I confirm mapping this group to superadmin.",
+    "confirmSuperadminTitle": "Map group to superadmin?",
+    "confirmSuperadminBody": "Grant the full console superadmin role to everyone in group {{group}} via directory mapping.",
+    "confirmSuperadminAction": "Confirm superadmin mapping",
+    "cancel": "Cancel"
   }
 }

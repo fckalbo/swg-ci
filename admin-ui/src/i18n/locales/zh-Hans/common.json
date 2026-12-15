@@ -147,7 +147,8 @@
     "partUp": "正常",
     "partDown": "故障",
     "checkedJustNow": "just now",
-    "comingSoon": "即将推出"
+    "comingSoon": "即将推出",
+    "roleSocAnalyst": "SOC 分析师"
   },
   "errorCard": {
     "title": "Something went wrong",

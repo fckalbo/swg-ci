@@ -5,12 +5,28 @@ import { askRoleForNeed, roleLabel } from '@/app/capabilities.js'
 import { Notice } from '@/components/ksar/Notice.jsx'
 
 /**
- * @param {{ need: 'admin' | 'superadmin' | 'policy_editor' | 'policy_view' | 'audit_reader' | 'appeals_view' | 'directory_reader' | 'identity_hub', pageName?: string }} props
- * Mirrors sidecar `principal_satisfies_admin_required_role` for UI gating.
+ * @param {{ need: 'admin' | 'superadmin' | 'admin_or_soc' | 'soc_reader' | 'policy_editor' | 'policy_view' | 'auditor' | 'audit_reader' | 'appeals_view' | 'directory_reader' | 'identity_hub', pageName?: string }} props
+ * Mirrors sidecar `principal_has_required_role` for UI gating.
  * O08: typed address to a page not allowed shows who can open it (no silent redirect).
+ *
+ * ``soc_reader`` (UI): audit_reader ∨ soc_analyst — Activity / Logs / Cases / Data leaks.
+ * Does not include policy_editor alone (C-2: policy editors stay off investigate traffic).
+ * ``audit_reader`` stays elevated | auditor only (Admin changes, Unapproved apps, Reports, …).
+ * ``auditor`` matches server require_role("auditor"): elevated | auditor | policy_editor
+ * (Alerts, Settings, About — not soc_analyst).
  */
 export function RequireRole({ need, pageName }) {
-  const { hydrated, isAdmin, isSuperadmin, canPolicyEdit, canAuditRead, user } = useAuth()
+  const {
+    hydrated,
+    isAdmin,
+    isSuperadmin,
+    canPolicyEdit,
+    canAuditRead,
+    canSafeBrowserRead,
+    canSocRead,
+    isSocAnalyst,
+    user,
+  } = useAuth()
   const { t } = useTranslation()
   if (!hydrated) {
     return (
@@ -24,21 +40,34 @@ export function RequireRole({ need, pageName }) {
       ? isSuperadmin
       : need === 'admin'
         ? isAdmin
-        : need === 'policy_editor'
-          ? canPolicyEdit
-          : need === 'policy_view'
-            ? canPolicyEdit || canAuditRead
-            : need === 'audit_reader' || need === 'auditor'
-              ? canAuditRead
-              : need === 'appeals_view'
-                ? canAuditRead || canPolicyEdit
-                : need === 'directory_reader'
-                  ? canAuditRead || canPolicyEdit
-                  : need === 'identity_hub'
-                    ? isAdmin || canAuditRead || canPolicyEdit
-                    : false
+        : need === 'admin_or_soc'
+          ? Boolean(canSafeBrowserRead || isAdmin || isSocAnalyst)
+          : need === 'soc_reader'
+            ? Boolean(canSocRead || canAuditRead || isSocAnalyst)
+            : need === 'policy_editor'
+              ? canPolicyEdit
+              : need === 'policy_view'
+                ? canPolicyEdit || canAuditRead
+                : need === 'auditor'
+                  ? Boolean(canAuditRead || canPolicyEdit)
+                  : need === 'audit_reader'
+                    ? canAuditRead
+                    : need === 'appeals_view'
+                      ? canAuditRead || canPolicyEdit
+                      : need === 'directory_reader'
+                        ? canAuditRead || canPolicyEdit
+                        : need === 'identity_hub'
+                          ? isAdmin || canAuditRead || canPolicyEdit
+                          : false
   if (!ok) {
-    const role = roleLabel({ isSuperadmin, isAdmin, canPolicyEdit, canAuditRead, roles: user?.roles })
+    const role = roleLabel({
+      isSuperadmin,
+      isAdmin,
+      canPolicyEdit,
+      canAuditRead,
+      isSocAnalyst,
+      roles: user?.roles,
+    })
     const ask = askRoleForNeed(need)
     const page = pageName || 'this page'
     return (

@@ -25,26 +25,33 @@ function SettingsLegacyRedirect() {
 
 export const systemRoutes = (
   <>
+    {/* system-health admits any console session (metrics_api.py:2006). */}
     <Route path="/health" element={<HealthPage />} />
-    <Route path="/about-edition" element={<AboutEditionPage />} />
     <Route path="/system-health" element={<Navigate to="/health" replace />} />
-    <Route path="/alerts" element={<AlertsPage />} />
-    <Route path="/notifications" element={<Navigate to="/alerts" replace />} />
-    <Route path="/settings" element={<SettingsLegacyRedirect />} />
-    <Route path="/settings/appearance" element={<AppearancePage />} />
-    <Route path="/settings/email" element={<EmailPage />} />
-    <Route path="/settings/remote-access" element={<RemoteAccessPage />} />
-    <Route path="/settings/licence" element={<LicencePage />} />
-    <Route path="/settings/billing" element={<Navigate to="/settings/licence" replace />} />
-    <Route path="/billing" element={<Navigate to="/settings/licence" replace />} />
-    <Route path="/preferences" element={<Navigate to="/settings/appearance" replace />} />
-    <Route element={<RequireRole need="audit_reader" />}>
-      <Route path="/logs" element={<LogsPage />} />
+    <Route element={<RequireRole need="auditor" pageName="About this edition" />}>
+      <Route path="/about-edition" element={<AboutEditionPage />} />
+    </Route>
+    <Route element={<RequireRole need="auditor" pageName="Alerts" />}>
+      <Route path="/alerts" element={<AlertsPage />} />
+      <Route path="/notifications" element={<Navigate to="/alerts" replace />} />
+    </Route>
+    <Route element={<RequireRole need="auditor" pageName="Settings" />}>
+      <Route path="/settings" element={<SettingsLegacyRedirect />} />
+      <Route path="/settings/appearance" element={<AppearancePage />} />
+      <Route path="/preferences" element={<Navigate to="/settings/appearance" replace />} />
     </Route>
     <Route element={<RequireRole need="admin" />}>
+      <Route path="/settings/email" element={<EmailPage />} />
+      <Route path="/settings/remote-access" element={<RemoteAccessPage />} />
+      <Route path="/settings/licence" element={<LicencePage />} />
+      <Route path="/settings/billing" element={<Navigate to="/settings/licence" replace />} />
+      <Route path="/billing" element={<Navigate to="/settings/licence" replace />} />
       <Route path="/certificates" element={<CertificatesPage />} />
       <Route path="/network" element={<NetworkPage />} />
       <Route path="/network/dns" element={<Navigate to="/network?tab=name-servers" replace />} />
+    </Route>
+    <Route element={<RequireRole need="soc_reader" />}>
+      <Route path="/logs" element={<LogsPage />} />
     </Route>
     <Route element={<RequireRole need="superadmin" />}>
       <Route path="/backup" element={<BackupPage />} />

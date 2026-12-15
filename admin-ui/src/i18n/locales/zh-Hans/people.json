@@ -169,7 +169,9 @@
     "roleAuditor": "可读取全部内容，包括活动和管理员变更。可将日志标记为已审阅。不更改任何规则或设置。",
     "deleteDialogDescriptionHonest": "从此设备的控制台账户中移除 {{username}}。过去的审计条目保留。",
     "roleBackup": "仅限超级管理员",
-    "backupPermission": "策略备份"
+    "backupPermission": "策略备份",
+    "roleSocAnalyst": "可读取活动、日志、数据泄露、案例与安全浏览器历史；可注释、分配和关闭案例并将日志标记为已审阅；不会更改规则、列表、设置、用户或密钥。",
+    "tabConsoleRoles": "控制台角色"
   },
   "access": {
     "groups": {
@@ -378,5 +380,31 @@
     "ssoTitle": "用于本地自动化的 API 令牌",
     "ssoBody": "您已使用公司账户登录。当设备使用本机控制台账户进行自动化时，请从本机超级管理员会话创建和吊销令牌。",
     "expiresInvalid": "请输入 1 到 365 的整数。"
+  },
+  "consoleRoles": {
+    "title": "控制台角色",
+    "mappings": "组到角色的映射",
+    "colGroup": "目录组",
+    "colRole": "控制台角色",
+    "colActions": "操作",
+    "empty": "尚无组映射。",
+    "add": "添加映射",
+    "remove": "移除",
+    "saved": "映射已保存。下次登录时生效。",
+    "saveFailed": "无法保存映射。",
+    "removed": "映射已移除。下次登录时生效。",
+    "removeFailed": "无法移除映射。",
+    "loadError": "无法加载控制台角色映射",
+    "effectTitle": "下次登录时生效",
+    "effectBody": "映射更改在操作员下次登录或其 SSO 会话刷新时生效。移除映射会在下次刷新时撤销该角色。",
+    "superadminTitle": "超级管理员映射（高亮）",
+    "superadminHint": "将目录组映射为超级管理员需要明确的二次确认。",
+    "superadminEmpty": "没有组被映射为超级管理员。",
+    "groupPlaceholder": "例如 SOC-Analysts",
+    "confirmSuperadmin": "我确认将此组映射为超级管理员。",
+    "confirmSuperadminTitle": "将组映射为超级管理员？",
+    "confirmSuperadminBody": "通过目录映射，向组 {{group}} 中的所有人授予完整的控制台超级管理员角色。",
+    "confirmSuperadminAction": "确认超级管理员映射",
+    "cancel": "取消"
   }
 }

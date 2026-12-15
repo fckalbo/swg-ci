@@ -44,7 +44,7 @@ from .admin_session import (
     revoke_user_sessions,
 )
 from .audit_chain import write_audit_entry
-from .auth import Identity, get_tenant_key, require_role
+from .auth import CONSOLE_ROLES, Identity, get_tenant_key, require_role
 from .admin_rate_limit import enforce_admin_write_limit, with_write_limit
 from .redis_call import redis_call
 from .models import (
@@ -68,11 +68,12 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
-_ALLOWED_ADMIN_ROLES = frozenset({"admin", "auditor", "policy_editor", "superadmin"})
+# Same object as auth.CONSOLE_ROLES — local account roles cannot drift (W4-R R2).
+_ALLOWED_ADMIN_ROLES = CONSOLE_ROLES
 _POLICY_PAGE_SIZES = frozenset({50, 100, 500, 1000})
 # F-012: an admin manages admin and lower and grants no role above its own; only a superadmin
 # touches a superadmin account.
-_ROLE_RANK = {"auditor": 1, "policy_editor": 1, "admin": 2, "superadmin": 3}
+_ROLE_RANK = {"auditor": 1, "policy_editor": 1, "soc_analyst": 1, "admin": 2, "superadmin": 3}
 
 
 class AdminRolesSetRequest(BaseModel):
@@ -1062,8 +1063,12 @@ async def trigger_learner_endpoint(principal: Identity = Depends(with_write_limi
 
 
 @router.get("/admin/auth-check")
-async def admin_auth_check(principal: Identity = Depends(require_role("auditor"))):
-    """Lightweight session probe for the admin console (roles echo)."""
+async def admin_auth_check(principal: Identity = Depends(require_role("soc_reader"))):
+    """Lightweight session probe for the admin console (roles echo).
+
+    ``soc_reader`` includes auditor, policy_editor, elevated, and ``soc_analyst``
+    so every console role can hydrate the Admin UI session.
+    """
     try:
         claims = principal.claims or {}
         # F-154: same 30 s session-user cache as revocation — never a direct Mongo read here.

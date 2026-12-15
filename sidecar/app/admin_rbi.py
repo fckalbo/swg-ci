@@ -97,7 +97,7 @@ def _images_from_overview(overview: dict[str, Any]) -> list[dict[str, Any]]:
 
 @router.get("/admin/rbi/status")
 async def rbi_status(
-    principal: Identity = Depends(require_role("admin")),
+    principal: Identity = Depends(require_role("admin_or_soc")),
 ):
     """Availability, capacity, and workspace images for the RBI tool."""
     _ = principal
@@ -195,7 +195,7 @@ async def isolate_capacity_plan(principal: Identity = Depends(require_role("audi
 async def rbi_sessions_list(
     include_destroyed: bool = False,
     purpose: str | None = None,
-    principal: Identity = Depends(require_role("admin")),
+    principal: Identity = Depends(require_role("admin_or_soc")),
 ):
     require_rbi_collection()
     # pf21-rbi-leak: end rows whose Goblin container is gone before listing.

@@ -115,6 +115,15 @@ describe('navConfig', () => {
   it('names the signed-in role', () => {
     expect(roleLabelKey(fullAccess)).toBe('shell.roleSuperadmin')
     expect(roleLabelKey({ ...fullAccess, isSuperadmin: false, isAdmin: false, canPolicyEdit: true, canAuditRead: false })).toBe('shell.rolePolicyEditor')
+    expect(
+      roleLabelKey({
+        isSuperadmin: false,
+        isAdmin: false,
+        canPolicyEdit: false,
+        canAuditRead: false,
+        isSocAnalyst: true,
+      }),
+    ).toBe('shell.roleSocAnalyst')
   })
 
   it('AI items show on Community when off and hide on Lite', () => {

@@ -140,7 +140,13 @@ def test_a_token_stack_prepare_mints_is_not_a_console_token(report: dict, kind: 
     claims = report["claims"][kind]
     assert claims["sub"] == {"metrics": "prometheus-scrape", "email": "email-ingester"}[kind]
     assert claims["aud"] != "swg-admin-api", claims
-    assert not set(claims["roles"] or []) & {"admin", "superadmin", "auditor", "policy_editor"}, claims
+    assert not set(claims["roles"] or []) & {
+        "admin",
+        "superadmin",
+        "auditor",
+        "policy_editor",
+        "soc_analyst",
+    }, claims
 
 
 def test_stack_prepare_and_the_sidecar_name_the_same_scrape_audience(report: dict) -> None:

@@ -148,7 +148,7 @@ async def list_dlp_events(
     risk_action: str | None = Query(None, description="block | justify | alert | log"),
     after_id: str | None = Query(None, max_length=32),
     all_tenants: bool = Query(False),
-    principal: Identity = Depends(require_role("auditor")),
+    principal: Identity = Depends(require_role("soc_reader")),
     _lic: LicenseContext = Depends(require_feature(Feature.DLP_SCANNING)),
 ) -> dict[str, Any]:
     """Paginated DLP compliance ledger for the authenticated tenant."""
@@ -215,7 +215,7 @@ async def export_dlp_events_csv(
     channel: str | None = Query(None),
     scan_path: str | None = Query(None),
     all_tenants: bool = Query(False),
-    principal: Identity = Depends(require_role("auditor")),
+    principal: Identity = Depends(require_role("soc_reader")),
     _lic: LicenseContext = Depends(require_feature(Feature.DLP_SCANNING)),
 ) -> StreamingResponse:
     """CSV export of masked DLP event metadata (no raw samples beyond masks)."""
@@ -302,7 +302,7 @@ class QueueSeedBody(BaseModel):
 
 @router.get("/queue/status")
 async def dlp_queue_status(
-    principal: Identity = Depends(require_role("auditor")),
+    principal: Identity = Depends(require_role("soc_reader")),
     _lic: LicenseContext = Depends(require_feature(Feature.DLP_SCANNING)),
 ) -> dict[str, Any]:
     """PR20: DLP compliance to-do queue readiness (FF_DLP_QUEUE; not CRM)."""
@@ -324,7 +324,7 @@ async def list_dlp_queue(
         description="Filter case_status (open|under_review|dismissed|resolved). Default: open+under_review",
     ),
     all_tenants: bool = Query(False),
-    principal: Identity = Depends(require_role("auditor")),
+    principal: Identity = Depends(require_role("soc_reader")),
     _lic: LicenseContext = Depends(require_feature(Feature.DLP_SCANNING)),
 ) -> dict[str, Any]:
     """PR20: operator to-do list joining dlp_cases ↔ ledger (immutable events)."""
@@ -494,7 +494,7 @@ async def seed_dlp_queue_row(
 async def get_dlp_event(
     event_id: str,
     all_tenants: bool = Query(False),
-    principal: Identity = Depends(require_role("auditor")),
+    principal: Identity = Depends(require_role("soc_reader")),
     _lic: LicenseContext = Depends(require_feature(Feature.DLP_SCANNING)),
 ) -> dict[str, Any]:
     """Single DLP ledger row for Compliance case drawer (Wave 1b-cases + E2)."""
@@ -546,7 +546,7 @@ async def patch_dlp_event_case(
     body: CasePatchBody,
     all_tenants: bool = Query(False),
     request: Request = None,
-    principal: Identity = Depends(require_role("admin")),
+    principal: Identity = Depends(require_role("admin_or_soc")),
     _lic: LicenseContext = Depends(require_feature(Feature.DLP_SCANNING)),
 ) -> dict[str, Any]:
     """E2: upsert SOC case workflow without mutating immutable ``dlp_events``."""
@@ -628,7 +628,7 @@ async def patch_dlp_event_case(
 async def dlp_compliance_stats(
     hours: int = Query(24, ge=1, le=720),
     all_tenants: bool = Query(False),
-    principal: Identity = Depends(require_role("auditor")),
+    principal: Identity = Depends(require_role("soc_reader")),
     _lic: LicenseContext = Depends(require_feature(Feature.DLP_SCANNING)),
 ) -> dict[str, Any]:
     """Summary KPIs for the DLP compliance dashboard."""
@@ -711,7 +711,7 @@ async def dlp_compliance_stats(
 
 @router.get("/exceptions")
 async def list_dlp_exceptions(
-    principal: Identity = Depends(require_role("auditor")),
+    principal: Identity = Depends(require_role("soc_reader")),
     _lic: LicenseContext = Depends(require_feature(Feature.DLP_SCANNING)),
 ) -> dict[str, Any]:
     tenant_id = (principal.tenant_id or "global").strip() or "global"

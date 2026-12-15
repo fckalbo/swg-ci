@@ -12,6 +12,7 @@ from fastapi import HTTPException, Request, status
 from . import config, database
 from .blocking_crypto import check_password
 from .auth import (
+    CONSOLE_ROLES,
     Identity,
     enforce_tenant_header_matches_identity,
     verify_admin_token_async,
@@ -36,7 +37,8 @@ async def log_admin_auth_attempt(username: str, success: bool, source: str, deta
         logger.warning("admin_auth_log insert failed: %s", exc, exc_info=True)
 
 
-_CONSOLE_ROLES = frozenset({"admin", "superadmin", "auditor", "policy_editor"})
+# Same object as auth.CONSOLE_ROLES — do not fork this set (W4-R R2 P1).
+_CONSOLE_ROLES = CONSOLE_ROLES
 _TOTP_ROLES = frozenset({"admin", "superadmin"})
 
 

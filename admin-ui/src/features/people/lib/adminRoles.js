@@ -1,4 +1,4 @@
-export const ROLE_OPTIONS = ['auditor', 'policy_editor', 'admin', 'superadmin']
+export const ROLE_OPTIONS = ['auditor', 'soc_analyst', 'policy_editor', 'admin', 'superadmin']
 
 /** @param {(key: string, opts?: object) => string} t */
 export function adminRoleLabels(t) {
@@ -11,5 +11,9 @@ export function adminRoleLabels(t) {
         'Reads everything, including Activity and Admin changes. Can mark logs as reviewed. Changes no rules or settings.',
     }),
     backup: t('adminUsers.roleBackup', { defaultValue: 'Super admin only' }),
+    soc_analyst: t('adminUsers.roleSocAnalyst', {
+      defaultValue:
+        'Reads Activity, Logs, Data leaks, Cases and Safe browser history; may annotate, assign and close cases and mark logs reviewed; changes no rules, lists, settings, users or keys.',
+    }),
   }
 }

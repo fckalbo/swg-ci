@@ -226,6 +226,7 @@
     "roleAdmin": "Administrateur",
     "rolePolicyEditor": "Éditeur de politiques",
     "roleAuditor": "Auditeur",
+    "roleSocAnalyst": "Analyste SOC",
     "roleOperator": "Opérateur",
     "appliance": "Cet appareil",
     "breadcrumb": "Fil d’Ariane",

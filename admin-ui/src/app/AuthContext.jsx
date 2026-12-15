@@ -21,6 +21,7 @@ import {
   resolveOidcAuthority,
   setRuntimeSsoEnabled,
 } from '../shared/config/oidc.js'
+import { roleFlagsFromRoles } from './consoleRoles.js'
 
 const AuthContext = createContext(null)
 
@@ -357,28 +358,17 @@ export function AuthProvider({ children }) {
 
   const isAuthenticated = Boolean(user?.username)
 
-  const isSuperadmin = useMemo(() => Boolean(user?.roles?.includes('superadmin')), [user])
-
-  const roleSet = useMemo(() => {
-    const raw = user?.roles
-    const list = Array.isArray(raw) ? raw : []
-    return new Set(list.map((r) => String(r).trim()).filter(Boolean))
-  }, [user])
-
-  const isAdmin = useMemo(
-    () => roleSet.has('admin') || roleSet.has('superadmin'),
-    [roleSet],
-  )
-
-  const canPolicyEdit = useMemo(
-    () => isAdmin || roleSet.has('policy_editor'),
-    [isAdmin, roleSet],
-  )
-
-  const canAuditRead = useMemo(
-    () => isAdmin || roleSet.has('auditor'),
-    [isAdmin, roleSet],
-  )
+  const roleFlags = useMemo(() => roleFlagsFromRoles(user?.roles), [user])
+  const {
+    isSuperadmin,
+    isAdmin,
+    isSocAnalyst,
+    canPolicyEdit,
+    canAuditRead,
+    canSafeBrowserRead,
+    canCaseAct,
+    canSocRead,
+  } = roleFlags
 
   const identityStarting =
     OIDC_ENABLED &&
@@ -400,8 +390,12 @@ export function AuthProvider({ children }) {
       isAuthenticated,
       isSuperadmin,
       isAdmin,
+      isSocAnalyst,
       canPolicyEdit,
       canAuditRead,
+      canSafeBrowserRead,
+      canCaseAct,
+      canSocRead,
       // SSO button only when host SSO is on and discovery succeeded.
       oidcEnabled: oidcReady,
       hostSsoEnabled,
@@ -428,8 +422,12 @@ export function AuthProvider({ children }) {
       isAuthenticated,
       isSuperadmin,
       isAdmin,
+      isSocAnalyst,
       canPolicyEdit,
       canAuditRead,
+      canSafeBrowserRead,
+      canCaseAct,
+      canSocRead,
       authSource,
       oidcReady,
       hostSsoEnabled,

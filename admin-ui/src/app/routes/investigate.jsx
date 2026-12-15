@@ -20,22 +20,24 @@ function LegacyInvestigateRedirect() {
 
 export const investigateRoutes = (
   <>
-    <Route element={<RequireRole need="audit_reader" />}>
+    <Route element={<RequireRole need="soc_reader" />}>
       <Route path="/activity" element={<ActivityPage />} />
       <Route path="/traffic" element={<LegacyInvestigateRedirect />} />
       <Route path="/security-activity" element={<LegacyInvestigateRedirect />} />
-      <Route path="/admin-changes" element={<AdminChangesPage />} />
       <Route path="/audit" element={<LegacyInvestigateRedirect />} />
       <Route element={<RequireModule module="onestory" />}>
         <Route path="/cases" element={<CasesPage />} />
         <Route path="/cases/:caseId" element={<CaseDetailPage />} />
       </Route>
+    </Route>
+    <Route element={<RequireRole need="audit_reader" />}>
+      <Route path="/admin-changes" element={<AdminChangesPage />} />
       <Route element={<RequireModule module="casb" />}>
         <Route path="/investigate/unapproved-apps" element={<ShadowItPage />} />
       </Route>
       <Route path="/analytics/shadow-it" element={<Navigate to="/investigate/unapproved-apps" replace />} />
     </Route>
-    <Route element={<RequireRole need="admin" />}>
+    <Route element={<RequireRole need="admin_or_soc" />}>
       <Route element={<RequireModule module="rbi" />}>
         <Route path="/investigate/safe-browser" element={<RbiSessionsPage />} />
       </Route>

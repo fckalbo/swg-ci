@@ -147,7 +147,8 @@
     "partUp": "Activa",
     "partDown": "Caída",
     "checkedJustNow": "just now",
-    "comingSoon": "Próximamente"
+    "comingSoon": "Próximamente",
+    "roleSocAnalyst": "Analista SOC"
   },
   "errorCard": {
     "title": "algo salió mal",

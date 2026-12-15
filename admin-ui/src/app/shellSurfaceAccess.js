@@ -1,0 +1,100 @@
+/**
+ * Shell pages / panels vs Admin API gates (W4-R R4 honesty).
+ * Offers must track server admits — never open a surface the API refuses for the role.
+ *
+ * @typedef {{
+ *   canAuditRead?: boolean,
+ *   canPolicyEdit?: boolean,
+ *   isAdmin?: boolean,
+ *   isSocAnalyst?: boolean,
+ * }} ShellAuth
+ */
+
+/**
+ * Server gate metadata for each shell surface. `admitsSoc` is true only when a
+ * soc_analyst Bearer is accepted.
+ */
+export const SHELL_SURFACE_SERVER = {
+  health: {
+    route: 'GET /api/dashboard/system-health',
+    gate: 'get_admin_identity',
+    cite: 'sidecar/app/metrics_api.py:2006',
+    admitsSoc: true,
+  },
+  alerts: {
+    route: 'GET /admin/notifications/inbox',
+    gate: 'auditor',
+    cite: 'sidecar/app/notifications/routes.py:36',
+    admitsSoc: false,
+  },
+  settings: {
+    route: 'GET /api/user/preferences',
+    gate: 'auditor',
+    cite: 'sidecar/app/user_prefs.py:94',
+    admitsSoc: false,
+  },
+  aboutEdition: {
+    route: 'GET /admin/about',
+    gate: 'auditor',
+    cite: 'sidecar/app/licensing/routes.py:309',
+    admitsSoc: false,
+  },
+  notificationBell: {
+    route: 'GET /admin/notifications/inbox',
+    gate: 'auditor',
+    cite: 'sidecar/app/notifications/routes.py:36',
+    admitsSoc: false,
+  },
+  healthSelfTest: {
+    route: 'GET /admin/selftest/last',
+    gate: 'auditor',
+    cite: 'sidecar/app/selftest/routes.py:22',
+    admitsSoc: false,
+  },
+  healthAuditTrail: {
+    route: 'GET /admin/audit/verify',
+    gate: 'audit_reader',
+    cite: 'sidecar/app/admin.py:1195',
+    admitsSoc: false,
+  },
+  overviewAbout: {
+    route: 'GET /admin/about',
+    gate: 'auditor',
+    cite: 'sidecar/app/licensing/routes.py:309',
+    admitsSoc: false,
+  },
+  preferences: {
+    route: 'GET /api/user/preferences',
+    gate: 'auditor',
+    cite: 'sidecar/app/user_prefs.py:94',
+    admitsSoc: false,
+  },
+}
+
+/**
+ * Which shell surfaces to offer for the signed-in console role.
+ * Server ``auditor`` admits elevated | auditor | policy_editor (not soc_analyst).
+ * Server ``audit_reader`` admits elevated | auditor only.
+ *
+ * @param {ShellAuth} auth
+ */
+export function shellSurfaceAccess(auth) {
+  const audit = Boolean(auth?.canAuditRead)
+  const policy = Boolean(auth?.canPolicyEdit)
+  const admin = Boolean(auth?.isAdmin)
+  // Mirror sidecar rbac.require_role("auditor").
+  const auditorGate = audit || policy || admin
+  // Mirror sidecar rbac.require_role("audit_reader").
+  const auditReaderGate = audit || admin
+  return {
+    health: true,
+    alerts: auditorGate,
+    settings: auditorGate,
+    aboutEdition: auditorGate,
+    notificationBell: auditorGate,
+    healthSelfTest: auditorGate,
+    healthAuditTrail: auditReaderGate,
+    overviewAbout: auditorGate,
+    preferences: auditorGate,
+  }
+}

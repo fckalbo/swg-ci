@@ -51,7 +51,7 @@ class SeedEventBody(BaseModel):
 
 @router.get("/cases")
 async def list_investigation_cases(
-    principal: Identity = Depends(require_role("auditor")),
+    principal: Identity = Depends(require_role("soc_reader")),
     limit: int = Query(50, ge=1, le=200),
     status_filter: str | None = Query(default=None, alias="status"),
     person: str | None = Query(
@@ -83,7 +83,7 @@ async def list_investigation_cases(
 @router.get("/cases/{case_id}")
 async def get_investigation_case(
     case_id: str,
-    principal: Identity = Depends(require_role("auditor")),
+    principal: Identity = Depends(require_role("soc_reader")),
 ):
     """PR18: detail includes read-only DLP workflow + RBI soft joins (no second case store)."""
     from . import hydrate
@@ -121,7 +121,7 @@ async def export_investigation_case(
 async def patch_investigation_case(
     case_id: str,
     body: CasePatchBody,
-    principal: Identity = Depends(require_role("admin")),
+    principal: Identity = Depends(require_role("admin_or_soc")),
 ):
     """Operator status/person only — timeline remains correlator-owned."""
     from .. import database
@@ -366,7 +366,7 @@ async def webhooks_inbound_clear(principal: Identity = Depends(require_role("adm
 async def case_action_stub(
     case_id: str,
     body: CaseActionBody,
-    principal: Identity = Depends(require_role("admin")),
+    principal: Identity = Depends(require_role("admin_or_soc")),
 ):
     """BG-6: bounded case actions notify | false-alarm only (not playbook/ticketing)."""
     from ..webhooks import inbound as soar_inbound

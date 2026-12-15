@@ -32,7 +32,6 @@ from ..auth import (
     _extract_identity_from_claims,
     _is_oidc_enabled,
     _load_jwt_public_key,
-    console_roles_from_claims,
     verify_oidc_access_token,
 )
 from ..blocking_crypto import check_password, hash_password
@@ -621,7 +620,9 @@ async def sso_session(body: SsoSessionRequest, request: Request, response: Respo
 
     identity = _extract_identity_from_claims(claims)
     display = str(claims.get("preferred_username") or identity.user_id)
-    roles = console_roles_from_claims(claims)
+    from ..identity.console_role_map import effective_console_roles
+
+    roles = await effective_console_roles(claims)
     if not roles:
         await log_admin_auth_attempt(
             username=display, success=False, source="api_auth_sso_session", detail="no_console_role"

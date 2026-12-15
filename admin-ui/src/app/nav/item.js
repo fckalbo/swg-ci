@@ -5,6 +5,10 @@ export const policy = (a) => a.canAuditRead || a.canPolicyEdit
 export const admin = (a) => a.isAdmin
 export const audit = (a) => a.canAuditRead
 export const adminOrAudit = (a) => a.isAdmin || a.canAuditRead
+/** Activity / Logs / Cases (server ``soc_reader``): auditor-class or soc_analyst. */
+export const socReader = (a) => Boolean(a.canAuditRead || a.isSocAnalyst || a.canSocRead)
+/** Safe browser history: admin or soc_analyst (server ``admin_or_soc``). */
+export const adminOrSoc = (a) => Boolean(a.isAdmin || a.isSocAnalyst || a.canSafeBrowserRead)
 
 /**
  * @param {string} to

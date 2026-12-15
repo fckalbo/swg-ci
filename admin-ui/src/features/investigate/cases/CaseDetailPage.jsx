@@ -65,7 +65,7 @@ export default function CaseDetailPage() {
   const { caseId } = useParams()
   const queryClient = useQueryClient()
   const toast = useToast()
-  const { isAdmin } = useAuth()
+  const { isAdmin, canCaseAct } = useAuth()
   const [tab, setTab] = useState('all')
   const [falseOpen, setFalseOpen] = useState(false)
   const [falseReason, setFalseReason] = useState('')
@@ -172,7 +172,7 @@ export default function CaseDetailPage() {
 
           <Panel title={t('cases.status')}>
             <p className="text-sm font-medium">{statusLabel(c, t)}</p>
-            {isAdmin ? (
+            {canCaseAct ? (
               <div className="mt-3 flex flex-col gap-2">
                 <div className="flex flex-wrap gap-2">
                   <Button
@@ -186,9 +186,16 @@ export default function CaseDetailPage() {
                   <Button type="button" variant="secondary" onClick={() => setFalseOpen(true)}>
                     {t('cases.falseAlarm')}
                   </Button>
-                  <Button type="button" variant="secondary" disabled={exportMut.isPending} onClick={() => exportMut.mutate()}>
-                    {exportMut.isPending ? t('cases.exporting') : t('cases.export')}
-                  </Button>
+                  {isAdmin ? (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      disabled={exportMut.isPending}
+                      onClick={() => exportMut.mutate()}
+                    >
+                      {exportMut.isPending ? t('cases.exporting') : t('cases.export')}
+                    </Button>
+                  ) : null}
                 </div>
                 {falseMut.isError ? (
                   <State kind="error" title={t('cases.falseAlarmError')}>

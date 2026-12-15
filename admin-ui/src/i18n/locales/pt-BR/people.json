@@ -169,7 +169,9 @@
     "createFailed": "Não foi possível criar a conta.",
     "deleteFailed": "Não foi possível excluir a conta.",
     "roleBackup": "Somente super admin",
-    "backupPermission": "Backup de políticas"
+    "backupPermission": "Backup de políticas",
+    "roleSocAnalyst": "Lê Atividade, Logs, Vazamentos de dados, Casos e Histórico do navegador seguro; pode anotar, atribuir e fechar casos e marcar logs como revisados; não altera regras, listas, configurações, usuários ou chaves.",
+    "tabConsoleRoles": "Funções do console"
   },
   "access": {
     "groups": {
@@ -378,5 +380,31 @@
     "ssoTitle": "Tokens de API para automação local",
     "ssoBody": "Você entrou com a conta da empresa. Crie e revogue tokens a partir de uma sessão de superadministrador local quando o appliance usar contas de console locais para automação.",
     "expiresInvalid": "Digite um número inteiro de 1 a 365."
+  },
+  "consoleRoles": {
+    "title": "Funções do console",
+    "mappings": "Mapeamentos de grupo para função",
+    "colGroup": "Grupo do diretório",
+    "colRole": "Função do console",
+    "colActions": "Ações",
+    "empty": "Ainda não há mapeamentos de grupo.",
+    "add": "Adicionar mapeamento",
+    "remove": "Remover",
+    "saved": "Mapeamento salvo. Entra em vigor no próximo início de sessão.",
+    "saveFailed": "Não foi possível salvar o mapeamento.",
+    "removed": "Mapeamento removido. Entra em vigor no próximo atualização.",
+    "removeFailed": "Não foi possível remover o mapeamento.",
+    "loadError": "Falha ao carregar as funções do console",
+    "effectTitle": "Entra em vigor no próximo início de sessão",
+    "effectBody": "As alterações aplicam-se na próxima vez que o operador iniciar sessão ou a sessão SSO for atualizada. Remover um mapeamento remove a função na próxima atualização.",
+    "superadminTitle": "Mapeamentos de superadmin (realçados)",
+    "superadminHint": "Mapear um grupo do diretório para superadmin exige uma segunda confirmação explícita.",
+    "superadminEmpty": "Nenhum grupo está mapeado para superadmin.",
+    "groupPlaceholder": "ex.: SOC-Analysts",
+    "confirmSuperadmin": "Confirmo o mapeamento deste grupo para superadmin.",
+    "confirmSuperadminTitle": "Mapear grupo para superadmin?",
+    "confirmSuperadminBody": "Conceder a função completa de superadmin do console a todos em {{group}} via mapeamento do diretório.",
+    "confirmSuperadminAction": "Confirmar mapeamento superadmin",
+    "cancel": "Cancelar"
   }
 }

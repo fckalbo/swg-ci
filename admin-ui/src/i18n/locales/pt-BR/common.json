@@ -147,7 +147,8 @@
     "partUp": "Ativo",
     "partDown": "Fora",
     "checkedJustNow": "just now",
-    "comingSoon": "Em breve"
+    "comingSoon": "Em breve",
+    "roleSocAnalyst": "Analista SOC"
   },
   "errorCard": {
     "title": "Algo deu errado",

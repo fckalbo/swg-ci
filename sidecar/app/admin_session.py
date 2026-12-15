@@ -30,7 +30,6 @@ from . import config, database
 from .auth import (
     Identity,
     OidcRefreshRefused,
-    console_roles_from_claims,
     enforce_tenant_header_matches_identity,
     refresh_oidc_tokens,
     verify_admin_token_async,
@@ -454,7 +453,9 @@ async def _sso_recheck(session_id: str, session: dict[str, Any]) -> dict[str, An
             return None
         if str(claims.get("sub")) != str(session["user_id"]):
             return None
-        roles = console_roles_from_claims(claims)
+        from .identity.console_role_map import effective_console_roles
+
+        roles = await effective_console_roles(claims)
         if not roles:
             return None
         if set(roles) != {str(r) for r in (session.get("roles") or [])}:

@@ -367,7 +367,9 @@
     "createFailed": "Impossible de créer le compte.",
     "deleteFailed": "Impossible de supprimer le compte.",
     "roleBackup": "Super admin uniquement",
-    "backupPermission": "Sauvegarde des politiques"
+    "backupPermission": "Sauvegarde des politiques",
+    "roleSocAnalyst": "Lit Activité, Journaux, Fuites de données, Dossiers et Historique du navigateur sécurisé ; peut annoter, assigner et clôturer des dossiers et marquer les journaux comme examinés ; ne modifie ni règles, listes, paramètres, utilisateurs ni clés.",
+    "tabConsoleRoles": "Rôles console"
   },
   "access": {
     "groups": {
@@ -586,5 +588,31 @@
     "ssoTitle": "Jetons d’API pour l’automatisation locale",
     "ssoBody": "Vous êtes connecté avec votre compte d’entreprise. Créez et révoquez les jetons depuis une session superadmin locale lorsque l’appliance utilise des comptes console locaux pour l’automatisation.",
     "expiresInvalid": "Saisissez un nombre entier entre 1 et 365."
+  },
+  "consoleRoles": {
+    "title": "Rôles console",
+    "mappings": "Correspondances groupe → rôle",
+    "colGroup": "Groupe d'annuaire",
+    "colRole": "Rôle console",
+    "colActions": "Actions",
+    "empty": "Aucune correspondance pour l'instant.",
+    "add": "Ajouter",
+    "remove": "Retirer",
+    "saved": "Correspondance enregistrée. Prend effet à la prochaine connexion.",
+    "saveFailed": "Enregistrement impossible.",
+    "removed": "Correspondance retirée. Prend effet à la prochaine connexion.",
+    "removeFailed": "Retrait impossible.",
+    "loadError": "Échec du chargement des rôles console",
+    "effectTitle": "Prend effet à la prochaine connexion",
+    "effectBody": "Les changements s'appliquent à la prochaine connexion ou au prochain rafraîchissement SSO. Retirer une correspondance retire le rôle au prochain rafraîchissement.",
+    "superadminTitle": "Correspondances superadmin (mises en évidence)",
+    "superadminHint": "Associer un groupe à superadmin exige une seconde confirmation explicite.",
+    "superadminEmpty": "Aucun groupe n'est associé à superadmin.",
+    "groupPlaceholder": "ex. SOC-Analysts",
+    "confirmSuperadmin": "Je confirme l'association de ce groupe à superadmin.",
+    "confirmSuperadminTitle": "Associer le groupe à superadmin ?",
+    "confirmSuperadminBody": "Accorder le rôle superadmin console à tous les membres du groupe {{group}} via l'annuaire.",
+    "confirmSuperadminAction": "Confirmer superadmin",
+    "cancel": "Annuler"
   }
 }

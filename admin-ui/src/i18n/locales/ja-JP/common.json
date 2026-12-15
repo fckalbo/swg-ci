@@ -147,7 +147,8 @@
     "partUp": "稼働",
     "partDown": "停止",
     "checkedJustNow": "just now",
-    "comingSoon": "近日公開"
+    "comingSoon": "近日公開",
+    "roleSocAnalyst": "SOCアナリスト"
   },
   "errorCard": {
     "title": "Something went wrong",
