@@ -1,10 +1,17 @@
-import { Navigate, Route, useLocation } from 'react-router-dom'
+import { Navigate, Route, useLocation, useParams } from 'react-router-dom'
 import { RequireRole } from '@/app/RequireRole.jsx'
 import { lazyPage } from './lazy.jsx'
 import { systemRedirectTarget } from '@/features/system/lib/redirects.js'
 
 const HealthPage = lazyPage(() => import('@/features/system/health/HealthPage.jsx'))
+const TasksPage = lazyPage(() => import('@/features/tasks/TasksPage.jsx'))
+const TaskDetailPage = lazyPage(() => import('@/features/tasks/TaskDetailPage.jsx'))
 const CertificatesPage = lazyPage(() => import('@/features/system/certificates/CertificatesPage.jsx'))
+
+function SystemTasksDetailRedirect() {
+  const { id } = useParams()
+  return <Navigate to={`/tasks/${id || ''}`} replace />
+}
 const NetworkPage = lazyPage(() => import('@/features/system/network/NetworkPage.jsx'))
 const BackupPage = lazyPage(() => import('@/features/system/backup/BackupPage.jsx'))
 const LogsPage = lazyPage(() => import('@/features/system/logs/LogsPage.jsx'))
@@ -27,6 +34,13 @@ export const systemRoutes = (
   <>
     {/* system-health admits any console session (metrics_api.py:2006). */}
     <Route path="/health" element={<HealthPage />} />
+    {/* Same role gate as Tasks API: sidecar/app/tasks/routes.py require_role("auditor"). */}
+    <Route element={<RequireRole need="auditor" pageName="Tasks" />}>
+      <Route path="/tasks" element={<TasksPage />} />
+      <Route path="/tasks/:id" element={<TaskDetailPage />} />
+    </Route>
+    <Route path="/system/tasks" element={<Navigate to="/tasks" replace />} />
+    <Route path="/system/tasks/:id" element={<SystemTasksDetailRedirect />} />
     <Route path="/system-health" element={<Navigate to="/health" replace />} />
     <Route element={<RequireRole need="auditor" pageName="About this edition" />}>
       <Route path="/about-edition" element={<AboutEditionPage />} />

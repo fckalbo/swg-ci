@@ -15,6 +15,7 @@ import { BrandMark } from '@/components/BrandLogo.jsx'
 import SidebarNav from '@/app/SidebarNav.jsx'
 import ShellSearch from '@/app/ShellSearch.jsx'
 import GatewaySyncStatus from '@/app/GatewaySyncStatus.jsx'
+import TasksButton from '@/features/tasks/TasksButton.jsx'
 import NotificationBell from '@/features/system/alerts/NotificationBell.jsx'
 import { ChangePasswordDialog } from '@/features/auth/ChangePasswordDialog.jsx'
 import { RegenerateRecoveryDialog } from '@/features/auth/RegenerateRecoveryDialog.jsx'
@@ -164,6 +165,7 @@ export default function AppLayout() {
             <ShellSearch />
             <div className="flex items-center justify-end gap-3">
             <GatewaySyncStatus />
+            {canAuditRead || canPolicyEdit ? <TasksButton /> : null}
             {shell.notificationBell ? <NotificationBell /> : null}
             <div className="relative">
               <button

@@ -231,7 +231,7 @@ async def run_report_job(
                 f"({exc.strerror or type(exc).__name__}). Ask your installer to check the report storage volume."
             ),
         }
-    return {
+    result = {
         "ok": True,
         "job_id": saved.get("job_id") or job_id,
         "deduped": bool(saved.get("deduped")),
@@ -246,3 +246,19 @@ async def run_report_job(
         "coverage": coverage,
         "data_retention_days": retention,
     }
+    try:
+        from ..tasks.adapters import publish_job_as_task
+
+        await publish_job_as_task(
+            kind="report.export",
+            job_id=str(result["job_id"]),
+            started_by=created_by or "admin",
+            status="done",
+            title_key="task.title.reportExport",
+            message=f"{report_id} {period}",
+            tenant_id=tenant_id,
+            cancellable=False,
+        )
+    except Exception:  # noqa: BLE001
+        logger.exception("tasks adapter: report.export publish failed")
+    return result

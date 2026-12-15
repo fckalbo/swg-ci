@@ -88,6 +88,12 @@
   --success: var(--verdict-allow);
   --warning: var(--verdict-safe);
   --threat-block: var(--verdict-block);
+  /* Long task progress bar aliases (§2 / P3). */
+  --progress-running: var(--petrol);
+  --progress-waiting: var(--verdict-safe);
+  --progress-done: var(--verdict-allow);
+  --progress-failed: var(--verdict-block);
+  --progress-track: var(--seam);
 }
 
 .dark,
@@ -163,6 +169,11 @@
   --success: var(--verdict-allow);
   --warning: var(--verdict-safe);
   --threat-block: var(--verdict-block);
+  --progress-running: var(--petrol);
+  --progress-waiting: var(--verdict-safe);
+  --progress-done: var(--verdict-allow);
+  --progress-failed: var(--verdict-block);
+  --progress-track: var(--seam);
 }
 
 @layer base {

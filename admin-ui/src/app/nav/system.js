@@ -4,6 +4,8 @@ import { admin, item, policy, socReader } from './item.js'
 export const systemItems = [
   // system-health: get_admin_identity (metrics_api.py:2006) — any console session incl. soc.
   item('/health', 'nav2.status', 'Health', () => true),
+  // Visible when the caller may hit Tasks API (require_role("auditor") ⇒ admin|auditor|policy_editor).
+  item('/tasks', 'nav2.tasks', 'Tasks', policy),
   item('/certificates', 'nav2.certificates', 'Certificates', admin),
   item('/network', 'nav2.network', 'Network', admin),
   item('/backup', 'nav2.backup', 'Policy backup', (a) => a.isSuperadmin),

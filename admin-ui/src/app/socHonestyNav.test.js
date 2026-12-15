@@ -43,6 +43,7 @@ const AUDITOR_NAV_SNAPSHOT = [
   '/reports',
   '/reports/audit-evidence',
   '/health',
+  '/tasks',
   '/alerts',
   '/settings',
   '/logs',
@@ -84,6 +85,7 @@ const ADMIN_NAV_SNAPSHOT = [
   '/reports/siem',
   '/reports/case-webhooks',
   '/health',
+  '/tasks',
   '/certificates',
   '/network',
   '/alerts',
@@ -159,6 +161,8 @@ const SOC_MUST_NOT_OFFER = [
   '/alerts',
   '/settings',
   '/about-edition',
+  // W4-TASKS: Tasks API require_role("auditor") (tasks/routes.py) — not soc.
+  '/tasks',
 ]
 
 const SOC_SHELL_ALWAYS = ['/', '/health']

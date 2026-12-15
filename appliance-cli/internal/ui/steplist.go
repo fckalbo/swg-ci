@@ -15,6 +15,8 @@ const (
 	StepCurrent
 	StepDone
 	StepSkipped
+	StepFailed
+	StepWaiting
 )
 
 // Step describes one setup wizard step for the left panel.
@@ -112,6 +114,10 @@ func stepMark(t Theme, st StepState) (string, lipgloss.Color) {
 			return "+", t.Green
 		case StepCurrent:
 			return "*", t.Cyan
+		case StepFailed:
+			return "x", t.Red
+		case StepWaiting:
+			return "~", t.Yellow
 		default:
 			return "o", t.Dim
 		}
@@ -123,6 +129,10 @@ func stepMark(t Theme, st StepState) (string, lipgloss.Color) {
 		return "✓", t.Green
 	case StepCurrent:
 		return "●", t.Cyan
+	case StepFailed:
+		return "✗", t.Red
+	case StepWaiting:
+		return "◌", t.Yellow
 	default:
 		return "○", t.Dim
 	}

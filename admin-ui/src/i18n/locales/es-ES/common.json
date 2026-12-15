@@ -78,7 +78,56 @@
     "emptyValue": "—",
     "exportCsv": "Export CSV",
     "confirm": "Confirm",
-    "close": "Close"
+    "close": "Close",
+    "longTask": {
+      "state": {
+        "running": "Running",
+        "waiting": "Waiting on {{thing}}",
+        "queued": "Waiting on its turn",
+        "done": "Done",
+        "failed": "Failed",
+        "cancelled": "Cancelled"
+      },
+      "step": "Step {{n}} of {{m}} · {{name}}",
+      "elapsed": "Elapsed {{time}}",
+      "took": "Took {{time}}",
+      "measured": "{{done}} of {{total}} {{unit}} · {{pct}}",
+      "countOnly": "{{done}} {{unit}} so far",
+      "notMeasured": "Progress is not measured for this step",
+      "leave": {
+        "pageOk": "You can leave this page. The task keeps running; find it in Tasks.",
+        "pageStay": "Keep this page open until it finishes. Closing it stops {{what}}.",
+        "noPowerOff": "Do not power off or restart the appliance."
+      },
+      "startedBy": "Started by {{who}} · {{time}}",
+      "startedBySystem": "Started by the appliance · {{time}}",
+      "next": "What to do: {{next}}",
+      "log": "Log: {{path}}",
+      "logNotReadable": "This log is not readable from the console on this edition.",
+      "copyLog": "Copy log path",
+      "logCopied": "Log path copied",
+      "openLogs": "Open logs",
+      "techDetails": "Technical details",
+      "cancel": "Cancel",
+      "cancelTitle": "Cancel this task?",
+      "cancelBody": "Steps already done stay done: {{doneSteps}}. The rest will not run.",
+      "cancelledBy": "Cancelled by {{who}} at {{time}}. {{kept}}",
+      "checkAgain": "Check again",
+      "tryAgain": "Try again",
+      "stale": "No news from this task for {{time}}. It may still be working.",
+      "connectionLost": "Connection to the appliance lost. The task may still be running; this page updates when the connection is back.",
+      "unit": {
+        "bytes": "bytes",
+        "pcs": "PCs",
+        "images": "images",
+        "rows": "rows",
+        "lines": "lines",
+        "checks": "checks",
+        "services": "services",
+        "gateways": "gateway copies",
+        "blocks": "blocks"
+      }
+    }
   },
   "auth": {
     "signIn": "Iniciar sesión",
@@ -232,6 +281,85 @@
     }
   },
   "nav2": {
-    "physicalAccess": "Acceso físico"
+    "physicalAccess": "Acceso físico",
+    "tasks": "Tasks"
+  },
+  "tasks": {
+    "title": "Tasks",
+    "subtitle": "Everything that takes time on this appliance: who started it, where it is now, and what to do if it failed.",
+    "detailTitle": "Task",
+    "viewOnly": "You can see every task and its log. Starting or cancelling tasks needs an administrator.",
+    "filter": {
+      "all": "All",
+      "running": "Running",
+      "waiting": "Waiting",
+      "failed": "Failed",
+      "done": "Done",
+      "cancelled": "Cancelled"
+    },
+    "startedBy": "Started by",
+    "startedByMe": "Me",
+    "startedByAnyone": "Anyone",
+    "period": "Period",
+    "period24h": "24 hours",
+    "period7d": "7 days",
+    "period30d": "30 days",
+    "col": {
+      "state": "State",
+      "task": "Task",
+      "startedBy": "Started by",
+      "progress": "Progress"
+    },
+    "empty": "No tasks in this period.",
+    "emptyBody": "Finished and running tasks for the selected filters appear here.",
+    "errorTitle": "The task list didn't load",
+    "errorBody": "Running tasks are not affected.",
+    "openAll": "Open all tasks",
+    "openDetail": "Open task",
+    "panelEmpty": "No long task is running. Tasks finished in the last 24 hours appear here.",
+    "bellLabel": "Tasks, {{running}} running, {{failed}} failed"
+  },
+  "task": {
+    "title": {
+      "backupCreate": "Back up now",
+      "backupRestore": "Restore a policy backup",
+      "blocklistFeed": "Refresh block-list feed",
+      "blocklistImport": "Import a block list",
+      "trancoRefresh": "Refresh Tranco allow list",
+      "listImport": "Import a list",
+      "caChange": "Change the gateway CA",
+      "reportExport": "Export a report",
+      "setupApply": "Apply Setup",
+      "diskEncrypt": "Encrypt the disk",
+      "imagesLoad": "Load images"
+    },
+    "now": {
+      "writingBackup": "Writing the backup file",
+      "stagingLists": "Staging the lists",
+      "started": "Started",
+      "jobMessage": "{{message}}",
+      "backupReady": "Backup ready: {{filename}}",
+      "restoreDone": "Restore finished",
+      "encrypting": "Encrypting the disk",
+      "loadingImages": "Loading images",
+      "cancelledBy": "Cancelled by {{who}} at {{time}}"
+    },
+    "step": {
+      "collect": "Collect your rules",
+      "writeFile": "Write the file",
+      "checkFile": "Check the file",
+      "stageLists": "Stage the lists",
+      "swap": "Swap in one go"
+    },
+    "next": {
+      "tryAgain": "Try again; if it fails, open Health"
+    },
+    "state": {
+      "queued": "Waiting on its turn"
+    },
+    "wait": {
+      "turn": "its turn",
+      "cert": "certificate service"
+    }
   }
 }

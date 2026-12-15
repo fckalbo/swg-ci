@@ -58,7 +58,7 @@ describe('edition navigation', () => {
       'App access | Physical access',
       'Investigate | Activity | Safe browser sessions | Admin changes',
       'Reports | Reports | Audit evidence | Send to SIEM',
-      'System | Health | Certificates | Network | Policy backup | Alerts | Settings | Logs | About this edition | Scripts | Threat intel | Proxy compliance | Runbooks',
+      'System | Health | Tasks | Certificates | Network | Policy backup | Alerts | Settings | Logs | About this edition | Scripts | Threat intel | Proxy compliance | Runbooks',
     ])
   })
 
@@ -70,7 +70,7 @@ describe('edition navigation', () => {
       'App access | Cloud apps | Cloud app rules | Physical access',
       'Investigate | Activity | Cases | Data leaks | Unapproved apps | Safe browser sessions | Admin changes',
       'Reports | Reports | Audit evidence | Send to SIEM | Case webhooks',
-      'System | Health | Certificates | Network | Policy backup | Alerts | Settings | Logs | About this edition | Scripts | Threat intel | Proxy compliance | Runbooks',
+      'System | Health | Tasks | Certificates | Network | Policy backup | Alerts | Settings | Logs | About this edition | Scripts | Threat intel | Proxy compliance | Runbooks',
     ])
   })
 
