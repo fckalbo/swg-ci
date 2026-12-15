@@ -83,7 +83,32 @@ Requires **digest-pinned** images in the Community lite compose stack. Goblin / 
 
 ## SSH policy
 
-Default **`breakglass`:** `sshd` masked until vendor breakglass opens SSH; no shipped `authorized_keys`. `--ssh-policy none` keeps SSH fully masked.
+Default **`breakglass`:** `sshd` masked until vendor breakglass opens SSH; no shipped `authorized_keys`. `--ssh-policy none` keeps SSH fully masked. Hardening drop-in `files/sshd_config.d-amastan-hardening.conf` (PasswordAuthentication/PermitRootLogin no) is installed regardless; breakglass remains the only supported remote login path and binds to the management plane only when open.
+
+## OS hardening (W4-OS, free Ubuntu 24.04 LTS)
+
+The appliance image stays on **free Ubuntu 24.04 LTS**. **Ubuntu Pro / ESM is out of scope** (founder decision). Packer runs `scripts/04-harden-os.sh` after host install and before sanitize.
+
+Hardening gate: an **Amastan hardening baseline** (CIS-aligned subset of ~26 controls). It is not a full CIS benchmark / OpenSCAP evaluation (that is a later task). Non-CIS Amastan controls use `AMASTAN-n` ids in `cis-exceptions.txt`.
+
+| Artefact | Role |
+|----------|------|
+| `files/sysctl.d-99-amastan-hardening.conf` | Kernel/sysctl baseline (rp_filter, no redirects, log martians; `ip_forward=1` for SWG) |
+| `files/sshd_config.d-amastan-hardening.conf` | sshd hardening consistent with the management-plane lock |
+| `files/apt-conf.d-20auto-upgrades` / `50unattended-upgrades` | Unattended upgrades: **security pocket only**, **never auto-reboot** |
+| `files/apt-preferences.d-amastan-holds` | Hold/blacklist `linux-*`, `docker*`, `containerd*` until **W4-U** |
+| `files/systemd-apt-daily*.service.d-amastan-timeout.conf` | Short `TimeoutStartSec` so offline mirrors do **not stall boot** |
+| `cis-exceptions.txt` | Amastan baseline exceptions (**id + reason**, including `AMASTAN-n`); unexplained fails fail the build |
+| `package-set.txt` | Documented intentional host package set (autoinstall + provision) |
+| `package-forbidden.txt` | Forbidden package names/globs (`gcc-*`, `linux-headers-*`, Pro clients, …) |
+| `scripts/check-cis-l1.sh` | Amastan hardening baseline checker (CIS-aligned subset; no OpenSCAP; ask CTO before adding oscap) |
+| `scripts/check-package-set.sh` | Fails the build when a forbidden package (exact or glob) is installed |
+
+`build-qcow2.sh` validates the exceptions/forbidden lists on the host before Packer. The live image re-runs both checkers inside `04-harden-os.sh`.
+
+**Proof builds** (`--proof-build`) use the same hardening profile; they differ only by the known boot-menu password marker and banners (`proof_build=yes`). They are **LabDocs / QA test-only** and must never be published as customer images without founder sign-off.
+
+Offline fixture tests: `tests/productization/image/test_os_hardening.sh`.
 
 ## Layout
 

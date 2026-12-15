@@ -96,6 +96,23 @@ ensure_source_archive() {
   source_archive_is_valid || die "source archive failed validation after build"
 }
 
+# W4-OS host-side hardening gates (no full qcow2 required): exceptions/forbidden
+# lists must parse, and the Amastan baseline / package checkers must be executable
+# before Packer (CIS-aligned subset — not a CIS Level 1 / OpenSCAP run).
+verify_hardening_hooks() {
+  local cis="$REPO_ROOT/packaging/image/scripts/check-cis-l1.sh"
+  local pkg="$REPO_ROOT/packaging/image/scripts/check-package-set.sh"
+  local exc="$REPO_ROOT/packaging/image/cis-exceptions.txt"
+  local forb="$REPO_ROOT/packaging/image/package-forbidden.txt"
+  [[ -x $cis ]] || die "missing executable $cis"
+  [[ -x $pkg ]] || die "missing executable $pkg"
+  [[ -f $exc ]] || die "missing $exc"
+  [[ -f $forb ]] || die "missing $forb"
+  "$cis" --validate-exceptions "$exc" || die "cis-exceptions.txt failed validation"
+  "$pkg" --validate-list "$forb" || die "package-forbidden.txt failed validation"
+  log "hardening hooks OK (Amastan baseline check-cis-l1.sh + check-package-set.sh)"
+}
+
 verify_build_firmware() {
   [[ -r $EFI_FIRMWARE_CODE ]] || die "UEFI build requires OVMF code flash (install ovmf): $EFI_FIRMWARE_CODE"
   [[ -r $EFI_FIRMWARE_VARS ]] || die "UEFI build requires OVMF vars flash (install ovmf): $EFI_FIRMWARE_VARS"
@@ -535,6 +552,7 @@ chmod 0600 "$BOOTSTRAP_KEY"
 ensure_source_archive
 stage_amastan_payload
 stage_image_bundles
+verify_hardening_hooks
 
 IMAGE_DEV_VAR=false
 [[ $DEV_BUILD -eq 1 ]] && IMAGE_DEV_VAR=true

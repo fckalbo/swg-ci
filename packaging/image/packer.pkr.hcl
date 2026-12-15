@@ -231,6 +231,7 @@ build {
       "packaging/image/scripts/02-stage-appliance-tag.sh",
       "packaging/image/scripts/015-build-amastan-cli.sh",
       "packaging/image/scripts/01-install-amastan-host.sh",
+      "packaging/image/scripts/04-harden-os.sh",
       "packaging/image/scripts/03-preload-images.sh",
       "packaging/image/scripts/99-sanitize.sh",
     ]

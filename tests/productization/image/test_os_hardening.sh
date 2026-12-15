@@ -1,0 +1,222 @@
+#!/usr/bin/env bash
+# W4-OS: Ubuntu 24.04 appliance image hardening — fixture and provision-path gates.
+# Acceptance: CIS exceptions parse; package-set fails on forbidden fixture; sysctl/sshd
+# drop-ins are referenced from the provision path; unattended-upgrades is security-only
+# with no auto-reboot and kernel/docker/containerd held.
+set -euo pipefail
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+ME=test_os_hardening
+FIX="$REPO_ROOT/tests/productization/image/fixtures/hardening"
+FILES="$REPO_ROOT/packaging/image/files"
+SCRIPTS="$REPO_ROOT/packaging/image/scripts"
+PKR="$REPO_ROOT/packaging/image/packer.pkr.hcl"
+README="$REPO_ROOT/packaging/image/README.md"
+EXCEPTIONS="$REPO_ROOT/packaging/image/cis-exceptions.txt"
+FORBIDDEN="$REPO_ROOT/packaging/image/package-forbidden.txt"
+CIS_CHECK="$SCRIPTS/check-cis-l1.sh"
+PKG_CHECK="$SCRIPTS/check-package-set.sh"
+HARDEN="$SCRIPTS/04-harden-os.sh"
+BUILD_QCOW="$REPO_ROOT/scripts/productization/image/build-qcow2.sh"
+
+die() { printf '%s: FAIL: %s\n' "$ME" "$*" >&2; exit 1; }
+pass() { printf '%s: OK: %s\n' "$ME" "$*"; }
+
+# --- required committed artefacts ------------------------------------------------------------
+[[ -f $EXCEPTIONS ]] || die "missing $EXCEPTIONS (CIS exceptions list)"
+[[ -f $FORBIDDEN ]] || die "missing $FORBIDDEN (forbidden package list)"
+[[ -x $CIS_CHECK ]] || die "missing executable $CIS_CHECK"
+[[ -x $PKG_CHECK ]] || die "missing executable $PKG_CHECK"
+[[ -x $HARDEN ]] || die "missing executable $HARDEN"
+[[ -f $FILES/sysctl.d-99-amastan-hardening.conf ]] || die "missing sysctl hardening drop-in"
+[[ -f $FILES/sshd_config.d-amastan-hardening.conf ]] || die "missing sshd hardening drop-in"
+[[ -f $FILES/apt-conf.d-20auto-upgrades ]] || die "missing apt 20auto-upgrades"
+[[ -f $FILES/apt-conf.d-50unattended-upgrades ]] || die "missing apt 50unattended-upgrades"
+[[ -f $FILES/apt-preferences.d-amastan-holds ]] || die "missing apt preferences holds"
+[[ -f $FILES/systemd-apt-daily.service.d-amastan-timeout.conf ]] || \
+  die "missing apt-daily timeout drop-in (offline must not stall boot)"
+[[ -f $FILES/systemd-apt-daily-upgrade.service.d-amastan-timeout.conf ]] || \
+  die "missing apt-daily-upgrade timeout drop-in"
+
+# --- exceptions list parses; every skipped id must appear ------------------------------------
+"$CIS_CHECK" --validate-exceptions "$EXCEPTIONS" || die "cis-exceptions.txt does not parse"
+mapfile -t EXC_IDS < <("$CIS_CHECK" --list-exception-ids "$EXCEPTIONS")
+[[ ${#EXC_IDS[@]} -gt 0 ]] || die "cis-exceptions.txt has no exception ids"
+
+# A dry run that reports SKIPPED ids must list only ids present in the exceptions file.
+SKIP_OUT=$("$CIS_CHECK" --list-skipped-ids --rootfs "$FIX/cis-ok-rootfs" 2>/dev/null || true)
+if [[ -n ${SKIP_OUT:-} ]]; then
+  while IFS= read -r sid; do
+    [[ -z $sid || $sid == \#* ]] && continue
+    found=0
+    for e in "${EXC_IDS[@]}"; do
+      [[ $e == "$sid" ]] && found=1 && break
+    done
+    [[ $found -eq 1 ]] || die "skipped CIS id '$sid' is not in cis-exceptions.txt"
+  done <<<"$SKIP_OUT"
+fi
+pass "exceptions list parses; skipped ids are listed"
+
+# --- package-set: forbidden fixture fails; clean fixture passes ------------------------------
+if "$PKG_CHECK" --rootfs "$FIX/forbidden-rootfs"; then
+  die "package-set check must FAIL when ubuntu-pro-client is present in fixture rootfs"
+fi
+pass "package-set fails on forbidden fixture (ubuntu-pro-client)"
+
+"$PKG_CHECK" --rootfs "$FIX/clean-rootfs" || die "package-set must PASS on clean fixture"
+pass "package-set passes on clean fixture"
+
+# Inject a forbidden name into a temp copy of the clean fixture and expect failure.
+TMP=$(mktemp -d)
+trap 'rm -rf "$TMP"' EXIT
+cp -a "$FIX/clean-rootfs/." "$TMP/rootfs/"
+printf '\nPackage: build-essential\nStatus: install ok installed\n\n' >>"$TMP/rootfs/var/lib/dpkg/status"
+if "$PKG_CHECK" --rootfs "$TMP/rootfs"; then
+  die "package-set must FAIL when build-essential is injected into a clean fixture"
+fi
+pass "package-set fails when forbidden package is injected"
+
+# --- CIS check: unexplained fail fails; listed exception passes ------------------------------
+# cis-fail-rootfs intentionally omits hardening files / weak sshd.
+if "$CIS_CHECK" --rootfs "$FIX/cis-fail-rootfs" --exceptions "$EXCEPTIONS"; then
+  die "CIS check must FAIL on cis-fail-rootfs without covering exceptions for every fail"
+fi
+pass "CIS check fails on weak fixture"
+
+"$CIS_CHECK" --rootfs "$FIX/cis-ok-rootfs" --exceptions "$EXCEPTIONS" || \
+  die "CIS check must PASS on cis-ok-rootfs (only listed exceptions)"
+pass "CIS check passes on hardened fixture"
+
+# --- unattended-upgrades: security pocket only; never auto-reboot; holds ---------------------
+UU="$FILES/apt-conf.d-50unattended-upgrades"
+grep -q 'Allowed-Origins' "$UU" || die "50unattended-upgrades missing Allowed-Origins"
+grep -qE '\$\{distro_id\}:\$\{distro_codename\}-security|"\$\{distro_id\}:\$\{distro_codename\}-security"' "$UU" || \
+  grep -q '${distro_id}:${distro_codename}-security' "$UU" || \
+  die "50unattended-upgrades must allow only the security pocket"
+if grep -vE '^\s*//' "$UU" | grep -qE -- '-updates|"\$\{distro_id\}:\$\{distro_codename\}"'; then
+  # bare release pocket or -updates must not be an active Allowed-Origins entry
+  if grep -vE '^\s*//' "$UU" | grep -qE 'Allowed-Origins|\$\{distro_codename\}-updates|\$\{distro_codename\}"'; then
+    if grep -vE '^\s*(//|#)' "$UU" | grep -q '${distro_codename}-updates'; then
+      die "50unattended-upgrades must not auto-upgrade the updates pocket"
+    fi
+  fi
+fi
+grep -qE 'Automatic-Reboot\s+"false"' "$UU" || die "Automatic-Reboot must be \"false\""
+grep -qiE 'Package-Blacklist' "$UU" || die "Package-Blacklist required"
+grep -qiE '"linux-' "$UU" || grep -qiE 'linux-' "$UU" || die "kernel packages must be blacklisted until W4-U"
+grep -qiE 'docker' "$UU" || die "docker* must be blacklisted until W4-U"
+grep -qiE 'containerd' "$UU" || die "containerd* must be blacklisted until W4-U"
+! grep -qiE 'ubuntu-pro|ubuntu-advantage|esm\.ubuntu' "$UU" "$FILES/apt-conf.d-20auto-upgrades" || \
+  die "unattended-upgrades configs must not phone home to Ubuntu Pro / ESM"
+
+HOLDS="$FILES/apt-preferences.d-amastan-holds"
+grep -qiE 'Package:\s*linux-' "$HOLDS" || grep -qiE 'Package: linux-' "$HOLDS" || \
+  die "apt preferences must hold linux-* until W4-U"
+grep -qiE 'Package:\s*docker' "$HOLDS" || die "apt preferences must hold docker*"
+grep -qiE 'Package:\s*containerd' "$HOLDS" || die "apt preferences must hold containerd*"
+grep -qE 'Pin-Priority:\s*-' "$HOLDS" || die "holds must use negative Pin-Priority"
+pass "unattended-upgrades security-only, no reboot, holds present"
+
+# Offline must not stall boot: short TimeoutStartSec on apt daily units.
+grep -qE 'TimeoutStartSec=' "$FILES/systemd-apt-daily.service.d-amastan-timeout.conf" || \
+  die "apt-daily drop-in needs TimeoutStartSec"
+grep -qE 'TimeoutStartSec=' "$FILES/systemd-apt-daily-upgrade.service.d-amastan-timeout.conf" || \
+  die "apt-daily-upgrade drop-in needs TimeoutStartSec"
+pass "apt daily timers have start timeouts (offline-friendly)"
+
+# --- sysctl + sshd drop-ins present and referenced from provision ----------------------------
+SYSCTL="$FILES/sysctl.d-99-amastan-hardening.conf"
+grep -qE 'net\.ipv4\.conf\.all\.rp_filter\s*=\s*1' "$SYSCTL" || die "sysctl missing rp_filter=1"
+grep -qE 'net\.ipv4\.conf\.all\.accept_redirects\s*=\s*0' "$SYSCTL" || die "sysctl missing accept_redirects=0"
+grep -qE 'net\.ipv4\.conf\.all\.send_redirects\s*=\s*0' "$SYSCTL" || die "sysctl missing send_redirects=0"
+grep -qE 'net\.ipv4\.conf\.all\.accept_source_route\s*=\s*0' "$SYSCTL" || die "sysctl missing accept_source_route=0"
+
+SSHD="$FILES/sshd_config.d-amastan-hardening.conf"
+grep -qE '^PasswordAuthentication\s+no' "$SSHD" || die "sshd hardening must set PasswordAuthentication no"
+grep -qE '^PermitRootLogin\s+no' "$SSHD" || die "sshd hardening must set PermitRootLogin no"
+grep -qE '^KbdInteractiveAuthentication\s+no' "$SSHD" || die "sshd hardening must set KbdInteractiveAuthentication no"
+# Breakglass remains the support path; product SSH stays masked until the window opens.
+grep -q 'sshd_config.d-amastan-breakglass.conf' "$SCRIPTS/01-install-amastan-host.sh" || \
+  die "01-install-amastan-host.sh must still install breakglass sshd drop-in"
+
+# Harden script (or 01) must install the new drop-ins.
+grep -q 'sysctl.d-99-amastan-hardening.conf' "$HARDEN" || \
+  die "04-harden-os.sh must install sysctl.d-99-amastan-hardening.conf"
+grep -q 'sshd_config.d-amastan-hardening.conf' "$HARDEN" || \
+  die "04-harden-os.sh must install sshd_config.d-amastan-hardening.conf"
+grep -q '50unattended-upgrades' "$HARDEN" || die "04-harden-os.sh must install unattended-upgrades config"
+grep -q 'unattended-upgrades' "$HARDEN" || die "04-harden-os.sh must install unattended-upgrades package"
+grep -q 'check-package-set.sh' "$HARDEN" || die "04-harden-os.sh must invoke package-set check"
+grep -q 'check-cis-l1.sh' "$HARDEN" || die "04-harden-os.sh must invoke CIS L1 check"
+pass "sysctl/sshd drop-ins and harden script wiring"
+
+# Packer must run the harden provisioner before sanitize.
+grep -q 'packaging/image/scripts/04-harden-os.sh' "$PKR" || \
+  die "packer.pkr.hcl must list 04-harden-os.sh"
+# Order: 01-install before 04-harden before 99-sanitize
+mapfile -t SCRIPT_LINES < <(grep -n 'packaging/image/scripts/' "$PKR" | grep -E '01-install|04-harden|99-sanitize')
+echo "${SCRIPT_LINES[*]}" | grep -q '01-install' || die "packer missing 01-install"
+echo "${SCRIPT_LINES[*]}" | grep -q '04-harden' || die "packer missing 04-harden"
+echo "${SCRIPT_LINES[*]}" | grep -q '99-sanitize' || die "packer missing 99-sanitize"
+line01=$(grep -n '01-install-amastan-host.sh' "$PKR" | head -1 | cut -d: -f1)
+line04=$(grep -n '04-harden-os.sh' "$PKR" | head -1 | cut -d: -f1)
+line99=$(grep -n '99-sanitize.sh' "$PKR" | head -1 | cut -d: -f1)
+[[ -n $line01 && -n $line04 && -n $line99 ]] || die "could not resolve packer script order lines"
+(( line01 < line04 && line04 < line99 )) || \
+  die "packer order must be 01-install ($line01) < 04-harden ($line04) < 99-sanitize ($line99)"
+pass "packer runs 04-harden-os.sh between install and sanitize"
+
+# build-qcow2 host hook: validate lists before Packer (no full image required).
+grep -qE 'check-cis-l1\.sh|check-package-set\.sh' "$BUILD_QCOW" || \
+  die "build-qcow2.sh must invoke CIS/package-set validation hooks"
+pass "build-qcow2.sh references hardening check hooks"
+
+# --- README documents profile ----------------------------------------------------------------
+grep -qiE 'hardening|CIS|unattended-upgrades|exceptions' "$README" || \
+  die "packaging/image/README.md must document the hardening profile"
+grep -qiE 'cis-exceptions' "$README" || die "README must name cis-exceptions.txt location"
+grep -qiE 'proof.?build|customer' "$README" || die "README must distinguish proof builds vs customer publishes"
+grep -qiE 'Ubuntu Pro|ubuntu pro' "$README" || die "README must state Ubuntu Pro is out of scope (free 24.04 LTS only)"
+pass "README documents hardening, exceptions, proof vs customer, no Ubuntu Pro"
+
+# Harden / files must source lib-provision when run as packer provisioner.
+grep -q 'source /tmp/lib-provision.sh' "$HARDEN" || die "04-harden-os.sh must source /tmp/lib-provision.sh"
+
+# No Ubuntu Pro enablement in owned image packaging (mentions in purge/forbid/checks are OK).
+if grep -RniE 'ubuntu-pro|ubuntu-advantage|esm\.ubuntu' \
+  "$REPO_ROOT/packaging/image/files" "$REPO_ROOT/packaging/image/http" \
+  "$REPO_ROOT/packaging/image/packer.pkr.hcl" 2>/dev/null \
+  | grep -viE 'forbidden|must not|out of scope|no Ubuntu Pro|never|purge|blacklist|Package-Blacklist'; then
+  die "owned packaging/image files/http/packer must not enable Ubuntu Pro / ESM"
+fi
+# scripts may name Pro packages only to purge them or to reject ESM origins.
+if grep -RniE 'apt-get install.*ubuntu-pro|apt-get install.*ubuntu-advantage|Allowed-Origins.*ESM|esm\.ubuntu\.com' \
+  "$REPO_ROOT/packaging/image/scripts" 2>/dev/null \
+  | grep -viE 'must not|purge|forbidden'; then
+  die "04-harden/check scripts must not apt-install or allow Ubuntu Pro / ESM"
+fi
+pass "no Ubuntu Pro enablement in owned packaging/image paths"
+
+# --- round-2: versioned forbidden packages must fail closed (pattern match) -----------------
+# Exact-name-only matching misses gcc-12 / linux-headers-<ver>; patterns must catch them.
+[[ -f $FIX/versioned-forbidden-rootfs/var/lib/dpkg/status ]] || \
+  die "missing fixture versioned-forbidden-rootfs (gcc-12 / linux-headers-*)"
+if "$PKG_CHECK" --rootfs "$FIX/versioned-forbidden-rootfs"; then
+  die "package-set must FAIL when versioned gcc-12 / linux-headers-* are present (pattern match)"
+fi
+pass "package-set fails on versioned gcc-* / linux-headers-* names"
+
+# --- round-2: honest naming (Amastan hardening baseline, not CIS Level 1) --------------------
+CIS_OK_OUT=$("$CIS_CHECK" --rootfs "$FIX/cis-ok-rootfs" --exceptions "$EXCEPTIONS" 2>&1) || \
+  die "CIS/amastan check must still PASS on cis-ok-rootfs for honesty naming probe"
+printf '%s\n' "$CIS_OK_OUT" | grep -qiE 'CIS L1 compliant|CIS Level 1 compliant|CIS L1 pass' && \
+  die "checker must never print CIS L1 compliant/pass (Amastan hardening baseline only)"
+grep -qiE 'Amastan hardening baseline|CIS-aligned' "$README" || \
+  die "README must describe an Amastan hardening baseline / CIS-aligned subset (not CIS Level 1)"
+grep -qiE 'CIS L1 compliant|CIS Level 1 compliant' "$README" && \
+  die "README must not claim CIS L1 / Level 1 compliance"
+grep -qE '^AMASTAN-[0-9]+[[:space:]]' "$EXCEPTIONS" || \
+  die "cis-exceptions.txt must list AMASTAN-n ids for non-CIS controls (holds / UU)"
+pass "honest naming: Amastan baseline, AMASTAN-n exceptions, no CIS L1 compliant claim"
+
+printf '%s: OK\n' "$ME"

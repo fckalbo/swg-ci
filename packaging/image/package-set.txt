@@ -1,0 +1,33 @@
+# Intentional Amastan host packages for Ubuntu 24.04 LTS appliance images (W4-OS).
+# Enforced complement: package-forbidden.txt (build fails if a forbidden name is installed).
+# Autoinstall (http/user-data) + 00-install-docker.sh + 01-install-amastan-host.sh + 04-harden-os.sh.
+
+# Storage / TPM / boot
+cryptsetup
+clevis
+clevis-luks
+clevis-tpm2
+clevis-initramfs
+tpm2-tools
+plymouth
+plymouth-theme-spinner
+cloud-guest-utils
+
+# Network / time / host firewall helpers
+chrony
+ufw
+iptables
+openssh-server
+ca-certificates
+curl
+gnupg
+zstd
+
+# Container runtime (versions pinned in docker-engine-versions.env; held from unattended-upgrades until W4-U)
+docker-ce
+docker-ce-cli
+containerd.io
+docker-compose-plugin
+
+# Security updates (security pocket only; never auto-reboot)
+unattended-upgrades

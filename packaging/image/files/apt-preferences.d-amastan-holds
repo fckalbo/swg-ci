@@ -1,0 +1,14 @@
+# Hold kernel and container runtime packages from apt until W4-U (signed offline update).
+# Negative Pin-Priority prevents accidental `apt-get upgrade` of these packages.
+
+Package: linux-*
+Pin: release *
+Pin-Priority: -1
+
+Package: docker*
+Pin: release *
+Pin-Priority: -1
+
+Package: containerd*
+Pin: release *
+Pin-Priority: -1

@@ -1,0 +1,6 @@
+// Amastan: enable unattended security upgrades (W4-OS). Offline boxes stay bootable;
+// apt-daily units have short TimeoutStartSec so a missing mirror does not stall boot.
+APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Download-Upgradeable-Packages "1";
+APT::Periodic::AutocleanInterval "7";
+APT::Periodic::Unattended-Upgrade "1";
