@@ -86,6 +86,7 @@
     "title": "Directory",
     "subtitle": "Connect Active Directory for console sign-in awareness and browsing context. Does not replace enterprise SSO or your identity provider's MFA. Not a CRM.",
     "honestyScope": "Directory awareness for console sign-in and browsing context — not enterprise SSO, your identity provider's MFA, or a CRM.",
+    "teamRulesNotEnforced": "Saved for later. These group actions are not applied to web browsing on this appliance yet.",
     "tabConnection": "Connection",
     "tabPeople": "People in AD",
     "tabComputers": "Computers in AD",

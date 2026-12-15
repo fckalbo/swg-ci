@@ -96,6 +96,7 @@
       "ssoRestartImpact": "Modifier ce réglage redémarre les services de connexion de l’appliance. Les sessions console se terminent et les administrateurs doivent se reconnecter. La navigation via le proxy peut s’interrompre brièvement. Demandez à votre installateur si vous devez activer ou désactiver le SSO d’entreprise."
     },
     "honestyScope": "Prise de conscience de l'annuaire pour la connexion console et le contexte de navigation — pas le SSO entreprise, la MFA de votre fournisseur d'identité ni un CRM.",
+    "teamRulesNotEnforced": "Enregistré pour plus tard. Ces actions de groupe ne s'appliquent pas encore à la navigation web sur cette appliance.",
     "tabConnection": "Connexion",
     "tabPeople": "Personnes dans l'AD",
     "tabComputers": "Ordinateurs dans l'AD",

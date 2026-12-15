@@ -20,7 +20,8 @@
     "connection": {
       "notVisibleTitle": "Not visible to your role",
       "notVisibleBody": "Directory sync status is not available for your role. Ask an admin if you need the last sync time."
-    }
+    },
+    "teamRulesNotEnforced": "已保存待用。这些组操作尚未应用于此设备上的网页浏览。"
   },
   "endpoints": {
     "title": "Pilot endpoints",

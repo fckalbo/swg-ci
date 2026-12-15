@@ -27,6 +27,7 @@ import {
   removeWildcard,
 } from '@/shared/lib/adminApi.js'
 import { formatApiError } from '@/shared/lib/formatApiError.js'
+import { formatDateTime } from '@/shared/lib/formatDateTime.js'
 
 function formatWhen(iso) {
   if (!iso) return '—'
@@ -116,6 +117,7 @@ export default function AccessRequestsPage() {
   return (
     <div className="flex flex-col gap-5">
       <PageHead title={t('access.title')} subtitle={t('access.subtitle')} />
+      <Notice tone="info" title={t('access.approvalExpiryHonesty')} />
       <Tabs
         label={t('access.title')}
         tabs={tabs}
@@ -354,7 +356,16 @@ export default function AccessRequestsPage() {
         description={t('access.approveConfirmBody')}
         onClose={() => setPending(null)}
         onConfirm={() => {
-          if (pending?.id) approveAppeal.mutate(pending.id, { onSuccess: () => { toast(t('access.approvedToast')); setPending(null) } })
+          if (pending?.id) {
+            approveAppeal.mutate(pending.id, {
+              onSuccess: (data) => {
+                // expires_at from sidecar/app/admin_appeals.py (rule_expiry.APPEAL_DEFAULT_EXPIRY = 7 days)
+                const expiresAt = formatDateTime(data?.expires_at)
+                toast(t('access.approvedToast', { expiresAt: expiresAt || data?.expires_at || '—' }))
+                setPending(null)
+              },
+            })
+          }
         }}
         confirmLabel={t('access.approveSite')}
       />

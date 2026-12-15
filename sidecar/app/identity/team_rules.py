@@ -1,6 +1,7 @@
-"""ff_2: directory group → web policy action (allow|block|monitor).
+"""ff_2: directory group → allow|block|monitor storage only (not applied to web browsing).
 
-Not full SSO/MFA. Not a new password system. Not Kerberos. Not agent enroll change.
+Redis-backed records; API always returns enforced=False. Not full SSO/MFA.
+Not a new password system. Not Kerberos. Not agent enroll change.
 """
 
 from __future__ import annotations
@@ -21,9 +22,10 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/admin/identity", tags=["identity-team-rules"])
 
 HONESTY = (
-    "Directory team web rules map a directory group name to allow|block|monitor. "
+    "Saved for later. These group actions are not applied to web browsing on this appliance yet. "
+    "Directory team web rules can map a directory group name to allow|block|monitor for storage only. "
     "Not a full SSO/MFA replacement. Not a new password system. "
-    "Microsoft-via-Keycloak everyday login is documented separately; this API is group→policy only."
+    "Microsoft-via-Keycloak everyday login is documented separately; this API is group→policy storage only."
 )
 
 _REDIS_KEY = "swg:identity:team_rules:{tenant}"
@@ -67,6 +69,7 @@ async def list_rules(tenant_id: str) -> dict[str, Any]:
         "tenant_id": tenant_id,
         "rules": rules,
         "count": len(rules),
+        "enforced": False,
         "honesty": HONESTY,
         "claims": _claims(),
     }
@@ -106,6 +109,7 @@ async def upsert_rule(
         "ok": True,
         "rule": row,
         "count": len(rules),
+        "enforced": False,
         "honesty": HONESTY,
         "claims": _claims(),
     }

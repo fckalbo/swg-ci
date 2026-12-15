@@ -65,6 +65,7 @@ export default function CategoriesPage() {
           </Button>
         }
       />
+      <Notice tone="info" title={t('categories.appliesToEveryone')} />
       {syncMut.isError ? (
         <Notice tone="warning" title={t('categories.syncFailed')}>
           {formatApiError(syncMut.error)}
