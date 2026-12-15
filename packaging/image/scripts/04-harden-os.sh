@@ -41,6 +41,18 @@ for pkg in build-essential gcc g++ make dpkg-dev; do
     amastan_apt_get purge -y -qq "$pkg" || true
   fi
 done
+# Purge every installed package the forbidden list matches (same list and matcher as the gate below),
+# e.g. telnet, landscape-common, linux-headers-* pulled in by the base install. Fail closed.
+amastan_forbidden_out=$("$SCRIPTS_DIR/check-package-set.sh" --rootfs / --print-hits) \
+  || die "could not list forbidden packages (fail closed)"
+AMASTAN_FORBIDDEN_HITS=()
+if [[ -n $amastan_forbidden_out ]]; then
+  mapfile -t AMASTAN_FORBIDDEN_HITS <<<"$amastan_forbidden_out"
+fi
+if [[ ${#AMASTAN_FORBIDDEN_HITS[@]} -gt 0 ]]; then
+  amastan_apt_get purge -y -qq "${AMASTAN_FORBIDDEN_HITS[@]}" \
+    || die "failed to purge forbidden packages: ${AMASTAN_FORBIDDEN_HITS[*]}"
+fi
 amastan_apt_get autoremove -y -qq || true
 
 install -d -m 0755 /etc/apt/apt.conf.d /etc/apt/preferences.d /etc/sysctl.d /etc/ssh/sshd_config.d
@@ -54,6 +66,13 @@ install -m 0644 "$FILES_DIR/sysctl.d-99-amastan-hardening.conf" /etc/sysctl.d/99
 # Lexical order: 40 hardening, then 50 breakglass (installed by 01-install-amastan-host.sh).
 install -m 0644 "$FILES_DIR/sshd_config.d-amastan-hardening.conf" \
   /etc/ssh/sshd_config.d/40-amastan-hardening.conf
+# The installer's build-time drop-in (PasswordAuthentication yes for the packer build user) must not ship.
+# 40-amastan-hardening.conf already wins for sshd (first value read is used), so removing it changes
+# nothing for the running build; the image then carries no "yes" at all (gate 5.1.2 below).
+rm -f /etc/ssh/sshd_config.d/50-cloud-init.conf
+if grep -qsE '^[[:space:]]*(PasswordAuthentication|KbdInteractiveAuthentication)[[:space:]]+yes' /etc/ssh/sshd_config.d/*.conf; then
+  die "an sshd drop-in still enables password/keyboard-interactive login"
+fi
 install -m 0644 "$FILES_DIR/systemd-apt-daily.service.d-amastan-timeout.conf" \
   /etc/systemd/system/apt-daily.service.d/amastan-timeout.conf
 install -m 0644 "$FILES_DIR/systemd-apt-daily-upgrade.service.d-amastan-timeout.conf" \

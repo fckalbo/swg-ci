@@ -219,4 +219,38 @@ grep -qE '^AMASTAN-[0-9]+[[:space:]]' "$EXCEPTIONS" || \
   die "cis-exceptions.txt must list AMASTAN-n ids for non-CIS controls (holds / UU)"
 pass "honest naming: Amastan baseline, AMASTAN-n exceptions, no CIS L1 compliant claim"
 
+# --- W4a release proof: base-install leftovers, the gcc-*-base runtime exception, purge hits ----------
+# The live image failed the gate with telnet, landscape-common, linux-headers-* (never purged) and
+# gcc-14-base (runtime base package of libgcc-s1, wrongly caught by gcc-*).
+LEFT=$(mktemp -d)
+cp -a "$FIX/clean-rootfs/." "$LEFT/rootfs/"
+for p in telnet landscape-common linux-headers-6.8.0-155-generic linux-headers-generic gcc-14-base; do
+  printf '\nPackage: %s\nStatus: install ok installed\n\n' "$p" >>"$LEFT/rootfs/var/lib/dpkg/status"
+done
+HITS=$("$PKG_CHECK" --rootfs "$LEFT/rootfs" --print-hits) || die "--print-hits must exit 0"
+for p in telnet landscape-common linux-headers-6.8.0-155-generic linux-headers-generic; do
+  printf '%s\n' "$HITS" | grep -qx "$p" || die "--print-hits must list $p"
+done
+printf '%s\n' "$HITS" | grep -qx 'gcc-14-base' && die "gcc-14-base is a required runtime base package (exception !gcc-*-base)"
+if "$PKG_CHECK" --rootfs "$LEFT/rootfs"; then
+  die "gate must still FAIL with telnet/landscape-common/linux-headers present"
+fi
+GCCBASE=$(mktemp -d)
+cp -a "$FIX/clean-rootfs/." "$GCCBASE/rootfs/"
+printf '\nPackage: gcc-14-base\nStatus: install ok installed\n\n' >>"$GCCBASE/rootfs/var/lib/dpkg/status"
+"$PKG_CHECK" --rootfs "$GCCBASE/rootfs" || die "gate must PASS with only gcc-14-base (runtime exception)"
+for c in gcc-14 gcc-14-x86-64-linux-gnu gcc; do
+  CC=$(mktemp -d); cp -a "$FIX/clean-rootfs/." "$CC/rootfs/"
+  printf '\nPackage: gcc-14-base\nStatus: install ok installed\n\nPackage: %s\nStatus: install ok installed\n\n' "$c" >>"$CC/rootfs/var/lib/dpkg/status"
+  if "$PKG_CHECK" --rootfs "$CC/rootfs" 2>/dev/null; then
+    die "compiler $c must stay forbidden next to the gcc-*-base exception"
+  fi
+  rm -rf "$CC"
+done
+grep -q -- '--print-hits' "$HARDEN" || die "04-harden-os.sh must purge every --print-hits match"
+grep -q 'rm -f /etc/ssh/sshd_config.d/50-cloud-init.conf' "$HARDEN" || die "04-harden-os.sh must remove the installer's build-time sshd drop-in (PasswordAuthentication yes)"
+grep -q '^!gcc-\*-base' "$FORBIDDEN" || die "package-forbidden.txt must carry the commented !gcc-*-base exception"
+rm -rf "$LEFT" "$GCCBASE"
+pass "base-install leftovers purged by list; gcc-*-base runtime exception only; compilers still forbidden"
+
 printf '%s: OK\n' "$ME"
