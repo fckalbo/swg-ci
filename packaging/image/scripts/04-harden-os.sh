@@ -41,6 +41,18 @@ for pkg in build-essential gcc g++ make dpkg-dev; do
     amastan_apt_get purge -y -qq "$pkg" || true
   fi
 done
+# Purge every installed package the forbidden list matches (same list and matcher as the gate below),
+# e.g. telnet, landscape-common, linux-headers-* pulled in by the base install. Fail closed.
+amastan_forbidden_out=$("$SCRIPTS_DIR/check-package-set.sh" --rootfs / --print-hits) \
+  || die "could not list forbidden packages (fail closed)"
+AMASTAN_FORBIDDEN_HITS=()
+if [[ -n $amastan_forbidden_out ]]; then
+  mapfile -t AMASTAN_FORBIDDEN_HITS <<<"$amastan_forbidden_out"
+fi
+if [[ ${#AMASTAN_FORBIDDEN_HITS[@]} -gt 0 ]]; then
+  amastan_apt_get purge -y -qq "${AMASTAN_FORBIDDEN_HITS[@]}" \
+    || die "failed to purge forbidden packages: ${AMASTAN_FORBIDDEN_HITS[*]}"
+fi
 amastan_apt_get autoremove -y -qq || true
 
 install -d -m 0755 /etc/apt/apt.conf.d /etc/apt/preferences.d /etc/sysctl.d /etc/ssh/sshd_config.d
