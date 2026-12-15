@@ -78,6 +78,11 @@ def _ca_path() -> Path:
     return _certs_dir() / "ca.crt"
 
 
+def _interception_ca_path() -> Path:
+    """TLS bump / MITM CA (Wave 2 Q9 split). Absent on legacy single-CA boxes."""
+    return _certs_dir() / "tls-bump" / "ca.crt"
+
+
 def _leaf_path() -> Path:
     return _certs_dir() / "server.crt"
 
@@ -108,7 +113,12 @@ def fingerprint_sha256_pem(pem: str) -> str:
 
 
 def load_trust_material() -> dict[str, str]:
-    """Return trust.ca_fingerprint + ca_cert_pem for desired-state."""
+    """Return trust material for desired-state.
+
+    ``ca_cert_pem`` is the appliance/control-plane CA (``:8443`` pin). When CAs are
+    split (W4-CA / Q9), ``interception_ca_pem`` is the TLS-bump CA for the OS/browser
+    trust store. Legacy single-CA boxes omit ``interception_ca_pem``.
+    """
     path = _ca_path()
     if not path.is_file():
         return {"ca_fingerprint": "", "ca_cert_pem": ""}
@@ -116,13 +126,20 @@ def load_trust_material() -> dict[str, str]:
     pem = first_pem_cert_block(raw)
     if not pem:
         return {"ca_fingerprint": "", "ca_cert_pem": ""}
+    out: dict[str, str] = {"ca_cert_pem": pem, "ca_fingerprint": ""}
     try:
-        fp = fingerprint_sha256_pem(pem)
+        out["ca_fingerprint"] = fingerprint_sha256_pem(pem)
     except Exception:
         # Fail closed — never invent a non-DER fingerprint format.
         logger.warning("CA PEM present but fingerprint parse failed at %s", path)
-        return {"ca_fingerprint": "", "ca_cert_pem": pem}
-    return {"ca_fingerprint": fp, "ca_cert_pem": pem}
+
+    inter_path = _interception_ca_path()
+    if inter_path.is_file():
+        inter_pem = first_pem_cert_block(inter_path.read_text(encoding="utf-8"))
+        if inter_pem and inter_pem.strip() != pem.strip():
+            # Distinct interception CA (not a leftover copy of the appliance CA).
+            out["interception_ca_pem"] = inter_pem
+    return out
 
 
 def _local_status() -> dict[str, Any]:
@@ -193,7 +210,9 @@ def _local_status() -> dict[str, Any]:
 
 # cert-rotator refuses these reads without the token (event history, Admin UI cert state).
 # The public CA (/v1/certs/ca.pem) stays open and is fetched without it.
-_ROTATOR_TOKEN_GATED_GETS = frozenset({"/v1/certs/status", "/v1/certs/ca/staged.pem"})
+_ROTATOR_TOKEN_GATED_GETS = frozenset(
+    {"/v1/certs/status", "/v1/certs/ca/staged.pem", "/v1/certs/ca/staged-interception.pem"}
+)
 
 
 def _rotator_headers() -> dict[str, str]:
@@ -231,7 +250,7 @@ async def _rotator_post(path: str, payload: dict[str, Any] | None = None) -> tup
 
 
 async def staged_ca_for_agents() -> str | None:
-    """The CA staged for a rotation (pending confirm), from the certificate manager, or None.
+    """The control-plane CA staged for a rotation (pending confirm), or None.
 
     W2-PF11: desired state hands it to agents as a box-signed "next CA" order, and the console
     counts who has it. Round 2: asked on every build, never cached: after an abort the order must
@@ -242,6 +261,22 @@ async def staged_ca_for_agents() -> str | None:
         return first_pem_cert_block(body) or None
     if code != 404:
         logger.warning("staged CA not read from the certificate manager (HTTP %s): no next-CA order", code)
+    return None
+
+
+async def staged_interception_ca_for_agents() -> str | None:
+    """The interception (TLS bump) CA staged alongside the control-plane next CA, or None.
+
+    Same PF11 staging channel (published on ``trust.next_ca.interception_ca_pem``), not a
+    second rotation API. Absent on legacy single-CA boxes and when nothing is staged.
+    """
+    code, body = await _rotator_get("/v1/certs/ca/staged-interception.pem")
+    if code == 200 and isinstance(body, str) and "BEGIN CERTIFICATE" in body:
+        return first_pem_cert_block(body) or None
+    if code not in (404, 0):
+        logger.warning(
+            "staged interception CA not read from the certificate manager (HTTP %s)", code
+        )
     return None
 
 

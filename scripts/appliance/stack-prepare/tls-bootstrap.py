@@ -4,11 +4,19 @@
 ./scripts at /scripts. Offline; reuses certmgmt.crypto (the rotator's own issuer).
 
 First boot only, never a rotation (cert-rotator owns renewals):
-  - certs/ca.crt + ca.key     appliance CA, created only when BOTH are absent
-  - certs/server.crt + .key   Envoy TLS leaf (listeners.yaml), created when absent
-  - certs/envoy/              populated by lib-stack-prepare.sh prep_envoy_certs before compose up
-  - certs/sidecar-8443.pem    HAProxy :8443 key+chain for the data-plane IP, created
-                              when absent or when --reissue-8443 is passed
+  - certs/ca.crt + ca.key           Amastan Appliance CA (control-plane / :8443),
+                                    created only when BOTH are absent
+  - certs/tls-bump/ca.crt + ca.key  Amastan Interception CA (TLS bump / MITM),
+                                    minted ONLY in the same boot that mints the
+                                    appliance CA (fresh install). If the appliance CA
+                                    already exists and the bump pair is absent,
+                                    prep_tls_bump_ca restores the legacy shared copy
+                                    — this script must not silent-split. Lone bump
+                                    files still refuse.
+  - certs/server.crt + .key         Envoy TLS leaf (listeners.yaml), created when absent
+  - certs/envoy/                    populated by lib-stack-prepare.sh prep_envoy_certs before compose up
+  - certs/sidecar-8443.pem          HAProxy :8443 key+chain for the data-plane IP, created
+                                    when absent or when --reissue-8443 is passed
 A lone ca.crt or ca.key is refused: regenerating a CA that clients may already
 trust must be an operator decision (Certificates page), not a side effect of boot.
 """
@@ -75,18 +83,42 @@ def main() -> int:
     if have_crt != have_key:
         lone = ca_crt if have_crt else ca_key
         fail(f"only {lone.name} exists in certs/ — restore the matching CA file or rotate the CA from Certificates")
+    minted_appliance = False
     if not have_crt:
-        # P-a (CA rename) waits for Wave 4: agents and lab scripts still look for
-        # CN "AI-SWG Pilot CA". Keep the box name out of the CN for now. Country from
-        # Setup (or none) is still applied when present.
+        # W4-CA: new installs mint Amastan Appliance CA (control-plane). Country from
+        # Setup (or none) is still applied when present. Keep the box name out of the CN.
         country = (os.environ.get("SWG_CA_COUNTRY") or os.environ.get("SWG_COUNTRY") or "").strip() or None
         cert_pem, key_pem = crypto.generate_ca_pem(
-            common_name="AI-SWG Pilot CA",
+            common_name="Amastan Appliance CA",
             country=country,
         )
         write(ca_key, key_pem, 0o600)
         write(ca_crt, cert_pem, 0o644)
         print("created certs/ca.crt and certs/ca.key")
+        minted_appliance = True
+
+    # Wave 2 Q9 / W4-CA round 7: mint Interception CA ONLY in the same boot that mints
+    # the appliance CA. An existing appliance CA + empty tls-bump/ must NOT silent-split
+    # (enrolled PCs trust the shared root); prep_tls_bump_ca restores the legacy copy.
+    bump_dir = d / "tls-bump"
+    if bump_dir.is_dir() and not bump_dir.is_symlink():
+        bump_crt, bump_key = bump_dir / "ca.crt", bump_dir / "ca.key"
+        have_b_crt, have_b_key = nonempty(bump_crt), nonempty(bump_key)
+        if have_b_crt != have_b_key:
+            lone = bump_crt if have_b_crt else bump_key
+            fail(
+                f"only {lone.name} exists in certs/tls-bump/ — restore the matching "
+                "interception CA file or rotate from Certificates"
+            )
+        if not have_b_crt and minted_appliance:
+            country = (os.environ.get("SWG_CA_COUNTRY") or os.environ.get("SWG_COUNTRY") or "").strip() or None
+            icert, ikey = crypto.generate_ca_pem(
+                common_name="Amastan Interception CA",
+                country=country,
+            )
+            write(bump_key, ikey, 0o600)
+            write(bump_crt, icert, 0o644)
+            print("created certs/tls-bump/ca.crt and certs/tls-bump/ca.key (Amastan Interception CA)")
 
     ip_sans = [ip for ip in dict.fromkeys([args.data_ip, args.mgmt_ip]) if ip]
     if not (nonempty(srv_crt) and nonempty(srv_key)):

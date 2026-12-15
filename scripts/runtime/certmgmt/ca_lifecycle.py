@@ -14,6 +14,9 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+from cryptography.hazmat.primitives import serialization
+from cryptography.x509.oid import NameOID
+
 from . import crypto as cert_crypto
 from . import params as cert_params
 from .ca_store import cert_meta, fingerprint_sha256, load_pem_cert
@@ -98,6 +101,20 @@ class UnsafeSourceError(CaActivationError):
     CA key where the Envoy leaf key goes). Never published; never written through."""
 
 
+def _reason(e: BaseException) -> str:
+    """The cause of a failure for the operator: no host path, no key material."""
+    return getattr(e, "strerror", None) or type(e).__name__
+
+
+def _tls_bump_unreadable_activation_error(e: OSError) -> CaActivationError:
+    """Map a tls-bump/ probe/read OSError to CaActivationError (never a raw PermissionError)."""
+    return CaActivationError(
+        f"cannot access certs/tls-bump: {_reason(e)}. CA not activated; "
+        "restart the appliance stack (it gives the folder to the certificate manager), "
+        "then confirm again"
+    )
+
+
 def _require_dest_dir(path: Path, label: str) -> None:
     """Refuse a destination directory that is a link or not a directory (W2-PF11 round 3)."""
     if not os.path.lexists(path):
@@ -131,6 +148,15 @@ def _stage_dir(ca_cert: Path) -> Path:
 
 def staged_ca_path(ca_cert: Path) -> Path:
     return _stage_dir(ca_cert) / "ca.crt.new"
+
+
+def staged_interception_ca_path(ca_cert: Path) -> Path:
+    """Staged interception (TLS bump) CA — same rotation channel as the appliance CA."""
+    return _stage_dir(ca_cert) / "interception.crt.new"
+
+
+def staged_interception_key_path(ca_cert: Path) -> Path:
+    return _stage_dir(ca_cert) / "interception.key.new"
 
 
 def _atomic_write_text(path: Path, text: str, *, mode: int | None = None) -> None:
@@ -172,6 +198,36 @@ def start_ca_rotation(
             "Staged CA already pending confirm; download/confirm or POST abort (keeps .ca-rotate/backup)"
         )
 
+    # Every check that can refuse (incl. unreadable tls-bump → CaActivationError) must
+    # run before any staged write. A refused start leaves no ca.crt.new / ca.key.new /
+    # interception.*.new / state.json behind.
+    bump_dir = ca_cert.parent / "tls-bump"
+    # Only probe tls-bump/ when an Amastan Appliance CA rotation might stage interception.
+    # Unified "Next CA" / Pilot starts must not fail closed on a legacy unreadable bump —
+    # confirm maps that OSError to CaActivationError instead.
+    bump_independent = False
+    if (
+        opts["common_name"] == cert_crypto.APPLIANCE_CA_CN
+        and bump_dir.is_dir()
+        and not bump_dir.is_symlink()
+    ):
+        try:
+            bump_independent = tls_bump_has_independent_interception_ca(ca_cert.parent)
+        except OSError as e:
+            raise _tls_bump_unreadable_activation_error(e) from e
+    # W4-CA / Q9: stage a new interception CA only for the dual-CA transition off a
+    # legacy shared (or empty) bump when rotating to Amastan Appliance CA. An already
+    # split box must keep its live interception pair: activating a new appliance CA
+    # must not write into tls-bump/ (confirm skips via prepare_tls_bump_ca_copy).
+    # Legacy unified rotations (Pilot / lab "Next CA") keep copying the appliance CA
+    # into tls-bump so enrolled boxes and existing tests stay intact.
+    stage_interception = (
+        opts["common_name"] == cert_crypto.APPLIANCE_CA_CN
+        and bump_dir.is_dir()
+        and not bump_dir.is_symlink()
+        and not bump_independent
+    )
+
     valid_days = int(opts["validity_years"]) * 365
     cert_pem, key_pem = cert_crypto.generate_ca_pem(
         common_name=opts["common_name"],
@@ -183,33 +239,75 @@ def start_ca_rotation(
     )
     new_crt = stage / "ca.crt.new"
     new_key = stage / "ca.key.new"
-    _atomic_write_text(new_crt, cert_pem)
-    _atomic_write_text(new_key, key_pem, mode=0o600)
+    written: list[Path] = []
+    interception_meta: dict[str, Any] | None = None
+    try:
+        _atomic_write_text(new_crt, cert_pem)
+        written.append(new_crt)
+        _atomic_write_text(new_key, key_pem, mode=0o600)
+        written.append(new_key)
 
-    staged = load_pem_cert(new_crt)
-    staged_at = dt.datetime.now(dt.timezone.utc).isoformat()
-    meta = {
-        "status": "pending_confirm",
-        "message": (
-            "Staged new CA. Download/push the staged root to agents, then confirm. "
-            "Never silent-activate."
-        ),
-        "fingerprint_sha256": fingerprint_sha256(staged),
-        "subject": staged.subject.rfc4514_string(),
-        "subject_cn": opts["common_name"],
-        "not_after": cert_meta(new_crt).get("not_after"),
-        "staged_at": staged_at,
-        "params": {
-            "common_name": opts["common_name"],
-            "organization": opts.get("organization"),
-            "organizational_unit": opts.get("organizational_unit"),
-            "country": opts.get("country"),
-            "validity_years": opts["validity_years"],
-            "key_size": opts["key_size"],
-        },
-    }
-    meta["timeout_no_admin_action"] = timeout_no_admin_action(meta, ca_cert)
-    _atomic_write_text(stage / "state.json", json.dumps(meta))
+        if stage_interception:
+            inter_pem, inter_key = cert_crypto.generate_ca_pem(
+                common_name=cert_crypto.INTERCEPTION_CA_CN,
+                valid_days=valid_days,
+                organization=opts.get("organization") or "Amastan",
+                organizational_unit=opts.get("organizational_unit"),
+                country=opts.get("country"),
+                key_size=opts["key_size"],
+            )
+            inter_crt = staged_interception_ca_path(ca_cert)
+            inter_key_path = staged_interception_key_path(ca_cert)
+            _atomic_write_text(inter_crt, inter_pem)
+            written.append(inter_crt)
+            _atomic_write_text(inter_key_path, inter_key, mode=0o600)
+            written.append(inter_key_path)
+            inter_cert = load_pem_cert(inter_crt)
+            interception_meta = {
+                "subject_cn": cert_crypto.INTERCEPTION_CA_CN,
+                "fingerprint_sha256": fingerprint_sha256(inter_cert),
+                "subject": inter_cert.subject.rfc4514_string(),
+            }
+
+        staged = load_pem_cert(new_crt)
+        staged_at = dt.datetime.now(dt.timezone.utc).isoformat()
+        meta = {
+            "status": "pending_confirm",
+            "message": (
+                "Staged new CA. Download/push the staged root to agents, then confirm. "
+                "Never silent-activate."
+            ),
+            "fingerprint_sha256": fingerprint_sha256(staged),
+            "subject": staged.subject.rfc4514_string(),
+            "subject_cn": opts["common_name"],
+            "not_after": cert_meta(new_crt).get("not_after"),
+            "staged_at": staged_at,
+            "params": {
+                "common_name": opts["common_name"],
+                "organization": opts.get("organization"),
+                "organizational_unit": opts.get("organizational_unit"),
+                "country": opts.get("country"),
+                "validity_years": opts["validity_years"],
+                "key_size": opts["key_size"],
+            },
+        }
+        if interception_meta is not None:
+            meta["interception"] = interception_meta
+            meta["message"] = (
+                "Staged new appliance CA and interception CA. Agents trust both via dual-CA "
+                "staging; confirm remints :8443 from the appliance CA and publishes the "
+                "interception CA to the TLS bump. Never silent-activate."
+            )
+        meta["timeout_no_admin_action"] = timeout_no_admin_action(meta, ca_cert)
+        state_path = stage / "state.json"
+        _atomic_write_text(state_path, json.dumps(meta))
+        written.append(state_path)
+    except Exception:
+        # Mid-write failure: remove only what this call wrote (never the live pair).
+        for path in written:
+            path.unlink(missing_ok=True)
+        raise
+
     LOG.info("Staged new CA under %s (awaiting confirm) cn=%s", stage, opts["common_name"])
     return meta
 
@@ -354,9 +452,132 @@ def _discard_tls_bump_stage(bump_dir: Path) -> None:
             pass
 
 
+def _subject_cn(path: Path) -> str:
+    try:
+        cert = load_pem_cert(path)
+    except Exception:
+        return ""
+    for attr in cert.subject.get_attributes_for_oid(NameOID.COMMON_NAME):
+        return attr.value or ""
+    return ""
+
+
+def _public_key_spki(path: Path) -> bytes | None:
+    """DER SubjectPublicKeyInfo of the certificate at path, or None if unreadable."""
+    try:
+        cert = load_pem_cert(path)
+        return cert.public_key().public_bytes(
+            serialization.Encoding.DER,
+            serialization.PublicFormat.SubjectPublicKeyInfo,
+        )
+    except Exception:
+        return None
+
+
+def tls_bump_is_legacy_shared_with_appliance(certs_dir: Path) -> bool:
+    """True when certs/tls-bump/ca.crt has the same public key as certs/ca.crt.
+
+    That is the pre-split layout every stack start used to refresh by copying the
+    appliance CA into tls-bump/. Enrolled PCs trust that shared root for HTTPS
+    inspection — never treat it as a split pair; never silent-split on upgrade.
+    """
+    bump_crt = certs_dir / "tls-bump" / "ca.crt"
+    appliance_crt = certs_dir / "ca.crt"
+    if not bump_crt.is_file() or not appliance_crt.is_file():
+        return False
+    bump_spki = _public_key_spki(bump_crt)
+    appliance_spki = _public_key_spki(appliance_crt)
+    return bool(bump_spki and appliance_spki and bump_spki == appliance_spki)
+
+
+def tls_bump_has_independent_interception_ca(certs_dir: Path) -> bool:
+    """True when certs/tls-bump holds a distinct interception CA (W4-CA / Q9 split).
+
+    Authoritative check: public key differs from certs/ca.crt. Legacy shared pairs
+    (same public key) still receive the appliance CA on confirm. Split boxes must
+    not have their interception CA overwritten by the control-plane CA.
+    """
+    bump_crt = certs_dir / "tls-bump" / "ca.crt"
+    if not bump_crt.is_file():
+        return False
+    if tls_bump_is_legacy_shared_with_appliance(certs_dir):
+        return False
+    # Any readable bump cert that is not the appliance public key is independent
+    # (Amastan Interception CA on new installs, or another distinct root).
+    return _public_key_spki(bump_crt) is not None
+
+
+_LEGACY_SHARED_INTERCEPTION_MSG = (
+    "Interception CA shared with appliance CA (legacy) — split through the CA transition"
+)
+_UNREADABLE_INTERCEPTION_MSG = (
+    "Interception CA unreadable by the certificate manager — fix folder owner"
+)
+
+
+def interception_ca_status(certs_dir: Path) -> dict[str, Any]:
+    """Operator-facing interception CA status for Certificates / CA status.
+
+    States: ``missing`` / ``legacy_shared`` / ``split`` / ``unreadable``. Legacy
+    shared pairs (same public key as the appliance CA) are never reported as split.
+    An OSError probing certs/tls-bump/ (legacy bump-owned 0750) is ``unreadable``,
+    never a raw exception for the status API.
+    """
+    from .ca_store import cert_meta
+
+    bump_crt = certs_dir / "tls-bump" / "ca.crt"
+    bump_key = certs_dir / "tls-bump" / "ca.key"
+    try:
+        if not bump_crt.is_file():
+            return {
+                "present": False,
+                "legacy_shared": False,
+                "split": False,
+                "state": "missing",
+                "message": "No certs/tls-bump/ca.crt (no TLS bump interception CA on this box)",
+            }
+        meta = cert_meta(bump_crt)
+        cn = str(meta.get("subject_cn") or _subject_cn(bump_crt) or "")
+        not_after = meta.get("not_after")
+        if tls_bump_is_legacy_shared_with_appliance(certs_dir):
+            return {
+                "present": True,
+                "legacy_shared": True,
+                "split": False,
+                "state": "legacy_shared",
+                "subject_cn": cn,
+                "not_after": not_after,
+                "message": _LEGACY_SHARED_INTERCEPTION_MSG,
+                "key_present": bump_key.is_file(),
+            }
+        return {
+            "present": True,
+            "legacy_shared": False,
+            "split": True,
+            "state": "split",
+            "subject_cn": cn,
+            "not_after": not_after,
+            "message": (
+                f"Interception CA is split from the appliance CA"
+                + (f" ({cn})" if cn else "")
+            ),
+            "key_present": bump_key.is_file(),
+        }
+    except OSError:
+        return {
+            "present": False,
+            "legacy_shared": False,
+            "split": False,
+            "state": "unreadable",
+            "message": _UNREADABLE_INTERCEPTION_MSG,
+        }
+
+
 def prepare_tls_bump_ca_copy(*, certs_dir: Path, ca_crt_src: Path, ca_key_src: Path) -> Path | None:
     """Stage the CA pair for the TLS bump in certs/tls-bump (renamed into place by
-    publish_tls_bump_ca_copy). None when this box has no TLS bump (no folder: nothing created).
+    publish_tls_bump_ca_copy). None when this box has no TLS bump (no folder: nothing created),
+    or when the bump already holds an independent interception CA (W4-CA split — do not
+    overwrite it with the appliance/control-plane CA).
 
     Raises CaActivationError when the bump could not use what would be published: the folder
     cannot be written, or it does not give new files the bump's group (not set-group-id). The
@@ -366,6 +587,17 @@ def prepare_tls_bump_ca_copy(*, certs_dir: Path, ca_crt_src: Path, ca_key_src: P
         raise UnsafeSourceError("certs/tls-bump is a link: refused")
     if not bump_dir.is_dir():
         LOG.info("No %s on this appliance (no TLS bump): no CA copy to hand over", bump_dir)
+        return None
+    try:
+        independent = tls_bump_has_independent_interception_ca(certs_dir)
+    except OSError as e:
+        # Read of tls-bump/ca.crt (legacy/shared detection) before the write preflight —
+        # must not escape as PermissionError (W4-CA round 8 / host gate).
+        raise _tls_bump_unreadable_activation_error(e) from e
+    if independent:
+        LOG.info(
+            "certs/tls-bump holds an independent interception CA; not copying the appliance CA"
+        )
         return None
     st = os.stat(bump_dir)
     if not st.st_mode & stat.S_ISGID:
@@ -411,16 +643,55 @@ def publish_tls_bump_ca_copy(bump_dir: Path) -> None:
     LOG.info("Synced TLS bump CA copy under %s", bump_dir)
 
 
+def prepare_tls_bump_from_paths(*, bump_dir: Path, ca_crt_src: Path, ca_key_src: Path) -> Path:
+    """Stage a specific CA pair into certs/tls-bump/.sync.* (used for staged interception)."""
+    if bump_dir.is_symlink():
+        raise UnsafeSourceError("certs/tls-bump is a link: refused")
+    if not bump_dir.is_dir():
+        raise CaActivationError("certs/tls-bump missing: cannot publish interception CA")
+    st = os.stat(bump_dir)
+    if not st.st_mode & stat.S_ISGID:
+        raise CaActivationError(
+            f"certs/tls-bump is not set up to share files with the TLS bump (not set-group-id, mode "
+            f"{stat.S_IMODE(st.st_mode):o}): the bump could not read the new CA key. CA not activated; "
+            "restart the appliance stack (it sets the folder up), then confirm again"
+        )
+    try:
+        crt_data = _require_certificates(
+            _read_regular(ca_crt_src, "the interception CA certificate"),
+            "the interception CA certificate",
+        )
+        key_data = _require_private_key(
+            _read_regular(ca_key_src, "the interception CA key"),
+            "the interception CA key",
+        )
+        _write_new(bump_dir / ".sync.ca.crt", crt_data)
+        _write_new(bump_dir / ".sync.ca.key", key_data)
+        os.chmod(bump_dir / ".sync.ca.key", TLS_BUMP_KEY_MODE)
+        os.chmod(bump_dir / ".sync.ca.crt", TLS_BUMP_CRT_MODE)
+        for name in (".sync.ca.crt", ".sync.ca.key"):
+            if os.stat(bump_dir / name).st_gid != st.st_gid:
+                raise CaActivationError(
+                    f"certs/tls-bump/{name} did not get the TLS bump's group (gid {st.st_gid}). "
+                    "CA not activated; restart the appliance stack, then confirm again"
+                )
+    except CaActivationError:
+        _discard_tls_bump_stage(bump_dir)
+        raise
+    except OSError as e:
+        _discard_tls_bump_stage(bump_dir)
+        raise CaActivationError(
+            f"cannot write the TLS bump's interception CA in certs/tls-bump: {_reason(e)}. "
+            "CA not activated; restart the appliance stack, then confirm again"
+        ) from e
+    return bump_dir
+
+
 def sync_tls_bump_ca_copy(*, ca_cert: Path, ca_key: Path) -> None:
     """Push the live CA pair into certs/tls-bump/ for the TLS bump watcher."""
     bump_dir = prepare_tls_bump_ca_copy(certs_dir=ca_cert.parent, ca_crt_src=ca_cert, ca_key_src=ca_key)
     if bump_dir is not None:
         publish_tls_bump_ca_copy(bump_dir)
-
-
-def _reason(e: BaseException) -> str:
-    """The cause of a failure for the operator: no host path, no key material."""
-    return getattr(e, "strerror", None) or type(e).__name__
 
 
 def _require_writable(path: Path, what: str) -> None:
@@ -629,15 +900,20 @@ def _request_root_step(*, ca_cert: Path, event: str) -> None:
 
 def _forget_old_key(stage: Path) -> str:
     """No old CA private key is kept after a completed activation (CTO ruling 23), nor the old
-    :8443 key. The old CA certificate (public) stays in the backup. Returns "" or what could not
-    be removed (round 2: the confirm reports it; the next start tries again)."""
+    :8443 key, nor the old tls-bump key. The old CA certificate (public) stays in the backup.
+    Returns "" or what could not be removed (round 2: the confirm reports it; the next start
+    tries again)."""
     failed = []
-    for name in ("ca.key", SIDECAR_8443):
+    for name, label in (
+        ("ca.key", "old CA key"),
+        (SIDECAR_8443, "old :8443 key"),
+        ("tls-bump.ca.key", "old tls-bump CA key"),
+    ):
         try:
             (stage / "backup" / name).unlink(missing_ok=True)
         except OSError as e:
             LOG.error("could not remove backup/%s after the activation: %s", name, _reason(e))
-            failed.append(f"{'old CA key' if name == 'ca.key' else 'old :8443 key'} not removed ({_reason(e)})")
+            failed.append(f"{label} not removed ({_reason(e)})")
     return "; ".join(failed)
 
 
@@ -741,7 +1017,20 @@ def confirm_ca_rotation(*, ca_cert: Path, ca_key: Path) -> dict[str, Any]:
         pass
     _require_certificates(_read_regular(new_crt, "the staged CA certificate"), "the staged CA certificate")
     _require_private_key(_read_regular(new_key, "the staged CA key"), "the staged CA key")
-    bump_dir = prepare_tls_bump_ca_copy(certs_dir=certs_dir, ca_crt_src=new_crt, ca_key_src=new_key)
+    # Legacy shared bump: copy the new appliance CA into tls-bump (today's behaviour).
+    # Dual-CA transition: when an interception CA was staged (legacy → split), publish that.
+    # Already-split box with no staged interception: prepare_tls_bump_ca_copy returns None
+    # (tls_bump_has_independent_interception_ca) — tls-bump/ is left byte-identical.
+    inter_new_crt = staged_interception_ca_path(ca_cert)
+    inter_new_key = staged_interception_key_path(ca_cert)
+    if inter_new_crt.is_file() and inter_new_key.is_file() and bump.is_dir():
+        bump_dir = prepare_tls_bump_from_paths(
+            bump_dir=bump, ca_crt_src=inter_new_crt, ca_key_src=inter_new_key
+        )
+    else:
+        bump_dir = prepare_tls_bump_ca_copy(
+            certs_dir=certs_dir, ca_crt_src=new_crt, ca_key_src=new_key
+        )
     try:
         _require_dest_dir(backup, f"certs/{STAGE_DIRNAME}/backup")
         if not os.path.lexists(backup):
@@ -751,6 +1040,28 @@ def confirm_ca_rotation(*, ca_cert: Path, ca_key: Path) -> dict[str, Any]:
             _write_new(backup / "ca.crt", _read_regular(ca_cert, "certs/ca.crt"))
         if not ca_key.is_symlink() and ca_key.is_file():
             _write_new(backup / "ca.key", _read_regular(ca_key, "certs/ca.key"))
+        # Keep the pre-activation tls-bump pair so a failed split publish can be undone
+        # without overwriting an independent interception CA with the appliance CA.
+        try:
+            bump_has_pair = (
+                bump.is_dir() and (bump / "ca.crt").is_file() and (bump / "ca.key").is_file()
+            )
+        except OSError as e:
+            raise _tls_bump_unreadable_activation_error(e) from e
+        if bump_has_pair:
+            try:
+                _write_new(
+                    backup / "tls-bump.ca.crt",
+                    _read_regular(bump / "ca.crt", "certs/tls-bump/ca.crt"),
+                )
+                _write_new(
+                    backup / "tls-bump.ca.key",
+                    _read_regular(bump / "ca.key", "certs/tls-bump/ca.key"),
+                )
+            except UnsafeSourceError:
+                pass
+            except OSError as e:
+                raise _tls_bump_unreadable_activation_error(e) from e
         _require_dest_file(backup / SIDECAR_8443, f"certs/{STAGE_DIRNAME}/backup/{SIDECAR_8443}")
         (backup / SIDECAR_8443).unlink(missing_ok=True)
         if not p8443.is_symlink() and p8443.is_file():
@@ -819,6 +1130,8 @@ def confirm_ca_rotation(*, ca_cert: Path, ca_key: Path) -> dict[str, Any]:
         ) from e
     new_crt.unlink(missing_ok=True)
     new_key.unlink(missing_ok=True)
+    inter_new_crt.unlink(missing_ok=True)
+    inter_new_key.unlink(missing_ok=True)
     kept = _forget_old_key(stage)
     meta["old_key_removed"] = not kept
     if kept:
@@ -852,7 +1165,19 @@ def _roll_back_activation(*, ca_cert: Path, ca_key: Path) -> None:
         _write_new(tmp, _read_regular(backup / name, f"backup/{name}"))
         os.chmod(tmp, mode)
         crl.atomic_replace(tmp, live)
-    sync_tls_bump_ca_copy(ca_cert=ca_cert, ca_key=ca_key)
+    bump = ca_cert.parent / "tls-bump"
+    bump_bak_crt, bump_bak_key = backup / "tls-bump.ca.crt", backup / "tls-bump.ca.key"
+    if bump.is_dir() and bump_bak_crt.is_file() and bump_bak_key.is_file():
+        try:
+            publish_tls_bump_ca_copy(
+                prepare_tls_bump_from_paths(
+                    bump_dir=bump, ca_crt_src=bump_bak_crt, ca_key_src=bump_bak_key
+                )
+            )
+        except Exception as e:
+            LOG.error("tls-bump not restored from backup during the rollback: %s", e)
+    else:
+        sync_tls_bump_ca_copy(ca_cert=ca_cert, ca_key=ca_key)
     # A source refused here (a link, a key where certificates go) was refused on the way in too,
     # so that copy was not changed: the rollback goes on.
     try:
@@ -927,7 +1252,15 @@ def abort_ca_rotation(*, ca_cert: Path, ca_key: Path | None = None) -> dict[str,
         raise FileNotFoundError("No staged CA to abort")
     backup = stage / "backup"
     backup_present = (backup / "ca.key").is_file() or (backup / "ca.crt").is_file()
-    for name in ("ca.crt.new", "ca.key.new", "ca.crt.promote", "ca.key.promote", "state.json"):
+    for name in (
+        "ca.crt.new",
+        "ca.key.new",
+        "ca.crt.promote",
+        "ca.key.promote",
+        "interception.crt.new",
+        "interception.key.new",
+        "state.json",
+    ):
         (stage / name).unlink(missing_ok=True)
     meta = {
         "status": "idle",
@@ -969,6 +1302,15 @@ def staged_ca_pem(ca_cert: Path) -> str:
     path = staged_ca_path(ca_cert)
     if not path.is_file():
         raise FileNotFoundError("No staged CA certificate")
+    from .ca_store import ca_pem_only
+
+    return ca_pem_only(path)
+
+
+def staged_interception_ca_pem(ca_cert: Path) -> str:
+    path = staged_interception_ca_path(ca_cert)
+    if not path.is_file():
+        raise FileNotFoundError("No staged interception CA certificate")
     from .ca_store import ca_pem_only
 
     return ca_pem_only(path)

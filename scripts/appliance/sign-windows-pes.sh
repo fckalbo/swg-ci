@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Sign the three agent PEs with a Pilot-CA code-signing PFX.
+# Sign the three agent PEs with an appliance-CA code-signing PFX
+# (AI-SWG Pilot CA legacy, or Amastan Appliance CA after W4-CA).
 # Timestamps with a free public TSA (default DigiCert) so signatures stay valid
 # after the signing leaf expires. Override with SWG_CODESIGN_TIMESTAMP_URL= or
 # set SWG_CODESIGN_TIMESTAMP_URL= to empty to skip (offline lab).
-# Refuses Browser GUI Test CA issuer. Force re-sign unless SWG_SKIP_IF_PILOT=1
-# and the existing Authenticode blob already names the Pilot leaf.
+# Refuses interception / Browser GUI Test CA issuers. Force re-sign unless
+# SWG_SKIP_IF_PILOT=1 and the existing Authenticode blob already names the leaf.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
@@ -16,8 +17,8 @@ LEAF_CRT="${ROOT}/certs/codesign-leaf.crt"
 [[ -s "$PFX" && -s "$PASS_FILE" ]] || { echo "FAIL: missing PFX ${PFX}" >&2; exit 1; }
 [[ -s "$LEAF_CRT" ]] || { echo "FAIL: missing ${LEAF_CRT}" >&2; exit 1; }
 ISSUER="$(openssl x509 -in "$LEAF_CRT" -noout -issuer -nameopt RFC2253)"
-if [[ "$ISSUER" != *"CN=AI-SWG Pilot CA"* ]]; then
-  echo "FAIL: refuse Test-CA signing (${ISSUER})" >&2
+if [[ "$ISSUER" != *"CN=AI-SWG Pilot CA"* && "$ISSUER" != *"CN=Amastan Appliance CA"* ]]; then
+  echo "FAIL: refuse non-appliance signing (${ISSUER})" >&2
   exit 2
 fi
 for f in SWG-Agent.exe SWG-Agent-Service.exe SWG-Agent-CLI.exe; do

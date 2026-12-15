@@ -1,9 +1,20 @@
 #!/usr/bin/env python3
-import os
+import re
 import subprocess
 from pathlib import Path
 
-want = "AI-SWG Pilot CA"
+# W4-CA transition: exact CNs only (no substring widening).
+ALLOWED_CA_CNS = ("AI-SWG Pilot CA", "Amastan Appliance CA")
+
+
+def subject_matches_allowed_ca(subject: str) -> bool:
+    """True when openssl -subject names an allowed CN exactly (not a longer string)."""
+    m = re.search(r"(?:^|[,/])\s*CN\s*=\s*([^,/]+)", subject.replace("subject=", ","))
+    if not m:
+        return False
+    return m.group(1).strip() in ALLOWED_CA_CNS
+
+
 roots = [
     Path("/home/swg/swg-project/certs"),
     Path("/home/swg/swg-project/dist"),
@@ -26,7 +37,7 @@ for root in roots:
             )
         except Exception:
             continue
-        if want in out or "Pilot CA" in out or "GUI Lab" in out:
+        if subject_matches_allowed_ca(out):
             print(f"{p}: {out.strip()}")
 
 print("--- keys ---")

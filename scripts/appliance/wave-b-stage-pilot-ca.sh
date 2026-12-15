@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Stage a new AI-SWG Pilot CA (4096). Does not Confirm. Writes staged PEM for WIN11 addstore.
+# Stage a new Amastan Appliance CA (4096). Does not Confirm. Writes staged PEM for WIN11 addstore.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "${ROOT}"
@@ -20,10 +20,10 @@ if rot.get("status")=="pending_confirm":
     raise SystemExit("FAIL: CA already pending_confirm; abort first")
 PY
 
-echo "==> stage AI-SWG Pilot CA 4096 (not confirm)"
+echo "==> stage Amastan Appliance CA 4096 (not confirm)"
 "${ROOT}/scripts/ops/swg-admin.py" configure certs ca-start \
-  --common-name "AI-SWG Pilot CA" \
-  --organization "AI-SWG" \
+  --common-name "Amastan Appliance CA" \
+  --organization "Amastan" \
   --country US \
   --key-size 4096 \
   --validity-years 10 \
@@ -33,7 +33,7 @@ python3 - <<'PY'
 import json
 d=json.load(open("/tmp/wave-b-stage.json", encoding="utf-8"))
 assert d.get("status")=="pending_confirm", d
-assert d.get("subject_cn")=="AI-SWG Pilot CA", d
+assert d.get("subject_cn")=="Amastan Appliance CA", d
 assert int((d.get("params") or {}).get("key_size") or 0)==4096, d
 print("staged_fp", d.get("fingerprint_sha256"))
 print("staged_cn", d.get("subject_cn"))

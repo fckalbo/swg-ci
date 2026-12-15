@@ -566,7 +566,10 @@
     "downloadStarted": "Téléchargement lancé",
     "cnRequired": "Le nom commun est obligatoire.",
     "honestyWarnShort": "Le certificat passerelle expire dans {{days}} jours.",
-    "endsOn": "Expire le {{when}}"
+    "endsOn": "Expire le {{when}}",
+    "interceptionLegacy": "Autorité d'interception partagée avec l'autorité de l'appliance (héritage) — séparez-la via la transition d'autorité",
+    "interceptionSplit": "L'autorité d'interception est séparée de l'autorité de l'appliance ({{cn}}). Expire le {{when}}.",
+    "interceptionMissing": "Aucune autorité d'interception sur cette appliance."
   },
   "alerts": {
     "title": "Alertes",

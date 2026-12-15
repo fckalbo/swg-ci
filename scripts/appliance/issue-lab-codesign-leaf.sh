@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Issue a code-signing leaf from the AI-SWG Pilot CA only. PFX stays off git.
-# Never uses live intercept Test CA. Never overwrites live certs/ca.key.
+# Issue a code-signing leaf from the appliance/control-plane CA only
+# (AI-SWG Pilot CA legacy, or Amastan Appliance CA after W4-CA). PFX stays off git.
+# Never uses the interception (TLS bump) CA. Never overwrites live certs/ca.key.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
@@ -16,14 +17,21 @@ issuer_cn() {
     | sed -n 's/.*CN=\([^,]*\).*/\1/p'
 }
 
+allowed_codesign_issuer() {
+  case "$1" in
+    "AI-SWG Pilot CA"|"Amastan Appliance CA") return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 if [[ ! -s "$CA_CRT" || ! -s "$CA_KEY" ]]; then
-  echo "FAIL: Pilot CA pair missing (${CA_CRT} / ${CA_KEY}). Live intercept CA is not used for codesign." >&2
+  echo "FAIL: appliance CA pair missing (${CA_CRT} / ${CA_KEY}). Interception CA is not used for codesign." >&2
   exit 2
 fi
 
 CN="$(issuer_cn "$CA_CRT")"
-if [[ "$CN" != "AI-SWG Pilot CA" ]]; then
-  echo "FAIL: refuse Test-CA codesign (issuer CN=${CN})" >&2
+if ! allowed_codesign_issuer "$CN"; then
+  echo "FAIL: refuse non-appliance codesign (issuer CN=${CN})" >&2
   exit 2
 fi
 
@@ -32,12 +40,12 @@ chmod 700 "$SECRETS" || true
 
 if [[ "${SWG_FORCE_CODESIGN_LEAF:-0}" != "1" && -s "$PFX" && -s "$LEAF_CRT" ]]; then
   LEAF_ISSUER="$(openssl x509 -in "$LEAF_CRT" -noout -issuer -nameopt RFC2253 || true)"
-  if [[ "$LEAF_ISSUER" == *"CN=AI-SWG Pilot CA"* ]]; then
-    echo "OK: reuse ${PFX} and ${LEAF_CRT} (Pilot issuer)"
+  if [[ "$LEAF_ISSUER" == *"CN=AI-SWG Pilot CA"* || "$LEAF_ISSUER" == *"CN=Amastan Appliance CA"* ]]; then
+    echo "OK: reuse ${PFX} and ${LEAF_CRT} (appliance issuer)"
     openssl x509 -in "$LEAF_CRT" -noout -subject -issuer -ext extendedKeyUsage || true
     exit 0
   fi
-  echo "WARN: existing leaf is not Pilot-issued; re-issue required"
+  echo "WARN: existing leaf is not appliance-issued; re-issue required"
 fi
 
 if [[ ! -s "$PASS_FILE" ]]; then
@@ -84,4 +92,4 @@ PY
 chmod 600 "$PFX" || true
 chmod 644 "$LEAF_CRT" || true
 openssl x509 -in "$LEAF_CRT" -noout -subject -issuer -ext extendedKeyUsage
-echo "OK: lab code-signing leaf from Pilot CA (TrustedPublisher only — not a new Root)"
+echo "OK: lab code-signing leaf from appliance CA (TrustedPublisher only — not a new Root)"

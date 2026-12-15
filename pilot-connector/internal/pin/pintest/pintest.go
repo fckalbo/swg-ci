@@ -138,9 +138,10 @@ func SignSoftware(key ed25519.PrivateKey, pkg domain.SoftwareBrowser) domain.Sof
 	return pkg
 }
 
-// SignTrust returns t with the box-key signature over its CA PEM.
+// SignTrust returns t with the box-key signature over its CA PEM (and optional
+// interception_ca_pem when set — W4-CA split).
 func SignTrust(key ed25519.PrivateKey, t domain.TrustPolicy) domain.TrustPolicy {
-	t.Signature = Sign(key, pin.TrustMessage(t.CACertPEM))
+	t.Signature = Sign(key, pin.TrustMessage(t.CACertPEM, t.InterceptionCAPEM))
 	return t
 }
 
@@ -151,7 +152,8 @@ func SignControlPlaneURL(key ed25519.PrivateKey, url string) string {
 
 // SignTrustNext returns n with the box-key signature over its staged CA (kind
 // swg-agent-trust-next-v1), as the appliance publishes trust.next_ca (W2-PF11).
+// When InterceptionCAPEM is set it is covered by the same signature (W4-CA).
 func SignTrustNext(key ed25519.PrivateKey, n domain.NextCAPolicy) domain.NextCAPolicy {
-	n.Signature = Sign(key, pin.TrustNextMessage(n.CACertPEM))
+	n.Signature = Sign(key, pin.TrustNextMessage(n.CACertPEM, n.InterceptionCAPEM))
 	return n
 }

@@ -42,7 +42,7 @@ $override = '<local>;localhost;127.*;192.168.122.*;*.swg.local'
 $dir = 'C:\\Program Files\\AI-SWG'
 New-Item -ItemType Directory -Force -Path $dir | Out-Null
 foreach ($store in @('Cert:\\LocalMachine\\Root', 'Cert:\\CurrentUser\\Root')) {{
-  Get-ChildItem $store | Where-Object {{ $_.Subject -match 'AI-SWG|SWG Pilot' }} | ForEach-Object {{
+  Get-ChildItem $store | Where-Object {{ $_.Subject -match '(^|,)\\s*CN=(AI-SWG Pilot CA|Amastan Appliance CA|Amastan Interception CA)(,|$)' }} | ForEach-Object {{
     certutil -delstore Root $_.Thumbprint | Out-Null
     Write-Output ('Removed stale CA thumb=' + $_.Thumbprint + ' exp=' + $_.NotAfter)
   }}
@@ -63,7 +63,7 @@ Remove-ItemProperty -Path $pol -Name AutoConfigURL -ErrorAction SilentlyContinue
 certutil -addstore Root (Join-Path $dir 'ca.crt') | Out-Null
 $cli = Join-Path $dir 'SWG-Agent-CLI.exe'
 if (Test-Path $cli) {{ & $cli install-ca --ca (Join-Path $dir 'ca.crt') --system | Out-Null }}
-$found = Get-ChildItem Cert:\\LocalMachine\\Root | Where-Object {{ $_.Subject -match 'AI-SWG Pilot CA' }}
+$found = Get-ChildItem Cert:\\LocalMachine\\Root | Where-Object {{ $_.Subject -match '(^|,)\\s*CN=AI-SWG Pilot CA(,|$)' -or $_.Subject -match '(^|,)\\s*CN=Amastan Appliance CA(,|$)' }}
 if (-not $found) {{ throw 'New pilot CA not in LocalMachine\\Root after import' }}
 Write-Output ('NewCA=' + $found[-1].Subject + ' exp=' + $found[-1].NotAfter)
 $t = Test-NetConnection -ComputerName '{host}' -Port {port} -WarningAction SilentlyContinue

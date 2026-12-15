@@ -40,7 +40,11 @@ func installLinux(caPath string, system bool) error {
 	nssDB := filepath.Join(os.Getenv("HOME"), ".pki", "nssdb")
 	if _, err := exec.LookPath("certutil"); err == nil {
 		if info, err := os.Stat(nssDB); err == nil && info.IsDir() {
-			cmd := exec.Command("certutil", "-d", "sql:"+nssDB, "-A", "-t", "C,,", "-n", "AI-SWG Pilot CA", "-i", caPath)
+			// W4-CA round 7: NSSNicknameForCA reads the cert CN so "AI-SWG Pilot CA",
+			// "Amastan Appliance CA", and "Amastan Interception CA" get distinct nicknames
+			// and both roots coexist in NSS. Windows paths unchanged.
+			nick := NSSNicknameForCA(caPath)
+			cmd := exec.Command("certutil", "-d", "sql:"+nssDB, "-A", "-t", "C,,", "-n", nick, "-i", caPath)
 			if err := cmd.Run(); err == nil {
 				fmt.Println("OK: NSS DB (Firefox/Chromium) — certutil import")
 				installed = true

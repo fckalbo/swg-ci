@@ -29,7 +29,9 @@ _CLIENT_GONE = (BrokenPipeError, ConnectionResetError, ConnectionAbortedError)
 API_TOKEN_ENV = "CERT_ROTATOR_API_TOKEN"
 TOKEN_HEADER = "X-Amastan-Cert-Token"
 _MIN_TOKEN_LEN = 32
-_TOKEN_GATED_GETS = frozenset({"/v1/certs/status", "/v1/certs/ca/staged.pem"})
+_TOKEN_GATED_GETS = frozenset(
+    {"/v1/certs/status", "/v1/certs/ca/staged.pem", "/v1/certs/ca/staged-interception.pem"}
+)
 
 
 def configured_api_token() -> str | None:
@@ -178,6 +180,8 @@ def build_handler(
                 # File names only (W2-PF2): the console judges "certs/envoy incomplete" from
                 # this, because its sidecar has no mount of that folder.
                 status["envoy_files"] = envoy_directory_report(ca_cert.parent)
+                # W4-CA / Q9: interception vs appliance CA (never claim split when keys match).
+                status["interception_ca"] = ca_lifecycle.interception_ca_status(ca_cert.parent)
                 if cfg.get("admin_ui_scheme") == "https":
                     try:
                         status["admin_ui"] = admin_ui_status_dict(cfg)
@@ -197,6 +201,18 @@ def build_handler(
                         200,
                         ca_lifecycle.staged_ca_pem(ca_cert),
                         filename="amastan-ca-staged.crt",
+                    )
+                except FileNotFoundError as e:
+                    self._json(404, {"error": str(e)})
+                except Exception as e:
+                    self._json(500, {"error": str(e)})
+                return
+            if path == "/v1/certs/ca/staged-interception.pem":
+                try:
+                    self._pem(
+                        200,
+                        ca_lifecycle.staged_interception_ca_pem(ca_cert),
+                        filename="amastan-interception-ca-staged.crt",
                     )
                 except FileNotFoundError as e:
                     self._json(404, {"error": str(e)})

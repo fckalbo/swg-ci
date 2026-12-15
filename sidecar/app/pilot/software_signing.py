@@ -6,10 +6,14 @@ Each signature covers the canonical JSON of exactly the fields the agent acts on
 so a signature over one kind of object cannot stand for another:
 
 - software entry: ``{"args", "kind", "name", "sha256", "url", "version"}`` (``name`` is the entry id)
-- trust:          ``{"ca_cert_pem", "kind"}``
-- next CA:        ``{"ca_cert_pem", "kind"}`` with its own kind (W2-PF11): the CA staged for a
-                  rotation, to trust *in addition* to the pinned one until the switch; a
-                  signature over one can never stand for an order to trust *instead*
+- trust:          ``{"ca_cert_pem", "kind"}`` and, when CAs are split (W4-CA / Q9), also
+                  ``interception_ca_pem`` (OS/browser store). Legacy single-CA boxes omit it
+                  so the signed bytes stay identical to the PF11 vector.
+- next CA:        ``{"ca_cert_pem", "kind"}`` with its own kind (W2-PF11): the control-plane
+                  CA staged for a rotation, to trust *in addition* to the pinned one until
+                  the switch; optional ``interception_ca_pem`` on the same object (same kind,
+                  same staging channel — never a second channel). A signature over one kind
+                  can never stand for an order to trust *instead*.
 - control plane:  ``{"control_plane_url", "kind"}``
 
 Canonical JSON is ``json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=True)``.
@@ -58,12 +62,20 @@ def software_message(entry: dict[str, Any]) -> bytes:
     )
 
 
-def trust_message(ca_cert_pem: str) -> bytes:
-    return canonical_bytes({"kind": TRUST_KIND, "ca_cert_pem": ca_cert_pem})
+def trust_message(ca_cert_pem: str, interception_ca_pem: str = "") -> bytes:
+    obj: dict[str, Any] = {"kind": TRUST_KIND, "ca_cert_pem": ca_cert_pem}
+    inter = (interception_ca_pem or "").strip()
+    if inter:
+        obj["interception_ca_pem"] = inter
+    return canonical_bytes(obj)
 
 
-def trust_next_message(ca_cert_pem: str) -> bytes:
-    return canonical_bytes({"kind": TRUST_NEXT_KIND, "ca_cert_pem": ca_cert_pem})
+def trust_next_message(ca_cert_pem: str, interception_ca_pem: str = "") -> bytes:
+    obj: dict[str, Any] = {"kind": TRUST_NEXT_KIND, "ca_cert_pem": ca_cert_pem}
+    inter = (interception_ca_pem or "").strip()
+    if inter:
+        obj["interception_ca_pem"] = inter
+    return canonical_bytes(obj)
 
 
 def control_plane_message(control_plane_url: str) -> bytes:
@@ -88,15 +100,17 @@ def sign_software(software: dict[str, Any], sign: Callable[[bytes], bytes]) -> d
 
 
 def sign_trust(trust: dict[str, Any], sign: Callable[[bytes], bytes]) -> dict[str, Any]:
-    """Copy of desired-state ``trust`` with a ``signature`` over its CA PEM (none without a PEM)."""
+    """Copy of desired-state ``trust`` with a ``signature`` over its CA PEM(s) (none without a PEM)."""
     out = dict(trust)
     pem = str(out.get("ca_cert_pem") or "")
+    inter = str(out.get("interception_ca_pem") or "")
     if pem:
-        out["signature"] = _b64(sign(trust_message(pem)))
+        out["signature"] = _b64(sign(trust_message(pem, inter)))
     nxt = out.get("next_ca")
     if isinstance(nxt, dict) and str(nxt.get("ca_cert_pem") or ""):
         nxt = dict(nxt)
-        nxt["signature"] = _b64(sign(trust_next_message(str(nxt["ca_cert_pem"]))))
+        nxt_inter = str(nxt.get("interception_ca_pem") or "")
+        nxt["signature"] = _b64(sign(trust_next_message(str(nxt["ca_cert_pem"]), nxt_inter)))
         out["next_ca"] = nxt
     return out
 
