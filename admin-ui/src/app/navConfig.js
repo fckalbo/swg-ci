@@ -8,6 +8,9 @@ export { NAV_SECTIONS }
  *   isAdmin: boolean,
  *   canAuditRead: boolean,
  *   canPolicyEdit: boolean,
+ *   isSocAnalyst?: boolean,
+ *   canSafeBrowserRead?: boolean,
+ *   canSocRead?: boolean,
  *   isModuleOn?: (moduleId: string) => boolean,
  *   moduleState?: (moduleId: string) => 'on' | 'off' | 'absent',
  * }} NavAccess
@@ -133,5 +136,6 @@ export function roleLabelKey(access) {
   if (access.isAdmin) return 'shell.roleAdmin'
   if (access.canPolicyEdit) return 'shell.rolePolicyEditor'
   if (access.canAuditRead) return 'shell.roleAuditor'
+  if (access.isSocAnalyst) return 'shell.roleSocAnalyst'
   return 'shell.roleOperator'
 }

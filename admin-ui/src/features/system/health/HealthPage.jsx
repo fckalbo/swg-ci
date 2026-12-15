@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CopyIcon } from 'lucide-react'
 import { useAuth } from '@/app/AuthContext.jsx'
+import { shellSurfaceAccess } from '@/app/shellSurfaceAccess.js'
 import { Button } from '@/components/ksar/Button.jsx'
 import { Chip } from '@/components/ksar/Chip.jsx'
 import { Dialog } from '@/components/ksar/Dialog.jsx'
@@ -32,7 +33,10 @@ function rowChip(status) {
 
 function SelfTestCard() {
   const { t } = useTranslation()
-  const { isSuperadmin } = useAuth()
+  const auth = useAuth()
+  const { isSuperadmin } = auth
+  // Server GET /admin/selftest/last is require_role("auditor") (selftest/routes.py:22).
+  const offered = shellSurfaceAccess(auth).healthSelfTest
   const toast = useToast()
   const qc = useQueryClient()
   const lastQ = useQuery({
@@ -42,7 +46,9 @@ function SelfTestCard() {
       return data
     },
     retry: false,
+    enabled: offered,
   })
+  if (!offered) return null
   const runMut = useMutation({
     mutationFn: async () => (await api.post('/admin/selftest/run')).data,
     onSuccess: () => {
@@ -120,7 +126,10 @@ function SelfTestCard() {
 /** Unfinished Admin Changes trail entries — superadmin can acknowledge on this page. */
 function AuditTrailIncompleteCard() {
   const { t, i18n } = useTranslation()
-  const { isSuperadmin } = useAuth()
+  const auth = useAuth()
+  const { isSuperadmin } = auth
+  // Server GET /admin/audit/verify is require_role("audit_reader") (admin.py:1195).
+  const offered = shellSurfaceAccess(auth).healthAuditTrail
   const toast = useToast()
   const qc = useQueryClient()
   const [confirmOpen, setConfirmOpen] = useState(false)
@@ -132,7 +141,9 @@ function AuditTrailIncompleteCard() {
       return data
     },
     retry: false,
+    enabled: offered,
   })
+  if (!offered) return null
 
   const ackMut = useMutation({
     mutationFn: async () => (await api.post('/admin/audit/incomplete/acknowledge')).data,

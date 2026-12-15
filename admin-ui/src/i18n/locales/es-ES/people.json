@@ -169,7 +169,9 @@
     "roleAuditor": "Lee todo, incluida Actividad y Cambios de admin. Puede marcar registros como revisados. No cambia reglas ni ajustes.",
     "deleteDialogDescriptionHonest": "Quitar a {{username}} de las cuentas de consola de este appliance. Las entradas de auditoría anteriores permanecen.",
     "roleBackup": "Solo súper admin",
-    "backupPermission": "Copia de políticas"
+    "backupPermission": "Copia de políticas",
+    "roleSocAnalyst": "Lee Actividad, Registros, Fugas de datos, Casos e Historial del navegador seguro; puede anotar, asignar y cerrar casos y marcar registros como revisados; no cambia reglas, listas, ajustes, usuarios ni claves.",
+    "tabConsoleRoles": "Roles de consola"
   },
   "access": {
     "groups": {
@@ -378,5 +380,31 @@
     "ssoTitle": "Tokens de API para automatización local",
     "ssoBody": "Ha iniciado sesión con su cuenta de empresa. Cree y revoque tokens desde una sesión de superadministrador local cuando el appliance use cuentas de consola locales para automatización.",
     "expiresInvalid": "Introduzca un número entero del 1 al 365."
+  },
+  "consoleRoles": {
+    "title": "Roles de consola",
+    "mappings": "Asignaciones de grupo a rol",
+    "colGroup": "Grupo del directorio",
+    "colRole": "Rol de consola",
+    "colActions": "Acciones",
+    "empty": "Aún no hay asignaciones de grupo.",
+    "add": "Añadir asignación",
+    "remove": "Quitar",
+    "saved": "Asignación guardada. Surte efecto en el próximo inicio de sesión.",
+    "saveFailed": "No se pudo guardar la asignación.",
+    "removed": "Asignación eliminada. Surte efecto en la próxima actualización.",
+    "removeFailed": "No se pudo eliminar la asignación.",
+    "loadError": "Error al cargar los roles de consola",
+    "effectTitle": "Surte efecto en el próximo inicio de sesión",
+    "effectBody": "Los cambios se aplican la próxima vez que el operador inicie sesión o se actualice la sesión SSO. Quitar una asignación quita el rol en la próxima actualización.",
+    "superadminTitle": "Asignaciones de superadmin (destacadas)",
+    "superadminHint": "Asignar un grupo del directorio a superadmin requiere una segunda confirmación explícita.",
+    "superadminEmpty": "Ningún grupo está asignado a superadmin.",
+    "groupPlaceholder": "p. ej. SOC-Analysts",
+    "confirmSuperadmin": "Confirmo asignar este grupo a superadmin.",
+    "confirmSuperadminTitle": "¿Asignar grupo a superadmin?",
+    "confirmSuperadminBody": "Conceder el rol completo de superadmin de consola a todos en {{group}} mediante el directorio.",
+    "confirmSuperadminAction": "Confirmar asignación superadmin",
+    "cancel": "Cancelar"
   }
 }

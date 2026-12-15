@@ -103,7 +103,7 @@ def _sort_log_service_names(names: Iterable[str]) -> list[str]:
 
 # ---------- HTTP routes ----------
 @router.get("/services")
-async def logs_allowed_services(_principal: Identity = Depends(require_role("auditor"))):
+async def logs_allowed_services(_principal: Identity = Depends(require_role("soc_reader"))):
     """Container names for the Logs UI.
 
     Uses ``LOG_SERVICE_ALLOWLIST`` only — **no** Loki ``/label/container/values`` discovery merge.
@@ -330,7 +330,7 @@ async def logs_query(
     direction: str = Query("backward"),
     cursor: str | None = Query(None, max_length=4096),
     errors_only: bool = Query(False),
-    principal: Identity = Depends(require_role("auditor")),
+    principal: Identity = Depends(require_role("soc_reader")),
 ):
     """Query Loki for log lines with optional search, time window, and cursor pagination."""
     _require_log_store()
@@ -381,7 +381,7 @@ async def logs_export(
     search: str | None = Query(None, max_length=500),
     minutes: int = Query(15, ge=1, le=24 * 60),
     direction: str = Query("backward"),
-    principal: Identity = Depends(require_role("auditor")),
+    principal: Identity = Depends(require_role("soc_reader")),
 ):
     """Export up to ``_EXPORT_MAX`` log lines as CSV attachment."""
     _require_log_store()
@@ -426,7 +426,7 @@ async def logs_export(
 async def logs_acknowledge(
     body: LogAcknowledgeBody,
     request: Request = None,
-    principal: Identity = Depends(require_role("auditor")),
+    principal: Identity = Depends(require_role("soc_reader")),
 ):
     """Record that an auditor reviewed logs for a service and time range."""
     _require_log_store()
@@ -477,7 +477,7 @@ async def logs_acknowledge(
 async def logs_acknowledgments(
     service: str = Query(..., min_length=1),
     minutes: int = Query(15, ge=1, le=24 * 60),
-    principal: Identity = Depends(require_role("auditor")),
+    principal: Identity = Depends(require_role("soc_reader")),
 ):
     """List acknowledgments overlapping the requested service and time window."""
     if database.acknowledged_logs_collection is None:
@@ -628,7 +628,7 @@ async def _prom_query_scalar(expr: str) -> float | None:
 
 
 @router.get("/loki/stats")
-async def loki_stats(_principal: Identity = Depends(require_role("auditor"))):
+async def loki_stats(_principal: Identity = Depends(require_role("soc_reader"))):
     """Loki process memory and optional cAdvisor container memory (bytes)."""
     if not _obs_full_on():
         return {

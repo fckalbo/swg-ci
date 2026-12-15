@@ -71,6 +71,7 @@ from .m3 import router as m3_router
 from .honesty import router as honesty_router
 from .proxy_compliance.routes import router as proxy_compliance_router
 from .identity.team_rules import router as identity_team_rules_router
+from .identity.console_role_map import router as identity_console_role_map_router
 from .runbooks.routes import router as runbooks_router
 from .reporting.routes import router as reporting_router
 from .reporting.scheduler import report_scheduler_task
@@ -618,6 +619,7 @@ ROUTER_GROUPS = [
         ("control", honesty_router),
         ("control", proxy_compliance_router),
         ("control", identity_team_rules_router),
+        ("control", identity_console_role_map_router),
         ("control", runbooks_router),
         ("control", reporting_router),
         ("classify", lab_benchmark_router),

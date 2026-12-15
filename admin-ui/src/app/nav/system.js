@@ -1,15 +1,19 @@
-import { admin, audit, item } from './item.js'
+import { admin, item, policy, socReader } from './item.js'
 
 /** Daily system pages. Advanced tools are nav/advanced.js, shown under this section. */
 export const systemItems = [
+  // system-health: get_admin_identity (metrics_api.py:2006) — any console session incl. soc.
   item('/health', 'nav2.status', 'Health', () => true),
   item('/certificates', 'nav2.certificates', 'Certificates', admin),
   item('/network', 'nav2.network', 'Network', admin),
   item('/backup', 'nav2.backup', 'Policy backup', (a) => a.isSuperadmin),
-  item('/alerts', 'nav2.alerts', 'Alerts', () => true),
-  item('/settings', 'nav2.settings', 'Settings', () => true),
-  item('/logs', 'nav2.logs', 'Logs', audit),
-  item('/about-edition', 'nav2.aboutEdition', 'About this edition', () => true),
+  // inbox + prefs catalog: require_role("auditor") — not soc (notifications/routes.py:36).
+  item('/alerts', 'nav2.alerts', 'Alerts', policy),
+  // preferences: require_role("auditor") — not soc (user_prefs.py:94).
+  item('/settings', 'nav2.settings', 'Settings', policy),
+  item('/logs', 'nav2.logs', 'Logs', socReader),
+  // about box: require_role("auditor") — not soc (licensing/routes.py:309).
+  item('/about-edition', 'nav2.aboutEdition', 'About this edition', policy),
 ]
 
 export const systemSection = {

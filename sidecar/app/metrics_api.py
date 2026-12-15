@@ -672,7 +672,7 @@ async def dashboard_traffic_requests(
     to_ts: Annotated[
         str | None, Query(alias="to", description="ISO-8601 range end (UTC); up to TRAFFIC_RETENTION_DAYS")
     ] = None,
-    principal: Identity = Depends(require_role("auditor")),
+    principal: Identity = Depends(require_role("soc_reader")),
 ):
     """Recent classification rows from MongoDB ``requests`` (allow / block / RBI paths that log).
 
@@ -792,7 +792,7 @@ async def dashboard_traffic_requests_export(
     to_ts: Annotated[
         str | None, Query(alias="to", description="ISO-8601 range end (UTC); up to TRAFFIC_RETENTION_DAYS")
     ] = None,
-    principal: Identity = Depends(require_role("auditor")),
+    principal: Identity = Depends(require_role("soc_reader")),
 ):
     """Stream the whole filtered Activity range as CSV (cap 100,000 rows) with a UTC header.
 

@@ -1,0 +1,37 @@
+/**
+ * Console role flags derived from the session role list.
+ * Single source for AuthContext helpers.
+ *
+ * ``canAuditRead`` is auditor-class only (admin | auditor). ``soc_analyst`` must not
+ * inherit it — that flag opens audit_reader / policy / identity_hub surfaces the API
+ * still refuses with 403. Soc uses ``isSocAnalyst`` / ``canSafeBrowserRead`` /
+ * ``canCaseAct`` / ``canSocRead`` for the five investigate surfaces (server soc_reader
+ * / admin_or_soc).
+ *
+ * @param {string[] | null | undefined} roles
+ */
+export function roleFlagsFromRoles(roles) {
+  const list = Array.isArray(roles) ? roles : []
+  const roleSet = new Set(list.map((r) => String(r).trim()).filter(Boolean))
+  const isSuperadmin = roleSet.has('superadmin')
+  const isAdmin = roleSet.has('admin') || isSuperadmin
+  const isSocAnalyst = roleSet.has('soc_analyst')
+  const canPolicyEdit = isAdmin || roleSet.has('policy_editor')
+  const canAuditRead = isAdmin || roleSet.has('auditor')
+  const canSafeBrowserRead = isAdmin || isSocAnalyst
+  /** Annotate / assign / close cases (server ``admin_or_soc``); not case export. */
+  const canCaseAct = isAdmin || isSocAnalyst
+  /** Activity / Logs / Cases / Data leaks reads (server ``soc_reader``). */
+  const canSocRead = canAuditRead || isSocAnalyst
+  return {
+    roleSet,
+    isSuperadmin,
+    isAdmin,
+    isSocAnalyst,
+    canPolicyEdit,
+    canAuditRead,
+    canSafeBrowserRead,
+    canCaseAct,
+    canSocRead,
+  }
+}

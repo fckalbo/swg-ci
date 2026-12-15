@@ -27,6 +27,7 @@ import {
   setAdminRoles,
 } from '../lib/adminAccountsApi.js'
 import { ApiTokensPanel } from './ApiTokensPanel.jsx'
+import { ConsoleRolesPanel } from './ConsoleRolesPanel.jsx'
 import { ConsoleSecurityPanel } from './ConsoleSecurityPanel.jsx'
 
 /** Normalize admin users API response to a row array. @param {unknown} data */
@@ -249,11 +250,13 @@ export default function AdminsPage() {
         onChange={setTab}
         options={[
           { value: 'accounts', label: t('adminUsers.tabAccounts') },
+          { value: 'roles', label: t('adminUsers.tabConsoleRoles') },
           { value: 'security', label: t('adminUsers.tabSecurity') },
           { value: 'tokens', label: t('adminUsers.tabTokens') },
         ]}
       />
 
+      {tab === 'roles' ? <ConsoleRolesPanel /> : null}
       {tab === 'security' ? <ConsoleSecurityPanel /> : null}
       {tab === 'tokens' ? <ApiTokensPanel /> : null}
 

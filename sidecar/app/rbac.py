@@ -14,6 +14,12 @@ def principal_has_required_role(principal: Identity, required_role: str) -> bool
     """Return whether ``principal.roles`` satisfies the Admin API ``required_role`` gate.
 
     Single source of truth for ``auth.require_role`` and all ``rbac.require_role`` imports.
+
+    Virtual gates (not IdP role names):
+    - ``soc_reader``: Activity / Logs / Data leaks / Cases reads (+ mark-reviewed);
+      elevated | auditor | policy_editor | soc_analyst
+    - ``admin_or_soc``: case annotate/assign/close and Safe browser history reads;
+      elevated | soc_analyst
     """
     roles = {str(x).strip() for x in (principal.roles or []) if str(x).strip()}
     if "superadmin" in roles:
@@ -33,6 +39,10 @@ def principal_has_required_role(principal: Identity, required_role: str) -> bool
         return elevated or bool(roles & {"auditor", "policy_editor"})
     if required_role == "directory_reader":
         return elevated or bool(roles & {"auditor", "policy_editor"})
+    if required_role == "soc_reader":
+        return elevated or bool(roles & {"auditor", "policy_editor", "soc_analyst"})
+    if required_role == "admin_or_soc":
+        return elevated or "soc_analyst" in roles
     return required_role in roles
 
 

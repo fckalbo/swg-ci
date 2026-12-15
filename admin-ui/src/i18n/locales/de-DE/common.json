@@ -147,7 +147,8 @@
     "partUp": "Aktiv",
     "partDown": "Aus",
     "checkedJustNow": "just now",
-    "comingSoon": "Demnächst"
+    "comingSoon": "Demnächst",
+    "roleSocAnalyst": "SOC-Analyst"
   },
   "errorCard": {
     "title": "Etwas ist schief gelaufen",

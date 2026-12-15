@@ -213,6 +213,7 @@
     "roleAdmin": "مسؤول",
     "rolePolicyEditor": "محرر السياسات",
     "roleAuditor": "مدقق",
+    "roleSocAnalyst": "محلل SOC",
     "roleOperator": "مشغّل",
     "appliance": "هذا الجهاز",
     "breadcrumb": "مسار التنقل",

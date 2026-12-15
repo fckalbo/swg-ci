@@ -262,6 +262,7 @@
     "roleAdmin": "Admin",
     "rolePolicyEditor": "Policy editor",
     "roleAuditor": "Auditor",
+    "roleSocAnalyst": "SOC analyst",
     "roleOperator": "Operator",
     "appliance": "This appliance",
     "breadcrumb": "Breadcrumb",

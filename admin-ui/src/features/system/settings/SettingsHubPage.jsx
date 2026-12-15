@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useQueries } from '@tanstack/react-query'
 import { useAuth } from '@/app/AuthContext.jsx'
+import { shellSurfaceAccess } from '@/app/shellSurfaceAccess.js'
 import { StandardPage } from '@/components/ksar/StandardPage.jsx'
 import { State } from '@/components/ksar/State.jsx'
 import { MonoText } from '@/components/ksar/MonoText.jsx'
@@ -29,11 +30,19 @@ function HubRow({ to, title, hint, who, state }) {
 /** Y10 Settings hub */
 export default function SettingsHubPage() {
   const { t } = useTranslation()
-  const { isAdmin, isSuperadmin } = useAuth()
+  const auth = useAuth()
+  const { isAdmin, isSuperadmin } = auth
+  // Inbox is require_role("auditor") (notifications/routes.py:36); Appearance row stays
+  // behind the route-level auditor gate (user_prefs.py:94).
+  const canInbox = shellSurfaceAccess(auth).notificationBell
   const [mailQ, inboxQ, licenceQ, sshQ] = useQueries({
     queries: [
       { queryKey: ['mail', 'status'], queryFn: getMailStatus, enabled: isAdmin },
-      { queryKey: ['notifications', 'inbox', 'open'], queryFn: () => getNotificationInbox('open,acknowledged'), enabled: true },
+      {
+        queryKey: ['notifications', 'inbox', 'open'],
+        queryFn: () => getNotificationInbox('open,acknowledged'),
+        enabled: canInbox,
+      },
       { queryKey: ['license', 'status'], queryFn: getLicenseStatus, enabled: isAdmin },
       { queryKey: ['ssh', 'prefs'], queryFn: async () => (await api.get('/admin/preferences/ssh')).data, enabled: isAdmin },
     ],

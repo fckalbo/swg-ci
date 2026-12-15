@@ -5,6 +5,8 @@ import { useSearchParams } from 'react-router-dom'
 import { api } from '@/shared/lib/api.js'
 import { getAppeals, getLicenseStatus, getNotificationInbox } from '@/shared/lib/adminApi.js'
 import { useAuth } from '@/app/AuthContext.jsx'
+import { overviewPanelAccess } from '@/app/overviewPanelAccess.js'
+import { shellSurfaceAccess } from '@/app/shellSurfaceAccess.js'
 import { useEdition } from '@/app/EditionContext.jsx'
 import { usePilotReady } from '@/features/setup/hooks/usePilotReady.js'
 import { StandardPage } from '@/components/ksar/StandardPage.jsx'
@@ -28,7 +30,10 @@ import { querySourceStatus } from './lib/needsYouSources.js'
 export default function OverviewPage() {
   const { t, i18n } = useTranslation('overview')
   const qc = useQueryClient()
-  const { canAuditRead, canPolicyEdit, isAdmin, hydrated } = useAuth()
+  const auth = useAuth()
+  const { canAuditRead, canPolicyEdit, isAdmin, isSocAnalyst, hydrated } = auth
+  const panels = overviewPanelAccess(auth)
+  const shell = shellSurfaceAccess(auth)
   const pilot = usePilotReady()
   const { isModuleOn } = useEdition()
   const [searchParams, setSearchParams] = useSearchParams()
@@ -49,46 +54,49 @@ export default function OverviewPage() {
       const { data } = await api.get('/api/user/preferences')
       return data?.preferences ?? null
     },
+    enabled: panels.preferences,
   })
   const refreshSec = prefsQ.data?.dashboard_refresh_sec ?? 30
   const refetchIntervalMs = refreshSec === 0 ? false : refreshSec * 1000
 
   const healthQ = useSystemHealth({ refetchIntervalMs })
-  const detailsQ = useHealthDetails({ refetchIntervalMs, enabled: canAuditRead })
-  const verdictQ = useVerdictCounts({ hours: verdictHours, refetchIntervalMs, enabled: canAuditRead })
-  const trafficQ = useTrafficSummary({ hours: verdictHours, refetchIntervalMs, enabled: canAuditRead })
+  const detailsQ = useHealthDetails({ refetchIntervalMs, enabled: panels.healthDetails })
+  const verdictQ = useVerdictCounts({ hours: verdictHours, refetchIntervalMs, enabled: panels.verdictCounts })
+  const trafficQ = useTrafficSummary({ hours: verdictHours, refetchIntervalMs, enabled: panels.trafficSummary })
   // F-095: lifetime / since-install totals are independent of the Overview window.
-  const lifetimeVerdictQ = useVerdictCounts({ hours: 0, refetchIntervalMs, enabled: canAuditRead })
-  const lifetimeTrafficQ = useTrafficSummary({ hours: 0, refetchIntervalMs, enabled: canAuditRead })
-  const blockedQ = useTopBlockedDomains({ hours: verdictHours, limit: 8, refetchIntervalMs, enabled: canAuditRead })
+  const lifetimeVerdictQ = useVerdictCounts({ hours: 0, refetchIntervalMs, enabled: panels.verdictCounts })
+  const lifetimeTrafficQ = useTrafficSummary({ hours: 0, refetchIntervalMs, enabled: panels.trafficSummary })
+  const blockedQ = useTopBlockedDomains({ hours: verdictHours, limit: 8, refetchIntervalMs, enabled: panels.topBlocked })
 
   const inboxQ = useQuery({
     queryKey: ['notifications', 'inbox', 'open,acknowledged'],
     queryFn: () => getNotificationInbox('open,acknowledged'),
+    enabled: panels.inbox,
     refetchInterval: refetchIntervalMs === false ? false : 60_000,
     retry: false,
   })
   const licenseQ = useQuery({
     queryKey: ['admin', 'license', 'status'],
     queryFn: getLicenseStatus,
+    enabled: panels.license,
     retry: false,
   })
   const certQ = useQuery({
     queryKey: ['admin', 'certificates', 'status'],
     queryFn: async () => (await api.get('/admin/certificates/status')).data,
-    enabled: isAdmin,
+    enabled: panels.cert,
     retry: false,
   })
   const trustQ = useQuery({
     queryKey: ['admin', 'certificates', 'trust-summary'],
     queryFn: async () => (await api.get('/admin/certificates/trust-summary')).data,
-    enabled: isAdmin,
+    enabled: panels.cert,
     retry: false,
   })
   const appealsQ = useQuery({
     queryKey: ['admin', 'appeals', 'pending', 'overview'],
     queryFn: () => getAppeals({ status: 'pending', limit: 200 }),
-    enabled: canAuditRead || canPolicyEdit,
+    enabled: panels.appeals,
     refetchInterval: refetchIntervalMs === false ? false : refetchIntervalMs,
   })
   const blocksQ = useQuery({
@@ -98,15 +106,17 @@ export default function OverviewPage() {
       const { data } = await api.get(`/api/dashboard/traffic-requests?${params}`)
       return data
     },
-    enabled: canAuditRead,
+    enabled: panels.latestBlocks,
     refetchInterval: refetchIntervalMs === false ? false : 30_000,
   })
 
+  // Server GET /admin/about is require_role("auditor") (licensing/routes.py:309).
   const aboutQ = useQuery({
     queryKey: ['admin', 'about'],
     queryFn: async () => (await api.get('/admin/about')).data,
     retry: false,
     staleTime: 60_000,
+    enabled: shell.overviewAbout,
   })
   const host =
     (aboutQ.data?.appliance_name && String(aboutQ.data.appliance_name).trim()) ||
@@ -118,23 +128,23 @@ export default function OverviewPage() {
   // F-095: "First day" only when no request was ever seen since install (not window-only, not pilot gates).
   // Window charts (verdictQ / trafficQ) stay scoped to verdictHours.
   const firstDay = useMemo(() => {
-    if (!canAuditRead) return false
+    if (!panels.verdictCounts) return false
     if (pilot.isLoading || !lifetimeVerdictQ.isSuccess || !lifetimeTrafficQ.isSuccess) return false
     const lifetime =
       (lifetimeVerdictQ.data?.allow ?? 0) +
       (lifetimeVerdictQ.data?.block ?? 0) +
       (lifetimeVerdictQ.data?.rbi ?? 0)
     return lifetime === 0 && (lifetimeTrafficQ.data?.total_requests ?? 0) === 0
-  }, [pilot.isLoading, lifetimeVerdictQ, lifetimeTrafficQ, canAuditRead])
+  }, [pilot.isLoading, lifetimeVerdictQ, lifetimeTrafficQ, panels.verdictCounts])
 
   const sourceStates = useMemo(
     () => ({
-      inbox: querySourceStatus(inboxQ),
-      licence: querySourceStatus(licenseQ),
-      cert: querySourceStatus({ ...certQ, enabled: isAdmin }),
-      appeals: querySourceStatus({ ...appealsQ, enabled: canAuditRead || canPolicyEdit }),
+      inbox: querySourceStatus({ ...inboxQ, enabled: panels.inbox }),
+      licence: querySourceStatus({ ...licenseQ, enabled: panels.license }),
+      cert: querySourceStatus({ ...certQ, enabled: panels.cert }),
+      appeals: querySourceStatus({ ...appealsQ, enabled: panels.appeals }),
     }),
-    [inboxQ, licenseQ, certQ, appealsQ, isAdmin, canAuditRead, canPolicyEdit],
+    [inboxQ, licenseQ, certQ, appealsQ, panels.inbox, panels.license, panels.cert, panels.appeals],
   )
 
   const needsLoading = Object.entries(sourceStates).some(([, s]) => s === 'pending')
@@ -158,7 +168,7 @@ export default function OverviewPage() {
     }
   }, [isAdmin, trustQ.isPending, trustQ.isError, trustQ.data])
 
-  const noRole = hydrated && !canAuditRead && !canPolicyEdit && !isAdmin
+  const noRole = hydrated && !canAuditRead && !canPolicyEdit && !isAdmin && !isSocAnalyst
 
   function refreshAll() {
     void qc.invalidateQueries({ queryKey: ['dashboard'] })
@@ -237,12 +247,12 @@ export default function OverviewPage() {
           </Notice>
           <SectionBoundary label={t('webPath.title')}>
             <WebPathSection
-              loading={healthQ.isPending || (canAuditRead && detailsQ.isPending)}
-              error={healthQ.isError || (canAuditRead && detailsQ.isError)}
+              loading={healthQ.isPending || (panels.healthDetails && detailsQ.isPending)}
+              error={healthQ.isError || (panels.healthDetails && detailsQ.isError)}
               onRetry={refreshAll}
               onDetail={() => setDrawerOpen(true)}
               components={healthQ.data?.components}
-              healthDetails={detailsQ.data}
+              healthDetails={panels.healthDetails ? detailsQ.data : undefined}
               trust={trustPath}
               aiOn={isModuleOn('ai-edge')}
             />
@@ -251,23 +261,23 @@ export default function OverviewPage() {
             <TrafficSection
               hours={verdictHours}
               onHours={setVerdictHours}
-              loading={verdictQ.isPending || trafficQ.isPending}
-              error={verdictQ.isError || trafficQ.isError}
+              loading={panels.verdictCounts && (verdictQ.isPending || trafficQ.isPending)}
+              error={panels.verdictCounts && (verdictQ.isError || trafficQ.isError)}
               onRetry={refreshAll}
-              verdicts={verdictQ.data}
-              hourly={trafficQ.data?.requests_per_hour}
+              verdicts={panels.verdictCounts ? verdictQ.data : undefined}
+              hourly={panels.trafficSummary ? trafficQ.data?.requests_per_hour : undefined}
               firstDay={firstDay}
             />
           </SectionBoundary>
         </div>
         <SectionBoundary>
           <SidePanels
-            blockedLoading={blockedQ.isPending}
-            blockedError={blockedQ.error}
-            blockedItems={blockedQ.data?.items}
-            blocksLoading={blocksQ.isPending}
-            blocksError={blocksQ.error}
-            blockRows={blockRows}
+            blockedLoading={panels.topBlocked && blockedQ.isPending}
+            blockedError={panels.topBlocked ? blockedQ.error : undefined}
+            blockedItems={panels.topBlocked ? blockedQ.data?.items : undefined}
+            blocksLoading={panels.latestBlocks && blocksQ.isPending}
+            blocksError={panels.latestBlocks ? blocksQ.error : undefined}
+            blockRows={panels.latestBlocks ? blockRows : []}
             onRefresh={refreshAll}
           />
         </SectionBoundary>

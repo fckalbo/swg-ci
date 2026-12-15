@@ -16,7 +16,14 @@ import { certExpiryTone } from './lib/certExpiry.js'
 import { isCertSwitchBlocked } from './lib/certTrust.js'
 import { api } from '@/shared/lib/api.js'
 
-const authState = { isAdmin: false, isSuperadmin: false, isAuditReader: true }
+const authState = {
+  isAdmin: false,
+  isSuperadmin: false,
+  isAuditReader: true,
+  // Auditor-class: Health self-test / audit trail panels (selftest/routes.py:22, admin.py:1195).
+  canAuditRead: true,
+  canPolicyEdit: false,
+}
 
 vi.mock('@/app/AuthContext.jsx', () => ({
   useAuth: () => authState,

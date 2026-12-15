@@ -20,6 +20,7 @@ import { ChangePasswordDialog } from '@/features/auth/ChangePasswordDialog.jsx'
 import { RegenerateRecoveryDialog } from '@/features/auth/RegenerateRecoveryDialog.jsx'
 import { MustAcknowledgeRecoveryGate } from '@/features/auth/MustAcknowledgeRecoveryGate.jsx'
 import { breadcrumbFor, roleLabelKey } from '@/app/navConfig.js'
+import { shellSurfaceAccess } from '@/app/shellSurfaceAccess.js'
 
 /**
  * Authenticated shell, matched to design/exports/01-rules-overview.png:
@@ -35,6 +36,9 @@ export default function AppLayout() {
     canPolicyEdit,
     isAdmin,
     canAuditRead,
+    isSocAnalyst,
+    canSafeBrowserRead,
+    canSocRead,
     secondStepEnrolled,
     mustAcknowledgeRecovery,
   } = useAuth()
@@ -61,9 +65,13 @@ export default function AppLayout() {
     isAdmin,
     canAuditRead,
     canPolicyEdit,
+    isSocAnalyst,
+    canSafeBrowserRead,
+    canSocRead,
     isModuleOn,
     moduleState,
   }
+  const shell = shellSurfaceAccess(access)
 
   const themeMut = useMutation({
     mutationFn: async (nextTheme) => {
@@ -79,7 +87,10 @@ export default function AppLayout() {
     const current = normalizeTheme(theme)
     const next = current === 'dark' ? 'light' : 'dark'
     setTheme(next)
-    themeMut.mutate(next, { onError: () => {} })
+    // Persist only when server admits preferences (user_prefs.py:94 auditor).
+    if (shell.preferences) {
+      themeMut.mutate(next, { onError: () => {} })
+    }
   }
 
   const themeButtonLabel = !themeMounted
@@ -153,7 +164,7 @@ export default function AppLayout() {
             <ShellSearch />
             <div className="flex items-center justify-end gap-3">
             <GatewaySyncStatus />
-            <NotificationBell />
+            {shell.notificationBell ? <NotificationBell /> : null}
             <div className="relative">
               <button
                 type="button"
@@ -179,17 +190,19 @@ export default function AppLayout() {
                     <div className="px-3 py-2" onClick={(event) => event.stopPropagation()}>
                       <LocaleSwitcher />
                     </div>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className="block w-full px-3 py-2 text-start hover:bg-petrol-wash"
-                      onClick={() => {
-                        setMenuOpen(false)
-                        navigate('/settings')
-                      }}
-                    >
-                      {t('nav.settings')}
-                    </button>
+                    {shell.settings ? (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="block w-full px-3 py-2 text-start hover:bg-petrol-wash"
+                        onClick={() => {
+                          setMenuOpen(false)
+                          navigate('/settings')
+                        }}
+                      >
+                        {t('nav.settings')}
+                      </button>
+                    ) : null}
                     <button type="button" role="menuitem" className="block w-full px-3 py-2 text-start hover:bg-petrol-wash" onClick={cycleTheme}>
                       {themeButtonLabel}
                     </button>

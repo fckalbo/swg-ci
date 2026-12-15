@@ -9,6 +9,10 @@ import { ToastProvider } from '@/components/ksar/ToastProvider.jsx'
 import SafeBrowserPage from './SafeBrowserPage.jsx'
 import * as adminApi from '@/shared/lib/adminApi.js'
 
+vi.mock('@/app/AuthContext.jsx', () => ({
+  useAuth: () => ({ isAdmin: true, canSafeBrowserRead: true }),
+}))
+
 vi.mock('@/components/ksar/ToastProvider.jsx', async (importOriginal) => {
   const actual = await importOriginal()
   return { ...actual, useToast: () => vi.fn() }

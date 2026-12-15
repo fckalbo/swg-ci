@@ -579,6 +579,78 @@ def _ldap_list_computers_sync(
             pass
 
 
+# W4-R: Admin UI client protocol mapper so access tokens carry directory groups.
+GROUPS_CLAIM_MAPPER_NAME = "groups"
+GROUPS_CLAIM_NAME = "groups"
+
+
+async def ensure_groups_claim_mapper(client: httpx.AsyncClient, token: str) -> dict[str, Any]:
+    """Ensure the Admin UI OIDC client has a group-membership mapper named ``groups``.
+
+    Claim name proved for console role mapping: ``groups`` (access token + ID token).
+    """
+    client_id = (config.OIDC_CLIENT_ID or "admin-ui").strip() or "admin-ui"
+    try:
+        r = await client.get(
+            f"{config.KEYCLOAK_ADMIN_URL}/admin/realms/{config.KEYCLOAK_REALM}/clients",
+            params={"clientId": client_id},
+            headers={"Authorization": f"Bearer {token}"},
+            timeout=20.0,
+        )
+    except httpx.TransportError as exc:
+        raise keycloak_unreachable(exc) from exc
+    if r.status_code >= 400:
+        logger.warning("Keycloak list clients for groups mapper failed: %s", r.status_code)
+        return {"ok": False, "detail": "client_lookup_failed", "claim": GROUPS_CLAIM_NAME}
+    clients = r.json() if isinstance(r.json(), list) else []
+    if not clients:
+        return {"ok": False, "detail": "client_not_found", "claim": GROUPS_CLAIM_NAME}
+    internal_id = str(clients[0].get("id") or "")
+    if not internal_id:
+        return {"ok": False, "detail": "client_id_missing", "claim": GROUPS_CLAIM_NAME}
+
+    try:
+        mr = await client.get(
+            f"{config.KEYCLOAK_ADMIN_URL}/admin/realms/{config.KEYCLOAK_REALM}/clients/{internal_id}/protocol-mappers/models",
+            headers={"Authorization": f"Bearer {token}"},
+            timeout=20.0,
+        )
+    except httpx.TransportError as exc:
+        raise keycloak_unreachable(exc) from exc
+    if mr.status_code >= 400:
+        return {"ok": False, "detail": "mapper_list_failed", "claim": GROUPS_CLAIM_NAME}
+    mappers = mr.json() if isinstance(mr.json(), list) else []
+    if any(m.get("name") == GROUPS_CLAIM_MAPPER_NAME for m in mappers):
+        return {"ok": True, "detail": "already_present", "claim": GROUPS_CLAIM_NAME, "client_id": client_id}
+
+    payload = {
+        "name": GROUPS_CLAIM_MAPPER_NAME,
+        "protocol": "openid-connect",
+        "protocolMapper": "oidc-group-membership-mapper",
+        "consentRequired": False,
+        "config": {
+            "full.path": "false",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "claim.name": GROUPS_CLAIM_NAME,
+            "userinfo.token.claim": "true",
+        },
+    }
+    try:
+        cr = await client.post(
+            f"{config.KEYCLOAK_ADMIN_URL}/admin/realms/{config.KEYCLOAK_REALM}/clients/{internal_id}/protocol-mappers/models",
+            json=payload,
+            headers={"Authorization": f"Bearer {token}"},
+            timeout=20.0,
+        )
+    except httpx.TransportError as exc:
+        raise keycloak_unreachable(exc) from exc
+    if cr.status_code >= 400:
+        logger.warning("Keycloak groups mapper create failed: %s %s", cr.status_code, cr.text[:300])
+        return {"ok": False, "detail": "mapper_create_failed", "claim": GROUPS_CLAIM_NAME}
+    return {"ok": True, "detail": "created", "claim": GROUPS_CLAIM_NAME, "client_id": client_id}
+
+
 def _ldap_component_payload(
     parent_id: str,
     req: LdapFederationRequest,
@@ -769,6 +841,9 @@ async def ldap_federation_save(
             logger.warning("Keycloak LDAP save failed: %s %s", r.status_code, r.text[:500])
             raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Keycloak rejected LDAP configuration")
 
+        # W4-R: ensure access tokens carry directory groups for console role mapping.
+        groups_mapper = await ensure_groups_claim_mapper(client, token)
+
     bind_pw = (req.bind_password or "").strip()
     if bind_pw:
         await _cache_ldap_bind_password(bind_pw)
@@ -783,9 +858,15 @@ async def ldap_federation_save(
             "realm": config.KEYCLOAK_REALM,
             "component_name": config.KEYCLOAK_LDAP_COMPONENT_NAME,
             "connection_url": req.connection_url.strip(),
+            "groups_claim_mapper": groups_mapper,
         },
     )
-    return {"status": "saved", "realm": config.KEYCLOAK_REALM}
+    return {
+        "status": "saved",
+        "realm": config.KEYCLOAK_REALM,
+        "groups_claim": GROUPS_CLAIM_NAME,
+        "groups_claim_mapper": groups_mapper,
+    }
 
 
 def _ldap_federation_test_sync(req: LdapTestRequest) -> dict[str, object]:
