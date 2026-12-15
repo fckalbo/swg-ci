@@ -1,16 +1,23 @@
 /** Supported admin console locales — v2 launch set (8 languages).
- * `partial: true` = design Y11: English where a text is missing (F-051).
+ * `partial` is computed from key coverage vs en-US (W4-H / F-051 / Y11), not hard-coded.
  */
-export const SUPPORTED_LOCALES = [
-  { code: 'en-US', label: 'English (US)', native: 'English (US)', dir: 'ltr', flag: '🇺🇸', partial: false },
-  { code: 'ar-SA', label: 'Arabic', native: 'العربية', dir: 'rtl', flag: '🇸🇦', partial: false },
-  { code: 'fr-FR', label: 'French', native: 'Français', dir: 'ltr', flag: '🇫🇷', partial: false },
-  { code: 'de-DE', label: 'German', native: 'Deutsch', dir: 'ltr', flag: '🇩🇪', partial: true },
-  { code: 'es-ES', label: 'Spanish', native: 'Español', dir: 'ltr', flag: '🇪🇸', partial: true },
-  { code: 'pt-BR', label: 'Portuguese', native: 'Português (BR)', dir: 'ltr', flag: '🇧🇷', partial: true },
-  { code: 'ja-JP', label: 'Japanese', native: '日本語', dir: 'ltr', flag: '🇯🇵', partial: true },
-  { code: 'zh-Hans', label: 'Chinese', native: '简体中文', dir: 'ltr', flag: '🇨🇳', partial: true },
+import { isLocalePartial } from './localeCoverage.js'
+
+const LOCALE_DEFS = [
+  { code: 'en-US', label: 'English (US)', native: 'English (US)', dir: 'ltr', flag: '🇺🇸' },
+  { code: 'ar-SA', label: 'Arabic', native: 'العربية', dir: 'rtl', flag: '🇸🇦' },
+  { code: 'fr-FR', label: 'French', native: 'Français', dir: 'ltr', flag: '🇫🇷' },
+  { code: 'de-DE', label: 'German', native: 'Deutsch', dir: 'ltr', flag: '🇩🇪' },
+  { code: 'es-ES', label: 'Spanish', native: 'Español', dir: 'ltr', flag: '🇪🇸' },
+  { code: 'pt-BR', label: 'Portuguese', native: 'Português (BR)', dir: 'ltr', flag: '🇧🇷' },
+  { code: 'ja-JP', label: 'Japanese', native: '日本語', dir: 'ltr', flag: '🇯🇵' },
+  { code: 'zh-Hans', label: 'Chinese', native: '简体中文', dir: 'ltr', flag: '🇨🇳' },
 ]
+
+export const SUPPORTED_LOCALES = LOCALE_DEFS.map((loc) => ({
+  ...loc,
+  partial: isLocalePartial(loc.code),
+}))
 
 export const LOCALE_CODES = SUPPORTED_LOCALES.map((l) => l.code)
 

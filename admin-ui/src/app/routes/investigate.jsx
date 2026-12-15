@@ -20,11 +20,13 @@ function LegacyInvestigateRedirect() {
 
 export const investigateRoutes = (
   <>
-    <Route element={<RequireRole need="soc_reader" />}>
+    <Route element={<RequireRole need="activity_read" pageName="Activity" />}>
       <Route path="/activity" element={<ActivityPage />} />
       <Route path="/traffic" element={<LegacyInvestigateRedirect />} />
       <Route path="/security-activity" element={<LegacyInvestigateRedirect />} />
       <Route path="/audit" element={<LegacyInvestigateRedirect />} />
+    </Route>
+    <Route element={<RequireRole need="soc_reader" />}>
       <Route element={<RequireModule module="onestory" />}>
         <Route path="/cases" element={<CasesPage />} />
         <Route path="/cases/:caseId" element={<CaseDetailPage />} />

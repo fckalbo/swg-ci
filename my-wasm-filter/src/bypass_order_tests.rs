@@ -40,7 +40,14 @@ fn get<'a>(authority: &'a str, path: &'a str) -> PlainRequest<'a> {
 }
 
 fn edge<'a>(snap: &'a PolicySnapshot, enforce: bool, ports: &'a [u16]) -> EdgePolicy<'a> {
-    EdgePolicy { snapshot: snap, http_ports: ports, enforce, appeal_bypass_host: "192.0.2.10", saas_rbi_hosts: "" }
+    EdgePolicy {
+        snapshot: snap,
+        http_ports: ports,
+        enforce,
+        appeal_bypass_host: "192.0.2.10",
+        saas_rbi_hosts: "",
+        now_ms: 0,
+    }
 }
 
 fn decide(req: &PlainRequest, e: &EdgePolicy, l2: Option<LocalVerdict>, l2s: Option<LocalVerdict>) -> Decision {
@@ -239,8 +246,14 @@ fn the_appeal_exemption_is_for_the_host_the_sidecar_writes_in_the_plugin_config(
     );
     assert_eq!(cfg.appeal_bypass_host, "192.0.2.79");
     let snap = snapshot(&["192.0.2.79"], &[]);
-    let e = EdgePolicy { snapshot: &snap, http_ports: &DEFAULT_HTTP_PORTS, enforce: true,
-                         appeal_bypass_host: &cfg.appeal_bypass_host, saas_rbi_hosts: "" };
+    let e = EdgePolicy {
+        snapshot: &snap,
+        http_ports: &DEFAULT_HTTP_PORTS,
+        enforce: true,
+        appeal_bypass_host: &cfg.appeal_bypass_host,
+        saas_rbi_hosts: "",
+        now_ms: 0,
+    };
     for authority in ["192.0.2.79", "192.0.2.79:80"] {
         let mut post = get(authority, "/appeal");
         post.method = "POST";
@@ -255,8 +268,14 @@ fn the_appeal_exemption_is_for_the_host_the_sidecar_writes_in_the_plugin_config(
     loopback.method = "POST";
     assert_ne!(decide(&loopback, &e, None, None), Decision::Exception);
     // A config rendered with the old loopback default does not pass the form's real request.
-    let old = EdgePolicy { snapshot: &snap, http_ports: &DEFAULT_HTTP_PORTS, enforce: true,
-                           appeal_bypass_host: "127.0.0.1", saas_rbi_hosts: "" };
+    let old = EdgePolicy {
+        snapshot: &snap,
+        http_ports: &DEFAULT_HTTP_PORTS,
+        enforce: true,
+        appeal_bypass_host: "127.0.0.1",
+        saas_rbi_hosts: "",
+        now_ms: 0,
+    };
     let mut post = get("192.0.2.79", "/appeal");
     post.method = "POST";
     assert_ne!(decide(&post, &old, None, None), Decision::Exception);

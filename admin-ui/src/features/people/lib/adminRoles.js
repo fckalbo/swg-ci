@@ -1,4 +1,11 @@
-export const ROLE_OPTIONS = ['auditor', 'soc_analyst', 'policy_editor', 'admin', 'superadmin']
+export const ROLE_OPTIONS = [
+  'auditor',
+  'helpdesk',
+  'soc_analyst',
+  'policy_editor',
+  'admin',
+  'superadmin',
+]
 
 /** @param {(key: string, opts?: object) => string} t */
 export function adminRoleLabels(t) {
@@ -14,6 +21,10 @@ export function adminRoleLabels(t) {
     soc_analyst: t('adminUsers.roleSocAnalyst', {
       defaultValue:
         'Reads Activity, Logs, Data leaks, Cases and Safe browser history; may annotate, assign and close cases and mark logs reviewed; changes no rules, lists, settings, users or keys.',
+    }),
+    helpdesk: t('adminUsers.roleHelpdesk', {
+      defaultValue:
+        'One search for a person, PC or IP; scoped Activity (no export); why blocked; agent status and re-enrol/repair; appeals assigned to them. No policy, lists, settings, users or keys.',
     }),
   }
 }

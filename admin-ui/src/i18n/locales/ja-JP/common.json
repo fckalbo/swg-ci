@@ -204,7 +204,8 @@
     "policyAppliedBody": "各ゲートウェイコピーが公開済みポリシー版を読み込んだか。ゲートウェイの稼働状態とは別です。",
     "policyStateApplied": "適用済み",
     "policyStateBehind": "遅れ",
-    "policyStateNotKnown": "不明"
+    "policyStateNotKnown": "不明",
+    "roleHelpdesk": "ヘルプデスク"
   },
   "errorCard": {
     "title": "Something went wrong",

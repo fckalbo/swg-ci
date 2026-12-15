@@ -204,7 +204,8 @@
     "policyAppliedBody": "每个网关副本是否已加载已发布的策略版本。与网关健康状态不同。",
     "policyStateApplied": "已应用",
     "policyStateBehind": "落后",
-    "policyStateNotKnown": "未知"
+    "policyStateNotKnown": "未知",
+    "roleHelpdesk": "服务台"
   },
   "errorCard": {
     "title": "Something went wrong",

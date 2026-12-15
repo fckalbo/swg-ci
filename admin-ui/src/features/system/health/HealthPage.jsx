@@ -319,11 +319,69 @@ export default function HealthPage() {
     return ['envoy_a', 'envoy_b'].filter((id) => comps.some((c) => c.id === id))
   }, [healthQ.data])
 
+  const { isAdmin, isSuperadmin } = useAuth()
+  const canBundle = Boolean(isAdmin || isSuperadmin)
+  const toast = useToast()
+  const [copyBusy, setCopyBusy] = useState(false)
+  const [bundleBusy, setBundleBusy] = useState(false)
+
+  async function downloadSupportBundle() {
+    if (!canBundle || bundleBusy) return
+    setBundleBusy(true)
+    try {
+      const { data } = await api.post(
+        '/admin/integrations/diagnostics/support-bundle',
+        { consent: true },
+        { responseType: 'blob' },
+      )
+      const blob = data instanceof Blob ? data : new Blob([data], { type: 'application/gzip' })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = 'swg-support-bundle.tar.gz'
+      a.click()
+      URL.revokeObjectURL(url)
+      toast?.success?.(t('healthPage.bundleDownloaded', { defaultValue: 'Support bundle downloaded' }))
+    } catch (err) {
+      toast?.error?.(formatApiError(err) || t('healthPage.bundleFailed', { defaultValue: 'Support bundle failed' }))
+    } finally {
+      setBundleBusy(false)
+    }
+  }
+
+  async function copyForSupport() {
+    if (copyBusy) return
+    setCopyBusy(true)
+    try {
+      const lines = [
+        'Amastan support summary',
+        `checked_at=${healthQ.data?.checked_at || ''}`,
+        `nodes=${nodeIds.join(',')}`,
+        'Attach swg-support-bundle.tar.gz from Health (secrets redacted).',
+      ]
+      await navigator.clipboard.writeText(lines.join('\n'))
+      toast?.success?.(t('healthPage.copyDone', { defaultValue: 'Copied for support' }))
+    } catch {
+      toast?.error?.(t('healthPage.copyFailed', { defaultValue: 'Could not copy' }))
+    } finally {
+      setCopyBusy(false)
+    }
+  }
+
   const actions = (
-    <Button type="button" variant="secondary" disabled title={t('healthPage.copyNotAvailable')}>
-      <CopyIcon className="size-4" aria-hidden />
-      {t('healthPage.copySupport')}
-    </Button>
+    <div className="flex flex-wrap gap-2">
+      <Button type="button" variant="secondary" disabled={copyBusy} onClick={() => void copyForSupport()}>
+        <CopyIcon className="size-4" aria-hidden />
+        {t('healthPage.copySupport')}
+      </Button>
+      {canBundle ? (
+        <Button type="button" variant="secondary" disabled={bundleBusy} onClick={() => void downloadSupportBundle()}>
+          {bundleBusy
+            ? t('healthPage.bundleWorking', { defaultValue: 'Building…' })
+            : t('healthPage.downloadBundle', { defaultValue: 'Download support bundle' })}
+        </Button>
+      ) : null}
+    </div>
   )
 
   return (

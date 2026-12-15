@@ -370,7 +370,8 @@
     "roleBackup": "Super admin uniquement",
     "backupPermission": "Sauvegarde des politiques",
     "roleSocAnalyst": "Lit Activité, Journaux, Fuites de données, Dossiers et Historique du navigateur sécurisé ; peut annoter, assigner et clôturer des dossiers et marquer les journaux comme examinés ; ne modifie ni règles, listes, paramètres, utilisateurs ni clés.",
-    "tabConsoleRoles": "Rôles console"
+    "tabConsoleRoles": "Rôles console",
+    "roleHelpdesk": "Une recherche personne / PC / IP ; Activité limitée à cette recherche (pas d’export) ; pourquoi bloqué ; état de l’agent et ré-enrôlement ; demandes qui leur sont assignées. Pas de politique, listes, réglages, utilisateurs ni clés."
   },
   "access": {
     "groups": {

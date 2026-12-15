@@ -18,8 +18,15 @@ def principal_has_required_role(principal: Identity, required_role: str) -> bool
     Virtual gates (not IdP role names):
     - ``soc_reader``: Activity / Logs / Data leaks / Cases reads (+ mark-reviewed);
       elevated | auditor | policy_editor | soc_analyst
+      (not helpdesk — helpdesk uses scoped Activity only)
     - ``admin_or_soc``: case annotate/assign/close and Safe browser history reads;
       elevated | soc_analyst
+    - ``helpdesk_or_admin``: agent status / re-enrol / repair that already exist;
+      elevated | helpdesk
+    - ``activity_read``: Activity list (soc_reader roles, or helpdesk when the route
+      enforces a required search scope)
+    - ``search_read``: global person/PC/IP search; elevated | auditor | policy_editor |
+      soc_analyst | helpdesk
     """
     roles = {str(x).strip() for x in (principal.roles or []) if str(x).strip()}
     if "superadmin" in roles:
@@ -43,6 +50,23 @@ def principal_has_required_role(principal: Identity, required_role: str) -> bool
         return elevated or bool(roles & {"auditor", "policy_editor", "soc_analyst"})
     if required_role == "admin_or_soc":
         return elevated or "soc_analyst" in roles
+    if required_role == "helpdesk":
+        return elevated or "helpdesk" in roles
+    if required_role == "helpdesk_or_admin":
+        return elevated or "helpdesk" in roles
+    if required_role == "activity_read":
+        return elevated or bool(roles & {"auditor", "policy_editor", "soc_analyst", "helpdesk"})
+    if required_role == "search_read":
+        return elevated or bool(roles & {"auditor", "policy_editor", "soc_analyst", "helpdesk"})
+    if required_role == "appeals_read":
+        return elevated or bool(roles & {"auditor", "policy_editor", "helpdesk"})
+    if required_role == "endpoint_reader":
+        return elevated or bool(roles & {"auditor", "helpdesk"})
+    if required_role == "console":
+        # Any recognised console role (session hydrate).
+        from .auth import CONSOLE_ROLES
+
+        return bool(roles & CONSOLE_ROLES)
     return required_role in roles
 
 

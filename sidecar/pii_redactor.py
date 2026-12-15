@@ -19,6 +19,16 @@ GENERIC_SECRET_RE = re.compile(r"\b(?:apikey|api_key|token|secret)[=:][A-Za-z0-9
 BEARER_RE = re.compile(r"\bBearer\s+[A-Za-z0-9._\-]{20,}\b", re.IGNORECASE)
 EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}\b")
 CARD_RE = re.compile(r"\b(?:\d[ -]*?){13,19}\b")
+# Support-bundle / diagnostics shapes (W4-H): PEM, AWS keys, URLs with embedded credentials.
+PEM_RE = re.compile(
+    r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?-----END [A-Z0-9 ]*PRIVATE KEY-----",
+    re.DOTALL,
+)
+AWS_KEY_RE = re.compile(r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b")
+# User may be empty (redis://:pass@host); password must be non-empty.
+URL_CREDENTIALS_RE = re.compile(
+    r"(?i)\b((?:https?|ftp|mongodb|redis|amqp|postgres(?:ql)?|mysql)://)([^/\s:@]*):([^/\s@]+)@"
+)
 
 
 def set_config(enabled: bool = True, mask: str = DEFAULT_MASK):
@@ -62,11 +72,14 @@ def redact_text(text: str, mask: Optional[str] = None) -> str:
 
     chosen_mask = mask or DEFAULT_MASK
     try:
+        text = PEM_RE.sub(chosen_mask, text)
         text = PASSWORD_QUERY_RE.sub(lambda m: f"{m.group(1)}={chosen_mask}", text)
         text = JWT_RE.sub(chosen_mask, text)
         text = API_KEY_RE.sub(chosen_mask, text)
         text = GENERIC_SECRET_RE.sub(chosen_mask, text)
         text = BEARER_RE.sub(f"Bearer {chosen_mask}", text)
+        text = AWS_KEY_RE.sub(chosen_mask, text)
+        text = URL_CREDENTIALS_RE.sub(rf"\1{chosen_mask}:{chosen_mask}@", text)
         text = EMAIL_RE.sub(EMAIL_MASK, text)
         text = _redact_credit_cards(text, chosen_mask)
         return text

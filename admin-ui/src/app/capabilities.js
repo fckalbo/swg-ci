@@ -189,6 +189,7 @@ export function askRoleForNeed(need) {
   if (need === 'audit_reader') return 'an auditor'
   if (need === 'auditor') return 'a policy editor or auditor'
   if (need === 'soc_reader') return 'an auditor or SOC analyst'
+  if (need === 'activity_read') return 'an auditor, SOC analyst, or helpdesk technician'
   if (need === 'admin_or_soc') return 'an admin or SOC analyst'
   return 'an admin'
 }
@@ -204,6 +205,11 @@ export function roleLabel(access) {
   if (access?.isSocAnalyst || access?.roles?.includes('soc_analyst')) {
     if (!access?.roles?.includes('auditor') && !access?.isAdmin && !access?.isSuperadmin) {
       return 'SOC analyst'
+    }
+  }
+  if (access?.isHelpdesk || access?.roles?.includes('helpdesk')) {
+    if (!access?.roles?.includes('auditor') && !access?.isAdmin && !access?.isSuperadmin) {
+      return 'helpdesk'
     }
   }
   if (r === 'auditor') return 'auditor'

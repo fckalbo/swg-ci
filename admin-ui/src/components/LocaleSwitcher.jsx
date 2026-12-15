@@ -10,15 +10,18 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { SUPPORTED_LOCALES, localeMeta, normalizeLocale } from '@/i18n/locales.js'
+import { isLocalePartial } from '@/i18n/localeCoverage.js'
+import { preferencesLanguagePartialBadge } from '@/i18n/preferenceCopy.js'
 import { setAppLocale, STORAGE_KEY } from '@/i18n/index.js'
 import { api } from '@/shared/lib/api.js'
 
 /** Header language picker — persists to user preferences when authenticated. */
 export function LocaleSwitcher() {
-  const { i18n } = useTranslation()
+  const { i18n, t } = useTranslation()
   const qc = useQueryClient()
   const [locale, setLocaleState] = useState(() => normalizeLocale(i18n.language))
   const current = localeMeta(locale)
+  const partialBadge = preferencesLanguagePartialBadge(t)
 
   useEffect(() => {
     const onLang = (lng) => setLocaleState(normalizeLocale(lng))
@@ -54,12 +57,16 @@ export function LocaleSwitcher() {
         <SelectValue placeholder={current.native} />
       </SelectTrigger>
       <SelectContent align="end">
-        {SUPPORTED_LOCALES.map((loc) => (
-          <SelectItem key={loc.code} value={loc.code}>
-            <span className="mr-2">{loc.flag}</span>
-            {loc.native}
-          </SelectItem>
-        ))}
+        {SUPPORTED_LOCALES.map((loc) => {
+          const partial = Boolean(loc.partial) || isLocalePartial(loc.code)
+          return (
+            <SelectItem key={loc.code} value={loc.code}>
+              <span className="mr-2">{loc.flag}</span>
+              {loc.native}
+              {partial ? ` — ${partialBadge}` : ''}
+            </SelectItem>
+          )
+        })}
       </SelectContent>
     </Select>
   )

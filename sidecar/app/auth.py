@@ -304,7 +304,9 @@ def _extract_identity_from_claims(claims: dict[str, Any], *, default_tenant: str
 # Single source for console role membership: admin._ALLOWED_ADMIN_ROLES and
 # admin_identity._CONSOLE_ROLES (Bearer disable / epoch / lock checks) alias this set.
 # IdP roles outside it give no console access.
-CONSOLE_ROLES = frozenset({"admin", "auditor", "policy_editor", "superadmin", "soc_analyst"})
+CONSOLE_ROLES = frozenset(
+    {"admin", "auditor", "policy_editor", "superadmin", "soc_analyst", "helpdesk"}
+)
 
 
 class OidcRefreshRefused(Exception):

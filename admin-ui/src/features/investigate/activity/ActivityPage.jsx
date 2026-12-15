@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { ChevronRightIcon } from 'lucide-react'
+import { useAuth } from '@/app/AuthContext.jsx'
 import { Button } from '@/components/ksar/Button.jsx'
 import { Chip } from '@/components/ksar/Chip.jsx'
 import { FilterChip } from '@/components/ksar/FilterChip.jsx'
@@ -67,6 +68,9 @@ function personPcLabel(row, t) {
 
 export default function ActivityPage() {
   const { t, i18n } = useTranslation('investigate')
+  const { isHelpdesk, canAuditRead, isSocAnalyst, isAdmin, isSuperadmin } = useAuth()
+  const helpdeskOnly =
+    Boolean(isHelpdesk) && !canAuditRead && !isSocAnalyst && !isAdmin && !isSuperadmin
   const [searchParams, setSearchParams] = useSearchParams()
   const [searchDraft, setSearchDraft] = useState(searchParams.get('q') || '')
   const search = searchParams.get('q') || ''
@@ -99,6 +103,8 @@ export default function ActivityPage() {
       const { data } = await api.get(`/api/dashboard/traffic-requests?${params}`)
       return data
     },
+    // W4-H: helpdesk Activity needs ≥ 3 character identity search (server-enforced).
+    enabled: !helpdeskOnly || search.trim().length >= 3,
     refetchInterval: afterStack.length === 0 ? 15_000 : false,
   })
 
@@ -139,37 +145,53 @@ export default function ActivityPage() {
         subtitle={t('activity.subtitle')}
         actions={
           !historyBlocked ? (
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={!rows.length && !(q.data?.total > 0)}
-              onClick={async () => {
-                const params = new URLSearchParams({
-                  hours,
-                  channel,
-                  exclude_noise: hideNoise ? 'true' : 'false',
-                })
-                if (verdict !== 'all') params.set('verdict', verdict)
-                if (search.trim()) params.set('search', search.trim())
-                if (from) params.set('from', from)
-                if (to) params.set('to', to)
-                const { data } = await api.get(`/api/dashboard/traffic-requests/export?${params}`, {
-                  responseType: 'blob',
-                })
-                const blob = data instanceof Blob ? data : new Blob([data], { type: 'text/csv' })
-                const url = URL.createObjectURL(blob)
-                const a = document.createElement('a')
-                a.href = url
-                a.download = 'activity-export.csv'
-                a.click()
-                URL.revokeObjectURL(url)
-              }}
-            >
-              {t('activity.export')}
-            </Button>
+            !helpdeskOnly ? (
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={!rows.length && !(q.data?.total > 0)}
+                onClick={async () => {
+                  const params = new URLSearchParams({
+                    hours,
+                    channel,
+                    exclude_noise: hideNoise ? 'true' : 'false',
+                  })
+                  if (verdict !== 'all') params.set('verdict', verdict)
+                  if (search.trim()) params.set('search', search.trim())
+                  if (from) params.set('from', from)
+                  if (to) params.set('to', to)
+                  const { data } = await api.get(`/api/dashboard/traffic-requests/export?${params}`, {
+                    responseType: 'blob',
+                  })
+                  const blob = data instanceof Blob ? data : new Blob([data], { type: 'text/csv' })
+                  const url = URL.createObjectURL(blob)
+                  const a = document.createElement('a')
+                  a.href = url
+                  a.download = 'activity-export.csv'
+                  a.click()
+                  URL.revokeObjectURL(url)
+                }}
+              >
+                {t('activity.export')}
+              </Button>
+            ) : null
           ) : null
         }
       />
+
+      {helpdeskOnly && search.trim().length < 3 ? (
+        <Notice
+          tone="info"
+          title={t('activity.helpdeskSearchRequiredTitle', {
+            defaultValue: 'Search for a person, PC or IP',
+          })}
+        >
+          {t('activity.helpdeskSearchRequired', {
+            defaultValue:
+              'Helpdesk can only see Activity for one search of at least 3 characters. Enter a person, PC or IP, then Apply.',
+          })}
+        </Notice>
+      ) : null}
 
       {noiseFilter === 'off_for_search' ? (
         <Notice tone="info" title={t('activity.searchShowsNoiseTitle')}>

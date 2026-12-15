@@ -430,7 +430,9 @@
     "searchShowsNoise": "A search shows every matching row: background noise is not hidden while you search.",
     "noiseShownForSearch": "all matching rows shown",
     "from": "From",
-    "to": "To"
+    "to": "To",
+    "helpdeskSearchRequiredTitle": "Search for a person, PC or IP",
+    "helpdeskSearchRequired": "Helpdesk can only see Activity for one search. Enter a person, PC or IP, then Apply."
   },
   "adminChanges": {
     "title": "Admin changes",

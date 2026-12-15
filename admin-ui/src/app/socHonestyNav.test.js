@@ -35,6 +35,7 @@ const AUDITOR_NAV_SNAPSHOT = [
   '/ai/rules',
   '/ai/proof',
   '/directory',
+  '/computers',
   '/activity',
   '/cases',
   '/data-leaks',

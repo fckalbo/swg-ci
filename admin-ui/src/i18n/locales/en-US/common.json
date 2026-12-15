@@ -336,7 +336,8 @@
     "policyAppliedBody": "Whether each gateway copy has loaded the published policy version. Not the same as gateway health.",
     "policyStateApplied": "Applied",
     "policyStateBehind": "Behind",
-    "policyStateNotKnown": "not known"
+    "policyStateNotKnown": "not known",
+    "roleHelpdesk": "Helpdesk"
   },
   "errorCard": {
     "title": "Something went wrong",

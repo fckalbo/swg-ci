@@ -302,7 +302,8 @@
     "policyAppliedBody": "Indique si chaque copie de passerelle a chargé la version publiée. Ce n’est pas la même chose que la santé des passerelles.",
     "policyStateApplied": "Appliquée",
     "policyStateBehind": "En retard",
-    "policyStateNotKnown": "non connu"
+    "policyStateNotKnown": "non connu",
+    "roleHelpdesk": "Helpdesk"
   },
   "errorCard": {
     "title": "Quelque chose s'est mal passé",

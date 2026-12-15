@@ -336,7 +336,9 @@
     "to": "To",
     "hours": {
       "custom": "Custom dates"
-    }
+    },
+    "helpdeskSearchRequiredTitle": "Busque una persona, PC o IP",
+    "helpdeskSearchRequired": "Helpdesk solo ve Actividad para una búsqueda. Introduzca persona, PC o IP y pulse Aplicar."
   },
   "gate": {
     "notChecked": "No comprobado: decidió el proxy",

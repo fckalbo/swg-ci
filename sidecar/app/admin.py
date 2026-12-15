@@ -1205,10 +1205,10 @@ async def trigger_learner_endpoint(principal: Identity = Depends(with_write_limi
 
 
 @router.get("/admin/auth-check")
-async def admin_auth_check(principal: Identity = Depends(require_role("soc_reader"))):
+async def admin_auth_check(principal: Identity = Depends(require_role("console"))):
     """Lightweight session probe for the admin console (roles echo).
 
-    ``soc_reader`` includes auditor, policy_editor, elevated, and ``soc_analyst``
+    ``console`` is any role in ``CONSOLE_ROLES`` (including ``helpdesk`` / ``soc_analyst``)
     so every console role can hydrate the Admin UI session.
     """
     try:

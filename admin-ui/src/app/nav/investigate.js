@@ -1,8 +1,8 @@
-import { adminOrSoc, audit, item, socReader } from './item.js'
+import { activityRead, adminOrSoc, audit, item, socReader } from './item.js'
 import { dataleakItems } from './dataleaks.js'
 
 export const investigateItems = [
-  item('/activity', 'nav2.activity', 'Activity', socReader),
+  item('/activity', 'nav2.activity', 'Activity', activityRead),
   item('/cases', 'nav2.cases', 'Cases', socReader, { badge: 'cases', module: 'onestory' }),
   ...dataleakItems,
   item('/investigate/unapproved-apps', 'nav2.unapproved', 'Unapproved apps', audit, { module: 'casb' }),

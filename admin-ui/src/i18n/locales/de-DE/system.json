@@ -315,7 +315,13 @@
       "evidence": "Nachweise",
       "backups": "Sicherungen",
       "images": "Abbilder"
-    }
+    },
+    "downloadBundle": "Support-Paket herunterladen",
+    "bundleWorking": "Wird erstellt…",
+    "bundleDownloaded": "Support-Paket heruntergeladen",
+    "bundleFailed": "Support-Paket fehlgeschlagen",
+    "copyDone": "Für Support kopiert",
+    "copyFailed": "Kopieren fehlgeschlagen"
   },
   "certificates": {
     "endsOn": "Ends on {{when}}"
@@ -381,5 +387,45 @@
     "apply": "Apply changes",
     "savedOk": "Saved {{count}} resolver(s). Gateway restart calls completed.",
     "savedPartial": "Saved, but one or more gateway restart attempts reported failure (check Health)."
+  },
+  "settingsHub": {
+    "retentionTitle": "Aufbewahrung",
+    "retentionHint": "Wie lange Aktivität, Protokolle und Nachweise behalten werden.",
+    "timedExceptionsTitle": "Zeitlich begrenzte Ausnahmen",
+    "timedExceptionsHint": "Temporäre Site-Freigaben für alle an diesem Gateway."
+  },
+  "settingsRetention": {
+    "title": "Aufbewahrung",
+    "subtitle": "Wie lange vorhandene Speicher Aktivität, Protokolle, Nachweise und Backups behalten.",
+    "honestyTitle": "Zur Löschung",
+    "loadError": "Aufbewahrung konnte nicht geladen werden",
+    "saved": "Aufbewahrung aktualisiert",
+    "saveFailed": "Speichern fehlgeschlagen",
+    "settingLine": "Einstellung: {{setting}}",
+    "notConfigured": "nicht konfiguriert",
+    "days": "Tage",
+    "save": "Aufbewahrung speichern"
+  },
+  "settingsTimedExceptions": {
+    "title": "Zeitlich begrenzte Ausnahmen",
+    "subtitle": "Temporäre Site-Freigaben für alle (Standard 24 Std., max. 30 Tage).",
+    "honestyTitle": "Für wen das gilt",
+    "scopeTitle": "Geltungsbereich",
+    "scopeLabel": "Gilt für",
+    "scopeEveryone": "alle",
+    "personGroupRefusal": "This appliance cannot yet limit an exception to one person at the gateway; choose 'everyone' or use a group rule",
+    "domain": "Site (Domäne)",
+    "hours": "Stunden (Standard 24, max. 720)",
+    "requester": "Anforderer (Hinweis)",
+    "grant": "Zeitlich begrenzte Ausnahme gewähren",
+    "granted": "Zeitlich begrenzte Ausnahme gewährt",
+    "grantFailed": "Konnte nicht gewähren",
+    "mailNotSent": "E-Mail nicht gesendet",
+    "empty": "Keine aktiven zeitlich begrenzten Ausnahmen.",
+    "rowMeta": "{{scope}} · until {{expires}}",
+    "revoke": "Widerrufen",
+    "revoked": "Zeitlich begrenzte Ausnahme widerrufen",
+    "revokeFailed": "Konnte nicht widerrufen",
+    "loadError": "Zeitlich begrenzte Ausnahmen konnten nicht geladen werden"
   }
 }

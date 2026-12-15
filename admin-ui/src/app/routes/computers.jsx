@@ -15,9 +15,12 @@ function LegacyComputersRedirect() {
 
 export const computerRoutes = (
   <>
-    <Route element={<RequireRole need="admin" />}>
+    {/* W4-H: helpdesk may open the fleet for agent status / re-enrol (server endpoint_reader). */}
+    <Route element={<RequireRole need="endpoint_reader" pageName="Computers" />}>
       <Route path="/computers" element={<ComputersFleetPage />} />
       <Route path="/computers/:deviceId" element={<ComputersFleetPage />} />
+    </Route>
+    <Route element={<RequireRole need="admin" />}>
       <Route path="/computers/:deviceId/software" element={<ComputerSoftwarePage />} />
     </Route>
     <Route path="/endpoints" element={<LegacyComputersRedirect />} />

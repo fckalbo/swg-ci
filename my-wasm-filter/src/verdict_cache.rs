@@ -38,19 +38,52 @@ pub fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
-/// Read a non-expired cached verdict, if present.
-pub fn get(key: &str) -> Option<LocalVerdict> {
-    get_entry(key).map(|(verdict, _)| verdict)
+/// Cap a cache entry's wall-clock expiry so a timed allow cannot outlive ``allow_expires``.
+///
+/// When ``allow_expires_ms`` is ``Some`` and already past ``now_ms``, returns ``None`` (do not
+/// insert). Without a timed allow the full TTL applies (unchanged).
+pub fn effective_cache_expires_ms(
+    now_ms: u64,
+    ttl_ms: u64,
+    allow_expires_ms: Option<u64>,
+) -> Option<u64> {
+    let mut expires = now_ms.saturating_add(ttl_ms);
+    if let Some(ae) = allow_expires_ms {
+        if ae <= now_ms {
+            return None;
+        }
+        expires = expires.min(ae);
+    }
+    Some(expires)
 }
 
-/// A non-expired cached verdict and, for a block, why the sidecar decided it (W2-PF4: the second view
-/// of a blocked site gives the same reason as the first).
-pub fn get_entry(key: &str) -> Option<(LocalVerdict, Option<String>)> {
+/// Whether a cached Allow that carried ``allow_expires_ms`` is still honourable at ``now_ms``.
+///
+/// ``None`` means the entry was not produced under a timed allow (permanent / sidecar allow).
+pub fn allow_entry_still_valid(allow_expires_ms: Option<u64>, now_ms: u64) -> bool {
+    match allow_expires_ms {
+        None => true,
+        Some(exp) => exp > now_ms,
+    }
+}
+
+/// Read a non-expired cached verdict, if present.
+pub fn get(key: &str) -> Option<LocalVerdict> {
+    get_entry(key).map(|(verdict, _, _)| verdict)
+}
+
+/// A non-expired cached verdict, optional reason, and optional timed-allow end time (W4-H).
+pub fn get_entry(key: &str) -> Option<(LocalVerdict, Option<String>, Option<u64>)> {
     let (value, _cas) = hostcalls::get_shared_data(key).ok()?;
     let bytes = value?;
     let text = std::str::from_utf8(&bytes).ok()?;
-    let (verdict, expires_ms, reason) = parse_entry(text)?;
-    if expires_ms <= now_ms() {
+    let (verdict, expires_ms, reason, allow_expires_ms) = parse_entry(text)?;
+    let now = now_ms();
+    if expires_ms <= now {
+        let _ = hostcalls::set_shared_data(key, None, None);
+        return None;
+    }
+    if !allow_entry_still_valid(allow_expires_ms, now) {
         let _ = hostcalls::set_shared_data(key, None, None);
         return None;
     }
@@ -59,13 +92,29 @@ pub fn get_entry(key: &str) -> Option<(LocalVerdict, Option<String>)> {
         "block" => LocalVerdict::Block,
         _ => return None,
     };
-    Some((verdict, reason.map(str::to_string)))
+    Some((verdict, reason.map(str::to_string), allow_expires_ms))
 }
 
 /// `reason`: the sidecar's `decided_by` (already cleaned, `block_page::clean_decided_by`); never a page.
-pub fn set(key: &str, verdict: LocalVerdict, ttl_ms: u64, reason: Option<&str>) {
-    let expires = now_ms().saturating_add(ttl_ms);
-    let Some(value) = format_entry(verdict, expires, reason) else {
+/// `allow_expires_ms`: when this Allow was produced under a timed allow, the allow's end time so a
+/// cache hit past it is a miss even if the soft TTL has not elapsed (W4-H).
+pub fn set(
+    key: &str,
+    verdict: LocalVerdict,
+    ttl_ms: u64,
+    reason: Option<&str>,
+    allow_expires_ms: Option<u64>,
+) {
+    let now = now_ms();
+    let ae = if matches!(verdict, LocalVerdict::Allow) {
+        allow_expires_ms
+    } else {
+        None
+    };
+    let Some(expires) = effective_cache_expires_ms(now, ttl_ms, ae) else {
+        return;
+    };
+    let Some(value) = format_entry(verdict, expires, reason, ae) else {
         return;
     };
     let n = CACHE_INSERTS.fetch_add(1, Ordering::Relaxed);
@@ -86,26 +135,45 @@ pub fn reason_to_keep(verdict: LocalVerdict, decided_by: Option<&str>) -> Option
     }
 }
 
-/// `verdict|expires_ms[|reason]`. A reason with a `|` is dropped (the entry stays parseable).
-pub fn format_entry(verdict: LocalVerdict, expires_ms: u64, reason: Option<&str>) -> Option<String> {
+/// `verdict|expires_ms[|reason][|allow_expires_ms]`.
+///
+/// A reason with a `|` is dropped (the entry stays parseable). Older two-field and three-field
+/// entries (no allow_expires) still parse; behaviour without allow_expires is unchanged.
+pub fn format_entry(
+    verdict: LocalVerdict,
+    expires_ms: u64,
+    reason: Option<&str>,
+    allow_expires_ms: Option<u64>,
+) -> Option<String> {
     let label = match verdict {
         LocalVerdict::Allow => "allow",
         LocalVerdict::Block => "block",
         LocalVerdict::Miss => return None,
     };
-    Some(match reason.filter(|r| !r.is_empty() && !r.contains('|')) {
-        Some(r) => format!("{}|{}|{}", label, expires_ms, r),
+    let reason_part = reason
+        .filter(|r| !r.is_empty() && !r.contains('|'))
+        .unwrap_or("");
+    Some(match allow_expires_ms {
+        Some(ae) => format!("{}|{}|{}|{}", label, expires_ms, reason_part, ae),
+        None if !reason_part.is_empty() => format!("{}|{}|{}", label, expires_ms, reason_part),
         None => format!("{}|{}", label, expires_ms),
     })
 }
 
-/// Reads entries with and without a reason (a reloaded plugin shares data written by the one before).
-pub fn parse_entry(text: &str) -> Option<(&str, u64, Option<&str>)> {
-    let mut parts = text.splitn(3, '|');
+/// Reads entries with and without a reason / allow_expires (a reloaded plugin shares data written
+/// by the one before).
+pub fn parse_entry(text: &str) -> Option<(&str, u64, Option<&str>, Option<u64>)> {
+    let mut parts = text.splitn(4, '|');
     let verdict = parts.next()?;
     let expires = parts.next()?.parse().ok()?;
-    let reason = parts.next().filter(|r| !r.is_empty());
-    Some((verdict, expires, reason))
+    let reason_raw = parts.next();
+    let allow_raw = parts.next();
+    let reason = reason_raw.filter(|r| !r.is_empty());
+    let allow_expires = match allow_raw {
+        Some(s) if !s.is_empty() => Some(s.parse().ok()?),
+        _ => None,
+    };
+    Some((verdict, expires, reason, allow_expires))
 }
 
 #[cfg(test)]
@@ -122,10 +190,41 @@ mod tests {
 
     #[test]
     fn parse_entry_roundtrip() {
-        let (v, e, r) = parse_entry("allow|1234567890").unwrap();
+        let (v, e, r, ae) = parse_entry("allow|1234567890").unwrap();
         assert_eq!(v, "allow");
         assert_eq!(e, 1234567890);
         assert_eq!(r, None);
+        assert_eq!(ae, None);
+    }
+
+    #[test]
+    fn parse_entry_with_allow_expires() {
+        let raw = format_entry(LocalVerdict::Allow, 2000, Some("sidecar"), Some(1500)).unwrap();
+        let (v, e, r, ae) = parse_entry(&raw).unwrap();
+        assert_eq!(v, "allow");
+        assert_eq!(e, 2000);
+        assert_eq!(r, Some("sidecar"));
+        assert_eq!(ae, Some(1500));
+    }
+
+    #[test]
+    fn timed_allow_caps_cache_ttl() {
+        let now = 1_700_000_000_000u64;
+        let capped = effective_cache_expires_ms(now, 600_000, Some(now + 30_000)).unwrap();
+        assert_eq!(capped, now + 30_000);
+        assert!(effective_cache_expires_ms(now, 600_000, Some(now)).is_none());
+        assert_eq!(
+            effective_cache_expires_ms(now, 600_000, None).unwrap(),
+            now + 600_000
+        );
+    }
+
+    #[test]
+    fn allow_entry_past_expiry_is_miss() {
+        let now = 1_700_000_000_000u64;
+        assert!(!allow_entry_still_valid(Some(now - 1), now));
+        assert!(allow_entry_still_valid(Some(now + 1), now));
+        assert!(allow_entry_still_valid(None, now));
     }
 
     #[test]

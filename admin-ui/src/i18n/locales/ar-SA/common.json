@@ -289,7 +289,8 @@
     "policyAppliedBody": "ما إذا كانت كل نسخة بوابة قد حمّلت إصدار السياسة المنشور. هذا غير صحة البوابات.",
     "policyStateApplied": "مُطبَّقة",
     "policyStateBehind": "متأخرة",
-    "policyStateNotKnown": "غير معروف"
+    "policyStateNotKnown": "غير معروف",
+    "roleHelpdesk": "مكتب المساعدة"
   },
   "errorCard": {
     "title": "حدث خطأ ما",

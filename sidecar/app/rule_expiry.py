@@ -348,6 +348,13 @@ async def rule_expiry_task() -> None:
             await sweep_expired_rules()
         except Exception:
             logger.exception("Rule expiry sweep error")
+        try:
+            # W4-H: audit timed_exception.expiry when a grant's end time has passed.
+            from .identity.timed_exceptions import reconcile_expired_timed_exceptions
+
+            await reconcile_expired_timed_exceptions()
+        except Exception:
+            logger.exception("Timed exception expiry reconcile error")
         if not await database.sleep_with_leader_check(_poll_seconds()):
             logger.info("Rule expiry task exiting during sleep (leadership lost)")
             break

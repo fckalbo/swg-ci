@@ -117,6 +117,7 @@ def build_wasm_plugin_config_payload(
     content_hash: str | None = None,
     policy_generation: int | None = None,
     path_hash_key: str | None = None,
+    allow_expires: dict[str, int] | None = None,
 ) -> dict[str, Any]:
     """Outer Envoy plugin JSON with embedded ``PluginPolicyBundle`` JSON string."""
     bits = bloom_bits if bloom_bits is not None else config.EDGE_POLICY_BLOOM_BITS
@@ -143,6 +144,9 @@ def build_wasm_plugin_config_payload(
     # W2-PF23: optional; old filters ignore unknown keys / missing field.
     if override_exact_bytes:
         inner["override_exact_b64"] = base64.standard_b64encode(override_exact_bytes).decode("ascii")
+    # W4-H: edge host-clock expiry; filter stops honouring the allow without a rebuild.
+    if allow_expires:
+        inner["allow_expires"] = {str(k): int(v) for k, v in allow_expires.items()}
     outer: dict[str, Any] = {
         "policy_dir": (policy_dir or config.EDGE_POLICY_DIR or "/etc/envoy/policy").strip(),
         "shadow": config.EDGE_POLICY_SHADOW if shadow is None else shadow,
@@ -192,6 +196,7 @@ def build_wasm_plugin_config_from_l1_payload(
     content_hash: str | None = None,
     policy_generation: int | None = None,
     path_hash_key: str | None = None,
+    allow_expires: dict[str, int] | None = None,
 ) -> dict[str, Any]:
     """Build outer plugin JSON from a compiled ``L1WasmPayload``."""
     return build_wasm_plugin_config_payload(
@@ -215,6 +220,7 @@ def build_wasm_plugin_config_from_l1_payload(
         content_hash=content_hash,
         policy_generation=policy_generation,
         path_hash_key=path_hash_key,
+        allow_expires=allow_expires,
     )
 
 
@@ -229,6 +235,7 @@ def write_wasm_plugin_config(
     content_hash: str | None = None,
     policy_generation: int | None = None,
     path_hash_key: str | None = None,
+    allow_expires: dict[str, int] | None = None,
 ) -> Path:
     """Write ``wasm_plugin_config.json`` for Envoy listener patching."""
     if l1_payload is not None:
@@ -241,6 +248,7 @@ def write_wasm_plugin_config(
             content_hash=content_hash,
             policy_generation=policy_generation,
             path_hash_key=path_hash_key,
+            allow_expires=allow_expires,
         )
     else:
         payload = build_wasm_plugin_config_payload(
@@ -252,6 +260,7 @@ def write_wasm_plugin_config(
             content_hash=content_hash,
             policy_generation=policy_generation,
             path_hash_key=path_hash_key,
+            allow_expires=allow_expires,
         )
     out_dir.mkdir(parents=True, exist_ok=True)
     dest = out_dir / "wasm_plugin_config.json"
