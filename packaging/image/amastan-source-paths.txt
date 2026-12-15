@@ -266,6 +266,8 @@ scripts/release/lib-community-compose.sh
 scripts/release/lib-verify-preloaded-images.sh
 scripts/release/lib-docker-image-bundle.sh
 packaging/image/docker-engine-versions.env
+packaging/image/runsc-versions.env
+packaging/image/scripts/00b-install-runsc.sh
 packaging/image/docs/docker-image-bundles.md
 scripts/release/lib-export-image-bundle.py
 scripts/release/write-release-env-from-manifest.sh

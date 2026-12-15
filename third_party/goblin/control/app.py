@@ -48,7 +48,8 @@ from .neko_auth import (
     neko_login,
     seconds_until_expiry,
 )
-from .neko_policy import session_login_username
+from .neko_policy import normalize_session_policy, session_login_username
+from .serialize import history_session, public_session
 from .proxy import (
     FileRouteManager,
     ProxyRouteError,
@@ -63,7 +64,6 @@ from .microvm import MicroVMRunner, probe as sandbox_probe
 from .ports import PortError, allocate_ports
 from .reaper import reap_once
 from .session_restore import reconcile_live_sessions, reserved_http_ports
-from .serialize import public_session
 from .instance_id import resolve_instance_id
 from .settings import Settings, ensure_state_layout, load_settings
 
@@ -97,7 +97,7 @@ def _host_blocked(hostname: str) -> bool:
         return True
     return False
 
-POLICY_OFF = {"clipboard": False, "upload": False, "download": False, "mic": False}
+POLICY_OFF = normalize_session_policy(None)
 _CREATED_BY_OK = re.compile(r"[^a-zA-Z0-9._:@-]+")
 
 
@@ -922,26 +922,30 @@ def create_app(
             created = now.strftime("%Y-%m-%dT%H:%M:%SZ")
             expires = (now + timedelta(minutes=ttl)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
+            session_policy = normalize_session_policy(body.policy)
             policy_binds: list[str] = []
             data_proxy = (settings.goblin_data_proxy_ip or "").strip()
-            require_gw = bool(settings.goblin_appliance and data_proxy)
-            if (start_url or require_gw) and settings.goblin_appliance:
-                pol_path = image_policy_container_path(str(image["id"]))
-                if pol_path:
-                    raw = session_runner.read_image_file(image_pull_ref(image), pol_path)
-                    if not raw:
-                        append_audit(
-                            settings.goblin_audit_path,
-                            "session.denied",
-                            image_id=image["id"],
-                            reason="start_url_policy",
-                            source=source,
-                        )
-                        raise HTTPException(
-                            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                            detail={"detail": "start URL policy unreadable from image"},
-                        )
-            if start_url or require_gw:
+            # F-018 DROP is unconditional whenever data_proxy rules apply; lock Firefox
+            # through the data proxy in both appliance and standalone (Wave 3 defect).
+            require_gw = bool(data_proxy)
+            install_ca = bool(settings.goblin_appliance and settings.goblin_tls_ca)
+            pol_path = image_policy_container_path(str(image["id"]))
+            need_policy_overlay = bool(start_url or require_gw or pol_path)
+            if need_policy_overlay and pol_path and (start_url or require_gw):
+                raw = session_runner.read_image_file(image_pull_ref(image), pol_path)
+                if not raw:
+                    append_audit(
+                        settings.goblin_audit_path,
+                        "session.denied",
+                        image_id=image["id"],
+                        reason="start_url_policy",
+                        source=source,
+                    )
+                    raise HTTPException(
+                        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                        detail={"detail": "start URL policy unreadable from image"},
+                    )
+            if need_policy_overlay:
                 if require_gw and not data_proxy:
                     raise HTTPException(
                         status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -959,15 +963,17 @@ def create_app(
                     cache_root=settings.goblin_start_url_cache,
                     reader=session_runner.read_image_file,
                     data_proxy=data_proxy if require_gw else None,
-                    ca_container_path=APPLIANCE_CA_CONTAINER if require_gw else None,
+                    ca_container_path=APPLIANCE_CA_CONTAINER if install_ca else None,
                     require_gateway_proxy=require_gw,
+                    install_ca=install_ca,
+                    session_controls=session_policy if pol_path else None,
                 )
                 if require_gw and bind is None:
                     raise HTTPException(
                         status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                         detail={"detail": "gateway proxy policy required"},
                     )
-                if require_gw and ca_path is not None:
+                if install_ca and ca_path is not None:
                     # Copy under state-root overlays; never bind GOBLIN_TLS_CA (/run/secrets).
                     try:
                         ca_bind = policy_bind_spec(
@@ -1016,7 +1022,7 @@ def create_app(
                     session_id=sid,
                     ttl_seconds=ttl * 60,
                 ),
-                policy=POLICY_OFF.copy(),
+                policy=session_policy,
                 policy_binds=policy_binds,
                 require_digest=settings.goblin_require_digest,
                 behind_proxy=settings.goblin_proxy_enabled,
@@ -1034,7 +1040,7 @@ def create_app(
                     "target_url": start_url,
                     "status": "pending",
                     "off_path": off_path,
-                    "policy_json": json.dumps(POLICY_OFF),
+                    "policy_json": json.dumps(session_policy),
                     "created_at": created,
                     "expires_at": expires,
                     "created_by": created_by,
@@ -1196,6 +1202,18 @@ def create_app(
     ) -> dict[str, Any]:
         rows = db.list_sessions(db_store, include_dead=include_dead)
         return {"sessions": [public_session(r) for r in rows]}
+
+    @app.get("/v1/sessions/history")
+    def sessions_history(
+        _who: str = Depends(hop_or_operator),
+    ) -> dict[str, Any]:
+        """Safe Browser history for admin/SOC via hop: who, PC, site, start/end, controls.
+
+        No page content is stored or returned. Auth is hop_or_operator (sidecar maps
+        admin/SOC onto the hop token for appliance reads).
+        """
+        rows = db.list_sessions(db_store, include_dead=True)
+        return {"sessions": [history_session(r) for r in rows]}
 
     @app.delete("/v1/sessions/{session_id}")
     def delete_session(session_id: str, who: str = Depends(hop_or_operator)) -> dict[str, Any]:

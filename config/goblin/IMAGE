@@ -1,4 +1,4 @@
 # Vendored Goblin stack (third_party/goblin/PIN). Built via scripts/goblin/build-images.sh — no external repo.
-GOBLIN_VENDORED_COMMIT=f14aa0cd0ef6196c85fb141df79073538a63f54d
-GOBLIN_CONTROL_IMAGE=goblin-control:f14aa0c
-GOBLIN_RUNNER_IMAGE=goblin-runner:f14aa0c
+GOBLIN_VENDORED_COMMIT=572d82336b47f0ce7e83158388ae4e9593125989
+GOBLIN_CONTROL_IMAGE=goblin-control:572d823
+GOBLIN_RUNNER_IMAGE=goblin-runner:572d823

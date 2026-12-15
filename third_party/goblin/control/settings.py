@@ -94,6 +94,8 @@ class Settings(BaseSettings):
     goblin_max_ttl_minutes: int = Field(default=240)
     goblin_enable_tor: bool = Field(default=False)
     goblin_sandbox: str = Field(default="docker")
+    # W4-RB: runc (default) or runsc. runsc refuses start when missing — never downgrades.
+    goblin_session_runtime: str = Field(default="runc")
     goblin_audit_path: Path = Field(default=_REPO_ROOT / "data" / "audit.jsonl")
     goblin_require_digest: bool = Field(default=True)
     goblin_appliance: bool = Field(default=False)
@@ -182,6 +184,13 @@ class Settings(BaseSettings):
         if s not in {"docker", "microvm"}:
             raise ValueError("GOBLIN_SANDBOX must be docker or microvm")
         return s
+
+    @field_validator("goblin_session_runtime")
+    @classmethod
+    def _session_runtime(cls, v: str) -> str:
+        from .session_runtime import configured_session_runtime
+
+        return configured_session_runtime((v or "").strip() or None)
 
     @field_validator("goblin_tls_cert", "goblin_tls_key", "goblin_tls_ca", mode="before")
     @classmethod
