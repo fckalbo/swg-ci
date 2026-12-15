@@ -148,7 +148,14 @@
     "partDown": "Caída",
     "checkedJustNow": "just now",
     "comingSoon": "Próximamente",
-    "roleSocAnalyst": "Analista SOC"
+    "roleSocAnalyst": "Analista SOC",
+    "policyApplied": "Política aplicada",
+    "policyAppliedOf": "{{applied}} de {{total}}",
+    "policyAppliedTitle": "Política en cada pasarela",
+    "policyAppliedBody": "Si cada copia de pasarela ha cargado la versión publicada. No es lo mismo que la salud de las pasarelas.",
+    "policyStateApplied": "Aplicada",
+    "policyStateBehind": "Atrasada",
+    "policyStateNotKnown": "no conocido"
   },
   "errorCard": {
     "title": "algo salió mal",

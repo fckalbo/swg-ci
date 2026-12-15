@@ -24,7 +24,9 @@ from .models import (
     NetworkStatusResponse,
     RollbackResponse,
 )
+from .link_status import collect_role_link_status
 from .nics import discover_interfaces
+from .node_facts import collect_node_facts
 from .security import check_mutation_rate_limit, check_request_rate_limit, validate_payload_size
 
 logger = logging.getLogger(__name__)
@@ -82,6 +84,18 @@ def network_status() -> NetworkStatusResponse:
 @app.get("/v1/interfaces", response_model=list[InterfaceSummary])
 def list_interfaces() -> list[InterfaceSummary]:
     return discover_interfaces()
+
+
+@app.get("/v1/network/link-status")
+def network_link_status() -> dict:
+    """Operstate for management and data role NICs (W4-OBS C18)."""
+    return collect_role_link_status()
+
+
+@app.get("/v1/node-facts")
+def node_facts() -> dict:
+    """Disk encryption, clock sync, images loaded (W4-OBS D05/C03)."""
+    return collect_node_facts()
 
 
 @app.get("/v1/interface")

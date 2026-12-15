@@ -103,6 +103,22 @@ GUIDANCE: dict[str, tuple[str, str]] = {
         "Appliance self-test failed",
         "Open Health › Self-test, review FAIL lines, and fix before go-live (or run from console: amastan selftest).",
     ),
+    "network.management_link_down": (
+        "Management network link is down",
+        "Check the management NIC cable and switch port. The admin console may be unreachable from the LAN.",
+    ),
+    "network.data_link_down": (
+        "Data network link is down",
+        "Check the data NIC cable and switch port. Users may lose web access through the gateway.",
+    ),
+    "network.management_link_up": (
+        "Management network link is up",
+        "The management NIC link recovered.",
+    ),
+    "network.data_link_up": (
+        "Data network link is up",
+        "The data NIC link recovered.",
+    ),
     "ai.guard_down": ("AI guard is not answering", "AI tools are not being checked as set. Open the Proof page for the AI guard rows and check the AI guard container."),
     "ai.isolation_failed": ("AI guard is not isolated", "The AI guard could reach something it must not. Open the Proof page for the failed check and fix the network before relying on it."),
     "ai.drill_failed": ("AI leak drill failed", "A test prompt got through or a route could not be checked. Open the Proof page, read the last drill, and review the AI rules page."),

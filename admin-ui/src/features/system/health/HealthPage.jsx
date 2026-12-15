@@ -292,6 +292,83 @@ export default function HealthPage() {
 
       {!healthQ.isPending && !healthQ.isError ? (
         <div className="flex flex-col gap-6">
+          <section className="rounded-lg border border-seam bg-panel p-4" data-testid="node-facts">
+            <h2 className="font-heading text-base font-semibold text-ink">{t('healthPage.nodeFactsTitle')}</h2>
+            <p className="mt-1 text-sm text-ink-slate">{t('healthPage.nodeFactsHint')}</p>
+            {(() => {
+              const facts = healthQ.data?.node_facts || {}
+              const enc = facts.disk_encryption || {}
+              const clock = facts.clock_sync || {}
+              const encLabel =
+                enc.state === 'on'
+                  ? t('healthPage.encryptionOn')
+                  : enc.state === 'off'
+                    ? t('healthPage.encryptionOff')
+                    : t('healthPage.factNotKnown')
+              const clockLabel =
+                clock.synchronised === true
+                  ? t('healthPage.clockSynced', { source: clock.source || t('healthPage.factNotKnown') })
+                  : clock.synchronised === false
+                    ? t('healthPage.clockNotSynced')
+                    : t('healthPage.factNotKnown')
+              const version =
+                facts.product_version && facts.product_version !== 'not_known'
+                  ? facts.product_version
+                  : t('healthPage.factNotKnown')
+              const backup =
+                facts.last_backup_at && facts.last_backup_at !== 'not_known'
+                  ? new Date(facts.last_backup_at).toLocaleString()
+                  : t('healthPage.factNotKnown')
+              const readySince = healthQ.data?.ready_since
+                ? new Date(healthQ.data.ready_since).toLocaleString()
+                : t('healthPage.factNotKnown')
+              const images =
+                healthQ.data?.images_loaded != null && healthQ.data?.images_total != null
+                  ? t('healthPage.imagesLoaded', {
+                      loaded: healthQ.data.images_loaded,
+                      total: healthQ.data.images_total,
+                    })
+                  : t('healthPage.factNotKnown')
+              const applied = healthQ.data?.policy_applied
+              return (
+                <dl className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
+                  <div>
+                    <dt className="text-ink-slate">{t('healthPage.factVersion')}</dt>
+                    <dd className="text-ink">{version}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-ink-slate">{t('healthPage.factEncryption')}</dt>
+                    <dd className="text-ink">{encLabel}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-ink-slate">{t('healthPage.factClock')}</dt>
+                    <dd className="text-ink">{clockLabel}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-ink-slate">{t('healthPage.factLastBackup')}</dt>
+                    <dd className="text-ink">{backup}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-ink-slate">{t('healthPage.readySince')}</dt>
+                    <dd className="text-ink">{readySince}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-ink-slate">{t('healthPage.imagesLoadedLabel')}</dt>
+                    <dd className="text-ink">{images}</dd>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <dt className="text-ink-slate">{t('healthPage.policyAppliedTitle')}</dt>
+                    <dd className="text-ink">
+                      {applied?.total
+                        ? `${applied.applied_count} / ${applied.total}`
+                        : t('healthPage.factNotKnown')}
+                    </dd>
+                  </div>
+                </dl>
+              )
+            })()}
+          </section>
+
           <section className="rounded-lg border border-seam bg-panel p-4">
             <h2 className="font-heading text-base font-semibold text-ink">{t('healthPage.nodesTitle')}</h2>
             <p className="mt-1 text-sm text-ink-slate">{t('healthPage.nodesHint')}</p>

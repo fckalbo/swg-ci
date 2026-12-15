@@ -495,7 +495,22 @@
     },
     "selfTestNeverRun": "Last run — never run",
     "checkedAt": "Checked at {{when}}",
-    "openLogs": "Open logs"
+    "openLogs": "Open logs",
+    "nodeFactsTitle": "This appliance",
+    "nodeFactsHint": "Facts read from the box. Anything that cannot be read shows as not known.",
+    "factVersion": "Product version",
+    "factEncryption": "Disk encryption",
+    "factClock": "Clock",
+    "factLastBackup": "Last successful backup",
+    "factNotKnown": "not known",
+    "encryptionOn": "On",
+    "encryptionOff": "Off",
+    "clockSynced": "Synchronised ({{source}})",
+    "clockNotSynced": "Not synchronised",
+    "readySince": "Proxy ready since",
+    "imagesLoaded": "Images loaded {{loaded}} of {{total}}",
+    "imagesLoadedLabel": "Images loaded",
+    "policyAppliedTitle": "Policy applied"
   },
   "certificates": {
     "title": "Certificates",

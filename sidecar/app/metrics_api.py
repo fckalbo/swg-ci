@@ -32,11 +32,13 @@ from .policy.source_identity import (
     is_service_classifier_sub,
     public_user_id,
 )
-from .host_agent_client import probe_host_agent_health
+from .host_agent_client import host_agent_request, probe_host_agent_health
 from .rbac import require_role
 from .redis_call import RedisCircuitOpenError, RedisUnavailableError, redis_call, redis_call_or_none
 
 logger = logging.getLogger(__name__)
+
+_READY_SINCE_REDIS_KEY = "swg:stack:ready_since"
 
 
 def _models_ready_status() -> tuple[bool, str]:
@@ -2304,6 +2306,43 @@ async def dashboard_system_health(principal: Identity = Depends(get_admin_identi
     proxy_down = not envoy_up
     edge_ready = not proxy_down
     models_ready, models_detail, models_state = _models_health()
+
+    # W4-OBS: applied signal, node facts, ready-since / images, NIC link alerts.
+    try:
+        policy_applied = await collect_policy_applied(
+            envoy_a_base=envoy_a_base, envoy_b_base=envoy_b_base
+        )
+    except Exception:
+        logger.warning("policy applied collect failed", exc_info=True)
+        policy_applied = {
+            "gateways": [],
+            "applied_count": 0,
+            "total": 0,
+            "published_version": None,
+            "summary_state": "not_known",
+        }
+    try:
+        node_facts = await collect_node_facts()
+    except Exception:
+        logger.warning("node facts collect failed", exc_info=True)
+        node_facts = {
+            "product_version": "not_known",
+            "disk_encryption": {"state": "not_known", "detail": None},
+            "clock_sync": {"synchronised": None, "source": None, "state": "not_known"},
+            "last_backup_at": "not_known",
+        }
+    try:
+        stack = await collect_stack_readiness(edge_ready=edge_ready)
+    except Exception:
+        logger.warning("stack readiness collect failed", exc_info=True)
+        stack = {"ready_since": None, "images_loaded": None, "images_total": None}
+    try:
+        from .link_alerts import reconcile_nic_link_alerts
+
+        await reconcile_nic_link_alerts()
+    except Exception:
+        logger.warning("NIC link alert reconcile failed", exc_info=True)
+
     return {
         "checked_at": checked_at,
         "edge_ready": edge_ready,
@@ -2314,13 +2353,156 @@ async def dashboard_system_health(principal: Identity = Depends(get_admin_identi
         "models_detail": models_detail,
         "models_state": models_state,
         "components": components,
+        "policy_applied": policy_applied,
+        "node_facts": node_facts,
+        "ready_since": stack.get("ready_since"),
+        "images_loaded": stack.get("images_loaded"),
+        "images_total": stack.get("images_total"),
     }
+
+
+@router.get("/policy-applied")
+async def dashboard_policy_applied(principal: Identity = Depends(get_admin_identity)):
+    """Small GET for the top bar: Policy applied n of m (W4-OBS B08)."""
+    _ = principal
+    envoy_a_base = os.getenv("DASHBOARD_ENVOY_A_ADMIN", "http://envoy-a:9901")
+    envoy_b_base = os.getenv("DASHBOARD_ENVOY_B_ADMIN", "http://envoy-b:9901")
+    return await collect_policy_applied(envoy_a_base=envoy_a_base, envoy_b_base=envoy_b_base)
 
 
 async def _scan_runtime_enabled() -> bool:
     from .scan import runtime as scan_runtime
 
     return await scan_runtime.enabled()
+
+
+def _product_version_fact() -> str | None:
+    tag = (os.getenv("AMASTAN_PRODUCT_IMAGE_TAG") or "").strip()
+    return tag or None
+
+
+async def _read_host_node_facts() -> dict[str, Any] | None:
+    try:
+        payload = await host_agent_request("GET", "/v1/node-facts")
+        return payload if isinstance(payload, dict) else None
+    except Exception:
+        logger.warning("host-agent node-facts read failed", exc_info=True)
+        return None
+
+
+async def _last_backup_at_fact() -> str | None:
+    coll = getattr(database, "backups_meta_collection", None)
+    if coll is None:
+        return None
+    try:
+        doc = await coll.find_one({}, sort=[("created_at", -1)])
+    except Exception:
+        logger.warning("last backup read failed", exc_info=True)
+        return None
+    if not doc:
+        return None
+    raw = doc.get("created_at")
+    if isinstance(raw, datetime):
+        if raw.tzinfo is None:
+            raw = raw.replace(tzinfo=timezone.utc)
+        return raw.isoformat()
+    if isinstance(raw, str) and raw.strip():
+        return raw.strip()
+    return None
+
+
+def format_images_loaded(*, loaded: int | None, total: int | None) -> dict[str, Any]:
+    if loaded is None or total is None:
+        return {"images_loaded": None, "images_total": None, "state": "not_known"}
+    return {"images_loaded": int(loaded), "images_total": int(total), "state": "known"}
+
+
+async def collect_node_facts() -> dict[str, Any]:
+    """Product version, disk encryption, clock sync, last backup — ``not_known`` when unread."""
+    host = await _read_host_node_facts()
+    version = _product_version_fact()
+    if not version and isinstance(host, dict):
+        version = host.get("product_version_file")
+    disk = (
+        host.get("disk_encryption")
+        if isinstance(host, dict) and isinstance(host.get("disk_encryption"), dict)
+        else {"state": "not_known", "detail": None}
+    )
+    clock = (
+        host.get("clock_sync")
+        if isinstance(host, dict) and isinstance(host.get("clock_sync"), dict)
+        else {"synchronised": None, "source": None, "state": "not_known"}
+    )
+    last_backup = await _last_backup_at_fact()
+    return {
+        "product_version": version or "not_known",
+        "disk_encryption": disk,
+        "clock_sync": clock,
+        "last_backup_at": last_backup or "not_known",
+    }
+
+
+async def collect_stack_readiness(*, edge_ready: bool) -> dict[str, Any]:
+    """Ready-since stamp and images loaded n of m (never a bare percentage)."""
+    ready_since = await _ensure_ready_since(edge_ready=edge_ready)
+    host = await _read_host_node_facts()
+    images = (
+        host.get("images")
+        if isinstance(host, dict) and isinstance(host.get("images"), dict)
+        else None
+    )
+    if images is None:
+        fmt = format_images_loaded(loaded=None, total=None)
+    else:
+        fmt = format_images_loaded(
+            loaded=images.get("images_loaded"),
+            total=images.get("images_total"),
+        )
+    return {
+        "ready_since": ready_since,
+        "images_loaded": fmt["images_loaded"],
+        "images_total": fmt["images_total"],
+    }
+
+
+async def _ensure_ready_since(*, edge_ready: bool) -> str | None:
+    """Remember the first time the stack was edge_ready; ``not_known`` → None when never ready.
+
+    The stamp is persisted in Redis. When Redis is absent or the stamp cannot be
+    read/persisted, return ``None`` (UI: not known) — never synthesise ``now()``.
+    """
+    client = getattr(database, "redis_client", None)
+    if client is None:
+        return None
+    try:
+        existing = await redis_call_or_none(client.get, _READY_SINCE_REDIS_KEY)
+        if existing:
+            return existing.decode() if isinstance(existing, (bytes, bytearray)) else str(existing)
+        if not edge_ready:
+            return None
+        stamp = datetime.now(timezone.utc).isoformat()
+        await redis_call_or_none(client.set, _READY_SINCE_REDIS_KEY, stamp, nx=True)
+        again = await redis_call_or_none(client.get, _READY_SINCE_REDIS_KEY)
+        if again:
+            return again.decode() if isinstance(again, (bytes, bytearray)) else str(again)
+        # Set/get failed soft (circuit open / unavailable) — do not invent a stamp.
+        return None
+    except Exception:
+        logger.warning("ready_since redis failed", exc_info=True)
+        return None
+
+
+async def collect_policy_applied(
+    *,
+    envoy_a_base: str | None = None,
+    envoy_b_base: str | None = None,
+) -> dict[str, Any]:
+    from .edge_policy import applied as applied_mod
+
+    return await applied_mod.collect_gateway_applied(
+        envoy_a_base=envoy_a_base,
+        envoy_b_base=envoy_b_base,
+    )
 
 
 def _counter_total(metric: Any) -> float:

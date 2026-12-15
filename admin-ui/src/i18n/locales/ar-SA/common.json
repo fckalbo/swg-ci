@@ -232,7 +232,14 @@
     "partUp": "تعمل",
     "partDown": "متوقفة",
     "checkedJustNow": "الآن",
-    "comingSoon": "قريبًا"
+    "comingSoon": "قريبًا",
+    "policyApplied": "السياسة مُطبَّقة",
+    "policyAppliedOf": "{{applied}} من {{total}}",
+    "policyAppliedTitle": "السياسة على كل بوابة",
+    "policyAppliedBody": "ما إذا كانت كل نسخة بوابة قد حمّلت إصدار السياسة المنشور. هذا غير صحة البوابات.",
+    "policyStateApplied": "مُطبَّقة",
+    "policyStateBehind": "متأخرة",
+    "policyStateNotKnown": "غير معروف"
   },
   "errorCard": {
     "title": "حدث خطأ ما",

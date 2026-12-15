@@ -245,7 +245,14 @@
     "partUp": "Active",
     "partDown": "Hors service",
     "checkedJustNow": "à l’instant",
-    "comingSoon": "À venir"
+    "comingSoon": "À venir",
+    "policyApplied": "Politique appliquée",
+    "policyAppliedOf": "{{applied}} sur {{total}}",
+    "policyAppliedTitle": "Politique sur chaque passerelle",
+    "policyAppliedBody": "Indique si chaque copie de passerelle a chargé la version publiée. Ce n’est pas la même chose que la santé des passerelles.",
+    "policyStateApplied": "Appliquée",
+    "policyStateBehind": "En retard",
+    "policyStateNotKnown": "non connu"
   },
   "errorCard": {
     "title": "Quelque chose s'est mal passé",

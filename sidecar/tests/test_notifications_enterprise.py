@@ -166,4 +166,9 @@ def test_catalog_stays_small():
         "rbi.unavailable",
         "endpoint.unreachable",
         "system.selftest_failed",
+        # W4-OBS C18: NIC link for management / data role interfaces
+        "network.management_link_down",
+        "network.data_link_down",
+        "network.management_link_up",
+        "network.data_link_up",
     }

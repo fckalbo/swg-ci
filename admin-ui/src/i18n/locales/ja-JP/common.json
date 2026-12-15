@@ -148,7 +148,14 @@
     "partDown": "停止",
     "checkedJustNow": "just now",
     "comingSoon": "近日公開",
-    "roleSocAnalyst": "SOCアナリスト"
+    "roleSocAnalyst": "SOCアナリスト",
+    "policyApplied": "ポリシー適用済み",
+    "policyAppliedOf": "{{applied}} / {{total}}",
+    "policyAppliedTitle": "ゲートウェイごとのポリシー",
+    "policyAppliedBody": "各ゲートウェイコピーが公開済みポリシー版を読み込んだか。ゲートウェイの稼働状態とは別です。",
+    "policyStateApplied": "適用済み",
+    "policyStateBehind": "遅れ",
+    "policyStateNotKnown": "不明"
   },
   "errorCard": {
     "title": "Something went wrong",

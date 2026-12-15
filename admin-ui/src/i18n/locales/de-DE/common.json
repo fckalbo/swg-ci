@@ -148,7 +148,14 @@
     "partDown": "Aus",
     "checkedJustNow": "just now",
     "comingSoon": "Demnächst",
-    "roleSocAnalyst": "SOC-Analyst"
+    "roleSocAnalyst": "SOC-Analyst",
+    "policyApplied": "Richtlinie angewendet",
+    "policyAppliedOf": "{{applied}} von {{total}}",
+    "policyAppliedTitle": "Richtlinie je Gateway",
+    "policyAppliedBody": "Ob jede Gateway-Kopie die veröffentlichte Richtlinienversion geladen hat. Nicht dasselbe wie Gateway-Gesundheit.",
+    "policyStateApplied": "Angewendet",
+    "policyStateBehind": "Zurück",
+    "policyStateNotKnown": "nicht bekannt"
   },
   "errorCard": {
     "title": "Etwas ist schief gelaufen",
