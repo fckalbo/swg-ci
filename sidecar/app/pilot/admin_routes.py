@@ -136,8 +136,9 @@ async def list_endpoints(
     skip: int = 0,
     limit: int = 100,
     status: str = Query("live"),
-    principal: Identity = Depends(require_role("auditor")),
+    principal: Identity = Depends(require_role("endpoint_reader")),
 ) -> dict[str, Any]:
+    """List enrolled pilot endpoints (W4-H: helpdesk may read agent status)."""
     tenant_id = principal.tenant_id or "global"
     kind = (status or "live").strip().lower()
     if kind not in store.LIST_STATUSES:
@@ -289,8 +290,9 @@ async def endpoints_rollout(
 async def create_enrollment_code(
     body: EnrollmentCodeBody,
     request: Request = None,
-    principal: Identity = Depends(require_role("admin")),
+    principal: Identity = Depends(require_role("helpdesk_or_admin")),
 ) -> dict[str, Any]:
+    """Create a re-enrol / repair code (W4-H: helpdesk may)."""
     tenant_id = principal.tenant_id or "global"
     started = {"ttl_minutes": body.ttl_minutes, "max_uses": body.max_uses}
 
@@ -429,8 +431,9 @@ async def delete_endpoint(
 async def revoke_endpoint(
     device_id: str,
     request: Request = None,
-    principal: Identity = Depends(require_role("admin")),
+    principal: Identity = Depends(require_role("helpdesk_or_admin")),
 ) -> dict[str, str]:
+    """Revoke a device so it can be re-enrolled (W4-H: helpdesk may)."""
     tenant_id = principal.tenant_id or "global"
     hostnames = await _hostnames_for_audit([device_id], tenant_id)
     started = {"device_id": device_id, "hostname": hostnames[0] if hostnames else None}

@@ -40,6 +40,8 @@ export default function AppLayout() {
     isSocAnalyst,
     canSafeBrowserRead,
     canSocRead,
+    isHelpdesk,
+    canHelpdesk,
     secondStepEnrolled,
     mustAcknowledgeRecovery,
   } = useAuth()
@@ -69,6 +71,8 @@ export default function AppLayout() {
     isSocAnalyst,
     canSafeBrowserRead,
     canSocRead,
+    isHelpdesk,
+    canHelpdesk,
     isModuleOn,
     moduleState,
   }

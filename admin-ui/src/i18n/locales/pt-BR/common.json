@@ -204,7 +204,8 @@
     "policyAppliedBody": "Se cada cópia de gateway carregou a versão publicada. Não é o mesmo que a saúde dos gateways.",
     "policyStateApplied": "Aplicada",
     "policyStateBehind": "Atrasada",
-    "policyStateNotKnown": "não conhecido"
+    "policyStateNotKnown": "não conhecido",
+    "roleHelpdesk": "Helpdesk"
   },
   "errorCard": {
     "title": "Algo deu errado",

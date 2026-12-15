@@ -327,7 +327,9 @@
     "searchShowsNoise": "Une recherche montre toutes les lignes correspondantes : le bruit de fond n'est pas masqué pendant une recherche.",
     "noiseShownForSearch": "toutes les lignes correspondantes affichées",
     "from": "Du",
-    "to": "Au"
+    "to": "Au",
+    "helpdeskSearchRequiredTitle": "Cherchez une personne, un PC ou une IP",
+    "helpdeskSearchRequired": "Le helpdesk ne voit l'activité que pour une recherche. Saisissez une personne, un PC ou une IP, puis Appliquer."
   },
   "adminChanges": {
     "title": "Changements des admins",

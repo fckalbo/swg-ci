@@ -554,7 +554,9 @@ async def test_global_search(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(database_mod, "redis_client", r)
     monkeypatch.setattr(database_mod, "admin_audit_collection", ac)
     body = await search_mod.global_search(q="you", principal=_auditor())
-    kinds = {i["kind"] for i in body["groups"][0]["items"]}
+    # W4-H puts People / PCs / Activity groups first; select the policy group by id, not position.
+    policies = next(g for g in body["groups"] if g["id"] == "policies")
+    kinds = {i["kind"] for i in policies["items"]}
     assert "whitelist" in kinds
     assert any(g["id"] == "audit" for g in body["groups"])
 

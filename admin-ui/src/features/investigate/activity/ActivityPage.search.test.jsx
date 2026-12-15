@@ -14,6 +14,15 @@ import ActivityPage from './ActivityPage.jsx'
 import { ToastProvider } from '@/components/ksar/ToastProvider.jsx'
 
 vi.mock('@/shared/lib/api.js', () => ({ api: { get: vi.fn() } }))
+vi.mock('@/app/AuthContext.jsx', () => ({
+  useAuth: () => ({
+    isHelpdesk: false,
+    canAuditRead: true,
+    isSocAnalyst: false,
+    isAdmin: true,
+    isSuperadmin: false,
+  }),
+}))
 vi.mock('./WhyVerdictDrawer.jsx', () => ({ WhyVerdictDrawer: () => null }))
 
 const row = (id, destination, url, extra = {}) => ({

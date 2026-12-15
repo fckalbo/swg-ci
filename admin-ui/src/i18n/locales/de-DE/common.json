@@ -204,7 +204,8 @@
     "policyAppliedBody": "Ob jede Gateway-Kopie die veröffentlichte Richtlinienversion geladen hat. Nicht dasselbe wie Gateway-Gesundheit.",
     "policyStateApplied": "Angewendet",
     "policyStateBehind": "Zurück",
-    "policyStateNotKnown": "nicht bekannt"
+    "policyStateNotKnown": "nicht bekannt",
+    "roleHelpdesk": "Helpdesk"
   },
   "errorCard": {
     "title": "Etwas ist schief gelaufen",

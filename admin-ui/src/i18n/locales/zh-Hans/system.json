@@ -317,7 +317,13 @@
       "evidence": "证据",
       "backups": "备份",
       "images": "镜像"
-    }
+    },
+    "downloadBundle": "下载支持包",
+    "bundleWorking": "正在生成…",
+    "bundleDownloaded": "支持包已下载",
+    "bundleFailed": "支持包生成失败",
+    "copyDone": "已复制给支持",
+    "copyFailed": "无法复制"
   },
   "certificates": {
     "endsOn": "Ends on {{when}}"
@@ -383,5 +389,45 @@
     "apply": "Apply changes",
     "savedOk": "Saved {{count}} resolver(s). Gateway restart calls completed.",
     "savedPartial": "Saved, but one or more gateway restart attempts reported failure (check Health)."
+  },
+  "settingsHub": {
+    "retentionTitle": "保留期限",
+    "retentionHint": "活动、日志和证据的保留时长。",
+    "timedExceptionsTitle": "限时例外",
+    "timedExceptionsHint": "为本网关上所有人提供的临时站点放行。"
+  },
+  "settingsRetention": {
+    "title": "保留期限",
+    "subtitle": "现有存储保留活动、日志、证据和备份的时长。",
+    "honestyTitle": "关于删除",
+    "loadError": "无法加载保留设置",
+    "saved": "保留设置已更新",
+    "saveFailed": "无法保存",
+    "settingLine": "设置：{{setting}}",
+    "notConfigured": "未配置",
+    "days": "天",
+    "save": "保存保留设置"
+  },
+  "settingsTimedExceptions": {
+    "title": "限时例外",
+    "subtitle": "为本网关上所有人提供的临时站点放行（默认 24 小时，最长 30 天）。",
+    "honestyTitle": "适用范围",
+    "scopeTitle": "范围",
+    "scopeLabel": "适用于",
+    "scopeEveryone": "所有人",
+    "personGroupRefusal": "This appliance cannot yet limit an exception to one person at the gateway; choose 'everyone' or use a group rule",
+    "domain": "站点（域名）",
+    "hours": "小时（默认 24，最大 720）",
+    "requester": "请求人（通知）",
+    "grant": "授予限时例外",
+    "granted": "已授予限时例外",
+    "grantFailed": "无法授予",
+    "mailNotSent": "邮件未发送",
+    "empty": "没有有效的限时例外。",
+    "rowMeta": "{{scope}} · until {{expires}}",
+    "revoke": "撤销",
+    "revoked": "已撤销限时例外",
+    "revokeFailed": "无法撤销",
+    "loadError": "无法加载限时例外"
   }
 }

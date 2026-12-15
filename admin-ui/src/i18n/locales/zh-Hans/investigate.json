@@ -336,7 +336,9 @@
     "to": "To",
     "hours": {
       "custom": "Custom dates"
-    }
+    },
+    "helpdeskSearchRequiredTitle": "搜索人员、电脑或 IP",
+    "helpdeskSearchRequired": "技术支持只能查看单次搜索范围内的活动。输入人员、电脑或 IP，然后应用。"
   },
   "gate": {
     "notChecked": "未检查：由代理决定",

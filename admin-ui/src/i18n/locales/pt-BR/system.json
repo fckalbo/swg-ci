@@ -315,7 +315,13 @@
       "evidence": "Evidências",
       "backups": "Backups",
       "images": "Imagens"
-    }
+    },
+    "downloadBundle": "Baixar pacote de suporte",
+    "bundleWorking": "Preparando…",
+    "bundleDownloaded": "Pacote de suporte baixado",
+    "bundleFailed": "Falha no pacote de suporte",
+    "copyDone": "Copiado para o suporte",
+    "copyFailed": "Não foi possível copiar"
   },
   "certificates": {
     "endsOn": "Ends on {{when}}"
@@ -381,5 +387,45 @@
     "apply": "Apply changes",
     "savedOk": "Saved {{count}} resolver(s). Gateway restart calls completed.",
     "savedPartial": "Saved, but one or more gateway restart attempts reported failure (check Health)."
+  },
+  "settingsHub": {
+    "retentionTitle": "Retenção",
+    "retentionHint": "Por quanto tempo atividade, logs e evidências são mantidos.",
+    "timedExceptionsTitle": "Exceções temporárias",
+    "timedExceptionsHint": "Permissões temporárias de site para todos neste gateway."
+  },
+  "settingsRetention": {
+    "title": "Retenção",
+    "subtitle": "Por quanto tempo os repositórios existentes mantêm atividade, logs, evidências e backups.",
+    "honestyTitle": "Sobre a exclusão",
+    "loadError": "Não foi possível carregar a retenção",
+    "saved": "Retenção atualizada",
+    "saveFailed": "Não foi possível salvar",
+    "settingLine": "Configuração: {{setting}}",
+    "notConfigured": "não configurado",
+    "days": "Dias",
+    "save": "Salvar retenção"
+  },
+  "settingsTimedExceptions": {
+    "title": "Exceções temporárias",
+    "subtitle": "Permissões temporárias de site para todos (24 h padrão, máx. 30 dias).",
+    "honestyTitle": "A quem se aplica",
+    "scopeTitle": "Escopo",
+    "scopeLabel": "Aplica-se a",
+    "scopeEveryone": "todos",
+    "personGroupRefusal": "This appliance cannot yet limit an exception to one person at the gateway; choose 'everyone' or use a group rule",
+    "domain": "Site (domínio)",
+    "hours": "Horas (padrão 24, máx. 720)",
+    "requester": "Solicitante (aviso)",
+    "grant": "Conceder exceção temporária",
+    "granted": "Exceção temporária concedida",
+    "grantFailed": "Não foi possível conceder",
+    "mailNotSent": "E-mail não enviado",
+    "empty": "Nenhuma exceção temporária ativa.",
+    "rowMeta": "{{scope}} · until {{expires}}",
+    "revoke": "Revogar",
+    "revoked": "Exceção temporária revogada",
+    "revokeFailed": "Não foi possível revogar",
+    "loadError": "Não foi possível carregar as exceções temporárias"
   }
 }

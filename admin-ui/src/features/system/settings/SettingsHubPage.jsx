@@ -79,6 +79,24 @@ export default function SettingsHubPage() {
             state={t('settingsHub.openCount', { count: inboxQ.data?.items?.length ?? 0 })}
           />
           <HubRow
+            to="/settings/retention"
+            title={t('settingsHub.retentionTitle', { defaultValue: 'Retention' })}
+            hint={t('settingsHub.retentionHint', {
+              defaultValue: 'How long activity, logs and evidence are kept.',
+            })}
+            who={t('settingsHub.whoAllAdmins')}
+            state={null}
+          />
+          <HubRow
+            to="/settings/timed-exceptions"
+            title={t('settingsHub.timedExceptionsTitle', { defaultValue: 'Timed exceptions' })}
+            hint={t('settingsHub.timedExceptionsHint', {
+              defaultValue: 'Temporary site allows for everyone on this gateway.',
+            })}
+            who={t('settingsHub.whoAllAdmins')}
+            state={null}
+          />
+          <HubRow
             to="/settings/email"
             title={t('settingsHub.emailTitle')}
             hint={t('settingsHub.emailHint')}

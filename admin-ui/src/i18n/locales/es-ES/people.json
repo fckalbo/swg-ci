@@ -172,7 +172,8 @@
     "roleBackup": "Solo súper admin",
     "backupPermission": "Copia de políticas",
     "roleSocAnalyst": "Lee Actividad, Registros, Fugas de datos, Casos e Historial del navegador seguro; puede anotar, asignar y cerrar casos y marcar registros como revisados; no cambia reglas, listas, ajustes, usuarios ni claves.",
-    "tabConsoleRoles": "Roles de consola"
+    "tabConsoleRoles": "Roles de consola",
+    "roleHelpdesk": "Una búsqueda de persona / PC / IP; Activity limitada a esa búsqueda (sin exportar); por qué se bloqueó; estado del agente y reenrolamiento; solicitudes asignadas. Sin políticas, listas, ajustes, usuarios ni claves."
   },
   "access": {
     "groups": {

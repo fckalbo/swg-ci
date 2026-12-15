@@ -32,6 +32,16 @@ vi.mock('@tanstack/react-query', async (importOriginal) => {
   }
 })
 
+vi.mock('@/app/AuthContext.jsx', () => ({
+  useAuth: () => ({
+    isHelpdesk: false,
+    canAuditRead: true,
+    isSocAnalyst: false,
+    isAdmin: true,
+    isSuperadmin: false,
+  }),
+}))
+
 vi.mock('./WhyVerdictDrawer.jsx', () => ({
   WhyVerdictDrawer: () => null,
 }))

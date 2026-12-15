@@ -172,7 +172,8 @@
     "roleBackup": "仅限超级管理员",
     "backupPermission": "策略备份",
     "roleSocAnalyst": "可读取活动、日志、数据泄露、案例与安全浏览器历史；可注释、分配和关闭案例并将日志标记为已审阅；不会更改规则、列表、设置、用户或密钥。",
-    "tabConsoleRoles": "控制台角色"
+    "tabConsoleRoles": "控制台角色",
+    "roleHelpdesk": "按人员 / PC / IP 一次搜索；活动仅限该搜索（不可导出）；拦截原因；代理状态与重新注册；分配给他们的申请。无策略、列表、设置、用户或密钥权限。"
   },
   "access": {
     "groups": {

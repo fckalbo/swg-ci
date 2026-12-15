@@ -336,7 +336,9 @@
     "to": "To",
     "hours": {
       "custom": "Custom dates"
-    }
+    },
+    "helpdeskSearchRequiredTitle": "人・PC・IP を検索",
+    "helpdeskSearchRequired": "ヘルプデスクは 1 件の検索に限定したアクティビティのみ表示します。人・PC・IP を入力して適用してください。"
   },
   "gate": {
     "notChecked": "未確認：プロキシが判定",

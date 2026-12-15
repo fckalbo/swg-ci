@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 
 from . import database
 from .auth import Identity, get_tenant_key
@@ -20,17 +20,159 @@ def _safe_regex_fragment(q: str) -> str:
     return re.escape(q.strip())[:200]
 
 
+def _helpdesk_only(principal: Identity) -> bool:
+    roles = {str(x).strip() for x in (principal.roles or []) if str(x).strip()}
+    if roles & {"superadmin", "admin", "auditor", "policy_editor", "soc_analyst"}:
+        return False
+    return "helpdesk" in roles
+
+
+async def _people_results(frag: str, pattern: re.Pattern[str], tenant: str) -> list[dict[str, Any]]:
+    """Console / directory people matches (best-effort; empty when store unavailable)."""
+    out: list[dict[str, Any]] = []
+    coll = getattr(database, "admin_users_collection", None)
+    if coll is not None:
+        try:
+            cursor = coll.find(
+                {
+                    "$or": [
+                        {"username": {"$regex": frag, "$options": "i"}},
+                        {"email": {"$regex": frag, "$options": "i"}},
+                        {"display_name": {"$regex": frag, "$options": "i"}},
+                    ]
+                }
+            ).limit(20)
+            async for doc in cursor:
+                name = str(doc.get("username") or doc.get("email") or "")
+                if not name:
+                    continue
+                out.append(
+                    {
+                        "kind": "person",
+                        "value": name,
+                        "href": f"/activity?search={name}",
+                    }
+                )
+        except Exception:
+            pass
+    return out[:20]
+
+
+async def _pc_results(frag: str, pattern: re.Pattern[str], tenant: str) -> list[dict[str, Any]]:
+    """Enrolled PC / endpoint matches."""
+    out: list[dict[str, Any]] = []
+    try:
+        from .pilot import store as pilot_store
+
+        items = await pilot_store.list_endpoints(tenant_id=tenant, skip=0, limit=200, status="all")
+    except Exception:
+        items = []
+    for doc in items or []:
+        hostname = str(doc.get("hostname") or "")
+        device_id = str(doc.get("device_id") or doc.get("_id") or "")
+        hay = " ".join(
+            [
+                hostname,
+                device_id,
+                str(doc.get("os_user") or ""),
+                str(doc.get("last_ip") or doc.get("client_ip") or ""),
+            ]
+        )
+        if not pattern.search(hay):
+            continue
+        label = hostname or device_id
+        out.append(
+            {
+                "kind": "pc",
+                "value": label,
+                "href": f"/computers/{device_id}" if device_id else f"/activity?search={label}",
+            }
+        )
+        if len(out) >= 20:
+            break
+    return out
+
+
+async def _ip_activity_results(frag: str, pattern: re.Pattern[str], tenant: str, roles: set[str]) -> list[dict[str, Any]]:
+    """IP / person activity and why-blocked snippets (no policy / audit / scripts)."""
+    out: list[dict[str, Any]] = []
+    coll = getattr(database, "mongo_collection", None)
+    if coll is None:
+        return out
+    mongo_q: dict[str, Any] = {
+        "$or": [
+            {"user_id": {"$regex": frag, "$options": "i"}},
+            {"client_ip": {"$regex": frag, "$options": "i"}},
+            {"source_hostname": {"$regex": frag, "$options": "i"}},
+            {"os_user": {"$regex": frag, "$options": "i"}},
+            {"device_id": {"$regex": frag, "$options": "i"}},
+        ]
+    }
+    if "superadmin" not in roles:
+        mongo_q["tenant_id"] = tenant
+    try:
+        cursor = coll.find(mongo_q).sort("_id", -1).limit(20)
+        async for doc in cursor:
+            user = str(doc.get("user_id") or "").strip()
+            ip = str(doc.get("client_ip") or "").strip()
+            host = str(doc.get("source_hostname") or "").strip()
+            verdict = str(doc.get("verdict") or "").strip()
+            reason = str(doc.get("reason") or doc.get("decided_by") or "").strip()
+            label = user or ip or host or "activity"
+            snippet = " · ".join(p for p in (verdict, reason, ip) if p)[:120]
+            kind = "ip" if ip and pattern.search(ip) and not (user and pattern.search(user)) else "activity"
+            out.append(
+                {
+                    "kind": kind,
+                    "value": label,
+                    "snippet": snippet,
+                    "why_blocked": reason if verdict.lower() in {"block", "blocked"} else "",
+                    "href": f"/activity?search={label}",
+                }
+            )
+    except Exception:
+        pass
+    return out[:20]
+
+
 @router.get("/search")
 async def global_search(
     q: str = Query("", min_length=1, max_length=200),
-    principal: Identity = Depends(require_role("auditor")),
+    principal: Identity = Depends(require_role("search_read")),
 ):
-    """Global command-palette search across policies, audit, and scripts."""
+    """Global command-palette search.
+
+    W4-H: ``helpdesk`` may search for a person / PC / IP (and their activity /
+    why-blocked) only — never policy lists, overrides, audit, or scripts.
+    Helpdesk queries need ≥ 3 characters (same rule as Activity).
+    """
     from .admin_scripts import SCRIPT_REGISTRY
+
+    helpdesk = _helpdesk_only(principal)
+    if helpdesk and len((q or "").strip()) < 3:
+        raise HTTPException(
+            status_code=400,
+            detail="search must be at least 3 characters",
+        )
 
     tenant = (principal.tenant_id or "global").strip() or "global"
     frag = _safe_regex_fragment(q)
     pattern = re.compile(frag, re.IGNORECASE)
+    roles = {str(x).strip() for x in (principal.roles or []) if str(x).strip()}
+
+    people = await _people_results(frag, pattern, tenant)
+    pcs = await _pc_results(frag, pattern, tenant)
+    activity = await _ip_activity_results(frag, pattern, tenant, roles)
+
+    if helpdesk:
+        return {
+            "query": q,
+            "groups": [
+                {"id": "people", "label": "People", "items": people},
+                {"id": "pcs", "label": "PCs", "items": pcs},
+                {"id": "activity", "label": "Activity / IPs", "items": activity},
+            ],
+        }
 
     policies: list[dict[str, Any]] = []
 
@@ -61,7 +203,6 @@ async def global_search(
             {"details.url": {"$regex": frag, "$options": "i"}},
         ]
     }
-    roles = set(principal.roles or [])
     if "superadmin" not in roles:
         mongo_q["tenant_id"] = tenant
 
@@ -91,6 +232,9 @@ async def global_search(
     return {
         "query": q,
         "groups": [
+            {"id": "people", "label": "People", "items": people},
+            {"id": "pcs", "label": "PCs", "items": pcs},
+            {"id": "activity", "label": "Activity / IPs", "items": activity},
             {"id": "policies", "label": "Policies", "items": policies},
             {"id": "audit", "label": "Audit", "items": audit_results},
             {"id": "scripts", "label": "Scripts", "items": script_results},

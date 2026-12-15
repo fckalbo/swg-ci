@@ -172,7 +172,8 @@
     "roleBackup": "Nur Super-Admin",
     "backupPermission": "Richtlinien-Backup",
     "roleSocAnalyst": "Liest Aktivität, Protokolle, Datenlecks, Fälle und Verlauf des sicheren Browsers; darf Fälle kommentieren, zuweisen und schließen sowie Protokolle als geprüft markieren; ändert keine Regeln, Listen, Einstellungen, Benutzer oder Schlüssel.",
-    "tabConsoleRoles": "Konsolenrollen"
+    "tabConsoleRoles": "Konsolenrollen",
+    "roleHelpdesk": "Eine Suche nach Person / PC / IP; Activity nur für diese Suche (kein Export); warum blockiert; Agent-Status und Neu-Registrierung; zugewiesene Anfragen. Keine Richtlinien, Listen, Einstellungen, Benutzer oder Schlüssel."
   },
   "access": {
     "groups": {

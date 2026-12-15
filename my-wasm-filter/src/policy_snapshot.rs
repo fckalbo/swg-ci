@@ -4,8 +4,10 @@ use base64::{engine::general_purpose::STANDARD as BASE64_STANDARD, Engine as _};
 use log::{info, warn};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
+use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 const SUFFIX_MAGIC: &[u8; 8] = b"SWGSUF1\0";
 const SUFFIX_FORMAT_VERSION: u16 = 1;
@@ -476,6 +478,12 @@ fn bit_indexes(value: &str, size_bits: usize, num_hashes: usize) -> Vec<usize> {
         .collect()
 }
 
+/// W4-H: per-host allow end time from the snapshot (`allow_expires`).
+///
+/// ``Some(ms)`` = unix epoch milliseconds; ``None`` = present but malformed
+/// (fail closed for that entry). Missing key = no expiry (permanent allow).
+pub type AllowExpiresMap = HashMap<String, Option<u64>>;
+
 #[derive(Clone)]
 pub struct PolicySnapshot {
     allow_exact: Option<ExactDomainSet>,
@@ -485,6 +493,8 @@ pub struct PolicySnapshot {
     /// Hosts with an operator override; checked before every list/suffix answer.
     override_exact: Option<ExactDomainSet>,
     suffix: Option<SuffixTable>,
+    /// Domain → optional unix-ms expiry (W4-H timed allows; host clock).
+    pub(crate) allow_expires: AllowExpiresMap,
     version: u64,
     loaded: bool,
 }
@@ -524,6 +534,10 @@ pub struct PluginPolicyBundle {
     pub bloom_bits: Option<u64>,
     #[serde(default)]
     pub bloom_hashes: Option<u64>,
+    /// W4-H: domain → unix ms (or malformed JSON value). Honoured with the host clock
+    /// even when the sidecar cannot rebuild the snapshot.
+    #[serde(default)]
+    pub allow_expires: Option<HashMap<String, serde_json::Value>>,
 }
 
 #[derive(Deserialize)]
@@ -558,6 +572,9 @@ struct ManifestFiles {
 struct ExactFile {
     allow: Vec<String>,
     block: Vec<String>,
+    /// W4-H: domain → unix ms; missing key = permanent; malformed = fail closed.
+    #[serde(default)]
+    allow_expires: Option<HashMap<String, serde_json::Value>>,
 }
 
 #[derive(Deserialize)]
@@ -645,6 +662,119 @@ fn load_bloom_file(base: &Path, rel: &str, bits: usize, hashes: usize) -> Option
     }
 }
 
+/// Parse one ``allow_expires`` JSON value: number/numeric-string → ms; else malformed.
+fn parse_allow_expire_value(value: &serde_json::Value) -> Option<u64> {
+    match value {
+        serde_json::Value::Number(n) => n
+            .as_u64()
+            .or_else(|| n.as_i64().and_then(|i| if i >= 0 { Some(i as u64) } else { None }))
+            .or_else(|| n.as_f64().and_then(|f| if f.is_finite() && f >= 0.0 { Some(f as u64) } else { None })),
+        serde_json::Value::String(s) => {
+            let t = s.trim();
+            if t.is_empty() {
+                return None;
+            }
+            t.parse::<u64>()
+                .ok()
+                .or_else(|| t.parse::<i64>().ok().and_then(|i| if i >= 0 { Some(i as u64) } else { None }))
+        }
+        _ => None,
+    }
+}
+
+/// Build the allow-expires map. Values that do not parse are stored as ``None`` (fail closed).
+pub fn parse_allow_expires_map(
+    raw: Option<&HashMap<String, serde_json::Value>>,
+) -> AllowExpiresMap {
+    let mut out = AllowExpiresMap::new();
+    let Some(map) = raw else {
+        return out;
+    };
+    for (domain, value) in map {
+        let key = domain.trim().to_ascii_lowercase().trim_end_matches('.').to_string();
+        if key.is_empty() {
+            continue;
+        }
+        match parse_allow_expire_value(value) {
+            Some(ms) => {
+                out.insert(key, Some(ms));
+            }
+            None => {
+                out.insert(key, None);
+            }
+        }
+    }
+    out
+}
+
+fn allow_expires_entry<'a>(
+    domain: &str,
+    allow_expires: &'a AllowExpiresMap,
+) -> Option<&'a Option<u64>> {
+    if allow_expires.is_empty() {
+        return None;
+    }
+    let key = domain.trim().to_ascii_lowercase();
+    let key = key.trim_end_matches('.');
+    if key.is_empty() {
+        return None;
+    }
+    allow_expires.get(key).or_else(|| {
+        if let Some(rest) = key.strip_prefix("www.") {
+            allow_expires.get(rest)
+        } else {
+            allow_expires.get(&format!("www.{key}"))
+        }
+    })
+}
+
+/// End time (unix ms) for a timed allow on ``domain``, when the snapshot carries one.
+///
+/// Missing → ``None`` (permanent / no timed allow). Malformed → ``Some(0)`` (fail closed: treat
+/// as already expired so a verdict-cache Allow cannot outlive it).
+pub fn timed_allow_expires_ms(domain: &str, allow_expires: &AllowExpiresMap) -> Option<u64> {
+    match allow_expires_entry(domain, allow_expires) {
+        None => None,
+        Some(None) => Some(0),
+        Some(Some(exp)) => Some(*exp),
+    }
+}
+
+/// Whether an L1 allow for ``domain`` is still active at ``now_ms``.
+///
+/// Missing from ``allow_expires`` → permanent (active). Malformed → expired (fail closed).
+/// Past or equal expiry → inactive.
+pub fn is_allow_active(domain: &str, allow_expires: &AllowExpiresMap, now_ms: u64) -> bool {
+    match timed_allow_expires_ms(domain, allow_expires) {
+        None => true,
+        Some(exp) => exp > now_ms,
+    }
+}
+
+/// An L2 / CONNECT-deferred cached Allow must not outlive a timed ``allow_expires`` for the host.
+///
+/// Blocks always pass through. Allows for hosts without a timed allow are unchanged. After expiry
+/// (or a malformed timed entry) a cached Allow is treated as a miss so the edge re-evaluates.
+pub fn honour_cached_verdict(
+    cached: LocalVerdict,
+    domain: &str,
+    allow_expires: &AllowExpiresMap,
+    now_ms: u64,
+) -> Option<LocalVerdict> {
+    match cached {
+        LocalVerdict::Allow if !is_allow_active(domain, allow_expires, now_ms) => None,
+        LocalVerdict::Miss => None,
+        other => Some(other),
+    }
+}
+
+fn wall_clock_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
 impl PolicySnapshot {
     pub fn empty() -> Self {
         Self {
@@ -654,6 +784,7 @@ impl PolicySnapshot {
             block_bloom: None,
             override_exact: None,
             suffix: None,
+            allow_expires: AllowExpiresMap::new(),
             version: 0,
             loaded: false,
         }
@@ -726,9 +857,10 @@ impl PolicySnapshot {
                 .as_ref()
                 .and_then(|domains| ExactDomainSet::compile_from_domains(domains))
         });
+        let allow_expires = parse_allow_expires_map(bundle.allow_expires.as_ref());
 
         info!(
-            "Loaded plugin policy bundle v{} suffix_rules={} allow_exact={} block_exact={} override_exact={} allow_bloom={} block_bloom={}",
+            "Loaded plugin policy bundle v{} suffix_rules={} allow_exact={} block_exact={} override_exact={} allow_bloom={} block_bloom={} allow_expires={}",
             version,
             suffix.entry_count(),
             allow_exact.as_ref().map(ExactDomainSet::entry_count).unwrap_or(0),
@@ -736,6 +868,7 @@ impl PolicySnapshot {
             override_exact.as_ref().map(ExactDomainSet::entry_count).unwrap_or(0),
             allow_bloom.is_some(),
             block_bloom.is_some(),
+            allow_expires.len(),
         );
 
         Ok(PolicySnapshot {
@@ -745,6 +878,7 @@ impl PolicySnapshot {
             block_bloom,
             override_exact,
             suffix: Some(suffix),
+            allow_expires,
             version,
             loaded: true,
         })
@@ -875,6 +1009,7 @@ impl PolicySnapshot {
             }
         });
 
+        let allow_expires = parse_allow_expires_map(exact.allow_expires.as_ref());
         let snap = PolicySnapshot {
             allow_exact,
             block_exact,
@@ -882,23 +1017,34 @@ impl PolicySnapshot {
             block_bloom,
             override_exact,
             suffix,
+            allow_expires,
             version: manifest.version,
             loaded: true,
         };
         info!(
-            "Loaded edge policy v{} allow_exact={} block_exact={} override_exact={} allow_bloom={} block_bloom={} suffix_rules={}",
+            "Loaded edge policy v{} allow_exact={} block_exact={} override_exact={} allow_bloom={} block_bloom={} suffix_rules={} allow_expires={}",
             snap.version,
             snap.allow_exact.as_ref().map(ExactDomainSet::entry_count).unwrap_or(0),
             snap.block_exact.as_ref().map(ExactDomainSet::entry_count).unwrap_or(0),
             snap.override_exact.as_ref().map(ExactDomainSet::entry_count).unwrap_or(0),
             snap.allow_bloom.is_some(),
             snap.block_bloom.is_some(),
-            snap.suffix.as_ref().map(SuffixTable::entry_count).unwrap_or(0)
+            snap.suffix.as_ref().map(SuffixTable::entry_count).unwrap_or(0),
+            snap.allow_expires.len(),
         );
         Ok(snap)
     }
 
+    /// L1 lookup using the wall clock (tests / callers without an injected host time).
     pub fn lookup_l1(&self, authority: &str) -> (LocalVerdict, L1HitKind) {
+        self.lookup_l1_at(authority, wall_clock_ms())
+    }
+
+    /// L1 lookup at ``now_ms`` (proxy-wasm host clock in production).
+    ///
+    /// Timed allows in ``allow_expires`` stop matching at their end time even if the
+    /// sidecar is down and no new snapshot arrives (W4-H).
+    pub fn lookup_l1_at(&self, authority: &str, now_ms: u64) -> (LocalVerdict, L1HitKind) {
         let domain = normalize_host(authority);
         if domain.is_empty() {
             return (LocalVerdict::Miss, L1HitKind::Miss);
@@ -937,7 +1083,11 @@ impl PolicySnapshot {
         }
         if let Some((VERDICT_ALLOW, class)) = suffix_hit {
             if class == CDN_CLASS_DEDICATED || class == CDN_CLASS_TENANT {
-                return (LocalVerdict::Allow, L1HitKind::SuffixAllow);
+                // W4-H P3: SuffixAllow honours allow_expires (same gate as AllowExact/Bloom).
+                if is_allow_active(&domain, &self.allow_expires, now_ms) {
+                    return (LocalVerdict::Allow, L1HitKind::SuffixAllow);
+                }
+                // Expired / malformed timed allow: do not honour; fall through.
             }
         }
         if self
@@ -945,20 +1095,29 @@ impl PolicySnapshot {
             .as_ref()
             .is_some_and(|s| s.contains(&domain))
         {
-            return (LocalVerdict::Allow, L1HitKind::AllowExact);
+            if is_allow_active(&domain, &self.allow_expires, now_ms) {
+                return (LocalVerdict::Allow, L1HitKind::AllowExact);
+            }
+            // Expired / malformed timed allow: do not honour; fall through (Miss unless bloom).
         }
         if self
             .allow_bloom
             .as_ref()
             .is_some_and(|b| b.might_contain(&domain))
         {
-            return (LocalVerdict::Allow, L1HitKind::AllowBloom);
+            if is_allow_active(&domain, &self.allow_expires, now_ms) {
+                return (LocalVerdict::Allow, L1HitKind::AllowBloom);
+            }
         }
         (LocalVerdict::Miss, L1HitKind::Miss)
     }
 
     pub fn lookup(&self, host: &str) -> LocalVerdict {
         self.lookup_l1(host).0
+    }
+
+    pub fn lookup_at(&self, host: &str, now_ms: u64) -> LocalVerdict {
+        self.lookup_l1_at(host, now_ms).0
     }
 
     pub fn version(&self) -> u64 {
@@ -2074,6 +2233,222 @@ mod tests {
         fn numeric_shorthand_ip_not_bump_host() {
             assert!(!is_bump_host("0x7f.1"));
             assert!(!is_bump_host("127.1"));
+        }
+    }
+
+    // ---- W4-H: allow_expires honoured on the edge clock (sidecar-down case).
+    mod allow_expires_w4h {
+        use super::*;
+
+        fn snap_with_allow(domain: &str, expires: Option<&HashMap<String, serde_json::Value>>) -> PolicySnapshot {
+            let mut snap = PolicySnapshot::empty();
+            snap.loaded = true;
+            snap.allow_exact = ExactDomainSet::compile_from_domains(&[domain.to_string()]);
+            snap.allow_expires = parse_allow_expires_map(expires);
+            snap
+        }
+
+        #[test]
+        fn before_expiry_allow_exact_still_allows() {
+            let now = 1_700_000_000_000u64;
+            let mut raw = HashMap::new();
+            raw.insert("timed.example".into(), serde_json::json!(now + 60_000));
+            let snap = snap_with_allow("timed.example", Some(&raw));
+            assert_eq!(
+                snap.lookup_l1_at("timed.example", now),
+                (LocalVerdict::Allow, L1HitKind::AllowExact)
+            );
+        }
+
+        #[test]
+        fn after_expiry_allow_exact_becomes_miss() {
+            let now = 1_700_000_000_000u64;
+            let mut raw = HashMap::new();
+            raw.insert("timed.example".into(), serde_json::json!(now - 1));
+            let snap = snap_with_allow("timed.example", Some(&raw));
+            assert_eq!(
+                snap.lookup_l1_at("timed.example", now),
+                (LocalVerdict::Miss, L1HitKind::Miss)
+            );
+        }
+
+        #[test]
+        fn missing_allow_expires_field_means_no_expiry() {
+            let snap = snap_with_allow("permanent.example", None);
+            assert_eq!(
+                snap.lookup_l1_at("permanent.example", 9_999_999_999_999),
+                (LocalVerdict::Allow, L1HitKind::AllowExact)
+            );
+            assert!(is_allow_active(
+                "permanent.example",
+                &AllowExpiresMap::new(),
+                9_999_999_999_999
+            ));
+        }
+
+        #[test]
+        fn malformed_allow_expires_fail_closed_for_that_entry() {
+            let now = 1_700_000_000_000u64;
+            let mut raw = HashMap::new();
+            raw.insert("timed.example".into(), serde_json::json!("not-a-timestamp"));
+            raw.insert("other.example".into(), serde_json::json!(true));
+            let snap = snap_with_allow("timed.example", Some(&raw));
+            assert_eq!(
+                snap.lookup_l1_at("timed.example", now),
+                (LocalVerdict::Miss, L1HitKind::Miss)
+            );
+            // Sibling with no allow_expires entry stays permanent when compiled in.
+            let mut snap2 = snap_with_allow("kept.example", Some(&raw));
+            snap2.allow_exact = ExactDomainSet::compile_from_domains(&[
+                "timed.example".into(),
+                "kept.example".into(),
+            ]);
+            assert_eq!(
+                snap2.lookup_l1_at("kept.example", now),
+                (LocalVerdict::Allow, L1HitKind::AllowExact)
+            );
+            assert!(!is_allow_active(
+                "other.example",
+                &parse_allow_expires_map(Some(&raw)),
+                now
+            ));
+        }
+
+        #[test]
+        fn plugin_bundle_loads_allow_expires() {
+            let suffix_blob = encode_suffix_bin(&[]);
+            let allow_exact_blob = encode_exact_bin(&["timed.example"]);
+            let now = 1_700_000_000_000u64;
+            let inner = format!(
+                r#"{{"version":9,"suffix_b64":"{}","allow_exact_b64":"{}","allow_expires":{{"timed.example":{}}}}}"#,
+                BASE64_STANDARD.encode(&suffix_blob),
+                BASE64_STANDARD.encode(&allow_exact_blob),
+                now + 1,
+            );
+            let snap = PolicySnapshot::try_parse_plugin_policy(inner.as_bytes()).expect("parse");
+            assert_eq!(
+                snap.lookup_l1_at("timed.example", now),
+                (LocalVerdict::Allow, L1HitKind::AllowExact)
+            );
+            assert_eq!(
+                snap.lookup_l1_at("timed.example", now + 2),
+                (LocalVerdict::Miss, L1HitKind::Miss)
+            );
+        }
+
+        #[test]
+        fn l2_cached_allow_after_expiry_is_not_allow() {
+            use crate::request_plan::{plan_plain_request, Decision, EdgePolicy, PlainRequest, DEFAULT_HTTP_PORTS};
+
+            let now = 1_700_000_000_000u64;
+            let mut raw = HashMap::new();
+            raw.insert("timed.example".into(), serde_json::json!(now - 1));
+            let snap = snap_with_allow("timed.example", Some(&raw));
+            // L1 Miss after expiry, but L2 still holds Allow from before — must re-evaluate.
+            assert_eq!(
+                snap.lookup_l1_at("timed.example", now),
+                (LocalVerdict::Miss, L1HitKind::Miss)
+            );
+            let edge = EdgePolicy {
+                snapshot: &snap,
+                http_ports: &DEFAULT_HTTP_PORTS,
+                enforce: true,
+                appeal_bypass_host: "",
+                saas_rbi_hosts: "",
+                now_ms: now,
+            };
+            let req = PlainRequest {
+                method: "GET",
+                path: "/",
+                authority: "timed.example",
+                scheme: Some("https"),
+                upgrade: false,
+                content_length: None,
+                chunked: false,
+            };
+            let plan = plan_plain_request(
+                &req,
+                &edge,
+                || Some(LocalVerdict::Allow),
+                || None,
+            );
+            assert_ne!(plan.decision, Decision::L2Allow);
+            assert_ne!(
+                honour_cached_verdict(LocalVerdict::Allow, "timed.example", &snap.allow_expires, now),
+                Some(LocalVerdict::Allow)
+            );
+        }
+
+        #[test]
+        fn connect_deferred_allow_after_expiry_is_not_allow() {
+            let now = 1_700_000_000_000u64;
+            let mut raw = HashMap::new();
+            raw.insert("timed.example".into(), serde_json::json!(now - 1));
+            let snap = snap_with_allow("timed.example", Some(&raw));
+            // CONNECT defers L1 Allow to sidecar then caches Allow; past expiry that cache is a miss.
+            assert_eq!(
+                honour_cached_verdict(
+                    LocalVerdict::Allow,
+                    "timed.example",
+                    &snap.allow_expires,
+                    now
+                ),
+                None
+            );
+            assert_eq!(
+                honour_cached_verdict(
+                    LocalVerdict::Block,
+                    "timed.example",
+                    &snap.allow_expires,
+                    now
+                ),
+                Some(LocalVerdict::Block)
+            );
+        }
+
+        #[test]
+        fn l2_allow_unchanged_without_allow_expires() {
+            let snap = snap_with_allow("permanent.example", None);
+            let now = 9_999_999_999_999u64;
+            assert_eq!(
+                honour_cached_verdict(
+                    LocalVerdict::Allow,
+                    "permanent.example",
+                    &snap.allow_expires,
+                    now
+                ),
+                Some(LocalVerdict::Allow)
+            );
+            assert!(timed_allow_expires_ms("permanent.example", &snap.allow_expires).is_none());
+        }
+
+        #[test]
+        fn suffix_allow_honours_is_allow_active() {
+            // P3: SuffixAllow must not skip allow_expires (same gate as AllowExact/Bloom).
+            let now = 1_700_000_000_000u64;
+            let blob = encode_suffix_bin(&[("googlevideo.com", VERDICT_ALLOW, CDN_CLASS_DEDICATED)]);
+            let mut snap = PolicySnapshot::empty();
+            snap.loaded = true;
+            snap.suffix = SuffixTable::from_bytes(blob);
+            let host = "rr1---sn-x.googlevideo.com";
+            // No allow_expires → SuffixAllow unchanged.
+            assert_eq!(
+                snap.lookup_l1_at(host, now),
+                (LocalVerdict::Allow, L1HitKind::SuffixAllow)
+            );
+            let mut raw = HashMap::new();
+            raw.insert(host.to_string(), serde_json::json!(now + 60_000));
+            snap.allow_expires = parse_allow_expires_map(Some(&raw));
+            assert_eq!(
+                snap.lookup_l1_at(host, now),
+                (LocalVerdict::Allow, L1HitKind::SuffixAllow)
+            );
+            raw.insert(host.to_string(), serde_json::json!(now - 1));
+            snap.allow_expires = parse_allow_expires_map(Some(&raw));
+            assert_eq!(
+                snap.lookup_l1_at(host, now),
+                (LocalVerdict::Miss, L1HitKind::Miss)
+            );
         }
     }
 }

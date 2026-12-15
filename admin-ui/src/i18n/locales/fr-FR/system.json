@@ -557,7 +557,13 @@
       "evidence": "Preuves",
       "backups": "Sauvegardes",
       "images": "Images"
-    }
+    },
+    "downloadBundle": "Télécharger le paquet de support",
+    "bundleWorking": "Préparation…",
+    "bundleDownloaded": "Paquet de support téléchargé",
+    "bundleFailed": "Échec du paquet de support",
+    "copyDone": "Copié pour le support",
+    "copyFailed": "Copie impossible"
   },
   "certificates": {
     "title": "Certificats",
@@ -666,7 +672,11 @@
     "networkTitle": "Réseau",
     "networkHint": "Rôles gestion et données, isolement",
     "networkLink": "Ouvrir réseau",
-    "adminOnlyNote": "Les réglages appliance nécessitent un compte administrateur."
+    "adminOnlyNote": "Les réglages appliance nécessitent un compte administrateur.",
+    "retentionTitle": "Conservation",
+    "retentionHint": "Durée de conservation de l'activité, des journaux et des preuves.",
+    "timedExceptionsTitle": "Exceptions temporaires",
+    "timedExceptionsHint": "Autorisations temporaires de site pour tout le monde sur cette passerelle."
   },
   "settingsAppearance": {
     "title": "Apparence et langue",
@@ -1063,5 +1073,39 @@
     "apply": "Appliquer les changements",
     "savedOk": "{{count}} résolveur(s) enregistré(s). Redémarrages des passerelles terminés.",
     "savedPartial": "Enregistré, mais un ou plusieurs redémarrages de passerelle ont échoué (voir Santé)."
+  },
+  "settingsRetention": {
+    "title": "Conservation",
+    "subtitle": "Durée de conservation des magasins existants : activité, journaux, preuves et sauvegardes.",
+    "honestyTitle": "À propos de la suppression",
+    "loadError": "Impossible de charger la conservation",
+    "saved": "Conservation mise à jour",
+    "saveFailed": "Échec de l'enregistrement",
+    "settingLine": "Paramètre : {{setting}}",
+    "notConfigured": "non configuré",
+    "days": "Jours",
+    "save": "Enregistrer la conservation"
+  },
+  "settingsTimedExceptions": {
+    "title": "Exceptions temporaires",
+    "subtitle": "Autorisations temporaires de site pour tout le monde (24 h par défaut, 30 jours max).",
+    "honestyTitle": "À qui cela s’applique",
+    "scopeTitle": "Portée",
+    "scopeLabel": "S’applique à",
+    "scopeEveryone": "tout le monde",
+    "personGroupRefusal": "Cet appareil ne peut pas encore limiter une exception à une seule personne à la passerelle ; choisissez « tout le monde » ou utilisez une règle de groupe",
+    "domain": "Site (domaine)",
+    "hours": "Heures (24 par défaut, 720 max)",
+    "requester": "Demandeur (avis)",
+    "grant": "Accorder l’exception temporaire",
+    "granted": "Exception temporaire accordée",
+    "grantFailed": "Impossible d’accorder",
+    "mailNotSent": "E-mail non envoyé",
+    "empty": "Aucune exception temporaire active.",
+    "rowMeta": "{{scope}} · jusqu’à {{expires}}",
+    "revoke": "Révoquer",
+    "revoked": "Exception temporaire révoquée",
+    "revokeFailed": "Impossible de révoquer",
+    "loadError": "Impossible de charger les exceptions temporaires"
   }
 }

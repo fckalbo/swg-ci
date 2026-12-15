@@ -14,8 +14,8 @@
 //!    its headers until the sidecar answers (a bypass is not a verdict).
 
 use crate::policy_snapshot::{
-    appeal_path_bypass, host_matches_saas_rbi, is_bump_host, normalize_host, L1HitKind, LocalVerdict,
-    PolicySnapshot,
+    appeal_path_bypass, honour_cached_verdict, host_matches_saas_rbi, is_bump_host, normalize_host,
+    L1HitKind, LocalVerdict, PolicySnapshot,
 };
 use proxy_wasm::types::Action;
 
@@ -79,6 +79,8 @@ pub struct EdgePolicy<'a> {
     pub enforce: bool,
     pub appeal_bypass_host: &'a str,
     pub saas_rbi_hosts: &'a str,
+    /// Proxy-Wasm host clock (unix ms) for timed ``allow_expires`` (W4-H).
+    pub now_ms: u64,
 }
 
 pub struct Plan {
@@ -106,7 +108,10 @@ pub fn plan_plain_request(
     }
     let domain = normalize_host(req.authority);
     let saas_rbi = host_matches_saas_rbi(&domain, edge.saas_rbi_hosts);
-    let l1 = edge.snapshot.is_loaded().then(|| edge.snapshot.lookup_l1(&domain));
+    let l1 = edge
+        .snapshot
+        .is_loaded()
+        .then(|| edge.snapshot.lookup_l1_at(&domain, edge.now_ms));
     if let Some((verdict, _)) = l1 {
         // Enforce on, a block goes to the sidecar for its block page with the appeal (FA-063).
         if verdict == LocalVerdict::Block && !edge.enforce {
@@ -116,7 +121,8 @@ pub fn plan_plain_request(
             return plan(Decision::L1Allow, l1);
         }
     }
-    match l2() {
+    // W4-H: an L2 Allow produced under a timed allow must not outlive allow_expires (re-evaluate).
+    match l2().and_then(|v| honour_cached_verdict(v, &domain, &edge.snapshot.allow_expires, edge.now_ms)) {
         Some(LocalVerdict::Block) => return plan(Decision::L2Block, l1),
         Some(LocalVerdict::Allow) if edge.enforce && !saas_rbi => return plan(Decision::L2Allow, l1),
         _ => {}
@@ -124,7 +130,9 @@ pub fn plan_plain_request(
     // F-119: static-looking paths never skip the AI on an unknown host. A cached host allow
     // (L2 above) keeps the repeat-visit speed win; a prior static-policy cache hit still applies.
     if !req.upgrade && static_asset(req.method, req.path) && not_blocked_dns_name(req.authority, l1) {
-        match l2_static() {
+        match l2_static()
+            .and_then(|v| honour_cached_verdict(v, &domain, &edge.snapshot.allow_expires, edge.now_ms))
+        {
             Some(LocalVerdict::Block) => return plan(Decision::L2Block, l1),
             Some(LocalVerdict::Allow) if edge.enforce && !saas_rbi => return plan(Decision::L2Allow, l1),
             _ => {}

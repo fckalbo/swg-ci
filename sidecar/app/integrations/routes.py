@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import io
 import json
-import tarfile
-from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -211,27 +209,20 @@ async def download_sample_payload(
 @router.post("/diagnostics/support-bundle")
 async def support_bundle(
     body: ConsentBody,
-    principal: Identity = Depends(require_role("superadmin")),
+    principal: Identity = Depends(require_role("admin")),
 ) -> StreamingResponse:
-    """Platform diagnostics only — no browsing history by default."""
+    """Platform diagnostics only — no browsing history by default.
+
+    W4-H: superadmin/admin; secrets removed by the existing redactor.
+    """
+    _ = principal
     if not body.consent:
         raise HTTPException(status_code=400, detail="consent required")
-    buf = io.BytesIO()
-    with tarfile.open(fileobj=buf, mode="w:gz") as tar:
-        meta = json.dumps(
-            {
-                "generated_at": datetime.now(timezone.utc).isoformat(),
-                "includes_browsing_history": False,
-                "generator": "ai-swg-support-bundle",
-            },
-            indent=2,
-        ).encode()
-        info = tarfile.TarInfo(name="bundle-meta.json")
-        info.size = len(meta)
-        tar.addfile(info, io.BytesIO(meta))
-    buf.seek(0)
+    from .support_bundle import build_support_bundle_bytes
+
+    raw = build_support_bundle_bytes()
     return StreamingResponse(
-        buf,
+        io.BytesIO(raw),
         media_type="application/gzip",
         headers={"Content-Disposition": 'attachment; filename="swg-support-bundle.tar.gz"'},
     )

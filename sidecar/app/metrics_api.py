@@ -453,31 +453,46 @@ def _traffic_verdict_filter(verdict: str | None) -> dict[str, Any] | None:
     return {"verdict": v}
 
 
-def _traffic_search_filter(search: str | None) -> dict[str, Any] | None:
-    """Case-insensitive regex filter on user, IP, hostname, device, URL, or reason.
+def _traffic_search_filter(
+    search: str | None,
+    *,
+    identity_only: bool = False,
+    min_chars: int | None = None,
+) -> dict[str, Any] | None:
+    """Case-insensitive regex filter on user, IP, hostname, device (and URL/reason unless identity_only).
 
     Raises:
-        HTTPException: 400 when search exceeds 128 characters.
+        HTTPException: 400 when search exceeds 128 characters, or when ``min_chars`` is set
+        and the needle is shorter (W4-H helpdesk Activity).
     """
     if not search or not str(search).strip():
         return None
     needle = str(search).strip()
     if len(needle) > 128:
         raise HTTPException(status_code=400, detail="search must be <= 128 characters")
+    if min_chars is not None and len(needle) < min_chars:
+        raise HTTPException(
+            status_code=400,
+            detail=f"search must be at least {min_chars} characters",
+        )
     safe = re.escape(needle)
     rx = {"$regex": safe, "$options": "i"}
-    return {
-        "$or": [
-            {"user_id": rx},
-            {"client_ip": rx},
-            {"source_hostname": rx},
-            {"os_user": rx},
-            {"device_id": rx},
-            {"url": rx},
-            {"reason": rx},
-            {"decided_by": rx},
-        ]
-    }
+    clauses: list[dict[str, Any]] = [
+        {"user_id": rx},
+        {"client_ip": rx},
+        {"source_hostname": rx},
+        {"os_user": rx},
+        {"device_id": rx},
+    ]
+    if not identity_only:
+        clauses.extend(
+            [
+                {"url": rx},
+                {"reason": rx},
+                {"decided_by": rx},
+            ]
+        )
+    return {"$or": clauses}
 
 
 def _traffic_item_source(doc: dict[str, Any]) -> dict[str, Any]:
@@ -626,6 +641,8 @@ def _traffic_query(
     A search the admin typed shows every matching row: the noise filter does not hide a site, person or
     address asked for by name (state ``off_for_search``). Otherwise ``applied`` or ``off``.
 
+    W4-H: helpdesk Activity search is identity fields only and requires ≥ 3 characters.
+
     Returns ``(query, noise_filter, from_iso, to_iso)`` — ``from_iso``/``to_iso`` are set when an absolute
     range was requested (F-054).
     """
@@ -638,9 +655,14 @@ def _traffic_query(
     if tenant_f:
         clauses.append(tenant_f)
     searching = bool(search and str(search).strip())
+    helpdesk = _helpdesk_only(principal)
     for part in (
         _traffic_verdict_filter(verdict),
-        _traffic_search_filter(search),
+        _traffic_search_filter(
+            search,
+            identity_only=helpdesk,
+            min_chars=3 if helpdesk else None,
+        ),
         _traffic_channel_filter(channel),
         _traffic_exclude_noise_filter(bool(exclude_noise) and not searching),
     ):
@@ -656,6 +678,30 @@ def _traffic_query(
 
 
 # ---------- Dashboard traffic & verdict endpoints ----------
+def _helpdesk_only(principal: Identity) -> bool:
+    roles = {str(x).strip() for x in (principal.roles or []) if str(x).strip()}
+    if roles & {"superadmin", "admin", "auditor", "policy_editor", "soc_analyst"}:
+        return False
+    return "helpdesk" in roles
+
+
+def _require_helpdesk_activity_scope(principal: Identity, search: str | None) -> None:
+    """W4-H: helpdesk may read Activity only with a ≥3-char person/PC/IP search (no bulk browse)."""
+    if not _helpdesk_only(principal):
+        return
+    needle = (search or "").strip()
+    if not needle:
+        raise HTTPException(
+            status_code=403,
+            detail="Insufficient permissions",
+        )
+    if len(needle) < 3:
+        raise HTTPException(
+            status_code=400,
+            detail="search must be at least 3 characters",
+        )
+
+
 @router.get("/traffic-requests")
 async def dashboard_traffic_requests(
     hours: int = Query(24, ge=1, le=168),
@@ -674,12 +720,14 @@ async def dashboard_traffic_requests(
     to_ts: Annotated[
         str | None, Query(alias="to", description="ISO-8601 range end (UTC); up to TRAFFIC_RETENTION_DAYS")
     ] = None,
-    principal: Identity = Depends(require_role("soc_reader")),
+    principal: Identity = Depends(require_role("activity_read")),
 ):
     """Recent classification rows from MongoDB ``requests`` (allow / block / RBI paths that log).
 
     F-054: ``from``/``to`` select any period up to traffic retention; ``hours`` remains for presets ≤168h.
+    W4-H: helpdesk requires ``search`` (scoped Activity only).
     """
+    _require_helpdesk_activity_scope(principal, search)
     if database.mongo_collection is None:
         raise HTTPException(status_code=503, detail="MongoDB not available")
 

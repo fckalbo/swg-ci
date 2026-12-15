@@ -240,13 +240,22 @@ fn only_a_200_with_a_page_is_relayed() {
 /// The cached verdict keeps why the sidecar blocked, so the second view gives the same reason as the first.
 #[test]
 fn a_cached_block_keeps_why_it_was_blocked() {
-    assert_eq!(format_entry(LocalVerdict::Block, 1_234, Some("block_list")).as_deref(), Some("block|1234|block_list"));
-    assert_eq!(parse_entry("block|1234|block_list"), Some(("block", 1_234, Some("block_list"))));
-    assert_eq!(format_entry(LocalVerdict::Allow, 9, None).as_deref(), Some("allow|9"));
-    assert_eq!(format_entry(LocalVerdict::Miss, 9, None), None);
+    assert_eq!(
+        format_entry(LocalVerdict::Block, 1_234, Some("block_list"), None).as_deref(),
+        Some("block|1234|block_list")
+    );
+    assert_eq!(
+        parse_entry("block|1234|block_list"),
+        Some(("block", 1_234, Some("block_list"), None))
+    );
+    assert_eq!(
+        format_entry(LocalVerdict::Allow, 9, None, None).as_deref(),
+        Some("allow|9")
+    );
+    assert_eq!(format_entry(LocalVerdict::Miss, 9, None, None), None);
     // An entry written by the filter before this change is still read (a reloaded plugin shares the data).
-    assert_eq!(parse_entry("block|1234"), Some(("block", 1_234, None)));
-    assert_eq!(parse_entry("allow|77"), Some(("allow", 77, None)));
+    assert_eq!(parse_entry("block|1234"), Some(("block", 1_234, None, None)));
+    assert_eq!(parse_entry("allow|77"), Some(("allow", 77, None, None)));
     assert_eq!(parse_entry("block|soon|block_list"), None);
     for (raw, want) in [
         ("block_list", Some("block_list")),
@@ -258,7 +267,10 @@ fn a_cached_block_keeps_why_it_was_blocked() {
     ] {
         assert_eq!(clean_decided_by(raw).as_deref(), want, "{raw:?}");
     }
-    assert_eq!(format_entry(LocalVerdict::Block, 5, clean_decided_by("a|b").as_deref()).as_deref(), Some("block|5"));
+    assert_eq!(
+        format_entry(LocalVerdict::Block, 5, clean_decided_by("a|b").as_deref(), None).as_deref(),
+        Some("block|5")
+    );
 }
 
 #[test]

@@ -204,7 +204,8 @@
     "policyAppliedBody": "Si cada copia de pasarela ha cargado la versión publicada. No es lo mismo que la salud de las pasarelas.",
     "policyStateApplied": "Aplicada",
     "policyStateBehind": "Atrasada",
-    "policyStateNotKnown": "no conocido"
+    "policyStateNotKnown": "no conocido",
+    "roleHelpdesk": "Helpdesk"
   },
   "errorCard": {
     "title": "algo salió mal",

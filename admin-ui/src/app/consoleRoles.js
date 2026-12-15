@@ -16,6 +16,7 @@ export function roleFlagsFromRoles(roles) {
   const isSuperadmin = roleSet.has('superadmin')
   const isAdmin = roleSet.has('admin') || isSuperadmin
   const isSocAnalyst = roleSet.has('soc_analyst')
+  const isHelpdesk = roleSet.has('helpdesk')
   const canPolicyEdit = isAdmin || roleSet.has('policy_editor')
   const canAuditRead = isAdmin || roleSet.has('auditor')
   const canSafeBrowserRead = isAdmin || isSocAnalyst
@@ -23,15 +24,19 @@ export function roleFlagsFromRoles(roles) {
   const canCaseAct = isAdmin || isSocAnalyst
   /** Activity / Logs / Cases / Data leaks reads (server ``soc_reader``). */
   const canSocRead = canAuditRead || isSocAnalyst
+  /** W4-H: scoped Activity / search / agent repair (server ``helpdesk`` / ``activity_read``). */
+  const canHelpdesk = isAdmin || isHelpdesk
   return {
     roleSet,
     isSuperadmin,
     isAdmin,
     isSocAnalyst,
+    isHelpdesk,
     canPolicyEdit,
     canAuditRead,
     canSafeBrowserRead,
     canCaseAct,
     canSocRead,
+    canHelpdesk,
   }
 }

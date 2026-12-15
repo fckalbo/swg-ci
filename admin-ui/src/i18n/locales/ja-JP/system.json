@@ -317,7 +317,13 @@
       "evidence": "エビデンス",
       "backups": "バックアップ",
       "images": "イメージ"
-    }
+    },
+    "downloadBundle": "サポートバンドルをダウンロード",
+    "bundleWorking": "作成中…",
+    "bundleDownloaded": "サポートバンドルをダウンロードしました",
+    "bundleFailed": "サポートバンドルに失敗しました",
+    "copyDone": "サポート用にコピーしました",
+    "copyFailed": "コピーできませんでした"
   },
   "certificates": {
     "endsOn": "Ends on {{when}}"
@@ -383,5 +389,45 @@
     "apply": "Apply changes",
     "savedOk": "Saved {{count}} resolver(s). Gateway restart calls completed.",
     "savedPartial": "Saved, but one or more gateway restart attempts reported failure (check Health)."
+  },
+  "settingsHub": {
+    "retentionTitle": "保持期間",
+    "retentionHint": "アクティビティ、ログ、証跡を保持する期間。",
+    "timedExceptionsTitle": "期限付き例外",
+    "timedExceptionsHint": "このゲートウェイの全員向けの一時的なサイト許可。"
+  },
+  "settingsRetention": {
+    "title": "保持期間",
+    "subtitle": "既存ストアがアクティビティ、ログ、証跡、バックアップを保持する期間。",
+    "honestyTitle": "削除について",
+    "loadError": "保持設定を読み込めませんでした",
+    "saved": "保持設定を更新しました",
+    "saveFailed": "保存できませんでした",
+    "settingLine": "設定: {{setting}}",
+    "notConfigured": "未設定",
+    "days": "日",
+    "save": "保持設定を保存"
+  },
+  "settingsTimedExceptions": {
+    "title": "期限付き例外",
+    "subtitle": "全員向けの一時的なサイト許可（既定 24 時間、最大 30 日）。",
+    "honestyTitle": "適用対象",
+    "scopeTitle": "範囲",
+    "scopeLabel": "適用先",
+    "scopeEveryone": "全員",
+    "personGroupRefusal": "This appliance cannot yet limit an exception to one person at the gateway; choose 'everyone' or use a group rule",
+    "domain": "サイト（ドメイン）",
+    "hours": "時間（既定 24、最大 720）",
+    "requester": "依頼者（通知）",
+    "grant": "期限付き例外を付与",
+    "granted": "期限付き例外を付与しました",
+    "grantFailed": "付与できませんでした",
+    "mailNotSent": "メール未送信",
+    "empty": "有効な期限付き例外はありません。",
+    "rowMeta": "{{scope}} · until {{expires}}",
+    "revoke": "取り消し",
+    "revoked": "期限付き例外を取り消しました",
+    "revokeFailed": "取り消せませんでした",
+    "loadError": "期限付き例外を読み込めませんでした"
   }
 }

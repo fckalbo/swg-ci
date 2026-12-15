@@ -53,6 +53,7 @@ fn edge<'a>(snap: &'a PolicySnapshot) -> EdgePolicy<'a> {
         enforce: true,
         appeal_bypass_host: "192.0.2.10",
         saas_rbi_hosts: "",
+        now_ms: 0,
     }
 }
 

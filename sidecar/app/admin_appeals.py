@@ -54,9 +54,12 @@ async def appeals_list(
     status_filter: str | None = Query(None, alias="status"),
     page: int = Query(1, ge=1),
     limit: int = Query(50, ge=1, le=200),
-    principal: Identity = Depends(require_role("auditor")),
+    principal: Identity = Depends(require_role("appeals_read")),
 ):
-    """List pending/resolved appeals; tenant-scoped unless admin/superadmin."""
+    """List pending/resolved appeals; tenant-scoped unless admin/superadmin.
+
+    W4-H: helpdesk sees only appeals assigned to them (``assigned_to``).
+    """
     _require_appeals_coll()
     filt: dict = {}
     if status_filter:
@@ -64,6 +67,11 @@ async def appeals_list(
     roles = {str(x).strip() for x in (principal.roles or []) if str(x).strip()}
     if not (roles & {"superadmin", "admin"}):
         filt["tenant_id"] = _tenant(principal)
+    helpdesk_only = "helpdesk" in roles and not (
+        roles & {"superadmin", "admin", "auditor", "policy_editor"}
+    )
+    if helpdesk_only:
+        filt["assigned_to"] = str(principal.user_id or "")
     skip = (page - 1) * limit
     cur = database.appeals_collection.find(filt).sort("created_at", -1).skip(skip).limit(limit)
     rows = await cur.to_list(length=limit)
@@ -79,6 +87,7 @@ async def appeals_list(
                 "tenant_id": r.get("tenant_id"),
                 "wildcard_pattern": r.get("wildcard_pattern"),
                 "status": r.get("status"),
+                "assigned_to": r.get("assigned_to"),
                 "created_at": r.get("created_at").isoformat() if r.get("created_at") else None,
                 "inspected_at": r.get("inspected_at").isoformat() if r.get("inspected_at") else None,
                 "inspected_by": r.get("inspected_by"),

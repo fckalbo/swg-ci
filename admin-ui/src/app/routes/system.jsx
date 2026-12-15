@@ -21,6 +21,8 @@ const AppearancePage = lazyPage(() => import('@/features/system/settings/Appeara
 const EmailPage = lazyPage(() => import('@/features/system/settings/EmailPage.jsx'))
 const RemoteAccessPage = lazyPage(() => import('@/features/system/settings/RemoteAccessPage.jsx'))
 const LicencePage = lazyPage(() => import('@/features/system/settings/LicencePage.jsx'))
+const RetentionPage = lazyPage(() => import('@/features/system/settings/RetentionPage.jsx'))
+const TimedExceptionsPage = lazyPage(() => import('@/features/system/settings/TimedExceptionsPage.jsx'))
 const AboutEditionPage = lazyPage(() => import('@/features/edition/AboutEditionPage.jsx'))
 
 function SettingsLegacyRedirect() {
@@ -58,6 +60,8 @@ export const systemRoutes = (
       <Route path="/settings/email" element={<EmailPage />} />
       <Route path="/settings/remote-access" element={<RemoteAccessPage />} />
       <Route path="/settings/licence" element={<LicencePage />} />
+      <Route path="/settings/retention" element={<RetentionPage />} />
+      <Route path="/settings/timed-exceptions" element={<TimedExceptionsPage />} />
       <Route path="/settings/billing" element={<Navigate to="/settings/licence" replace />} />
       <Route path="/billing" element={<Navigate to="/settings/licence" replace />} />
       <Route path="/certificates" element={<CertificatesPage />} />

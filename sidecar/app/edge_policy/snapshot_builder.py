@@ -1227,6 +1227,7 @@ def _try_publish_live_snapshot_files(
     content_hash: str,
     l1_payload: Any,
     generation: int | None,
+    allow_expires: dict[str, int] | None = None,
 ) -> tuple[bool, dict[str, Any] | None]:
     """Publish live pointers under the dir lock; refuse if disk already outranks us."""
     with _snapshot_dir_lock(out_dir):
@@ -1239,6 +1240,7 @@ def _try_publish_live_snapshot_files(
             version=version,
             content_hash=content_hash,
             l1_payload=l1_payload,
+            allow_expires=allow_expires,
         )
         return True, live
 
@@ -1366,6 +1368,34 @@ def _strip_premium_from_manifest(manifest: dict[str, Any]) -> dict[str, Any]:
     return manifest
 
 
+def _allow_expires_ms_map(
+    expiry_map: dict[str, datetime],
+    domains: list[str],
+    *,
+    now: datetime,
+) -> dict[str, int]:
+    """Future ``allow:<domain>`` expiries as unix ms for the edge clock (W4-H)."""
+    from ..rule_expiry import _alias_candidates, _field
+
+    when = now if now.tzinfo is not None else now.replace(tzinfo=timezone.utc)
+    when = when.astimezone(timezone.utc)
+    out: dict[str, int] = {}
+    for domain in domains:
+        for candidate in _alias_candidates("allow", domain):
+            exp = expiry_map.get(_field("allow", candidate))
+            if exp is None:
+                continue
+            if exp.tzinfo is None:
+                exp = exp.replace(tzinfo=timezone.utc)
+            else:
+                exp = exp.astimezone(timezone.utc)
+            if exp <= when:
+                continue
+            out[candidate] = int(exp.timestamp() * 1000)
+            break
+    return out
+
+
 def _compile_and_write_snapshot_files(
     *,
     tid: str,
@@ -1382,6 +1412,7 @@ def _compile_and_write_snapshot_files(
     premium_meta: dict[str, Any] | None = None,
     policy_generation: int | None = None,
     override_hosts: set[str] | None = None,
+    allow_expires: dict[str, int] | None = None,
 ) -> dict[str, Any]:
     """CPU/disk-heavy bloom build and atomic file writes (runs off the event loop).
 
@@ -1405,12 +1436,15 @@ def _compile_and_write_snapshot_files(
     )
     suffix_meta = l1_payload.suffix_meta
 
-    exact_payload = {
+    exact_payload: dict[str, Any] = {
         "tenant_id": tid,
         "version": version,
         "allow": exact_allow,
         "block": exact_block,
     }
+    # W4-H: edge wall-clock expiry so timed allows stop without a sidecar rebuild.
+    if allow_expires:
+        exact_payload["allow_expires"] = dict(allow_expires)
     manifest = {
         "tenant_id": tid,
         "version": version,
@@ -1467,6 +1501,8 @@ def _compile_and_write_snapshot_files(
     # Stash bytes needed for the live publish after the async fence check.
     manifest["_l1_suffix_bytes"] = l1_payload.suffix_bytes
     manifest["_l1_payload"] = l1_payload
+    # W4-H: same map written into exact.json, embedded in the Wasm policy_bundle.
+    manifest["_allow_expires"] = dict(allow_expires or {})
     return manifest
 
 
@@ -1477,6 +1513,7 @@ def _publish_live_snapshot_files(
     version: int,
     content_hash: str,
     l1_payload: Any,
+    allow_expires: dict[str, int] | None = None,
 ) -> dict[str, Any]:
     """Write the live pointers ``current.json`` / ``wasm_plugin_config.json`` (fence already held)."""
     live = {k: v for k, v in manifest.items() if not str(k).startswith("_")}
@@ -1488,6 +1525,7 @@ def _publish_live_snapshot_files(
         l1_payload=l1_payload,
         content_hash=content_hash,
         policy_generation=live.get("policy_generation"),
+        allow_expires=allow_expires,
     )
     live["wasm_plugin_config"] = "wasm_plugin_config.json"
     suffix_table.reload_from_disk()
@@ -1787,6 +1825,15 @@ async def build_edge_policy_snapshot(tenant_id: str = "global") -> dict[str, Any
 
             # Compile versioned artifacts off-loop; publish live pointers only after a fence check
             # so a lock lost mid-build cannot overwrite current.json / wasm_plugin_config.json.
+            try:
+                _exp_map_for_edge = await _load_rule_expiry_map(tid)
+            except RuleExpiryUnreadable:
+                _exp_map_for_edge = {}
+            allow_expires = _allow_expires_ms_map(
+                _exp_map_for_edge,
+                list(exact_allow) + list(allow_bloom_domains),
+                now=utc_now(),
+            )
             compiled = await run_blocking(
                 _compile_and_write_snapshot_files,
                 tid=tid,
@@ -1803,6 +1850,7 @@ async def build_edge_policy_snapshot(tenant_id: str = "global") -> dict[str, Any
                 premium_meta=premium_meta,
                 policy_generation=policy_generation,
                 override_hosts=override_hosts,
+                allow_expires=allow_expires,
             )
             # Redis token check immediately before the live write (plus fcntl + disk fence).
             if not await _holds_snapshot_build_lock(tid):
@@ -1815,6 +1863,7 @@ async def build_edge_policy_snapshot(tenant_id: str = "global") -> dict[str, Any
 
             l1_payload = compiled.pop("_l1_payload", None)
             compiled.pop("_l1_suffix_bytes", None)
+            published_allow_expires = compiled.pop("_allow_expires", None) or allow_expires
             if l1_payload is None:
                 return {"skipped": True, "reason": "compile_incomplete", "version": version}
             published, manifest = await run_blocking(
@@ -1825,6 +1874,7 @@ async def build_edge_policy_snapshot(tenant_id: str = "global") -> dict[str, Any
                 content_hash=content_hash,
                 l1_payload=l1_payload,
                 generation=policy_generation,
+                allow_expires=published_allow_expires,
             )
             if not published or manifest is None:
                 logger.warning(

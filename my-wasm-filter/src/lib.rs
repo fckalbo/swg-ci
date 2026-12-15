@@ -54,9 +54,10 @@ use log::{info, warn};
 use policy_snapshot::{
     appeal_tls_connect_bypass, build_classify_url, clamp_bundle_fetch_body_size,
     clamp_classify_body_size, classify_verdict_action, classify_verdict_to_local,
-    host_matches_saas_rbi, is_bump_host, is_subdomain_connect_noise, l1_hit_kind_metric_label,
-    l2_cache_verdict, local_verdict_header, normalize_host, parse_license_fault_html,
-    parse_plugin_config, ClassifyVerdictAction, L1HitKind, LocalVerdict, PolicySnapshot,
+    honour_cached_verdict, host_matches_saas_rbi, is_bump_host, is_subdomain_connect_noise,
+    l1_hit_kind_metric_label, l2_cache_verdict, local_verdict_header, normalize_host,
+    parse_license_fault_html, parse_plugin_config, timed_allow_expires_ms, ClassifyVerdictAction,
+    L1HitKind, LocalVerdict, PolicySnapshot,
 };
 use proxy_wasm::hostcalls;
 use proxy_wasm::traits::*;
@@ -310,6 +311,8 @@ struct MyFilter {
     connect_edge_yields_to_tunnel: bool,
     async_dlp_tap_call: Option<u32>,
     l2_cache_key: String,
+    /// Host (no port) bound to ``l2_cache_key`` for timed-allow expiry on cache write (W4-H).
+    l2_cache_domain: String,
     snapshot: Rc<PolicySnapshot>,
     http_ports: Rc<Vec<u16>>,
     connect_ports: Rc<Vec<u16>>,
@@ -989,6 +992,7 @@ impl RootContext for Root {
             connect_edge_yields_to_tunnel: false,
             async_dlp_tap_call: None,
             l2_cache_key: String::new(),
+            l2_cache_domain: String::new(),
             snapshot: Rc::clone(&self.snapshot),
             http_ports: Rc::clone(&self.http_ports),
             connect_ports: Rc::clone(&self.connect_ports),
@@ -1469,6 +1473,10 @@ impl MyFilter {
             let local = l2_cache_verdict(&resp.verdict, resp.cacheable);
             // The reason only: the page belongs to the request that got it (F-010).
             let reason = verdict_cache::reason_to_keep(local, resp.decided_by.as_deref());
+            // W4-H: when this Allow was produced under a timed allow, the cache entry carries
+            // that allow's expiry so a hit past it is a miss (CONNECT-deferred included).
+            let allow_expires =
+                timed_allow_expires_ms(&self.l2_cache_domain, &self.snapshot.allow_expires);
             match local {
                 LocalVerdict::Allow | LocalVerdict::Block => {
                     verdict_cache::set(
@@ -1476,6 +1484,7 @@ impl MyFilter {
                         local,
                         self.verdict_cache_ttl_ms,
                         reason.as_deref(),
+                        allow_expires,
                     );
                 }
                 LocalVerdict::Miss => {}
@@ -2432,7 +2441,7 @@ impl MyFilter {
             return Action::Continue;
         }
         if self.snapshot.is_loaded() && !domain.is_empty() {
-            let (local, hit_kind) = self.snapshot.lookup_l1(&domain);
+            let (local, hit_kind) = self.snapshot.lookup_l1_at(&domain, verdict_cache::now_ms());
             self.metrics.record_l1_hit(hit_kind);
             self.local_verdict = local;
             if local == LocalVerdict::Block {
@@ -2499,6 +2508,7 @@ impl MyFilter {
         // W2-A review P3-2: the key is bound to the port, so a cached allow for :443 never opens :22. An
         // unparseable port is the sidecar's to refuse; nothing is cached for it.
         let port = connect_port(host);
+        self.l2_cache_domain = domain.clone();
         self.l2_cache_key = match port {
             Some(p) => verdict_cache::cache_key(
                 &domain,
@@ -2512,10 +2522,13 @@ impl MyFilter {
         let client_ip = self.downstream_client_ip();
 
         // With inspection on, the sidecar decides per CONNECT whether to inspect.
+        // W4-H: CONNECT-deferred Allow cached under a timed allow must miss past allow_expires.
         let l2 = if self.tls_inspect || self.l2_cache_key.is_empty() {
             None
         } else {
-            verdict_cache::get(&self.l2_cache_key)
+            verdict_cache::get(&self.l2_cache_key).and_then(|v| {
+                honour_cached_verdict(v, &domain, &self.snapshot.allow_expires, verdict_cache::now_ms())
+            })
         };
         if let Some(cached) = l2 {
             self.metrics.record_l2_hit();
@@ -2783,12 +2796,21 @@ impl HttpContext for MyFilter {
             enforce: self.enforce,
             appeal_bypass_host: &self.appeal_bypass_host,
             saas_rbi_hosts: &self.saas_rbi_hosts,
+            now_ms: verdict_cache::now_ms(),
         };
         let plan = plan_plain_request(
             &request,
             &edge,
-            || verdict_cache::get(&l2_key),
-            || verdict_cache::get(&l2_static_key),
+            || {
+                verdict_cache::get(&l2_key).and_then(|v| {
+                    honour_cached_verdict(v, &domain, &self.snapshot.allow_expires, edge.now_ms)
+                })
+            },
+            || {
+                verdict_cache::get(&l2_static_key).and_then(|v| {
+                    honour_cached_verdict(v, &domain, &self.snapshot.allow_expires, edge.now_ms)
+                })
+            },
         );
         // Why a cached verdict was cached (W2-PF4 for the block page; W2-PF10 for the Activity row).
         let l2_cached = match plan.decision {
@@ -2798,11 +2820,12 @@ impl HttpContext for MyFilter {
         };
         let l2_reason = l2_cached.and_then(|want| {
             [&l2_key, &l2_static_key].into_iter().find_map(|k| match verdict_cache::get_entry(k) {
-                Some((v, reason)) if v == want => reason,
+                Some((v, reason, _)) if v == want => reason,
                 _ => None,
             })
         });
         let l2_block_reason = if plan.decision == Decision::L2Block { l2_reason.clone() } else { None };
+        self.l2_cache_domain = domain.clone();
         self.l2_cache_key = if matches!(
             plan.decision,
             Decision::Classify {
