@@ -1,6 +1,7 @@
 package selftest
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -46,8 +47,14 @@ func (r *Runner) DiskEncryption() Check {
 	var rootDevErr error
 	if device == "" && root == "" {
 		d, derr := diskencrypt.RootSourceDevice()
-		rootDevErr = derr
-		if derr == nil {
+		switch {
+		case errors.Is(derr, diskencrypt.ErrRootNotEncrypted):
+			// (a) successful probe: root is not on LUKS — keep prior Skip/required behaviour.
+			rootDevErr = nil
+		case derr != nil:
+			// (b) probe error / ambiguous / unknown — fail closed (r5/r6).
+			rootDevErr = derr
+		default:
 			device = d
 		}
 	}
@@ -58,6 +65,10 @@ func (r *Runner) DiskEncryption() Check {
 		}
 	}
 	pub := diskencrypt.FromState(st)
+	// When probing the live host, align ST-19 with PublicStatus three states (r6).
+	if root == "" && pub.EncryptionState == diskencrypt.EncryptionStateUnknown && rootDevErr == nil && pub.EncryptionReason != "" {
+		rootDevErr = errors.New(pub.EncryptionReason)
+	}
 	if stateMissing && device != "" && hdr.Luks2Slots > 0 {
 		c.Status, c.Detail, c.AmsCode = Fail, "LUKS header present but enrolment state missing", "AMS-8001"
 		c.Fix = "complete setup storage step or restore disk-encryption.json"
@@ -86,12 +97,21 @@ func (r *Runner) DiskEncryption() Check {
 			c.Fix = "complete setup storage step (disk encryption required)"
 			return c
 		}
-		c.Status, c.Detail = Skip, "disk encryption: off (no LUKS root and no state)"
+		c.Status, c.Detail = Skip, "disk encryption: not encrypted (no LUKS root and no state)"
 		return c
 	}
 	if hdr.ReencryptActive || pub.ReencryptActive {
 		c.Status, c.Detail, c.AmsCode = Fail, "LUKS re-encryption still in progress", "AMS-8003"
 		c.Fix = "reboot to resume reencryption (amastan-luks-reencrypt-resume.service)"
+		return c
+	}
+	if pub.EncryptionState == diskencrypt.EncryptionStateUnknown {
+		reason := pub.EncryptionReason
+		if reason == "" {
+			reason = "probe failed"
+		}
+		c.Status, c.Detail, c.AmsCode = Fail, "cannot resolve root device: "+reason, "AMS-8001"
+		c.Fix = "amastan disk status --json"
 		return c
 	}
 	if !pub.EncryptionOn && !st.StepDone(diskencrypt.StepUnlockBootstrap) {

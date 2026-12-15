@@ -63,12 +63,13 @@ type savedDraft struct {
 	} `json:"accounts"`
 	Certs   CertsDraft `json:"certs"`
 	Storage struct {
-		DataDisk      string `json:"data_disk"`
-		RetentionDays int    `json:"retention_days"`
-		BackupType    string `json:"backup_type"`
-		BackupPath    string `json:"backup_path"`
-		Schedule      string `json:"schedule"`
-		Keep          int    `json:"keep"`
+		DataDisk            string `json:"data_disk"`
+		RetentionDays       int    `json:"retention_days"`
+		RetentionCapPercent int    `json:"retention_disk_percent,omitempty"`
+		BackupType          string `json:"backup_type"`
+		BackupPath          string `json:"backup_path"`
+		Schedule            string `json:"schedule"`
+		Keep                int    `json:"keep"`
 	} `json:"storage"`
 	Directory struct {
 		Skipped    bool   `json:"skipped"`
@@ -119,6 +120,7 @@ func toSaved(d Draft, step int) savedDraft {
 	s.Certs = d.Certs
 	st := d.Storage
 	s.Storage.DataDisk, s.Storage.RetentionDays, s.Storage.BackupType = st.DataDisk, st.RetentionDays, st.BackupType
+	s.Storage.RetentionCapPercent = st.RetentionCapPercent
 	s.Storage.BackupPath, s.Storage.Schedule, s.Storage.Keep = st.BackupPath, st.Schedule, st.Keep
 	dir := d.Directory
 	s.Directory.Skipped, s.Directory.URL, s.Directory.BaseDN = dir.Skipped, stripURLSecret(dir.URL), dir.BaseDN
@@ -224,6 +226,7 @@ func restoreDraft(fresh Draft, s savedDraft) (Draft, int) {
 	if st.RetentionDays > 0 {
 		d.Storage.RetentionDays = st.RetentionDays
 	}
+	d.Storage.RetentionCapPercent = st.RetentionCapPercent
 	d.Storage.BackupType = firstNonEmpty(st.BackupType, d.Storage.BackupType)
 	d.Storage.BackupPath = firstNonEmpty(st.BackupPath, d.Storage.BackupPath)
 	d.Storage.Schedule = firstNonEmpty(st.Schedule, d.Storage.Schedule)

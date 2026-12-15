@@ -71,6 +71,9 @@ func runtimeSets(d Desired) []string {
 	if d.RetentionDays > 0 {
 		out = append(out, fmt.Sprintf("RETENTION_DAYS=%d", d.RetentionDays))
 	}
+	if d.RetentionCapPercent > 0 {
+		out = append(out, fmt.Sprintf("RETENTION_DISK_PERCENT=%d", d.RetentionCapPercent))
+	}
 	return out
 }
 

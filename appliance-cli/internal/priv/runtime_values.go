@@ -5,14 +5,14 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/datadisk"
 )
 
 var ipv4RuntimeRe = regexp.MustCompile(`^((25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$`)
 
 // ValidateRuntimeValue checks allowlisted values per runtime key.
 var moduleListRe = regexp.MustCompile(`^(none|[a-z0-9_-]{1,32}(,[a-z0-9_-]{1,32}){0,31})$`)
-
-var dataDiskRe = regexp.MustCompile(`^/dev/(sd[a-z]+|vd[a-z]+|xvd[a-z]+|nvme[0-9]+n[0-9]+)$`)
 
 func ValidateRuntimeValue(key, value string) error {
 	v := strings.TrimSpace(value)
@@ -51,11 +51,13 @@ func ValidateRuntimeValue(key, value string) error {
 		}
 		return nil
 	case "SWG_DATA_DISK":
-		// Community r1 supports only "none" (OS disk); a block device later.
-		if v == "none" || dataDiskRe.MatchString(v) {
+		if v == "none" {
 			return nil
 		}
-		return fmt.Errorf("priv: SWG_DATA_DISK must be none or /dev/<disk>")
+		if err := datadisk.ValidateShape(v); err != nil {
+			return fmt.Errorf("priv: SWG_DATA_DISK must be none or a confined whole-disk path: %w", err)
+		}
+		return nil
 	case "SWG_DATA_ROOT":
 		if v == "/var/lib/amastan" || strings.HasPrefix(v, "/var/lib/amastan/") && !strings.Contains(v, "..") {
 			return nil
@@ -65,6 +67,12 @@ func ValidateRuntimeValue(key, value string) error {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 1 || n > 3650 {
 			return fmt.Errorf("priv: RETENTION_DAYS must be 1–3650")
+		}
+		return nil
+	case "RETENTION_DISK_PERCENT":
+		n, err := strconv.Atoi(v)
+		if err != nil || (n != 10 && n != 20 && n != 50 && n != 80) {
+			return fmt.Errorf("priv: RETENTION_DISK_PERCENT must be 10, 20, 50 or 80")
 		}
 		return nil
 	case "SWG_MGMT_IP", "SWG_DATA_IP":

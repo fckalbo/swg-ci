@@ -536,7 +536,28 @@
     "readySince": "Proxy prêt depuis",
     "imagesLoaded": "Images chargées {{loaded}} sur {{total}}",
     "imagesLoadedLabel": "Images chargées",
-    "policyAppliedTitle": "Politique appliquée"
+    "policyAppliedTitle": "Politique appliquée",
+    "diskUsageTitle": "Espace disque",
+    "diskUsageHint": "Ce qui utilise l’espace sur cet appareil. Alertes à 80 % et 90 %.",
+    "diskUsageSummary": "{{percent}} % utilisé",
+    "diskUsageWarn": "Avertissement : plus de 80 %",
+    "diskUsageCrit": "Critique : plus de 90 %",
+    "diskUsageLoadError": "Impossible de charger l’usage disque",
+    "diskGrow": "Utiliser le nouvel espace disque",
+    "diskGrowRunning": "Agrandissement…",
+    "diskGrowStarted": "Agrandissement démarré",
+    "diskGrowFailed": "Échec de l’agrandissement : {{detail}}",
+    "diskGrowConfirm": "L’espace libre sera ajouté au volume {{volume}}. Continuer ?",
+    "dataDiskMissing": "disque de données manquant",
+    "dataDiskJournalsNote": "Les journaux système restent sur le disque racine.",
+    "diskBytes": "octets",
+    "diskCategory": {
+      "logs": "Journaux",
+      "activity": "Activité",
+      "evidence": "Preuves",
+      "backups": "Sauvegardes",
+      "images": "Images"
+    }
   },
   "certificates": {
     "title": "Certificats",

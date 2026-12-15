@@ -30,5 +30,8 @@ func AllVerbNames() []string {
 		VerbChangeDataAddress,
 		// Stack prepare only (W3-K): lib-stack-prepare.sh runs it as root; not on ssh-gate.
 		VerbStackDotenvMergeMissing,
+		// W4-HW-d storage: console / Health only (not on ssh-gate).
+		VerbGrowRoot,
+		VerbDataDiskEnrol,
 	}
 }

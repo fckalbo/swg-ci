@@ -2,8 +2,8 @@
 # Establish G2 Packer image-build context (marker file for productization guards).
 set -euo pipefail
 
-# shellcheck source=/tmp/lib-provision.sh
-source /tmp/lib-provision.sh
+# shellcheck source=/var/lib/amastan-build/lib-provision.sh
+source /var/lib/amastan-build/lib-provision.sh
 
 amastan_provision_begin
 

@@ -13,7 +13,8 @@ import (
 // rc12 hardware (6 vCPU, 37 GiB, 125 GB): the suggestion was Business 50, a paid
 // pack, on a licence-free Community image.
 func TestBestPackIndexPrefersFreePack(t *testing.T) {
-	hw := Hardware{CPUCores: 6, RAMGiB: 37, DiskGiB: 125, DiskKnown: true}
+	// Disk must clear the W4-HW-d global floor (150 GB); 200 GiB still prefers free Community.
+	hw := Hardware{CPUCores: 6, RAMGiB: 37, DiskGiB: 200, DiskKnown: true}
 	if p := Packs()[BestPackIndex(hw)]; p.ID != PackCommunityStandard {
 		t.Fatalf("suggested %s, want %s", p.ID, PackCommunityStandard)
 	}
@@ -23,7 +24,7 @@ func TestBestPackIndexPrefersFreePack(t *testing.T) {
 // cursor looked stuck and Enter took a row the operator could not see.
 func TestPackHighlightFollowsCursor(t *testing.T) {
 	applyFixtureEnv(t, t.TempDir())
-	hw := Hardware{CPUCores: 6, RAMGiB: 37, DiskGiB: 125, DiskKnown: true}
+	hw := Hardware{CPUCores: 6, RAMGiB: 37, DiskGiB: 200, DiskKnown: true}
 	cat, _ := ui.LoadCatalog(ui.LangEN)
 	m := newModel(Options{Lang: ui.LangEN}, cat, hw)
 	m.probe = staticProbe{}

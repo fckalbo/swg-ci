@@ -1,0 +1,14 @@
+[Unit]
+Description=Amastan encrypted data disk (W4-HW-d)
+DefaultDependencies=no
+After=local-fs.target cryptsetup.target
+Before=amastan-stack.service docker.service
+# Data writers that live on the second disk wait for this mount when enrolled.
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/amastan-data-disk-boot
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

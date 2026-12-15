@@ -98,10 +98,11 @@ type Backup struct {
 }
 
 type Storage struct {
-	DataDisk      string `yaml:"data_disk"`
-	RetentionDays int    `yaml:"retention_days"`
-	Backup        Backup `yaml:"backup"`
-	DiskEncAck    bool   `yaml:"disk_encryption_acknowledged"`
+	DataDisk            string `yaml:"data_disk"`
+	RetentionDays       int    `yaml:"retention_days"`
+	RetentionCapPercent int    `yaml:"retention_disk_percent,omitempty"` // keep logs/activity within X% of disk
+	Backup              Backup `yaml:"backup"`
+	DiskEncAck          bool   `yaml:"disk_encryption_acknowledged"`
 }
 
 type Directory struct {

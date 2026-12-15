@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/datadisk"
 	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/diskencrypt"
 	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/priv"
 	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/stackenv"
@@ -88,9 +89,88 @@ func runLiveVerb(verb string, args []string) error {
 			return fmt.Errorf("change-data-address needs one IPv4 CIDR")
 		}
 		return liveChangePlaneAddress("data", args[0])
+	case priv.VerbGrowRoot:
+		if len(args) != 0 {
+			return fmt.Errorf("grow-root takes no arguments")
+		}
+		return liveGrowRoot()
+	case priv.VerbDataDiskEnrol:
+		if len(args) != 1 {
+			return fmt.Errorf("data-disk-enrol needs one /dev/… path")
+		}
+		return liveDataDiskEnrol(args[0])
 	default:
 		return fmt.Errorf("live verb %s not implemented", verb)
 	}
+}
+
+func growLaterScriptPath() string {
+	if p := strings.TrimSpace(os.Getenv("AMASTAN_GROW_LATER_SCRIPT")); p != "" {
+		return p
+	}
+	candidates := []string{
+		"/usr/lib/amastan/amastan-grow-later",
+		"/usr/local/lib/amastan/amastan-grow-later",
+	}
+	for _, c := range candidates {
+		if st, err := os.Stat(c); err == nil && !st.IsDir() {
+			return c
+		}
+	}
+	return candidates[0]
+}
+
+func liveGrowRoot() error {
+	script := growLaterScriptPath()
+	cmd := exec.Command(script)
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("grow-root: %w", err)
+	}
+	return nil
+}
+
+func dataDiskEnrolScriptPath() string {
+	if p := strings.TrimSpace(os.Getenv("AMASTAN_DATA_DISK_ENROL_SCRIPT")); p != "" {
+		return p
+	}
+	candidates := []string{
+		"/usr/lib/amastan/amastan-data-disk-enrol",
+		"/usr/local/lib/amastan/amastan-data-disk-enrol",
+	}
+	for _, c := range candidates {
+		if st, err := os.Stat(c); err == nil && !st.IsDir() {
+			return c
+		}
+	}
+	return candidates[0]
+}
+
+func liveDataDiskEnrol(dev string) error {
+	cand, err := datadisk.ValidateCandidateInfo(dev, datadisk.DefaultProbe())
+	if err != nil {
+		return fmt.Errorf("data-disk-enrol: %w", err)
+	}
+	root := priv.LiveRoot()
+	approval := datadisk.ApprovalPath(root)
+	keyPath := datadisk.ApprovalKeyPath(root)
+	if root == "/" {
+		approval = datadisk.ApprovalPath("")
+		keyPath = datadisk.ApprovalKeyPath("")
+	}
+	if err := datadisk.WriteApproval(approval, keyPath, cand, time.Now()); err != nil {
+		return fmt.Errorf("data-disk-enrol: approval stamp: %w", err)
+	}
+	script := dataDiskEnrolScriptPath()
+	cmd := exec.Command(script, cand.Path)
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	if err := cmd.Run(); err != nil {
+		_ = datadisk.ConsumeApproval(approval)
+		return fmt.Errorf("data-disk-enrol: %w", err)
+	}
+	return nil
 }
 
 func snapshotBefore(logicalPath string) error {

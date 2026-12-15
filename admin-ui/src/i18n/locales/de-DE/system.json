@@ -294,7 +294,28 @@
     "readySince": "Proxy bereit seit",
     "imagesLoaded": "Images geladen {{loaded}} von {{total}}",
     "imagesLoadedLabel": "Images geladen",
-    "policyAppliedTitle": "Richtlinie angewendet"
+    "policyAppliedTitle": "Richtlinie angewendet",
+    "diskUsageTitle": "Festplattenspeicher",
+    "diskUsageHint": "Was auf diesem Gerät Speicher belegt. Warnungen bei 80 % und 90 %.",
+    "diskUsageSummary": "{{percent}} % belegt",
+    "diskUsageWarn": "Warnung: über 80 %",
+    "diskUsageCrit": "Kritisch: über 90 %",
+    "diskUsageLoadError": "Festplattennutzung konnte nicht geladen werden",
+    "diskGrow": "Neuen Festplattenspeicher nutzen",
+    "diskGrowRunning": "Wird vergrößert…",
+    "diskGrowStarted": "Vergrößerung gestartet",
+    "diskGrowFailed": "Vergrößerung fehlgeschlagen: {{detail}}",
+    "diskGrowConfirm": "Freier Speicher wird dem Volume {{volume}} hinzugefügt. Fortfahren?",
+    "dataDiskMissing": "Datenträger fehlt",
+    "dataDiskJournalsNote": "Systemjournale bleiben auf der Systemfestplatte.",
+    "diskBytes": "Bytes",
+    "diskCategory": {
+      "logs": "Protokolle",
+      "activity": "Aktivität",
+      "evidence": "Nachweise",
+      "backups": "Sicherungen",
+      "images": "Abbilder"
+    }
   },
   "certificates": {
     "endsOn": "Ends on {{when}}"

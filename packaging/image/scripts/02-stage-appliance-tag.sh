@@ -4,14 +4,14 @@ set -euo pipefail
 
 # shellcheck disable=SC2034  # read by lib-provision.sh after source
 AMASTAN_PROVISION_SCRIPT=02-stage-appliance-tag.sh
-# shellcheck source=/tmp/lib-provision.sh
-source /tmp/lib-provision.sh
+# shellcheck source=/var/lib/amastan-build/lib-provision.sh
+source /var/lib/amastan-build/lib-provision.sh
 trap amastan_provision_end EXIT
 amastan_provision_begin
 
 REPO=/opt/amastan
-ARCHIVE=${AMASTAN_SOURCE_ARCHIVE:-/tmp/amastan-source.tar.zst}
-TMP_EXTRACT=/tmp/amastan-extract
+ARCHIVE=${AMASTAN_SOURCE_ARCHIVE:-/var/lib/amastan-build/amastan-source.tar.zst}
+TMP_EXTRACT=/var/lib/amastan-build/amastan-extract
 
 die() { echo "02-stage-appliance-tag: $*" >&2; exit 1; }
 
@@ -48,7 +48,7 @@ rm -f "$REPO/config/license/vendor_ed25519.pub" "$REPO/config/license/vendor_ed2
 # F1 branding + G1 enrol scripts under /opt/amastan. The boot-menu password hash
 # (F-074) comes from build-qcow2.sh --grub-pbkdf2-file via the payload; a release
 # image without it is refused, a development image boots with an open menu (warning).
-GRUB_HASH_FILE=/tmp/amastan-payload/grub-pbkdf2
+GRUB_HASH_FILE=/var/lib/amastan-build/amastan-payload/grub-pbkdf2
 BRANDING_ARGS=()
 if [[ -s $GRUB_HASH_FILE ]]; then
   BRANDING_ARGS=(--grub-pbkdf2-file "$GRUB_HASH_FILE")

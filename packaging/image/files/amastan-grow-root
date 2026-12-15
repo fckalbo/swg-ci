@@ -1,13 +1,12 @@
 #!/usr/bin/env bash
-# First boot: grow the root partition, its LUKS mapping and the ext4 filesystem to
-# fill the disk. The image installs a 90 GB root; without this a 128 GB+ appliance
-# still reports 86 GB and Setup refuses Community Standard (needs 120 GB).
-# Runs before Setup and before first-boot enrolment, while the factory bootstrap key
-# is staged in /run (LUKS2 resize needs a key). Never blocks boot: any failure logs
-# and exits 0, and Setup then sees the old size.
+# First boot: grow the root partition, its LUKS mapping and the filesystems to
+# fill the disk. With W4-OS-CIS §3 the LUKS container holds LVM (vg0); free space
+# goes to the docker LV. Without LVM (legacy single ext4 on cryptroot) the
+# mapping itself is resized. Never blocks boot: any failure logs and exits 0.
 set -uo pipefail
 SYSFS=${AMASTAN_SYSFS:-/sys}
 BOOTSTRAP_KEY=${AMASTAN_BOOTSTRAP_KEY_STAGED:-/run/amastan/bootstrap.key}
+GROW_LV=${AMASTAN_GROW_LV:-vg0/docker}
 log() { echo "amastan-grow-root: $*"; }
 soft_fail() { log "WARNING: $* — root not grown"; exit 0; }
 
@@ -15,17 +14,47 @@ src=$(findmnt -no SOURCE /) || soft_fail "cannot find the root device"
 fstype=$(findmnt -no FSTYPE /) || soft_fail "cannot read the root filesystem type"
 [[ $fstype == ext4 ]] || { log "root is $fstype, not ext4: nothing to do"; exit 0; }
 
-part=$src
+# Walk device-mapper: LV → crypt → partition → disk.
 cryptname=""
-if [[ $(lsblk -no TYPE "$src" 2>/dev/null | head -n1) == crypt ]]; then
-  cryptname=$(lsblk -no NAME "$src" | head -n1)
-  # lsblk prints no PKNAME for device-mapper nodes (rc12: "/dev/ is not a
-  # partition"); cryptsetup names the backing device directly.
-  part=$(cryptsetup status "$cryptname" 2>/dev/null | awk '$1 == "device:" {print $2; exit}')
-  [[ -b $part ]] || soft_fail "cannot find the device under $cryptname"
-fi
+part=""
+cur=$src
+for _ in 1 2 3 4 5 6; do
+  typ=$(lsblk -no TYPE "$cur" 2>/dev/null | head -n1)
+  case $typ in
+    lvm|crypt)
+      if [[ $typ == crypt && -z $cryptname ]]; then
+        cryptname=$(lsblk -no NAME "$cur" | head -n1)
+        part=$(cryptsetup status "$cryptname" 2>/dev/null | awk '$1 == "device:" {print $2; exit}')
+        [[ -b $part ]] || soft_fail "cannot find the device under $cryptname"
+        break
+      fi
+      # Under an LV, find the crypt slave via lsblk PKNAME / cryptsetup.
+      parent=$(lsblk -ndo PKNAME "$cur" 2>/dev/null | head -n1)
+      if [[ -n $parent && -b /dev/$parent ]]; then
+        cur=/dev/$parent
+        continue
+      fi
+      # Fallback: cryptsetup status on known mapper name cryptroot.
+      if cryptsetup status cryptroot >/dev/null 2>&1; then
+        cryptname=cryptroot
+        part=$(cryptsetup status cryptroot | awk '$1 == "device:" {print $2; exit}')
+        [[ -b $part ]] || soft_fail "cannot find the device under cryptroot"
+        break
+      fi
+      soft_fail "cannot walk device-mapper from $src"
+      ;;
+    part)
+      part=$cur
+      break
+      ;;
+    *)
+      soft_fail "unexpected block type $typ for $cur"
+      ;;
+  esac
+done
+[[ -n $part ]] || soft_fail "cannot resolve partition under $src"
+
 pname=$(basename "$part")
-# -d: only this partition's own line (without it the crypt child is listed too).
 disk=/dev/$(lsblk -ndo PKNAME "$part" | head -n1)
 num=$(cat "$SYSFS/class/block/$pname/partition" 2>/dev/null) || soft_fail "$part is not a partition"
 [[ $disk != /dev/ ]] || soft_fail "cannot find the disk under $part"
@@ -38,14 +67,28 @@ case $rc in
   *) soft_fail "growpart $disk $num exited $rc" ;;
 esac
 
-target=$part
 if [[ -n $cryptname ]]; then
   if [[ -r $BOOTSTRAP_KEY ]]; then
     cryptsetup resize "$cryptname" --key-file "$BOOTSTRAP_KEY" || soft_fail "cryptsetup resize $cryptname failed"
   else
     cryptsetup resize "$cryptname" || soft_fail "cryptsetup resize $cryptname failed (no staged key)"
   fi
-  target=/dev/mapper/$cryptname
 fi
+
+# LVM inside LUKS: reclaim free PV space into the grow LV (docker by default).
+if command -v pvresize >/dev/null 2>&1 && [[ -n $cryptname ]] && pvdisplay "/dev/mapper/$cryptname" >/dev/null 2>&1; then
+  pvresize "/dev/mapper/$cryptname" || soft_fail "pvresize failed"
+  if lvdisplay "/dev/$GROW_LV" >/dev/null 2>&1; then
+    lvextend -l +100%FREE "/dev/$GROW_LV" || soft_fail "lvextend $GROW_LV failed"
+    resize2fs "/dev/mapper/${GROW_LV/\//-}" || resize2fs "/dev/$GROW_LV" || soft_fail "resize2fs $GROW_LV failed"
+  fi
+  # Root LV stays sized; only docker absorbs free space.
+  log "LVM grown; root filesystem size $(df -h --output=size / | tail -n1 | tr -d ' ')"
+  exit 0
+fi
+
+# Legacy: single ext4 on the LUKS mapper.
+target=$part
+[[ -n $cryptname ]] && target=/dev/mapper/$cryptname
 resize2fs "$target" || soft_fail "resize2fs $target failed"
 log "root filesystem now $(df -h --output=size / | tail -n1 | tr -d ' ')"

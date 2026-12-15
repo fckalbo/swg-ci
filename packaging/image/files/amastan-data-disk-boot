@@ -1,0 +1,141 @@
+#!/usr/bin/env bash
+# W4-HW-d: if a data disk was enrolled, open and mount it. Missing disk must not
+# hang boot — start the box, say "data disk missing", and keep data services
+# stopped. NOTHING is redirected to the root disk.
+# When an enrol record is present, also ensure docker + stack mount drop-ins
+# (upgrade path for boxes enrolled before r3 without re-enrol).
+set -uo pipefail
+ME=amastan-data-disk-boot
+log() { echo "$ME: $*"; }
+
+ROOT=${AMASTAN_DATA_DISK_ROOT:-}
+prefix() {
+  if [[ -n ${ROOT:-} ]]; then
+    printf '%s/%s' "$ROOT" "${1#/}"
+  else
+    printf '%s' "$1"
+  fi
+}
+
+DEV_FILE=$(prefix /etc/amastan/data-disk.device)
+MOUNT=$(prefix /var/lib/amastan/data)
+MAPPER=amastan-data
+MISSING=$(prefix /run/amastan/data-disk-missing)
+UNLOCK_FILE=$(prefix /etc/amastan/data-disk.unlock)
+
+[[ -f $DEV_FILE ]] || exit 0
+DEV=$(tr -d ' \n' <"$DEV_FILE")
+[[ -n $DEV ]] || exit 0
+
+# Enrol record present → ensure mount gates (idempotent). Pre-r3 enrolled boxes
+# get docker+stack ConditionPathIsMountPoint after upgrade without re-enrol.
+install_mount_dropin() {
+  local unit=$1 name=$2
+  local dir dest tmpl src lib
+  dir=$(prefix "/etc/systemd/system/${unit}.d")
+  mkdir -p "$dir"
+  dest="$dir/$name"
+  src=$(dirname "$(readlink -f "$0" 2>/dev/null || printf '%s' "$0")")
+  lib=$(prefix /usr/lib/amastan)
+  tmpl=
+  if [[ $unit == amastan-stack.service ]]; then
+    for cand in "$lib/amastan-stack.service.d-data-disk-mount.conf" \
+                "$src/amastan-stack.service.d-data-disk-mount.conf" \
+                /usr/lib/amastan/amastan-stack.service.d-data-disk-mount.conf; do
+      [[ -f $cand ]] && { tmpl=$cand; break; }
+    done
+  elif [[ $unit == docker.service ]]; then
+    for cand in "$lib/docker.service.d-data-disk-mount.conf" \
+                "$src/docker.service.d-data-disk-mount.conf" \
+                /usr/lib/amastan/docker.service.d-data-disk-mount.conf; do
+      [[ -f $cand ]] && { tmpl=$cand; break; }
+    done
+  fi
+  if [[ -n $tmpl ]]; then
+    cp "$tmpl" "$dest"
+  else
+    cat >"$dest" <<'DROP'
+[Unit]
+# Ensured when a data disk enrol record is present (enrol or boot).
+ConditionPathIsMountPoint=/var/lib/amastan/data
+After=amastan-data-disk-boot.service
+Wants=amastan-data-disk-boot.service
+DROP
+  fi
+}
+install_mount_dropin amastan-stack.service 50-data-disk-mount.conf
+install_mount_dropin docker.service 50-data-disk-mount.conf
+if [[ -z ${ROOT:-} ]] && command -v systemctl >/dev/null 2>&1; then
+  systemctl daemon-reload 2>/dev/null || true
+fi
+
+mkdir -p "$(dirname "$MISSING")"
+
+mark_missing() {
+  printf 'data disk missing\n' >"$MISSING"
+  log "data disk missing"
+  # Do not create a writable data tree on the root FS — data services must not start.
+  # When enrolled, amastan-stack/docker drop-ins require ConditionPathIsMountPoint
+  # on /var/lib/amastan/data; the missing marker also blocks the stack.
+  if [[ -d $MOUNT ]] && ! findmnt -no TARGET "$MOUNT" >/dev/null 2>&1; then
+    # Remove empty placeholder so nothing writes here on the root disk.
+    rmdir "$MOUNT" 2>/dev/null || chmod a-w "$MOUNT" 2>/dev/null || true
+  fi
+}
+
+if [[ ! -b $DEV ]]; then
+  mark_missing
+  exit 0
+fi
+
+rm -f "$MISSING"
+
+PASSPHRASE_FILE=$(prefix /run/amastan/disk-passphrase)
+RECOVERY_PENDING=$(prefix /run/amastan/disk-recovery-pending)
+if [[ -n ${AMASTAN_DISK_PASSPHRASE_FILE:-} && -r ${AMASTAN_DISK_PASSPHRASE_FILE} ]]; then
+  PASSPHRASE_FILE=$AMASTAN_DISK_PASSPHRASE_FILE
+fi
+
+unlock_method=tpm
+[[ -r $UNLOCK_FILE ]] && unlock_method=$(tr -d ' \n' <"$UNLOCK_FILE")
+
+if [[ ! -e /dev/mapper/$MAPPER ]]; then
+  opened=0
+  if [[ $unlock_method == tpm ]] && command -v clevis >/dev/null 2>&1; then
+    if clevis luks unlock -d "$DEV" -n "$MAPPER" 2>/dev/null; then
+      opened=1
+    fi
+  fi
+  if [[ $opened -eq 0 ]]; then
+    pf=""
+    if [[ -r $RECOVERY_PENDING ]]; then
+      pf=$RECOVERY_PENDING
+    elif [[ -r $PASSPHRASE_FILE ]]; then
+      pf=$PASSPHRASE_FILE
+    fi
+    if [[ -n $pf ]]; then
+      cryptsetup open --key-file "$pf" "$DEV" "$MAPPER" || {
+        log "could not unlock data disk"
+        mark_missing
+        exit 0
+      }
+      opened=1
+    fi
+  fi
+  if [[ $opened -eq 0 ]]; then
+    log "data disk unlock unavailable; leaving data paths stopped"
+    mark_missing
+    exit 0
+  fi
+fi
+
+mkdir -p "$MOUNT"
+if ! findmnt -no TARGET "$MOUNT" >/dev/null 2>&1; then
+  if ! mount "/dev/mapper/$MAPPER" "$MOUNT"; then
+    log "mount failed"
+    mark_missing
+    exit 0
+  fi
+fi
+rm -f "$MISSING"
+exit 0

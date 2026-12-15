@@ -1,0 +1,5 @@
+<?xml version="1.0"?>
+<!-- fixture SCAP datastream stub for W4-OS-CIS gate tests; not real benchmark content -->
+<ds:data-stream-collection xmlns:ds="http://scap.nist.gov/schema/scap/1.2">
+  <ds:data-stream id="scap_org.open-scap_datastream_from_xccdf_fixture"/>
+</ds:data-stream-collection>

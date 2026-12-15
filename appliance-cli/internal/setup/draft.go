@@ -81,13 +81,14 @@ type CertsDraft struct {
 }
 
 type StorageDraft struct {
-	DataDisk      string
-	RetentionDays int
-	BackupType    string // local | nfs | smb | s3
-	BackupPath    string
-	Schedule      string
-	Keep          int
-	DiskEncAck    bool // operator confirmed recovery code (G1)
+	DataDisk            string
+	RetentionDays       int
+	RetentionCapPercent int    // W4-HW-d: keep logs/activity within X% of the disk (0 = days-only)
+	BackupType          string // local | nfs | smb | s3
+	BackupPath          string
+	Schedule            string
+	Keep                int
+	DiskEncAck          bool // operator confirmed recovery code (G1)
 }
 
 type DirectoryDraft struct {

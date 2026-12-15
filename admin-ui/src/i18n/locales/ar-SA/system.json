@@ -395,7 +395,28 @@
     "readySince": "البروكسي جاهز منذ",
     "imagesLoaded": "الصور المحمّلة {{loaded}} من {{total}}",
     "imagesLoadedLabel": "الصور المحمّلة",
-    "policyAppliedTitle": "السياسة مُطبَّقة"
+    "policyAppliedTitle": "السياسة مُطبَّقة",
+    "diskUsageTitle": "مساحة القرص",
+    "diskUsageHint": "ما يستخدم المساحة على هذا الجهاز. تنبيهات عند 80٪ و90٪.",
+    "diskUsageSummary": "{{percent}}٪ مستخدم",
+    "diskUsageWarn": "تحذير: أكثر من 80٪",
+    "diskUsageCrit": "حرج: أكثر من 90٪",
+    "diskUsageLoadError": "تعذر تحميل استخدام القرص",
+    "diskGrow": "استخدام مساحة القرص الجديدة",
+    "diskGrowRunning": "جارٍ التوسيع…",
+    "diskGrowStarted": "بدأ التوسيع",
+    "diskGrowFailed": "فشل التوسيع: {{detail}}",
+    "diskGrowConfirm": "ستُضاف المساحة الحرة إلى المجلد {{volume}}. المتابعة؟",
+    "dataDiskMissing": "قرص البيانات مفقود",
+    "dataDiskJournalsNote": "تبقى سجلات النظام على قرص الجذر.",
+    "diskBytes": "بايت",
+    "diskCategory": {
+      "logs": "السجلات",
+      "activity": "النشاط",
+      "evidence": "الأدلة",
+      "backups": "النسخ الاحتياطية",
+      "images": "الصور"
+    }
   },
   "certificates": {
     "title": "الشهادات",

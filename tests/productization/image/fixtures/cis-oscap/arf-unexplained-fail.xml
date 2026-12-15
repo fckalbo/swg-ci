@@ -1,0 +1,6 @@
+<?xml version="1.0"?>
+<arf:asset-report-collection xmlns:arf="http://scap.nist.gov/schema/asset-reporting-format/1.1">
+  <arf:report>
+    <rule-result idref="xccdf_org.ssgproject.content_rule_fixture_unexplained" result="fail"/>
+  </arf:report>
+</arf:asset-report-collection>

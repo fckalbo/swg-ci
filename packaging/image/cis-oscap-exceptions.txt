@@ -1,0 +1,35 @@
+# Amastan appliance — OpenSCAP CIS assessment exceptions (W4-OS-CIS; check-cis-oscap.sh)
+# The Amastan hardening baseline (check-cis-l1.sh, short ids) uses cis-exceptions.txt.
+# Format (tab-separated):
+#   <id>	<reason>	<compensating_control>	<owner>
+# id = full XCCDF rule idref (xccdf_org.ssgproject.content_rule_…) or AMASTAN-n.
+# Short CIS control numbers (e.g. 1.1.2) are not accepted for matching — OpenSCAP
+# ARF uses full XCCDF ids; exact match only (W4-HW-d P3).
+# Every FAIL / not-applicable from the assessment gate must appear here.
+# Profile: free Ubuntu 24.04 LTS; OpenSCAP cis_level1_server (pinned in cis-oscap.pin).
+# Honesty: never claim "CIS certified" — only assessed with documented exceptions.
+
+# SWG appliance must forward traffic on the data plane.
+xccdf_org.ssgproject.content_rule_network_ip_forwarding	IP forwarding required for SWG gateway and Docker	nftables default-deny; management plane not a forward path	platform
+xccdf_org.ssgproject.content_rule_sysctl_net_ipv4_ip_forward	net.ipv4.ip_forward=1 required for Secure Web Gateway packet forwarding	nftables/host firewall default-deny inbound; forwarding only on data plane role	platform
+
+# SSH stays masked until a vendor-signed breakglass window opens; when open,
+# ListenAddress is the management plane only (docs/ops/breakglass.md).
+xccdf_org.ssgproject.content_rule_service_sshd_enabled	sshd/ssh.service stay masked until amastan-breakglass install; not an always-on daemon	breakglass signed window; ListenAddress=management only	platform
+
+# Kernel and Docker/containerd stay held until the signed offline update path (W4-U).
+AMASTAN-5	linux-* held/blacklisted from unattended-upgrades until W4-U tested update path	signed offline update bundle (W4-U) before holds lift	platform
+AMASTAN-6	docker*/containerd* held/blacklisted from unattended-upgrades until W4-U	signed offline update bundle (W4-U) before holds lift	platform
+
+# Docker iptables/nft chains and container runtime mounts (expected appliance exceptions).
+AMASTAN-DOCKER-NFT	Docker manages its own iptables/nft chains on the data plane	host firewall + plane separation; Docker not on management plane	platform
+AMASTAN-DOCKER-MOUNTS	container runtime mounts differ from CIS host mount expectations	Docker data on dedicated LVM lv docker under LUKS2	platform
+
+# Partition layout: LVM volumes inside LUKS2 (packaging/image/http/user-data). Full XCCDF
+# rule ids for Ubuntu 24.04 CIS partition checks. Reasons must not say "not used".
+xccdf_org.ssgproject.content_rule_partition_for_tmp	/tmp is LVM lv tmp inside LUKS2 with nodev,nosuid,noexec	autoinstall LVM layout; OpenSCAP assesses live mounts	platform
+xccdf_org.ssgproject.content_rule_partition_for_var	/var is LVM lv var inside LUKS2 with nodev	autoinstall LVM layout; OpenSCAP assesses live mounts	platform
+xccdf_org.ssgproject.content_rule_partition_for_var_tmp	/var/tmp is LVM lv vartmp inside LUKS2 with nodev,nosuid,noexec	autoinstall LVM layout; OpenSCAP assesses live mounts	platform
+xccdf_org.ssgproject.content_rule_partition_for_var_log	/var/log is LVM lv varlog inside LUKS2 with nodev,nosuid,noexec	autoinstall LVM layout; OpenSCAP assesses live mounts	platform
+xccdf_org.ssgproject.content_rule_partition_for_var_log_audit	/var/log/audit is LVM lv varlogaudit inside LUKS2 with nodev,nosuid,noexec	autoinstall LVM layout; OpenSCAP assesses live mounts	platform
+xccdf_org.ssgproject.content_rule_partition_for_home	/home is LVM lv home inside LUKS2 with nodev,nosuid (no interactive local users)	autoinstall LVM layout; OpenSCAP assesses live mounts	platform

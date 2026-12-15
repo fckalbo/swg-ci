@@ -4,8 +4,8 @@ set -euo pipefail
 
 # shellcheck disable=SC2034  # read by lib-provision.sh after source
 AMASTAN_PROVISION_SCRIPT=01-install-amastan-host.sh
-# shellcheck source=/tmp/lib-provision.sh
-source /tmp/lib-provision.sh
+# shellcheck source=/var/lib/amastan-build/lib-provision.sh
+source /var/lib/amastan-build/lib-provision.sh
 trap amastan_provision_end EXIT
 amastan_provision_begin
 
@@ -43,7 +43,7 @@ if [[ -f $GOBLIN_REQ ]]; then
   amastan_apt_get install -y -qq python3-venv
   install -d -m 0755 /opt/goblin
   python3 -m venv "$GOBLIN_VENV"
-  GOBLIN_WHEELS=/tmp/amastan-payload/goblin-wheels
+  GOBLIN_WHEELS=/var/lib/amastan-build/amastan-payload/goblin-wheels
   if [[ -d $GOBLIN_WHEELS ]]; then
     # Offline from wheels the build host downloaded; hashes still enforced.
     "$GOBLIN_VENV/bin/pip" install --no-cache-dir --disable-pip-version-check --no-index \
@@ -63,7 +63,7 @@ fi
 # ai-lite weights (build --ai-weights): not in git, shipped in the payload with a
 # SHA-256 manifest. Without them every request fails closed ("Classification service
 # unavailable"), so a release build always has them (build-qcow2.sh enforces it).
-AI_SRC=/tmp/amastan-payload/ai-lite-weights
+AI_SRC=/var/lib/amastan-build/amastan-payload/ai-lite-weights
 AI_DEST=$REPO_OPT/var/ai-lite-weights
 if [[ -f $AI_SRC/SHA256SUMS ]]; then
   (cd "$AI_SRC" && sha256sum --quiet --strict -c SHA256SUMS) || die "ai-lite weights checksum mismatch in payload"
@@ -125,19 +125,19 @@ UNIT
 # Boot-menu password design (W1-D): absent = design B (the build's random hash stays);
 # "console" only when the build asked for design A (build-qcow2.sh --boot-menu-password-from-console).
 rm -f /etc/amastan/boot-menu-password
-if [[ -f /tmp/amastan-payload/boot-menu-password ]]; then
-  [[ $(tr -d '[:space:]' </tmp/amastan-payload/boot-menu-password) == console ]] \
+if [[ -f /var/lib/amastan-build/amastan-payload/boot-menu-password ]]; then
+  [[ $(tr -d '[:space:]' </var/lib/amastan-build/amastan-payload/boot-menu-password) == console ]] \
     || die "invalid boot-menu-password policy in payload"
-  install -m 0644 /tmp/amastan-payload/boot-menu-password /etc/amastan/boot-menu-password
+  install -m 0644 /var/lib/amastan-build/amastan-payload/boot-menu-password /etc/amastan/boot-menu-password
 fi
 
 # Proof build (W1-D re-review NR-2): build-qcow2.sh --proof-build with a supplied, known
 # boot-menu hash. Visible as a marker, in image-policy, on the console banner and in Setup.
 rm -f /etc/amastan/proof-build
 PROOF_BUILD=0
-if [[ -s /tmp/amastan-payload/proof-build ]]; then
+if [[ -s /var/lib/amastan-build/amastan-payload/proof-build ]]; then
   PROOF_BUILD=1
-  install -m 0644 /tmp/amastan-payload/proof-build /etc/amastan/proof-build
+  install -m 0644 /var/lib/amastan-build/amastan-payload/proof-build /etc/amastan/proof-build
   printf '\nAMASTAN PROOF BUILD - known boot-menu password - not for customers\n\n' >> /etc/issue
 fi
 
@@ -151,7 +151,7 @@ chmod 0644 "$RUNTIME_ENV"
 # Edition preset (plan D2, WP7): build-qcow2.sh --edition writes it into the
 # payload. Setup reads /etc/amastan/edition, preselects the pack and skips its Pack
 # screen. Lite ships no licence: it runs the built-in Lite feature set.
-EDITION_SRC=/tmp/amastan-payload/edition
+EDITION_SRC=/var/lib/amastan-build/amastan-payload/edition
 EDITION=""
 if [[ -f $EDITION_SRC ]]; then
   EDITION=$(tr -d '[:space:]' <"$EDITION_SRC")
@@ -250,8 +250,20 @@ rm -f /var/lib/dbus/machine-id
 ln -sf /etc/machine-id /var/lib/dbus/machine-id
 
 install -m 0755 "$FILES_DIR/amastan-stack-up" /usr/local/sbin/amastan-stack-up
+install -d -m 0755 /usr/lib/amastan
 install -m 0755 "$FILES_DIR/amastan-grow-root" /usr/local/sbin/amastan-grow-root
+install -m 0755 "$FILES_DIR/amastan-grow-later" /usr/local/sbin/amastan-grow-later
+install -m 0755 "$FILES_DIR/amastan-grow-later" /usr/lib/amastan/amastan-grow-later
+install -m 0755 "$FILES_DIR/amastan-data-disk-enrol" /usr/local/sbin/amastan-data-disk-enrol
+install -m 0755 "$FILES_DIR/amastan-data-disk-enrol" /usr/lib/amastan/amastan-data-disk-enrol
+install -m 0755 "$FILES_DIR/amastan-data-disk-boot" /usr/local/sbin/amastan-data-disk-boot
+# Drop-in templates copied by enrol/boot when a data disk is enrolled (ConditionPathIsMountPoint).
+install -m 0644 "$FILES_DIR/amastan-stack.service.d-data-disk-mount.conf" \
+  /usr/lib/amastan/amastan-stack.service.d-data-disk-mount.conf
+install -m 0644 "$FILES_DIR/docker.service.d-data-disk-mount.conf" \
+  /usr/lib/amastan/docker.service.d-data-disk-mount.conf
 install -m 0644 "$FILES_DIR/amastan-grow-root.service" /etc/systemd/system/
+install -m 0644 "$FILES_DIR/amastan-data-disk-boot.service" /etc/systemd/system/
 install -m 0644 "$FILES_DIR/amastan-stack.service" /etc/systemd/system/
 # Host firewall (F-004): default-deny inbound per interface, before the stack starts.
 # Before Setup only loopback, established traffic, ICMP and DHCP replies pass.
@@ -309,6 +321,7 @@ fi
 systemctl daemon-reload
 systemctl enable amastan-bootstrap-stage.service
 systemctl enable amastan-grow-root.service
+systemctl enable amastan-data-disk-boot.service
 systemctl enable amastan-luks-reencrypt-resume.service
 
 echo "01-install-amastan-host: OK"

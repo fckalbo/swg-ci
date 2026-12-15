@@ -1,0 +1,13 @@
+# W4-OS-CIS: pinned OpenSCAP / ComplianceAsCode content for Ubuntu 24.04 Level 1 Server.
+# Real assessment runs on the image-build host with docker --network=none against
+# digest-pinned content (or a vendored datastream whose sha256 matches CONTENT_SHA256).
+# CONTENT_SHA256 below is the gate-test fixture (content-ok.xml); replace with the
+# verified live scap-security-guide Ubuntu 24.04 datastream digest before a proof build.
+BENCHMARK_ID=CIS_Ubuntu_Linux_24.04_LTS_Benchmark
+BENCHMARK_VERSION=1.0.0
+PROFILE=xccdf_org.ssgproject.content_profile_cis_level1_server
+CONTENT_SHA256=b2e96f9eb744d3d3f37701b664c20184134de22fa82128bf507236dfe29bcf96
+# Build host must set OSCAP_IMAGE to a real digest-pinned image before live assess.
+# Placeholder digest is refused by --run-oscap until replaced (64 hex zeros).
+OSCAP_IMAGE=ghcr.io/amastan/openscap-ssg-ubuntu2404@sha256:0000000000000000000000000000000000000000000000000000000000000000
+CONTENT_PATH_IN_IMAGE=/usr/share/xml/scap/ssg/content/ssg-ubuntu2404-ds.xml

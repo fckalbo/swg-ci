@@ -64,13 +64,29 @@ func TestRootDiskIsTheWholeDiskUnderCryptroot(t *testing.T) {
 			t.Fatalf("root disk = %d GiB ok=%v, want the 120 GiB disk", g, ok)
 		}
 		cap := detectDiskCapacity()
-		hw := Hardware{CPUCores: 16, RAMGiB: 64, DiskGiB: cap.RootGiB, DiskKnown: cap.RootKnown}
+		if !cap.RootKnown || cap.RootGiB != 120 {
+			t.Fatalf("capacity = %d known=%v, want 120", cap.RootGiB, cap.RootKnown)
+		}
 		p, _ := PackByID(PackCommunityStandard)
 		if p.MinDiskGiB != 120 {
-			t.Fatalf("Community minimum changed: %d", p.MinDiskGiB)
+			t.Fatalf("Community pack-sheet minimum changed: %d", p.MinDiskGiB)
 		}
+		// W4-HW-d global floor is 150 GB: a measured 120 GiB disk must FitFail.
+		hw := Hardware{CPUCores: 16, RAMGiB: 64, DiskGiB: cap.RootGiB, DiskKnown: cap.RootKnown}
+		if AssessFit(hw, p) != FitFail {
+			t.Fatalf("a %d GiB disk must FitFail under global floor %d", hw.DiskGiB, GlobalMinDiskGiB)
+		}
+	})
+}
+
+func TestRootDiskAboveGlobalFloorFitsCommunity(t *testing.T) {
+	mounts, block := fakeImageSysfs(t, 200, 196)
+	withHWTestRoots(t, mounts, block, func() {
+		cap := detectDiskCapacity()
+		hw := Hardware{CPUCores: 16, RAMGiB: 64, DiskGiB: cap.RootGiB, DiskKnown: cap.RootKnown}
+		p, _ := PackByID(PackCommunityStandard)
 		if AssessFit(hw, p) == FitFail {
-			t.Fatalf("a %d GiB disk must fit Community (min %d)", hw.DiskGiB, p.MinDiskGiB)
+			t.Fatalf("a %d GiB disk must fit Community (effective min %d)", hw.DiskGiB, EffectiveMinDiskGiB(p))
 		}
 	})
 }

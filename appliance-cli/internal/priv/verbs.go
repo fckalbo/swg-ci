@@ -9,6 +9,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/datadisk"
 	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/stackenv"
 )
 
@@ -49,6 +50,10 @@ const (
 	// Same CIDR validation as Setup; netplan try + runtime.env update through amastan-priv.
 	VerbChangeMgmtAddress = "change-mgmt-address"
 	VerbChangeDataAddress = "change-data-address"
+	// VerbGrowRoot: W4-HW-d "Use new disk space" — re-run partition/LUKS/ext4 grow (no reboot).
+	VerbGrowRoot = "grow-root"
+	// VerbDataDiskEnrol: encrypt and mount an empty extra data disk (W4-HW-d).
+	VerbDataDiskEnrol = "data-disk-enrol"
 )
 
 var stagingPathRe = regexp.MustCompile(`^(/run/amastan/[a-zA-Z0-9._/-]+|/tmp/amastan-test/[a-zA-Z0-9._/-]+)$`)
@@ -73,7 +78,7 @@ var ipv4Re = regexp.MustCompile(`^((25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(
 
 var runtimeKeys = map[string]struct{}{
 	"FAIL_MODE": {}, "START_POLICY": {}, "SWG_ADMIN_FQDN": {},
-	"ADMIN_UI_SCHEME": {}, "RETENTION_DAYS": {}, "CERT_INSPECTION": {},
+	"ADMIN_UI_SCHEME": {}, "RETENTION_DAYS": {}, "RETENTION_DISK_PERCENT": {}, "CERT_INSPECTION": {},
 	"SWG_MGMT_IP": {}, "SWG_DATA_IP": {}, "SWG_COMPOSE_CMD": {},
 	"SWG_LICENSE_KEY_FILE": {}, "ENVIRONMENT": {}, "SWG_LAYOUT": {},
 	"GOBLIN_LICENCE_MAX_SESSIONS": {},
@@ -215,6 +220,17 @@ func Parse(verb string, args []string) error {
 		}
 		if err := ValidatePlaneAddressCIDR(args[0]); err != nil {
 			return fmt.Errorf("priv: %s: %w", verb, err)
+		}
+	case VerbGrowRoot:
+		if len(args) != 0 {
+			return fmt.Errorf("priv: grow-root takes no arguments")
+		}
+	case VerbDataDiskEnrol:
+		if len(args) != 1 {
+			return fmt.Errorf("priv: data-disk-enrol needs one /dev/… path")
+		}
+		if err := datadisk.ValidateShape(args[0]); err != nil {
+			return fmt.Errorf("priv: data-disk-enrol: %w", err)
 		}
 	default:
 		return fmt.Errorf("priv: unknown verb %q", verb)

@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+# W4-HW-d: re-run root grow after the hypervisor enlarged the disk (no reinstall, no reboot).
+# Partition → LUKS resize (TPM unlock or key file) → pvresize/lvextend (or ext4) online.
+# Fakes: AMASTAN_SYSFS, AMASTAN_GROW_KEY_FILE. Refuses cleanly when nothing to grow.
+set -uo pipefail
+SYSFS=${AMASTAN_SYSFS:-/sys}
+KEY_FILE=${AMASTAN_GROW_KEY_FILE:-}
+BOOTSTRAP_KEY=${AMASTAN_BOOTSTRAP_KEY_STAGED:-/run/amastan/bootstrap.key}
+GROW_LV=${AMASTAN_GROW_LV:-vg0/docker}
+log() { echo "amastan-grow-later: $*"; }
+die() { log "ERROR: $*"; exit 1; }
+
+src=$(findmnt -no SOURCE /) || die "cannot find the root device"
+fstype=$(findmnt -no FSTYPE /) || die "cannot read the root filesystem type"
+[[ $fstype == ext4 ]] || die "root is $fstype, not ext4"
+
+cryptname=""
+part=""
+cur=$src
+for _ in 1 2 3 4 5 6; do
+  typ=$(lsblk -no TYPE "$cur" 2>/dev/null | head -n1)
+  case $typ in
+    lvm|crypt)
+      if [[ $typ == crypt && -z $cryptname ]]; then
+        cryptname=$(lsblk -no NAME "$cur" | head -n1)
+        part=$(cryptsetup status "$cryptname" 2>/dev/null | awk '$1 == "device:" {print $2; exit}')
+        [[ -b $part ]] || die "cannot find the device under $cryptname"
+        break
+      fi
+      parent=$(lsblk -ndo PKNAME "$cur" 2>/dev/null | head -n1)
+      if [[ -n $parent && -b /dev/$parent ]]; then
+        cur=/dev/$parent
+        continue
+      fi
+      if cryptsetup status cryptroot >/dev/null 2>&1; then
+        cryptname=cryptroot
+        part=$(cryptsetup status cryptroot | awk '$1 == "device:" {print $2; exit}')
+        [[ -b $part ]] || die "cannot find the device under cryptroot"
+        break
+      fi
+      die "cannot walk device-mapper from $src"
+      ;;
+    part)
+      part=$cur
+      break
+      ;;
+    *)
+      die "unexpected block type $typ for $cur"
+      ;;
+  esac
+done
+[[ -n $part ]] || die "cannot resolve partition under $src"
+
+pname=$(basename "$part")
+disk=/dev/$(lsblk -ndo PKNAME "$part" | head -n1)
+num=$(cat "$SYSFS/class/block/$pname/partition" 2>/dev/null) || die "$part is not a partition"
+[[ $disk != /dev/ ]] || die "cannot find the disk under $part"
+
+growpart "$disk" "$num"
+rc=$?
+case $rc in
+  0) log "grew $disk partition $num" ;;
+  1)
+    log "nothing to grow — partition $num already fills $disk"
+    exit 0
+    ;;
+  *) die "growpart $disk $num exited $rc" ;;
+esac
+
+if [[ -n $cryptname ]]; then
+  key=""
+  if [[ -n $KEY_FILE && -r $KEY_FILE ]]; then
+    key=$KEY_FILE
+  elif [[ -r $BOOTSTRAP_KEY ]]; then
+    key=$BOOTSTRAP_KEY
+  fi
+  if [[ -n $key ]]; then
+    cryptsetup resize "$cryptname" --key-file "$key" || die "cryptsetup resize $cryptname failed"
+  else
+    cryptsetup resize "$cryptname" || die "cryptsetup resize $cryptname failed (unlock with TPM or provide AMASTAN_GROW_KEY_FILE)"
+  fi
+fi
+
+if command -v pvresize >/dev/null 2>&1 && [[ -n $cryptname ]] && pvdisplay "/dev/mapper/$cryptname" >/dev/null 2>&1; then
+  # P3: state exactly which volume grows before applying free space (UI/CLI confirm).
+  log "will grow volume $GROW_LV (free space on the LUKS/LVM volume group)"
+  pvresize "/dev/mapper/$cryptname" || die "pvresize failed"
+  if lvdisplay "/dev/$GROW_LV" >/dev/null 2>&1; then
+    lvextend -l +100%FREE "/dev/$GROW_LV" || die "lvextend $GROW_LV failed"
+    resize2fs "/dev/mapper/${GROW_LV/\//-}" 2>/dev/null || resize2fs "/dev/$GROW_LV" || die "resize2fs $GROW_LV failed"
+  fi
+  log "LVM grown; free space applied to $GROW_LV"
+  exit 0
+fi
+
+target=$part
+[[ -n $cryptname ]] && target=/dev/mapper/$cryptname
+resize2fs "$target" || die "resize2fs $target failed"
+log "root filesystem now $(df -h --output=size / | tail -n1 | tr -d ' ')"

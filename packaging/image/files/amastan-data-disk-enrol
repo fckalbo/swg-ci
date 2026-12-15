@@ -1,0 +1,458 @@
+#!/usr/bin/env bash
+# W4-HW-d: encrypt an empty extra disk (LUKS2) and mount it for growing data.
+# Confinement: only an HMAC approval stamped by amastan-priv (shared Go validator)
+# is accepted; this script independently re-runs every check fail-closed, then
+# deletes the approval (single-use) on success or failure.
+# Unlock model (same as root): TPM2 Clevis bind (same PCR policy) + recovery/passphrase
+# keyslot. No key-only-in-/run. Passphrase-mode boxes use the same passphrase path as root.
+# Fakes: AMASTAN_DATA_DISK_ROOT (staging prefix).
+set -euo pipefail
+ME=amastan-data-disk-enrol
+die() { printf '%s: %s\n' "$ME" "$*" >&2; exit 1; }
+log() { printf '%s: %s\n' "$ME" "$*"; }
+
+DEV=${1:-}
+[[ -n $DEV ]] || die "usage: $ME /dev/DISK"
+[[ $DEV == /dev/* ]] || die "device must be /dev/…"
+[[ $DEV != *..* ]] || die "refused: path must not contain .."
+[[ $DEV != /dev/mapper/* ]] || die "refused: mapper devices are not allowed"
+case $DEV in
+  /dev/loop*|/dev/dm-*|/dev/ram*) die "refused: loop/dm/ram devices are not allowed" ;;
+esac
+
+ROOT=${AMASTAN_DATA_DISK_ROOT:-}
+prefix() {
+  if [[ -n $ROOT ]]; then
+    printf '%s/%s' "$ROOT" "${1#/}"
+  else
+    printf '%s' "$1"
+  fi
+}
+
+APPROVAL=$(prefix /run/amastan/data-disk-approved)
+KEY=$(prefix /var/lib/amastan/data-disk-approval.key)
+MIN_BYTES=$((50 * 1024 * 1024 * 1024))
+
+# Always consume the approval (single-use) — success or failure.
+consume_approval() { rm -f "$APPROVAL"; }
+trap consume_approval EXIT
+
+[[ -f $APPROVAL ]] || die "data disk not approved by amastan-priv validator"
+[[ -r $KEY ]] || die "data disk approval key missing (HMAC)"
+
+# --- Verify HMAC approval (v1|path|identity|size|ts|nonce|mac) ---
+LINE=$(tr -d '\r' <"$APPROVAL" | head -n1 | tr -d '\n')
+IFS='|' read -r VER A_PATH A_ID A_SIZE A_TS A_NONCE A_MAC <<<"$LINE" || true
+[[ $VER == v1 && -n $A_PATH && -n $A_ID && -n $A_SIZE && -n $A_TS && -n $A_NONCE && -n $A_MAC ]] || \
+  die "data disk approval: invalid format (HMAC required, plaintext refused)"
+[[ $DEV == "$A_PATH" ]] || die "device $DEV was not approved (approved $A_PATH)"
+
+# Stale window: 15 minutes (900 s), same as Go ApprovalMaxAge.
+NOW=$(date +%s)
+[[ $A_TS =~ ^[0-9]+$ ]] || die "data disk approval: bad timestamp"
+AGE=$((NOW - A_TS))
+[[ $AGE -ge -60 && $AGE -le 900 ]] || die "data disk approval: stale or not yet valid"
+
+PAYLOAD=$(printf 'v1|%s|%s|%s|%s|%s' "$A_PATH" "$A_ID" "$A_SIZE" "$A_TS" "$A_NONCE")
+# openssl HMAC-SHA256; key file is 64 hex chars (0600) — same encoding as Go EnsureApprovalKey.
+HEXKEY=$(tr -d ' \n\r\t' <"$KEY")
+[[ ${#HEXKEY} -ge 32 ]] || die "data disk approval key invalid"
+GOT=$(printf '%s' "$PAYLOAD" | openssl dgst -sha256 -mac HMAC -macopt "hexkey:${HEXKEY}" 2>/dev/null | awk '{print $NF}')
+[[ -n $GOT ]] || die "data disk approval: HMAC compute failed"
+# Constant-time compare: HMAC(key, GOT) vs HMAC(key, A_MAC). Equal iff GOT==A_MAC;
+# both digests are equal length so the final string compare does not early-exit on
+# MAC byte differences the way [[ $GOT == $A_MAC ]] would.
+hmac_hex() {
+  printf '%s' "$1" | openssl dgst -sha256 -mac HMAC -macopt "hexkey:${HEXKEY}" 2>/dev/null | awk '{print $NF}'
+}
+H1=$(hmac_hex "$GOT")
+H2=$(hmac_hex "$A_MAC")
+[[ -n $H1 && -n $H2 && ${#H1} -eq 64 && ${#H2} -eq 64 && $H1 == "$H2" ]] || \
+  die "data disk approval: HMAC mismatch"
+
+# --- Independent re-checks (fail closed on any probe error / empty / odd output) ---
+need_cmd() { command -v "$1" >/dev/null 2>&1 || die "required probe missing: $1"; }
+need_cmd lsblk
+need_cmd wipefs
+need_cmd blkid
+need_cmd findmnt
+need_cmd openssl
+
+# Whole-disk shape (belt and braces).
+case $DEV in
+  /dev/sd*[0-9]|/dev/vd*[0-9]|/dev/xvd*[0-9]|/dev/nvme*p[0-9]*)
+    die "refused: partitions are not allowed"
+    ;;
+esac
+set +e
+TYPE_OUT=$(lsblk -no TYPE "$DEV" 2>/dev/null)
+TYPE_RC=$?
+set -e
+[[ $TYPE_RC -eq 0 ]] || die "lsblk TYPE probe failed for $DEV"
+TYPE=$(printf '%s' "$TYPE_OUT" | tr -d ' \n')
+[[ -n $TYPE ]] || die "lsblk TYPE probe returned empty for $DEV"
+[[ $TYPE == disk ]] || die "data disk must be a whole disk, got type ${TYPE}"
+
+# Not the system disk: walk findmnt SOURCE via lsblk PKNAME (LVM/LUKS/part → disk).
+root_whole_disk() {
+  local cur typ pk name part line typ_rc pk_rc name_rc
+  set +e
+  cur=$(findmnt -n -o SOURCE / 2>/dev/null)
+  local frc=$?
+  set -e
+  [[ $frc -eq 0 ]] || die "findmnt / failed"
+  cur=$(printf '%s' "$cur" | tr -d ' \n')
+  [[ -n $cur ]] || die "findmnt / returned empty SOURCE"
+  local i
+  for i in 1 2 3 4 5 6 7 8; do
+    set +e
+    typ=$(lsblk -no TYPE "$cur" 2>/dev/null)
+    typ_rc=$?
+    set -e
+    [[ $typ_rc -eq 0 ]] || die "lsblk TYPE failed for $cur"
+    typ=$(printf '%s' "$typ" | tr -d ' \n')
+    [[ -n $typ ]] || die "lsblk TYPE empty for $cur"
+    case $typ in
+      crypt)
+        name=${cur#/dev/mapper/}
+        if [[ $name == "$cur" ]]; then
+          set +e
+          name=$(lsblk -no NAME "$cur" 2>/dev/null | head -n1 | tr -d ' \n')
+          name_rc=$?
+          set -e
+          [[ $name_rc -eq 0 && -n $name ]] || die "lsblk NAME failed for $cur"
+        fi
+        part=
+        local status_out status_rc
+        set +e
+        status_out=$(cryptsetup status "$name" 2>/dev/null)
+        status_rc=$?
+        set -e
+        [[ $status_rc -eq 0 ]] || die "cryptsetup status failed for $name"
+        while IFS= read -r line; do
+          if [[ $line == *device:* ]]; then
+            part=$(printf '%s' "$line" | awk '{print $2}')
+          fi
+        done <<<"$status_out"
+        [[ -n $part ]] || die "crypt device under $cur not found"
+        cur=$part
+        ;;
+      lvm)
+        set +e
+        pk=$(lsblk -ndo PKNAME "$cur" 2>/dev/null | tr -d ' \n')
+        pk_rc=$?
+        set -e
+        [[ $pk_rc -eq 0 ]] || die "lsblk PKNAME failed for $cur"
+        [[ -n $pk ]] || die "LVM parent for $cur not found"
+        cur=/dev/$pk
+        ;;
+      part)
+        set +e
+        pk=$(lsblk -ndo PKNAME "$cur" 2>/dev/null | tr -d ' \n')
+        pk_rc=$?
+        set -e
+        [[ $pk_rc -eq 0 ]] || die "lsblk PKNAME failed for $cur"
+        [[ -n $pk ]] || die "disk under partition $cur not found"
+        printf '%s\n' "/dev/$pk"
+        return 0
+        ;;
+      disk)
+        printf '%s\n' "$cur"
+        return 0
+        ;;
+      *)
+        set +e
+        pk=$(lsblk -ndo PKNAME "$cur" 2>/dev/null | tr -d ' \n')
+        pk_rc=$?
+        set -e
+        [[ $pk_rc -eq 0 ]] || die "lsblk PKNAME failed for $cur"
+        [[ -n $pk ]] || die "cannot resolve system disk from $cur"
+        cur=/dev/$pk
+        ;;
+    esac
+  done
+  die "cannot resolve system disk"
+}
+ROOT_DISK=$(root_whole_disk)
+ROOT_DISK=$(printf '%s' "$ROOT_DISK" | tr -d ' \n')
+[[ -n $ROOT_DISK ]] || die "cannot resolve system disk"
+if [[ $DEV == "$ROOT_DISK" || ${DEV##*/} == "${ROOT_DISK##*/}" ]]; then
+  die "the system disk cannot be the data disk"
+fi
+
+# No partitions — capture lsblk exit; never pipefail-swallow into a false "no parts".
+set +e
+PART_OUT=$(lsblk -no NAME,TYPE "$DEV" 2>/dev/null)
+PART_RC=$?
+set -e
+[[ $PART_RC -eq 0 ]] || die "lsblk NAME,TYPE partition probe failed for $DEV"
+[[ -n ${PART_OUT//[[:space:]]/} ]] || die "lsblk NAME,TYPE partition probe returned empty for $DEV"
+if printf '%s\n' "$PART_OUT" | awk 'NR>1 && $NF=="part" {found=1} END{exit !found}'; then
+  die "$DEV has partitions; refuse to wipe"
+fi
+
+# Not mounted. /proc/mounts must be readable; findmnt exit 1 = not mounted, other = refuse.
+[[ -r /proc/mounts ]] || die "/proc/mounts not readable"
+if grep -E "^${DEV}[[:space:]]" /proc/mounts >/dev/null 2>&1; then
+  die "data disk is mounted; refuse to wipe"
+fi
+set +e
+FM_OUT=$(findmnt -n -S "$DEV" 2>/dev/null)
+FM_RC=$?
+set -e
+if [[ $FM_RC -eq 0 ]]; then
+  [[ -z ${FM_OUT//[[:space:]]/} ]] || die "data disk is mounted; refuse to wipe"
+elif [[ $FM_RC -ne 1 ]]; then
+  die "findmnt -S probe failed for $DEV"
+fi
+
+# No filesystem / LUKS signature (wipefs and blkid; any unexpected error = refuse).
+set +e
+WIPE_OUT=$(wipefs -n "$DEV" 2>/dev/null)
+WIPE_RC=$?
+set -e
+[[ $WIPE_RC -eq 0 ]] || die "wipefs -n probe failed for $DEV"
+[[ -z ${WIPE_OUT//[[:space:]]/} ]] || die "data disk has a filesystem or LUKS signature; refuse to wipe"
+set +e
+BLK_OUT=$(blkid -o value -s TYPE "$DEV" 2>/dev/null)
+BLK_RC=$?
+set -e
+if [[ $BLK_RC -eq 0 && -n ${BLK_OUT//[[:space:]]/} ]]; then
+  die "data disk has a filesystem or LUKS signature; refuse to wipe"
+fi
+if [[ $BLK_RC -ne 0 && $BLK_RC -ne 1 && $BLK_RC -ne 2 ]]; then
+  die "blkid probe failed for $DEV"
+fi
+
+# Size >= 50 GB.
+set +e
+SIZE_OUT=$(lsblk -bno SIZE "$DEV" 2>/dev/null | head -n1)
+SIZE_RC=$?
+set -e
+[[ $SIZE_RC -eq 0 ]] || die "size probe failed for $DEV"
+SIZE_BYTES=$(printf '%s' "$SIZE_OUT" | tr -d ' \n')
+[[ $SIZE_BYTES =~ ^[0-9]+$ ]] || die "size probe failed for $DEV (odd output)"
+[[ $SIZE_BYTES -ge $MIN_BYTES ]] || die "data disk is $((SIZE_BYTES/1024/1024/1024)) GB; need at least 50 GB"
+[[ $SIZE_BYTES == "$A_SIZE" ]] || die "data disk approval: size mismatch"
+
+# Device identity preference (shared with Go PickDeviceIdentity / validate.go):
+# 1. WWN (by-id wwn-* or lsblk WWN → wwn-<value>)
+# 2. serial (by-id ata-/scsi-/nvme-/virtio-* or lsblk SERIAL → serial-<value>)
+# 3. by-id path (any other non-partition by-id name)
+identity_for() {
+  local d=$1 base
+  base=${d##*/}
+  local wwn_byid="" serial_byid="" other_byid=""
+  if [[ -d /dev/disk/by-id ]]; then
+    local link target name
+    for link in /dev/disk/by-id/*; do
+      [[ -e $link || -L $link ]] || continue
+      name=${link##*/}
+      [[ $name == *part* ]] && continue
+      target=$(readlink -f "$link" 2>/dev/null || true)
+      [[ -n $target ]] || continue
+      if [[ ${target##*/} == "$base" || $target == "$d" ]]; then
+        case $name in
+          wwn-*)
+            [[ -z $wwn_byid ]] && wwn_byid=$name
+            ;;
+          ata-*|scsi-*|nvme-*|virtio-*)
+            [[ -z $serial_byid ]] && serial_byid=$name
+            ;;
+          *)
+            [[ -z $other_byid ]] && other_byid=$name
+            ;;
+        esac
+      fi
+    done
+  fi
+  local lsblk_wwn="" lsblk_serial="" wwn_rc serial_rc
+  set +e
+  lsblk_wwn=$(lsblk -ndo WWN "$d" 2>/dev/null | tr -d ' \n')
+  wwn_rc=$?
+  set -e
+  # Identity sources are ordered alternatives: non-zero may fall through; empty/- skips.
+  if [[ $wwn_rc -ne 0 ]]; then
+    lsblk_wwn=
+  fi
+  set +e
+  lsblk_serial=$(lsblk -ndo SERIAL "$d" 2>/dev/null | tr -d ' \n')
+  serial_rc=$?
+  set -e
+  if [[ $serial_rc -ne 0 ]]; then
+    lsblk_serial=
+  fi
+  if [[ -n $wwn_byid ]]; then
+    printf '%s\n' "$wwn_byid"
+    return 0
+  fi
+  if [[ -n $lsblk_wwn && $lsblk_wwn != - ]]; then
+    printf 'wwn-%s\n' "$lsblk_wwn"
+    return 0
+  fi
+  if [[ -n $serial_byid ]]; then
+    printf '%s\n' "$serial_byid"
+    return 0
+  fi
+  if [[ -n $lsblk_serial && $lsblk_serial != - ]]; then
+    printf 'serial-%s\n' "$lsblk_serial"
+    return 0
+  fi
+  if [[ -n $other_byid ]]; then
+    printf '%s\n' "$other_byid"
+    return 0
+  fi
+  return 1
+}
+LIVE_ID=$(identity_for "$DEV") || die "data disk identity probe failed for $DEV"
+[[ -n $LIVE_ID ]] || die "data disk identity probe returned empty for $DEV"
+[[ $LIVE_ID == "$A_ID" ]] || die "data disk approval: identity mismatch"
+
+MAPPER=amastan-data
+MOUNT=$(prefix /var/lib/amastan/data)
+mkdir -p "$(prefix /etc/amastan)" "$MOUNT" "$(prefix /run/amastan)" "$(prefix /etc/systemd/system)"
+
+# Idempotent: already open and mounted.
+if findmnt -no TARGET "$MOUNT" >/dev/null 2>&1; then
+  log "$MOUNT already mounted"
+  exit 0
+fi
+
+# Passphrase / recovery material (never logged). Same paths as root enrol.
+RECOVERY_PENDING=$(prefix /run/amastan/disk-recovery-pending)
+PASSPHRASE_FILE=$(prefix /run/amastan/disk-passphrase)
+if [[ -n ${AMASTAN_DISK_PASSPHRASE_FILE:-} && -r ${AMASTAN_DISK_PASSPHRASE_FILE} ]]; then
+  PASSPHRASE_FILE=$AMASTAN_DISK_PASSPHRASE_FILE
+fi
+if [[ -n ${AMASTAN_RECOVERY_PENDING:-} && -r ${AMASTAN_RECOVERY_PENDING} ]]; then
+  RECOVERY_PENDING=$AMASTAN_RECOVERY_PENDING
+fi
+
+passphrase_file() {
+  if [[ -r $RECOVERY_PENDING ]]; then
+    printf '%s' "$RECOVERY_PENDING"
+    return 0
+  fi
+  if [[ -r $PASSPHRASE_FILE ]]; then
+    printf '%s' "$PASSPHRASE_FILE"
+    return 0
+  fi
+  return 1
+}
+
+TPM_PRESENT=0
+if command -v tpm2_getcap >/dev/null 2>&1 && tpm2_getcap properties-fixed >/dev/null 2>&1; then
+  TPM_PRESENT=1
+fi
+
+pf=
+if ! pf=$(passphrase_file); then
+  die "recovery passphrase unavailable (need disk-recovery-pending or disk-passphrase, same as root)"
+fi
+
+if ! cryptsetup isLuks "$DEV" 2>/dev/null; then
+  cryptsetup luksFormat --type luks2 --batch-mode "$DEV" "$pf"
+fi
+
+# Second keyslot / TPM bind (same PCR policy as root: PCR 7 + optional extras).
+tpm_pcr_ids() {
+  local extra="" conf
+  conf=$(prefix /etc/amastan/tpm-extra-pcrs)
+  if [[ -n ${AMASTAN_TPM_EXTRA_PCRS:-} ]]; then
+    extra=$AMASTAN_TPM_EXTRA_PCRS
+  elif [[ -r $conf ]]; then
+    extra=$(tr -d ' \n\r\t' <"$conf")
+  fi
+  if [[ -z $extra ]]; then
+    printf '7'
+    return
+  fi
+  printf '7'
+  local part
+  IFS=',' read -ra parts <<<"$extra"
+  for part in "${parts[@]}"; do
+    [[ -z $part || $part == 7 ]] && continue
+    [[ $part =~ ^[0-9]+$ ]] || continue
+    printf ',%s' "$part"
+  done
+}
+
+if [[ $TPM_PRESENT -eq 1 ]] && command -v clevis >/dev/null 2>&1; then
+  pcr_ids=$(tpm_pcr_ids)
+  pcr_json=$(printf '{"pcr_bank":"sha256","pcr_ids":"%s"}' "$pcr_ids")
+  # Bind TPM token using the recovery/passphrase keyslot (never echo key material).
+  if ! clevis luks list -d "$DEV" 2>/dev/null | grep -q tpm2; then
+    clevis luks bind -y -k "$pf" -d "$DEV" tpm2 "$pcr_json" </dev/null
+  fi
+  # Open via Clevis (TPM); fall back to passphrase file.
+  if [[ ! -e /dev/mapper/$MAPPER ]]; then
+    if ! clevis luks unlock -d "$DEV" -n "$MAPPER" 2>/dev/null; then
+      cryptsetup open --key-file "$pf" "$DEV" "$MAPPER"
+    fi
+  fi
+else
+  # Passphrase mode (no TPM): same passphrase path as root.
+  if [[ ! -e /dev/mapper/$MAPPER ]]; then
+    cryptsetup open --key-file "$pf" "$DEV" "$MAPPER"
+  fi
+fi
+
+if ! blkid -o value -s TYPE "/dev/mapper/$MAPPER" 2>/dev/null | grep -qx ext4; then
+  mkfs.ext4 -F "/dev/mapper/$MAPPER"
+fi
+mkdir -p "$MOUNT"
+mount "/dev/mapper/$MAPPER" "$MOUNT"
+# Subdirs for growing data (logs/activity/evidence/backups) — on the data disk only.
+mkdir -p "$MOUNT"/{logs,activity,evidence,backups}
+printf '%s\n' "$DEV" >"$(prefix /etc/amastan/data-disk.device)"
+# Record unlock method for boot (no secrets).
+if [[ $TPM_PRESENT -eq 1 ]]; then
+  printf 'tpm\n' >"$(prefix /etc/amastan/data-disk.unlock)"
+else
+  printf 'passphrase\n' >"$(prefix /etc/amastan/data-disk.unlock)"
+fi
+
+# When a data disk is enrolled, product writers require the data mount.
+# Boot also ensures these drop-ins (upgrade path for boxes enrolled before r3).
+install_mount_dropin() {
+  local unit=$1 name=$2
+  local dir dest tmpl
+  dir=$(prefix "/etc/systemd/system/${unit}.d")
+  mkdir -p "$dir"
+  dest="$dir/$name"
+  local src lib
+  src=$(dirname "$(readlink -f "$0" 2>/dev/null || printf '%s' "$0")")
+  lib=$(prefix /usr/lib/amastan)
+  tmpl=
+  if [[ $unit == amastan-stack.service ]]; then
+    for cand in "$lib/amastan-stack.service.d-data-disk-mount.conf" \
+                "$src/amastan-stack.service.d-data-disk-mount.conf" \
+                /usr/lib/amastan/amastan-stack.service.d-data-disk-mount.conf; do
+      [[ -f $cand ]] && { tmpl=$cand; break; }
+    done
+  elif [[ $unit == docker.service ]]; then
+    for cand in "$lib/docker.service.d-data-disk-mount.conf" \
+                "$src/docker.service.d-data-disk-mount.conf" \
+                /usr/lib/amastan/docker.service.d-data-disk-mount.conf; do
+      [[ -f $cand ]] && { tmpl=$cand; break; }
+    done
+  fi
+  if [[ -n $tmpl ]]; then
+    cp "$tmpl" "$dest"
+  else
+    cat >"$dest" <<'DROP'
+[Unit]
+# Installed when a data disk is enrolled (amastan-data-disk-enrol or boot ensure).
+ConditionPathIsMountPoint=/var/lib/amastan/data
+After=amastan-data-disk-boot.service
+Wants=amastan-data-disk-boot.service
+DROP
+  fi
+}
+install_mount_dropin amastan-stack.service 50-data-disk-mount.conf
+install_mount_dropin docker.service 50-data-disk-mount.conf
+if [[ -z $ROOT ]] && command -v systemctl >/dev/null 2>&1; then
+  systemctl daemon-reload 2>/dev/null || true
+fi
+
+log "encrypted $DEV and mounted at $MOUNT"

@@ -1,7 +1,7 @@
 [Unit]
 Description=Amastan product stack (docker compose)
 Documentation=https://amastansolution.com
-After=network-online.target docker.service amastan-luks-reencrypt-resume.service amastan-host-firewall.service
+After=network-online.target docker.service amastan-luks-reencrypt-resume.service amastan-host-firewall.service amastan-data-disk-boot.service
 # Requires: with Docker down the start fails as a dependency, which neither runs the unit nor
 # counts against its start limit (W1-J). The host firewall's recovery starts it once Docker is
 # back. Side effect: a Docker restart restarts the stack too (compose up -d again).
@@ -17,6 +17,9 @@ Wants=amastan-ca-activated.path
 # start neither file exists, the stack stays down and tty1 runs Setup again.
 ConditionPathExists=|/etc/amastan/setup.done
 ConditionPathExists=|/run/amastan/setup-stack-start
+# W4-HW-d: when a data disk was enrolled but is missing, do not start data services
+# (nothing is redirected onto the root disk). Marker written by amastan-data-disk-boot.
+ConditionPathExists=!/run/amastan/data-disk-missing
 # A boot start that fails once (Docker still retrying, a dependency slow to turn healthy) is
 # retried instead of leaving the unit failed on a healthy box (W1-I); bounded. Deliberate restarts
 # count too (boot, Admin UI rename, console modules, support bundle, token renewal), so the burst

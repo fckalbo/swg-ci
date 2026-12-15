@@ -103,13 +103,14 @@ func DraftFromAnswers(f answers.File, hw Hardware) Draft {
 		AdminUI:    normalizeCertsAdminUI(f.Certificates.AdminUI),
 	}
 	d.Storage = StorageDraft{
-		DataDisk:      f.Storage.DataDisk,
-		RetentionDays: f.Storage.RetentionDays,
-		BackupType:    f.Storage.Backup.Type,
-		BackupPath:    f.Storage.Backup.Path,
-		Schedule:      f.Storage.Backup.Schedule,
-		Keep:          f.Storage.Backup.Keep,
-		DiskEncAck:    f.Storage.DiskEncAck,
+		DataDisk:            f.Storage.DataDisk,
+		RetentionDays:       f.Storage.RetentionDays,
+		RetentionCapPercent: f.Storage.RetentionCapPercent,
+		BackupType:          f.Storage.Backup.Type,
+		BackupPath:          f.Storage.Backup.Path,
+		Schedule:            f.Storage.Backup.Schedule,
+		Keep:                f.Storage.Backup.Keep,
+		DiskEncAck:          f.Storage.DiskEncAck,
 	}
 	d.Directory = DirectoryDraft{
 		Skipped: f.Directory.Skipped, URL: f.Directory.URL, BaseDN: f.Directory.BaseDN,
@@ -205,7 +206,8 @@ func DesiredFromDraft(d Draft) plan.Desired {
 		AdminFQDN: d.Identity.AdminFQDN, AdminUser: d.Accounts.AdminUser, ConsoleUser: d.Accounts.ConsoleUser,
 		Inspection: d.Certs.Inspection, AdminUICert: d.Certs.AdminUI,
 		DataDisk: normalizeDataDisk(d.Storage.DataDisk), RetentionDays: d.Storage.RetentionDays,
-		BackupType: d.Storage.BackupType, BackupPath: d.Storage.BackupPath,
+		RetentionCapPercent: d.Storage.RetentionCapPercent,
+		BackupType:          d.Storage.BackupType, BackupPath: d.Storage.BackupPath,
 		NetMode: d.Network.Mode, MgmtNIC: d.Network.MgmtNIC, DataNIC: d.Network.DataNIC,
 		MgmtAddr: d.Network.MgmtAddr, DataAddr: d.Network.DataAddr, Gateway: d.Network.Gateway,
 		DNS:      d.Network.DNS,

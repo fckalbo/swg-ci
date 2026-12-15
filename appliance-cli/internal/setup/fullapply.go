@@ -271,6 +271,20 @@ func FullApply(d Draft, cur plan.Current, cfg ApplyConfig) (ApplyResult, error) 
 			return ApplyResult{Verbs: applied}, fmt.Errorf("step storage: %w", err)
 		}
 		applied = append(applied, "runtime-set")
+	} else if disk != "" {
+		// W4-HW-d: apply the chosen empty disk through the same priv verb (confined).
+		if err := cfg.Runner.Run("data-disk-enrol", disk); err != nil {
+			return ApplyResult{Verbs: applied}, fmt.Errorf("step storage: data-disk-enrol: %w", err)
+		}
+		applied = append(applied, "data-disk-enrol")
+		if err := cfg.Runner.Run("runtime-set", "SWG_DATA_DISK="+disk); err != nil {
+			return ApplyResult{Verbs: applied}, fmt.Errorf("step storage: %w", err)
+		}
+		applied = append(applied, "runtime-set")
+		if err := cfg.Runner.Run("runtime-set", "SWG_DATA_ROOT=/var/lib/amastan/data"); err != nil {
+			return ApplyResult{Verbs: applied}, fmt.Errorf("step storage: %w", err)
+		}
+		applied = append(applied, "runtime-set")
 	}
 	for _, kv := range runtimeSets {
 		if err := cfg.Runner.Run("runtime-set", kv); err != nil {

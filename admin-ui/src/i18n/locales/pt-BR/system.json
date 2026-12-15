@@ -294,7 +294,28 @@
     "readySince": "Proxy pronto desde",
     "imagesLoaded": "Imagens carregadas {{loaded}} de {{total}}",
     "imagesLoadedLabel": "Imagens carregadas",
-    "policyAppliedTitle": "Política aplicada"
+    "policyAppliedTitle": "Política aplicada",
+    "diskUsageTitle": "Espaço em disco",
+    "diskUsageHint": "O que usa espaço neste appliance. Alertas em 80% e 90%.",
+    "diskUsageSummary": "{{percent}}% usado",
+    "diskUsageWarn": "Aviso: acima de 80%",
+    "diskUsageCrit": "Crítico: acima de 90%",
+    "diskUsageLoadError": "Não foi possível carregar o uso do disco",
+    "diskGrow": "Usar novo espaço em disco",
+    "diskGrowRunning": "Expandindo…",
+    "diskGrowStarted": "Expansão iniciada",
+    "diskGrowFailed": "Falha na expansão: {{detail}}",
+    "diskGrowConfirm": "O espaço livre será adicionado ao volume {{volume}}. Continuar?",
+    "dataDiskMissing": "disco de dados ausente",
+    "dataDiskJournalsNote": "Os journals do sistema permanecem no disco raiz.",
+    "diskBytes": "bytes",
+    "diskCategory": {
+      "logs": "Logs",
+      "activity": "Atividade",
+      "evidence": "Evidências",
+      "backups": "Backups",
+      "images": "Imagens"
+    }
   },
   "certificates": {
     "endsOn": "Ends on {{when}}"

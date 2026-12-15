@@ -2001,6 +2001,26 @@ async def _append_optional_sensor_components(
         _record_system_health_metrics("urlvet", st, ms)
 
 
+@router.get("/disk-usage")
+async def dashboard_disk_usage(principal: Identity = Depends(require_role("auditor"))):
+    """W4-HW-d: what fills the disk (logs, activity, evidence, backups, images) + 80/90 alerts."""
+    _ = principal
+    from .disk_usage import collect_disk_usage
+
+    return collect_disk_usage()
+
+
+@router.post("/disk-grow")
+async def dashboard_disk_grow(principal: Identity = Depends(require_role("superadmin"))):
+    """W4-HW-d Health action: Use new disk space (amastan-priv grow-root via host-agent). Superadmin only."""
+    _ = principal
+    try:
+        data = await host_agent_request("POST", "/v1/priv/grow-root", timeout=120.0)
+    except Exception as exc:  # noqa: BLE001 — surface host-agent absence honestly
+        raise HTTPException(status_code=503, detail=f"grow-root unavailable: {exc}") from exc
+    return data if isinstance(data, dict) else {"ok": True, "result": data}
+
+
 @router.get("/system-health")
 async def dashboard_system_health(principal: Identity = Depends(get_admin_identity)):
     """Operator ``edge_ready`` board (valid session only — no extra RBAC).

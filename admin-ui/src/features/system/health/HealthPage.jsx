@@ -123,6 +123,86 @@ function SelfTestCard() {
   )
 }
 
+/** W4-HW-d: disk usage by category + Use new disk space. */
+function DiskUsageCard() {
+  const { t } = useTranslation()
+  const auth = useAuth()
+  const { isSuperadmin } = auth
+  const toast = useToast()
+  const usageQ = useQuery({
+    queryKey: ['dashboard', 'disk-usage'],
+    queryFn: async () => (await api.get('/api/dashboard/disk-usage')).data,
+    retry: false,
+  })
+  const growMut = useMutation({
+    mutationFn: async () => (await api.post('/api/dashboard/disk-grow')).data,
+    onSuccess: () => toast(t('healthPage.diskGrowStarted')),
+    onError: (err) => toast(t('healthPage.diskGrowFailed', { detail: formatApiError(err) })),
+  })
+  const cats = usageQ.data?.by_category || {}
+  const alert = usageQ.data?.alert || ''
+  const missing = Boolean(usageQ.data?.data_disk_missing)
+  const growVolume = usageQ.data?.grow_volume || 'vg0/docker'
+  return (
+    <section className="rounded-lg border border-seam bg-panel p-4" data-testid="disk-usage">
+      <h2 className="font-heading text-base font-semibold text-ink">{t('healthPage.diskUsageTitle')}</h2>
+      <p className="mt-1 text-sm text-ink-slate">{t('healthPage.diskUsageHint')}</p>
+      {usageQ.isPending ? <State kind="skeleton" className="mt-3" /> : null}
+      {usageQ.isError ? (
+        <State kind="error" title={t('healthPage.diskUsageLoadError')}>
+          {formatApiError(usageQ.error)}
+        </State>
+      ) : null}
+      {usageQ.data ? (
+        <div className="mt-3 space-y-2 text-sm">
+          {missing ? (
+            <div data-testid="data-disk-missing">
+              <p className="text-red-700">{t('healthPage.dataDiskMissing')}</p>
+              <p className="mt-1 text-sm text-ink-slate" data-testid="data-disk-journals-note">
+                {t('healthPage.dataDiskJournalsNote')}
+              </p>
+            </div>
+          ) : null}
+          <p>
+            {t('healthPage.diskUsageSummary', { percent: usageQ.data.used_percent ?? 0 })}
+            {alert === 'warn' ? (
+              <span className="ms-2 text-amber-700">{t('healthPage.diskUsageWarn')}</span>
+            ) : null}
+            {alert === 'crit' ? (
+              <span className="ms-2 text-red-700">{t('healthPage.diskUsageCrit')}</span>
+            ) : null}
+          </p>
+          <ul className="list-disc ps-5 text-ink-slate">
+            {['logs', 'activity', 'evidence', 'backups', 'images'].map((k) => (
+              <li key={k}>
+                {t(`healthPage.diskCategory.${k}`)}: {Number(cats[k] || 0).toLocaleString()}{' '}
+                {t('healthPage.diskBytes')}
+              </li>
+            ))}
+          </ul>
+          {isSuperadmin ? (
+            <div className="mt-3">
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={growMut.isPending || missing}
+                onClick={() => {
+                  const ok = window.confirm(
+                    t('healthPage.diskGrowConfirm', { volume: growVolume }),
+                  )
+                  if (ok) growMut.mutate()
+                }}
+              >
+                {growMut.isPending ? t('healthPage.diskGrowRunning') : t('healthPage.diskGrow')}
+              </Button>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </section>
+  )
+}
+
 /** Unfinished Admin Changes trail entries — superadmin can acknowledge on this page. */
 function AuditTrailIncompleteCard() {
   const { t, i18n } = useTranslation()
@@ -464,6 +544,7 @@ export default function HealthPage() {
             </section>
           ))}
 
+          <DiskUsageCard />
           <SelfTestCard />
         </div>
       ) : null}

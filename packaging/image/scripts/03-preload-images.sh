@@ -4,16 +4,16 @@ set -euo pipefail
 
 # shellcheck disable=SC2034  # read by lib-provision.sh after source
 AMASTAN_PROVISION_SCRIPT=03-preload-images.sh
-# shellcheck source=/tmp/lib-provision.sh
-source /tmp/lib-provision.sh
+# shellcheck source=/var/lib/amastan-build/lib-provision.sh
+source /var/lib/amastan-build/lib-provision.sh
 trap amastan_provision_end EXIT
 amastan_provision_begin
 
 amastan_ensure_docker_running
 
-BUNDLE_DIR=${AMASTAN_IMAGE_BUNDLE_DIR:-/tmp/amastan-images}
+BUNDLE_DIR=${AMASTAN_IMAGE_BUNDLE_DIR:-/var/lib/amastan-build/amastan-images}
 MANIFEST="$BUNDLE_DIR/manifest.json"
-LIB_VERIFY="/tmp/lib-verify-preloaded-images.sh"
+LIB_VERIFY="/var/lib/amastan-build/lib-verify-preloaded-images.sh"
 if [[ -f /opt/amastan/scripts/release/lib-verify-preloaded-images.sh ]]; then
   LIB_VERIFY="/opt/amastan/scripts/release/lib-verify-preloaded-images.sh"
 elif [[ -f "$BUNDLE_DIR/../lib-verify-preloaded-images.sh" ]]; then
@@ -31,7 +31,7 @@ if [[ ! -d $BUNDLE_DIR ]]; then
     echo "03-preload-images: no bundle dir ($BUNDLE_DIR) — skip preload (dev build)"
     exit 0
   fi
-  die "release build missing image bundle dir $BUNDLE_DIR (host must upload /tmp/amastan-images)"
+  die "release build missing image bundle dir $BUNDLE_DIR (host must upload /var/lib/amastan-build/amastan-images)"
 fi
 
 shopt -s nullglob
@@ -85,6 +85,22 @@ if [[ -f $MANIFEST ]]; then
     rm -f "$zst"
   done
   shopt -u nullglob
+
+  # W4-HW-d layout gate. Docker 29 keeps images in the containerd store (/var/lib/containerd) on the fixed /var
+  # volume; growing the disk only extends the Docker volume. W4-U keeps one previous image set, so /var must hold
+  # a second set of the size just loaded. Build staging (removed by 99-sanitize) counts as free.
+  GIB=$((1024 * 1024 * 1024))
+  store_b=$(du -sxB1 /var/lib/containerd | awk '{print $1}')
+  stage_b=$(du -sxB1 /var/lib/amastan-build 2>/dev/null | awk '{print $1}')
+  var_free_b=$(( $(df -B1 --output=avail /var | tail -1) + ${stage_b:-0} ))
+  root_free_b=$(df -B1 --output=avail / | tail -1)
+  for m in / /var /var/log /var/lib/docker; do
+    echo "03-preload-images: volume $(df -h --output=target,size,used,avail "$m" | tail -1 | tr -s ' ')"
+  done
+  echo "03-preload-images: image store $((store_b / 1024 / 1024))M on /var; /var free after build $((var_free_b / 1024 / 1024))M; / free $((root_free_b / 1024 / 1024))M"
+  (( var_free_b >= store_b + 2 * GIB )) || \
+    die "/var cannot hold a second image set for update keep-previous (store $((store_b / 1024 / 1024))M, free $((var_free_b / 1024 / 1024))M, need store + 2G)"
+  (( root_free_b >= 2 * GIB )) || die "/ has only $((root_free_b / 1024 / 1024))M free after build (need 2G)"
 fi
 
 echo "03-preload-images: OK"

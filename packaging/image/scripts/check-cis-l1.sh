@@ -79,10 +79,15 @@ parse_exceptions() {
     # trim
     line=$(printf '%s' "$line" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
     [[ -z $line ]] && continue
-    # id then whitespace then reason (CIS-style N.N.N or AMASTAN-n)
-    if [[ $line =~ ^(AMASTAN-[0-9]+|[0-9]+(\.[0-9]+)*)[[:space:]]+(.+)$ ]]; then
+    # id then whitespace/tabs then reason (+ optional compensating/owner columns for W4-OS-CIS).
+    # Ids: CIS N.N.N, AMASTAN-*, or XCCDF rule idref.
+    if [[ $line =~ ^(AMASTAN-[A-Za-z0-9_-]+|[0-9]+(\.[0-9]+)*|xccdf_[A-Za-z0-9_.-]+)[[:space:]]+(.+)$ ]]; then
       id=${BASH_REMATCH[1]}
       reason=${BASH_REMATCH[3]}
+      # Baseline checker only needs id + reason (first column after id).
+      if [[ $reason == *$'\t'* ]]; then
+        reason=${reason%%$'\t'*}
+      fi
       reason=$(printf '%s' "$reason" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
       [[ -n $reason ]] || die "exception $id has empty reason"
       if [[ -n ${EXCEPTION_REASON[$id]+x} ]]; then
@@ -313,10 +318,33 @@ else
   record_pass AMASTAN-4
 fi
 
-# --- Filesystem layout exceptions (CIS-aligned; skipped; must be listed) --------------------
-for id in 1.1.2 1.1.3 1.1.4 1.1.5 1.1.6 1.1.7; do
-  record_skip "$id"
-done
+# --- Filesystem layout (CIS-aligned 1.1.x): W4-HW-d LVM-in-LUKS2 layout gives each a separate mount ---
+# Checked from the image's /etc/fstab (mount point + required options); a missing fstab, mount or option fails.
+fstab_mount_has() {
+  local mnt=$1 opts=$2 f="$ROOTFS/etc/fstab" line o
+  [[ -r $f ]] || return 1
+  line=$(awk -v m="$mnt" '$0 !~ /^[[:space:]]*#/ && $2 == m { print $4; exit }' "$f")
+  [[ -n $line ]] || return 1
+  IFS=',' read -r -a want <<<"$opts"
+  for o in "${want[@]}"; do
+    [[ ",$line," == *",$o,"* ]] || return 1
+  done
+  return 0
+}
+check_mount() {
+  local id=$1 mnt=$2 opts=$3
+  if fstab_mount_has "$mnt" "$opts"; then
+    record_pass "$id"
+  else
+    record_fail "$id" "$mnt must be a separate mount with $opts"
+  fi
+}
+check_mount 1.1.2 /tmp nodev,nosuid,noexec
+check_mount 1.1.3 /var nodev
+check_mount 1.1.4 /var/tmp nodev,nosuid,noexec
+check_mount 1.1.5 /var/log nodev,nosuid,noexec
+check_mount 1.1.6 /var/log/audit nodev,nosuid,noexec
+check_mount 1.1.7 /home nodev,nosuid
 
 if [[ $MODE == list-skipped ]]; then
   printf '%s\n' "${SKIPPED[@]}"

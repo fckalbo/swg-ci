@@ -296,7 +296,28 @@
     "readySince": "プロキシ稼働開始",
     "imagesLoaded": "イメージ読込 {{loaded}} / {{total}}",
     "imagesLoadedLabel": "イメージ読込",
-    "policyAppliedTitle": "ポリシー適用済み"
+    "policyAppliedTitle": "ポリシー適用済み",
+    "diskUsageTitle": "ディスク容量",
+    "diskUsageHint": "このアプライアンスの使用状況です。80% と 90% で警告します。",
+    "diskUsageSummary": "{{percent}}% 使用中",
+    "diskUsageWarn": "警告: 80% 超",
+    "diskUsageCrit": "重大: 90% 超",
+    "diskUsageLoadError": "ディスク使用状況を読み込めませんでした",
+    "diskGrow": "新しいディスク容量を使う",
+    "diskGrowRunning": "拡張中…",
+    "diskGrowStarted": "拡張を開始しました",
+    "diskGrowFailed": "拡張に失敗しました: {{detail}}",
+    "diskGrowConfirm": "空き領域はボリューム {{volume}} に追加されます。続行しますか？",
+    "dataDiskMissing": "データディスクがありません",
+    "dataDiskJournalsNote": "システムジャーナルはルートディスクに残ります。",
+    "diskBytes": "バイト",
+    "diskCategory": {
+      "logs": "ログ",
+      "activity": "アクティビティ",
+      "evidence": "エビデンス",
+      "backups": "バックアップ",
+      "images": "イメージ"
+    }
   },
   "certificates": {
     "endsOn": "Ends on {{when}}"

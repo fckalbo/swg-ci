@@ -1,28 +1,15 @@
-# Amastan appliance — hardening baseline exceptions (W4-OS)
-# Format: <id><TAB or spaces><reason>
-# Every id that the image-build checker skips or accepts as an exception
-# must appear here with a reason. A new unexplained fail fails the build.
-# Profile: free Ubuntu 24.04 LTS only (no Ubuntu Pro / ESM). Scanner is the
-# committed packaging/image/scripts/check-cis-l1.sh Amastan hardening baseline
-# (CIS-aligned subset; not a full OpenSCAP/CIS benchmark — ask CTO before pinning oscap).
-# Non-CIS Amastan controls use AMASTAN-n ids.
+# Amastan appliance — hardening baseline exceptions (W4-OS; check-cis-l1.sh, run in every image build)
+# Format (tab-separated): <id>	<reason>	<compensating_control>	<owner>
+# Ids: CIS-aligned short ids (N.N.N) or AMASTAN-n. Every id the baseline excepts or skips must be here; a new
+# unexplained fail fails the build. The OpenSCAP assessment (full XCCDF rule ids) uses cis-oscap-exceptions.txt.
+# Profile: free Ubuntu 24.04 LTS only (no Ubuntu Pro / ESM). CIS-aligned subset; never "CIS certified".
 
 # SWG appliance must forward traffic on the data plane.
-3.3.1	net.ipv4.ip_forward=1 required for Secure Web Gateway packet forwarding
+3.3.1	net.ipv4.ip_forward=1 required for Secure Web Gateway packet forwarding	nftables/host firewall default-deny inbound; forwarding only on the data plane role	platform
 
-# SSH is masked until a vendor-signed breakglass window opens; when open,
-# ListenAddress is the management plane only (docs/ops/breakglass.md).
-5.1.1	sshd.service/socket stay masked until amastan-breakglass install; not a always-on daemon
+# SSH stays masked until a vendor-signed breakglass window opens; when open, ListenAddress is management only.
+5.1.1	sshd.service/socket stay masked until amastan-breakglass install; not an always-on daemon	breakglass signed window; ListenAddress=management only	platform
 
 # Kernel and Docker/containerd stay held until the signed offline update path (W4-U).
-AMASTAN-5	linux-* held/blacklisted from unattended-upgrades until W4-U tested update path
-AMASTAN-6	docker*/containerd* held/blacklisted from unattended-upgrades until W4-U
-
-# Full CIS-aligned filesystem partition layout (separate /tmp, /var, …) is not used;
-# the appliance uses LUKS root + ESP + /boot (packaging/image/http/user-data).
-1.1.2	dedicated /tmp partition not used; LUKS root layout fixed by autoinstall
-1.1.3	dedicated /var partition not used; LUKS root layout fixed by autoinstall
-1.1.4	dedicated /var/tmp partition not used; LUKS root layout fixed by autoinstall
-1.1.5	dedicated /var/log partition not used; LUKS root layout fixed by autoinstall
-1.1.6	dedicated /var/log/audit partition not used; LUKS root layout fixed by autoinstall
-1.1.7	dedicated /home partition not used; no interactive local users on appliance
+AMASTAN-5	linux-* held/blacklisted from unattended-upgrades until W4-U tested update path	signed offline update bundle (W4-U) before holds lift	platform
+AMASTAN-6	docker*/containerd* held/blacklisted from unattended-upgrades until W4-U	signed offline update bundle (W4-U) before holds lift	platform

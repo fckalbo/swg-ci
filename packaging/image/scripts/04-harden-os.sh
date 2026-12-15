@@ -9,7 +9,7 @@ export AMASTAN_PROVISION_SCRIPT=04-harden-os.sh
 # Packer uploads lib-provision.sh to /tmp; in-tree path used when shellcheck -x.
 # shellcheck source=packaging/image/scripts/lib-provision.sh
 # shellcheck disable=SC1091  # /tmp path is Packer upload; real file via source= above
-source /tmp/lib-provision.sh
+source /var/lib/amastan-build/lib-provision.sh
 trap amastan_provision_end EXIT
 amastan_provision_begin
 
