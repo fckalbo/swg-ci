@@ -1,6 +1,6 @@
 # Stack helpers — unified docker-compose.yml with profiles single | ha.
 # Teardown uses both profiles so all services are removed before switching modes.
-.PHONY: help stack-down stack-root stack-ha stack-ha-data stack-ps p0-gate verify-p0-p1 phase1-gate production-gate wasm-shadow-check pilot-bootstrap bootstrap-policy-lists bypass-cursor-domains stop-orphans docker-prune render-docs docs-portal-dev pilot-client-up pilot-client-down pilot-client-shell pilot-client-test pilot-client-desktop browser-proxy-media-validation build-pilot-connect
+.PHONY: help stack-down stack-root stack-ha stack-ha-data stack-ps p0-gate verify-p0-p1 phase1-gate production-gate wasm-shadow-check pilot-bootstrap bootstrap-policy-lists bypass-cursor-domains stop-orphans docker-prune render-docs docs-portal-dev pilot-client-up pilot-client-down pilot-client-shell pilot-client-test pilot-client-desktop browser-proxy-media-validation build-pilot-connect verify-wasm-byte-match
 
 PROJECT ?= $(notdir $(CURDIR))
 
@@ -93,8 +93,12 @@ patch-envoy-wasm-config:
 	./scripts/runtime/patch-envoy-wasm-plugin-config.sh
 
 build-wasm-filter:
-	cd my-wasm-filter && cargo +1.82.0 build --release --target wasm32-unknown-unknown
-	cp target/wasm32-unknown-unknown/release/my_wasm_filter.wasm config/my_wasm_filter.wasm
+	./scripts/build-wasm-filter.sh
+
+# F-064: rebuild Wasm and fail unless it matches config/my_wasm_filter.wasm byte-for-byte.
+verify-wasm-byte-match:
+	./scripts/release/verify-wasm-byte-match.sh \
+		--committed config/my_wasm_filter.wasm --from-source
 
 build-pilot-connect:
 	cd pilot-connector && go build -o ../bin/pilot-connect .

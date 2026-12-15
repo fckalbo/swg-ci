@@ -5,12 +5,16 @@ on:
     branches: [main, master, appliance-current, "prod/**"]
   pull_request:
 
+# F-072: least privilege; no release signing keys in Actions (founder decision 3).
+permissions:
+  contents: read
+
 jobs:
   envoy-config-secrets:
     name: Envoy config secret check
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
       - name: Check tracked config files for embedded credentials
         run: python3 scripts/security/check-tracked-config-secrets.py
@@ -25,7 +29,7 @@ jobs:
     name: Sidecar pytest
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
       - name: Install dev JWT keys for pytest
         run: |
@@ -33,7 +37,7 @@ jobs:
           cp config/jwt/public.pem.example config/jwt/public.pem
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
         with:
           python-version: "3.12"
 
@@ -59,7 +63,7 @@ jobs:
     name: Sidecar route contract (X4)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
       - name: Install dev JWT keys for pytest
         run: |
@@ -67,7 +71,7 @@ jobs:
           cp config/jwt/public.pem.example config/jwt/public.pem
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
         with:
           python-version: "3.12"
 
@@ -88,7 +92,7 @@ jobs:
     # Full tree (~200 files) is for local / PERFILE_FULL=1; CI smokes the runner on critical files.
     # Merge gate remains sidecar-pytest.
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
       - name: Install dev JWT keys for pytest
         run: |
@@ -96,7 +100,7 @@ jobs:
           cp config/jwt/public.pem.example config/jwt/public.pem
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
         with:
           python-version: "3.12"
 
@@ -123,11 +127,12 @@ jobs:
     name: Wasm cargo check + unit tests
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1  # stable
         with:
+          toolchain: "1.82.0"
           targets: wasm32-unknown-unknown
 
       - name: cargo check (Wasm filter)
@@ -138,14 +143,98 @@ jobs:
         working-directory: my-wasm-filter
         run: cargo test
 
+  # F-064: clean rebuild must match committed config/my_wasm_filter.wasm byte-for-byte.
+  wasm-byte-match:
+    name: Wasm rebuild byte-for-byte gate
+    runs-on: ubuntu-latest
+    env:
+      # F-024: CI never holds the release key (jobs that run scripts/release/*).
+      AMASTAN_RELEASE_SIGNING: forbid
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+
+      - name: Install Rust 1.82.0 (reproducible Wasm)
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1  # stable
+        with:
+          toolchain: "1.82.0"
+          targets: wasm32-unknown-unknown
+
+      - name: Verify committed Wasm matches clean rebuild
+        run: |
+          chmod +x scripts/build-wasm-filter.sh scripts/release/verify-wasm-byte-match.sh
+          ./scripts/release/verify-wasm-byte-match.sh \
+            --committed config/my_wasm_filter.wasm --from-source
+
+  # F-072 / F-024: workflow SHA pins + stub signature/SBOM/Wasm fixture gates (no release key).
+  supply-chain-gates:
+    name: Supply-chain gates (pins, stub sign, SBOM, Wasm fixtures)
+    runs-on: ubuntu-latest
+    env:
+      # F-024: CI never holds the release key. Stub sign step overrides to empty for throwaway keys only.
+      AMASTAN_RELEASE_SIGNING: forbid
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+
+      - name: Install cosign (verify/sign stub only)
+        env:
+          # Pin binary by published release SHA256 (cosign_checksums.txt for v2.4.1).
+          COSIGN_VERSION: v2.4.1
+          COSIGN_LINUX_AMD64_SHA256: 8b24b946dd5809c6bd93de08033bcf6bc0ed7d336b7785787c080f574b89249b
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/cosign \
+            "https://github.com/sigstore/cosign/releases/download/${COSIGN_VERSION}/cosign-linux-amd64"
+          echo "${COSIGN_LINUX_AMD64_SHA256}  /tmp/cosign" | sha256sum -c -
+          sudo install -m 0755 /tmp/cosign /usr/local/bin/cosign
+          cosign version
+
+      - name: Workflow action SHA pins + release-signing forbid
+        run: |
+          set -euo pipefail
+          python3 -c 'import yaml' 2>/dev/null || pip3 install --user PyYAML
+          chmod +x scripts/release/check-workflow-action-pins.sh \
+            scripts/release/check-workflow-release-signing-forbid.sh
+          ./scripts/release/check-workflow-action-pins.sh --workflows-dir .github/workflows
+          ./scripts/release/check-workflow-release-signing-forbid.sh --workflows-dir .github/workflows
+
+      - name: Stub sign / verify + SBOM + Wasm fixture gate
+        env:
+          # Throwaway stub key only; job default remains forbid for every other step.
+          AMASTAN_RELEASE_SIGNING: ""
+        run: |
+          set -euo pipefail
+          # Bind the empty forbid override to a throwaway tree minted in this step only.
+          export AMASTAN_RELEASE_SIGNING_STUB_DIR
+          AMASTAN_RELEASE_SIGNING_STUB_DIR=$(mktemp -d)
+          trap 'rm -rf "$AMASTAN_RELEASE_SIGNING_STUB_DIR"' EXIT
+          python3 -c 'import yaml' 2>/dev/null || pip3 install --user PyYAML
+          chmod +x \
+            scripts/release/sign-release-blob.sh \
+            scripts/release/verify-release-signature.sh \
+            scripts/release/verify-wasm-byte-match.sh \
+            scripts/release/emit-release-sbom.py \
+            scripts/release/check-workflow-release-signing-forbid.sh \
+            tests/productization/image/test_sign_verify_release_blob.sh \
+            tests/productization/image/test_emit_release_sbom.sh \
+            tests/productization/image/test_verify_wasm_byte_match.sh \
+            tests/productization/image/test_workflow_action_pins.sh \
+            tests/productization/image/test_workflow_release_signing_forbid.sh \
+            tests/productization/image/test_agent_source_paths_allowlist.sh
+          bash tests/productization/image/test_sign_verify_release_blob.sh
+          bash tests/productization/image/test_emit_release_sbom.sh
+          bash tests/productization/image/test_verify_wasm_byte_match.sh
+          bash tests/productization/image/test_workflow_action_pins.sh
+          bash tests/productization/image/test_workflow_release_signing_forbid.sh
+          bash tests/productization/image/test_agent_source_paths_allowlist.sh
+
   pilot-connect:
     name: Go pilot connector tests
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff  # v5
         with:
           go-version: "1.23"
 
@@ -174,11 +263,11 @@ jobs:
     name: Appliance CLI Go tests
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
       - name: Set up Go
         if: hashFiles('appliance-cli/go.mod') != ''
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff  # v5
         with:
           go-version: "1.23"
 
@@ -195,10 +284,10 @@ jobs:
     name: Admin UI build
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
       - name: Set up Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4
         with:
           node-version: "20"
           cache: npm
@@ -235,7 +324,7 @@ jobs:
       GF_SECURITY_ADMIN_PASSWORD: ci-placeholder
       DLP_ENGINE_INTERNAL_TOKEN: ci-placeholder-not-a-real-secret
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
       # Newer compose treats a missing env_file:.env as fatal (ubuntu-latest runners).
       # secrets/*.env are env_file: of several services; compose fails when one is missing. Local CI
@@ -284,7 +373,7 @@ jobs:
 
       # The runner's system Python has no pytest (and pip install into it is refused, PEP 668).
       - name: Set up Python for the pytest steps
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
         with:
           python-version: "3.12"
 
@@ -398,10 +487,10 @@ jobs:
     name: ai-guard pytest
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
         with:
           python-version: "3.11"
 
@@ -431,7 +520,7 @@ jobs:
       MINIO_ROOT_PASSWORD: ci-placeholder
       GF_SECURITY_ADMIN_PASSWORD: ci-placeholder
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
       # secrets/*.env are env_file: of several services; compose fails when one is missing. Local CI
       # creates empty stubs (only when absent) through the same script (test-compose-yaml.sh, test-packs.sh).
@@ -462,7 +551,7 @@ jobs:
           cp config/jwt/public.pem.example config/jwt/public.pem
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
         with:
           python-version: "3.12"
 
@@ -473,7 +562,7 @@ jobs:
           .venv/bin/pip install -r sidecar/requirements-dev.txt
 
       - name: Install Rust (Wasm tests in production-gate)
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1  # stable
 
       - name: Run make production-gate
         run: make production-gate
@@ -483,8 +572,8 @@ jobs:
     # Pin 24.04: ubuntu-latest is 26.04 and Playwright 1.60 cannot install Chromium there.
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4
         with:
           node-version: "20"
       - name: Playwright smoke (skip without sidecar)
@@ -504,9 +593,9 @@ jobs:
     runs-on: ubuntu-latest
     continue-on-error: true
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff  # v5
         with:
           go-version: "1.23"
 
@@ -531,9 +620,9 @@ jobs:
     runs-on: ubuntu-latest
     continue-on-error: true
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1  # stable
 
       - name: Scan Wasm dependencies
         working-directory: my-wasm-filter
@@ -561,7 +650,7 @@ jobs:
     name: Disk encryption loop test
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
       - name: Install cryptsetup, clevis, shellcheck
         run: |
@@ -665,8 +754,8 @@ jobs:
     name: Appliance CLI disk encryption unit tests
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff  # v5
         with:
           go-version: "1.23"
       - name: go test diskencrypt + priv
@@ -678,9 +767,9 @@ jobs:
     runs-on: ubuntu-latest
     continue-on-error: true
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4
         with:
           node-version: "20"
 

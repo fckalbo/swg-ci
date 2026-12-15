@@ -15,6 +15,14 @@ from .. import config
 # docker-compose.lab-appliance.yml). Frozen baseline: enrolment stays plain HTTP on :8010.
 _ENROLL_PUBLIC_PORT = 8010
 
+# Image-bake well-known path when Community/full images ship the Windows agent package (F-020).
+# Lab compose is different: ``docker-compose.lab-appliance.yml`` sets
+# ``SWG_AGENT_WINDOWS_DIR=/var/lib/swg/agent-windows`` (bind-mount of host ``dist/SWG-Agent-Windows``).
+# Presence is never inferred from this constant alone: ``agent_package_info`` only reports
+# ``available`` when ``SWG_AGENT_WINDOWS_DIR`` points at a directory that holds the required
+# files. Lite (no bundle) stays ``reason=no_bundle`` (F-085).
+BAKED_WINDOWS_AGENT_DIR = "/opt/amastan/dist/SWG-Agent-Windows"
+
 # Legacy Install-SWG-Agent.bat names (required). SystemsAgent build-all.sh emits
 # swg-agent*.exe — ensure-windows-agent-package.sh dual-ships both.
 _REQUIRED_WINDOWS = (

@@ -1,0 +1,13 @@
+{
+  "release_tag": "r1.2.0-test",
+  "git_ref": "ea92d970a2eb268453311f3b33c5943af50127e0",
+  "images": [
+    {"name": "amastan/sidecar", "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+    {"name": "amastan/envoy", "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"},
+    {"name": "amastan/admin-ui", "digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"}
+  ],
+  "inputs": [
+    {"name": "config/my_wasm_filter.wasm", "digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"},
+    {"name": "pilot-connector", "version": "source-tree"}
+  ]
+}
