@@ -1,0 +1,16 @@
+{
+  "integrity": {
+    "alg": "sha256",
+    "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "redis_policies": {
+    "active_wildcard_bases": [],
+    "active_wildcards": [],
+    "blocklist": [],
+    "overrides": {},
+    "tenant_id": "global",
+    "whitelist": [],
+    "wildcard_meta": {}
+  },
+  "version": 1
+}

@@ -8,14 +8,17 @@ it is audited here or listed as not a change.
 
 from __future__ import annotations
 
+import gzip
+import json
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from io import BytesIO
 from pathlib import Path
 from typing import Any, Awaitable, Callable
 from unittest.mock import AsyncMock
 
 import pytest
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, UploadFile
 from fastapi.routing import APIRoute
 
 from sidecar.app import certificates as certs_mod
@@ -185,6 +188,42 @@ def _setup_backup(mp, tmp: Path) -> None:
     })
 
 
+def _backup_upload_bytes() -> bytes:
+    """Valid configuration backup bytes for POST /api/backup/upload inventory case."""
+    payload: dict[str, Any] = {
+        "version": 1,
+        "redis_policies": BACKUP_POLICIES,
+        "manifest": {"redis_policies": COUNTS},
+    }
+    backup_api.attach_backup_integrity(payload)
+    return gzip.compress(json.dumps(payload, default=str).encode("utf-8"), compresslevel=6)
+
+
+def _setup_backup_upload(mp, tmp: Path) -> None:
+    """Same stubs as restore/create; destination must not already exist (upload writes it)."""
+    _setup_backup(mp, tmp)
+    existing = tmp / BACKUP_NAME
+    if existing.is_file():
+        existing.unlink()
+
+
+def _setup_backup_verify(mp, tmp: Path) -> None:
+    """On-disk backup with integrity so POST /api/backup/verify succeeds and writes its audit row."""
+    _setup_backup(mp, tmp)
+    payload: dict[str, Any] = {
+        "version": 1,
+        "redis_policies": BACKUP_POLICIES,
+        "manifest": {"redis_policies": COUNTS},
+    }
+    backup_api.attach_backup_integrity(payload)
+    write_gzip_json_backup(tmp / BACKUP_NAME, payload)
+
+
+def _backup_upload_kwargs() -> dict[str, Any]:
+    raw = _backup_upload_bytes()
+    return {"file": UploadFile(file=BytesIO(raw), filename=BACKUP_NAME, size=len(raw))}
+
+
 def _setup_logs(mp, _tmp) -> None:
     mp.setattr(config_mod, "LOG_SERVICE_ALLOWLIST", [LOG_SERVICE])
 
@@ -260,6 +299,11 @@ CASES: list[Case] = [
     Case("POST", "/api/backup/create", "backup_create", lambda: {}, {"tenant_id": "global"}, _setup_backup),
     Case("GET", "/api/backup/download/{filename}", "backup_download",
          lambda: {"filename": BACKUP_NAME}, {"filename": BACKUP_NAME}, _setup_backup),
+    Case("POST", "/api/backup/upload", "backup_upload",
+         _backup_upload_kwargs, {"filename": BACKUP_NAME}, _setup_backup_upload),
+    Case("POST", "/api/backup/verify", "backup_verify",
+         lambda: {"body": backup_api.VerifyBody(filename=BACKUP_NAME)},
+         {"filename": BACKUP_NAME, "ok": True}, _setup_backup_verify),
     Case("POST", "/api/backup/restore", "backup_restore",
          lambda: {"body": backup_api.RestoreBody(filename=BACKUP_NAME, confirm=True)},
          {"filename": BACKUP_NAME, "counts": COUNTS, "tenant_id": "global"}, _setup_backup),

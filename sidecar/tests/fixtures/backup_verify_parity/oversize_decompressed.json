@@ -1,0 +1,17 @@
+{
+  "integrity": {
+    "alg": "sha256",
+    "sha256": "ac2b2b3e67a1bc0694ee318aa5508b2c6361f0182777d44e671551ba9a7b2391"
+  },
+  "pad": "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+  "redis_policies": {
+    "active_wildcard_bases": [],
+    "active_wildcards": [],
+    "blocklist": [],
+    "overrides": {},
+    "tenant_id": "global",
+    "whitelist": [],
+    "wildcard_meta": {}
+  },
+  "version": 1
+}

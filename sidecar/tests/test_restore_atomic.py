@@ -373,7 +373,8 @@ async def test_route_restores_with_counts_and_one_trail_row(rds, trail, tmp_path
     )
     assert out["status"] == "restored" and out["tenant_id"] == "global"
     assert out["counts"] == COUNTS
-    assert out["manifest_check"] == "passed" and out["warnings"] == []
+    assert out["manifest_check"] == "passed"
+    assert out["warnings"] == ["This backup has no integrity.sha256 (made before r1.1.0 integrity): hash verify was skipped."]
     assert [r["action"] for r in trail.rows] == ["backup_restore", "backup_restore"]
     row = trail.rows[1]
     assert row["user_id"] == "it-admin-karim"
@@ -391,7 +392,9 @@ async def test_r1_0_backup_without_counts_is_restorable_with_a_warning(rds, trai
     )
     assert out["status"] == "restored"
     assert out["manifest_check"] == "skipped"
-    assert out["warnings"] and "count" in out["warnings"][0].lower()
+    assert len(out["warnings"]) == 2
+    assert out["warnings"][0].lower().startswith("this backup has no integrity.sha256")
+    assert "count" in out["warnings"][1].lower()
     assert rds.data[T + "swg:blocklist"] == {"pokerstars.com", "thepiratebay.org"}
 
 

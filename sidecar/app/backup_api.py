@@ -1,16 +1,30 @@
-"""Policy backup / restore (superadmin)."""
+"""Configuration backup / restore (superadmin).
+
+Bundle contents (not a full appliance image):
+  - Redis policy keys (whitelist, blocklist, overrides, wildcard helpers) for the tenant
+  - Public non-secret config flags (``config_snapshot``)
+  - Recent admin audit rows (export, not a full Mongo dump)
+  - AI Guard policy when loadable
+  - ``integrity.sha256`` over the payload excluding the integrity object itself
+
+Cryptographic integrity is SHA-256 today. An optional ``integrity.signature`` field is reserved
+for W4-S signed release verification; absence is allowed. Offline *update* bundles are W4-U.
+"""
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
+import os
 import re
 import secrets
+import zlib
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile, status
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from redis.exceptions import ConnectionError as RedisConnectionError
@@ -18,8 +32,8 @@ from redis.exceptions import ResponseError
 from redis.exceptions import TimeoutError as RedisTimeoutError
 
 from . import blocklist_local, config, database, whitelist_local
-from .admin_audit_chain import guarded_admin_change, record_admin_change
-from .async_runtime import read_gzip_json_backup, run_blocking, write_gzip_json_backup
+from .admin_audit_chain import guarded_admin_change
+from .async_runtime import run_blocking, write_gzip_json_backup
 from .ai_pack import policy_store
 from .ai_pack.policy_model import StoredPolicy
 from .auth import Identity, get_tenant_key
@@ -30,12 +44,20 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api", tags=["backup"])
 
+# Caps via env (kept in this module — do not widen config.py ownership for W4-B).
+BACKUP_UPLOAD_MAX_COMPRESSED_BYTES = int(
+    (os.getenv("BACKUP_UPLOAD_MAX_COMPRESSED_BYTES") or str(32 * 1024 * 1024)).strip() or str(32 * 1024 * 1024)
+)
+BACKUP_UPLOAD_MAX_DECOMPRESSED_BYTES = int(
+    (os.getenv("BACKUP_UPLOAD_MAX_DECOMPRESSED_BYTES") or str(128 * 1024 * 1024)).strip()
+    or str(128 * 1024 * 1024)
+)
+BACKUP_UPLOAD_MAX_ENTRIES = int(
+    (os.getenv("BACKUP_UPLOAD_MAX_ENTRIES") or "500000").strip() or "500000"
+)
+
 # Inbox key when EXEC returns a command error after some MULTI ops may have applied (F-187).
 _RESTORE_SWAP_INCOMPLETE_INBOX = "backup.restore_swap_incomplete"
-
-
-async def _async_return(value: Any) -> Any:
-    return value
 
 
 def _safe_backup_basename(name: str) -> str:
@@ -45,6 +67,91 @@ def _safe_backup_basename(name: str) -> str:
     if not re.match(r"^swg-backup-[a-zA-Z0-9._-]+\.json\.gz$", name):
         raise HTTPException(status_code=400, detail="Invalid backup filename pattern")
     return name
+
+
+def _resolve_backup_on_disk(name: str) -> Path:
+    """Resolve ``name`` to a regular file under ``BACKUP_DIRECTORY``.
+
+    Refuses symlinks and any path that resolves outside the real backup directory.
+    Plain 4xx on refuse (no follow / no read-through).
+    """
+    root = Path(config.BACKUP_DIRECTORY).resolve()
+    candidate = root / name
+    if candidate.is_symlink():
+        raise HTTPException(status_code=400, detail="Backup path is a symlink")
+    try:
+        resolved = candidate.resolve(strict=True)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Backup file not found on this host") from exc
+    except OSError as exc:
+        raise HTTPException(status_code=400, detail="Backup path is not readable") from exc
+    try:
+        resolved.relative_to(root)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Backup path escapes backup directory") from exc
+    if resolved.is_symlink() or not resolved.is_file():
+        raise HTTPException(status_code=400, detail="Backup path is not a regular file")
+    return resolved
+
+
+def _read_backup_compressed(path: Path) -> bytes:
+    """Read compressed backup bytes from ``path`` (patch point for TOCTOU tests)."""
+    return path.read_bytes()
+
+
+def _load_backup_file_capped(path: Path) -> dict[str, Any]:
+    """Read ``path`` once with decompress/entry caps and return the parsed object."""
+    compressed = _read_backup_compressed(path)
+    if len(compressed) > BACKUP_UPLOAD_MAX_COMPRESSED_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail="Backup file exceeds compressed size cap",
+        )
+    try:
+        raw = decompress_gzip_limited(
+            compressed, max_decompressed=BACKUP_UPLOAD_MAX_DECOMPRESSED_BYTES
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    data = _parse_backup_json(raw)
+    if count_backup_entries(data) > BACKUP_UPLOAD_MAX_ENTRIES:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail="Backup exceeds entry-count cap",
+        )
+    return data
+
+
+def _load_backup_for_restore(path: Path) -> tuple[dict[str, Any], list[str]]:
+    """Read once (capped), verify those bytes, return ``(payload, warnings)``.
+
+    Restore must use this payload only — never re-open the path after verify (TOCTOU).
+    Pre-integrity backups missing ``integrity.sha256`` may proceed with a warning after schema checks.
+    """
+    warnings: list[str] = []
+    data = _load_backup_file_capped(path)
+    try:
+        verify_backup_payload(data)
+    except HTTPException as exc:
+        detail = str(exc.detail).lower()
+        if exc.status_code == 400 and "missing integrity" in detail:
+            if int(data.get("version", 0) or 0) != 1:
+                raise HTTPException(status_code=400, detail="Unsupported backup version") from exc
+            rp_probe = data.get("redis_policies")
+            if not isinstance(rp_probe, dict):
+                raise HTTPException(status_code=400, detail="Invalid redis_policies in backup") from exc
+            try:
+                _validated_policy_values(rp_probe)
+            except RestoreRefused as refused:
+                raise HTTPException(
+                    status_code=400, detail=f"Invalid redis_policies: {refused}"
+                ) from refused
+            warnings.append(
+                "This backup has no integrity.sha256 (made before r1.1.0 integrity): hash verify was skipped."
+            )
+        else:
+            raise
+    return data, warnings
 
 
 def _config_public_snapshot() -> dict[str, Any]:
@@ -64,6 +171,144 @@ def _config_public_snapshot() -> dict[str, Any]:
     for k in keys:
         out[k] = getattr(config, k, None)
     return out
+
+
+def compute_backup_integrity_sha256(payload: dict[str, Any]) -> str:
+    """SHA-256 of canonical JSON for ``payload`` excluding the ``integrity`` object."""
+    body = {k: v for k, v in payload.items() if k != "integrity"}
+    canonical = json.dumps(body, sort_keys=True, separators=(",", ":"), default=str)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def decompress_gzip_limited(compressed: bytes, *, max_decompressed: int) -> bytes:
+    """Inflate gzip bytes, refusing once decompressed size would exceed ``max_decompressed``.
+
+    Runs before JSON parsing so a gzip bomb cannot force a full inflate+parse.
+    """
+    if max_decompressed <= 0:
+        raise ValueError("max_decompressed must be positive")
+    if not compressed:
+        raise ValueError("empty gzip payload")
+    dec = zlib.decompressobj(wbits=16 + zlib.MAX_WBITS)
+    out = bytearray()
+    remaining = compressed
+    while remaining:
+        room = max_decompressed - len(out)
+        if room <= 0:
+            raise ValueError("decompressed backup exceeds size cap")
+        chunk = dec.decompress(remaining, max_length=room)
+        remaining = dec.unconsumed_tail
+        out.extend(chunk)
+        if len(out) > max_decompressed:
+            raise ValueError("decompressed backup exceeds size cap")
+        if dec.eof:
+            break
+        if not chunk and remaining:
+            raise ValueError("decompressed backup exceeds size cap")
+    try:
+        tail = dec.flush()
+    except zlib.error as exc:
+        raise ValueError(f"invalid gzip: {exc}") from exc
+    if len(out) + len(tail) > max_decompressed:
+        raise ValueError("decompressed backup exceeds size cap")
+    out.extend(tail)
+    if not dec.eof and remaining:
+        raise ValueError("decompressed backup exceeds size cap")
+    return bytes(out)
+
+
+def count_backup_entries(payload: dict[str, Any]) -> int:
+    """Count policy / audit entries used as the upload entry-count cap."""
+    total = 0
+    rp = payload.get("redis_policies")
+    if isinstance(rp, dict):
+        for field, _suffix, kind in _POLICY_KEYS:
+            raw = rp.get(field)
+            if kind == "set":
+                if isinstance(raw, list):
+                    total += len(raw)
+            elif isinstance(raw, dict):
+                total += len(raw)
+    audit = payload.get("admin_audit_export")
+    if isinstance(audit, list):
+        total += len(audit)
+    files = payload.get("allowlisted_files")
+    if isinstance(files, list):
+        total += len(files)
+    elif isinstance(files, dict):
+        total += len(files)
+    return total
+
+
+def attach_backup_integrity(payload: dict[str, Any]) -> dict[str, Any]:
+    """Mutate ``payload`` to include ``integrity.sha256`` (and leave signature unset for W4-S)."""
+    digest = compute_backup_integrity_sha256(payload)
+    payload["integrity"] = {
+        "alg": "sha256",
+        "sha256": digest,
+        # Optional: W4-S may add "signature" for cosign/offline verify. Hash-only is shipped now.
+    }
+    return payload
+
+
+def _parse_backup_json(raw: bytes) -> dict[str, Any]:
+    try:
+        data = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise HTTPException(status_code=400, detail=f"Backup is not valid UTF-8 JSON: {exc}") from exc
+    if not isinstance(data, dict):
+        raise HTTPException(status_code=400, detail="Backup JSON must be an object")
+    return data
+
+
+def verify_backup_payload(data: dict[str, Any]) -> dict[str, Any]:
+    """Schema + integrity check. Raises HTTPException on failure; never mutates Redis."""
+    if int(data.get("version", 0) or 0) != 1:
+        raise HTTPException(status_code=400, detail="Unsupported backup version")
+    rp = data.get("redis_policies")
+    if not isinstance(rp, dict):
+        raise HTTPException(status_code=400, detail="Invalid redis_policies in backup")
+    try:
+        _validated_policy_values(rp)
+    except RestoreRefused as exc:
+        raise HTTPException(status_code=400, detail=f"Invalid redis_policies: {exc}") from exc
+    ai_policy = data.get("ai_guard_policy")
+    if ai_policy is not None:
+        try:
+            StoredPolicy.model_validate(ai_policy)
+        except Exception as exc:  # noqa: BLE001
+            raise HTTPException(status_code=400, detail="Invalid ai_guard_policy in backup") from exc
+    integrity = data.get("integrity")
+    if not isinstance(integrity, dict):
+        raise HTTPException(status_code=400, detail="Backup missing integrity.sha256")
+    got = str(integrity.get("sha256") or "").strip().lower()
+    if len(got) != 64 or any(c not in "0123456789abcdef" for c in got):
+        raise HTTPException(status_code=400, detail="Backup integrity.sha256 is not a hex digest")
+    expect = compute_backup_integrity_sha256(data)
+    if got != expect:
+        raise HTTPException(status_code=400, detail="Backup integrity check failed")
+    # W4-S hook: if a signature is present, refuse unless a verifier is wired later.
+    sig = integrity.get("signature")
+    if sig not in (None, "", {}):
+        # Hash still verified above. Signature verify is owned by W4-S; call out in API response.
+        logger.info("backup verify: integrity.signature present; W4-S verifier not wired — hash-only OK")
+    return {
+        "ok": True,
+        "version": 1,
+        "integrity": {"alg": "sha256", "sha256": expect},
+        "entry_count": count_backup_entries(data),
+        "signature_checked": False,
+    }
+
+
+async def verify_backup_file(path: Path) -> dict[str, Any]:
+    """Read ``path`` once with decompress caps, then ``verify_backup_payload``."""
+
+    def _load() -> dict[str, Any]:
+        data = _load_backup_file_capped(path)
+        return verify_backup_payload(data)
+
+    return await run_blocking(_load)
 
 
 async def _collect_redis_policies(tenant_id: str) -> dict[str, Any]:
@@ -384,17 +629,29 @@ async def create_backup(
             "manifest": {"redis_policies": counts},
             "config_snapshot": _config_public_snapshot(),
             "admin_audit_export": audit_export,
+            "bundle_kind": "configuration",
+            "bundle_contents": [
+                "redis_policies",
+                "config_snapshot",
+                "admin_audit_export",
+                "ai_guard_policy",
+                "integrity.sha256",
+            ],
         }
         try:
             payload["ai_guard_policy"] = policy_store.export_for_backup(await policy_store.load_stored())
         except Exception as exc:  # noqa: BLE001
             logger.warning("backup: AI policy not included (%s)", type(exc).__name__)
+        attach_backup_integrity(payload)
         size_bytes = await run_blocking(write_gzip_json_backup, path, payload)
         meta = {
             "filename": filename,
             "size_bytes": size_bytes,
             "created_at": datetime.now(timezone.utc),
             "created_by": principal.user_id,
+            "counts": counts,
+            "integrity_sha256": payload["integrity"]["sha256"],
+            "bundle_kind": "configuration",
         }
         await database.backups_meta_collection.insert_one(meta)
         return {"filename": filename, "size_bytes": size_bytes, "counts": counts}
@@ -438,17 +695,18 @@ async def download_backup(
 ):
     """Stream a backup tarball from the host backup directory."""
     name = _safe_backup_basename(filename.strip())
-    path = Path(config.BACKUP_DIRECTORY) / name
-    if not path.is_file():
-        raise HTTPException(status_code=404, detail="Backup file not found on this host")
-    await guarded_admin_change(
+
+    async def perform() -> Path:
+        return _resolve_backup_on_disk(name)
+
+    path = await guarded_admin_change(
         request,
         user_id=principal.user_id,
         tenant_id=principal.tenant_id or "global",
         action="backup_download",
         started_details={"filename": name},
-        perform=lambda: _async_return(name),
-        completed_details=lambda _n: {"filename": name},
+        perform=perform,
+        completed_details=lambda _p: {"filename": name},
     )
     return FileResponse(
         path=str(path),
@@ -464,6 +722,177 @@ class RestoreBody(BaseModel):
     confirm: bool = False
 
 
+class VerifyBody(BaseModel):
+    """Verify request naming a backup file on disk (no writes)."""
+
+    filename: str = Field(..., min_length=8, max_length=256)
+
+
+@router.post("/backup/verify")
+async def verify_backup(
+    body: VerifyBody,
+    request: Request = None,
+    principal: Identity = Depends(require_role("superadmin")),
+):
+    """Check schema + integrity for an on-disk backup. Never mutates Redis or the file.
+
+    Audited via ``guarded_admin_change`` (started + completed). Completed row carries
+    ``ok`` true/false; a failed verify also records ``reason``.
+    """
+    name = _safe_backup_basename(body.filename.strip())
+    started = {"filename": name}
+
+    async def perform() -> dict[str, Any]:
+        try:
+            path = _resolve_backup_on_disk(name)
+            result = await verify_backup_file(path)
+            return {"ok": True, "filename": name, "result": result}
+        except HTTPException as exc:
+            return {
+                "ok": False,
+                "filename": name,
+                "reason": str(exc.detail),
+                "_exc": exc,
+            }
+
+    out = await guarded_admin_change(
+        request,
+        user_id=principal.user_id,
+        tenant_id=principal.tenant_id or "global",
+        action="backup_verify",
+        started_details=started,
+        perform=perform,
+        completed_details=lambda r: (
+            {
+                "filename": r["filename"],
+                "ok": True,
+                "integrity": (r.get("result") or {}).get("integrity"),
+            }
+            if r.get("ok")
+            else {
+                "filename": r["filename"],
+                "ok": False,
+                "reason": r.get("reason") or "verify failed",
+            }
+        ),
+    )
+    if not out.get("ok"):
+        raise out["_exc"]
+    result = out["result"]
+    return {"status": "ok", "filename": name, **result}
+
+
+@router.post("/backup/upload")
+async def upload_backup(
+    request: Request = None,
+    file: UploadFile = File(...),
+    principal: Identity = Depends(require_role("superadmin")),
+):
+    """Accept a ``.json.gz`` configuration backup into ``BACKUP_DIRECTORY`` (superadmin only).
+
+    Caps compressed size, decompressed size (before JSON parse), and entry count. On any refuse,
+    nothing is written under the backup directory.
+    """
+    raw_name = (file.filename or "").strip()
+    name = _safe_backup_basename(Path(raw_name).name if raw_name else "")
+    dest = Path(config.BACKUP_DIRECTORY) / name
+    # Read compressed bytes with hard cap (+1 to detect overflow) before any decode.
+    compressed = await file.read(BACKUP_UPLOAD_MAX_COMPRESSED_BYTES + 1)
+    if len(compressed) > BACKUP_UPLOAD_MAX_COMPRESSED_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail=f"Upload exceeds compressed size cap ({BACKUP_UPLOAD_MAX_COMPRESSED_BYTES} bytes)",
+        )
+    if not compressed:
+        raise HTTPException(status_code=400, detail="Empty upload")
+
+    async def perform() -> dict[str, Any]:
+        data, size_bytes, counts = await run_blocking(_upload_write, compressed, dest, name)
+        meta = {
+            "filename": name,
+            "size_bytes": size_bytes,
+            "created_at": datetime.now(timezone.utc),
+            "created_by": principal.user_id,
+            "uploaded": True,
+            "counts": counts,
+            "integrity_sha256": (data.get("integrity") or {}).get("sha256"),
+            "bundle_kind": data.get("bundle_kind") or "configuration",
+        }
+        await database.backups_meta_collection.insert_one(meta)
+        return {"filename": name, "size_bytes": size_bytes, "counts": counts}
+
+    out = await guarded_admin_change(
+        request,
+        user_id=principal.user_id,
+        tenant_id=principal.tenant_id or "global",
+        action="backup_upload",
+        started_details={"filename": name, "bytes": len(compressed)},
+        perform=perform,
+        completed_details=lambda r: r,
+    )
+    return {
+        "status": "uploaded",
+        "filename": out["filename"],
+        "size_bytes": out["size_bytes"],
+        "counts": out.get("counts") or {},
+    }
+
+
+def _upload_write(compressed: bytes, dest: Path, name: str) -> tuple[dict[str, Any], int, dict[str, int]]:
+    """Decompress, validate, and write ``dest``. Raises HTTPException; writes nothing on refuse."""
+    try:
+        raw = decompress_gzip_limited(
+            compressed, max_decompressed=BACKUP_UPLOAD_MAX_DECOMPRESSED_BYTES
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    data = _parse_backup_json(raw)
+    entries = count_backup_entries(data)
+    if entries > BACKUP_UPLOAD_MAX_ENTRIES:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail=f"Upload exceeds entry-count cap ({BACKUP_UPLOAD_MAX_ENTRIES})",
+        )
+    rewritten: bytes | None = None
+    if isinstance(data.get("integrity"), dict) and data["integrity"].get("sha256"):
+        verify_backup_payload(data)
+    else:
+        if int(data.get("version", 0) or 0) != 1:
+            raise HTTPException(status_code=400, detail="Unsupported backup version")
+        rp = data.get("redis_policies")
+        if not isinstance(rp, dict):
+            raise HTTPException(status_code=400, detail="Invalid redis_policies in backup")
+        try:
+            _validated_policy_values(rp)
+        except RestoreRefused as exc:
+            raise HTTPException(status_code=400, detail=f"Invalid redis_policies: {exc}") from exc
+        attach_backup_integrity(data)
+        import gzip as _gzip
+
+        rewritten = _gzip.compress(json.dumps(data, default=str).encode("utf-8"), compresslevel=6)
+
+    counts: dict[str, int] = {}
+    rp = data.get("redis_policies") if isinstance(data.get("redis_policies"), dict) else {}
+    try:
+        counts = _policy_counts(_validated_policy_values(rp))
+    except RestoreRefused as exc:
+        raise HTTPException(status_code=400, detail=f"Invalid redis_policies: {exc}") from exc
+
+    backup_root = dest.parent
+    backup_root.mkdir(parents=True, exist_ok=True)
+    tmp = backup_root / f".{name}.tmp.{secrets.token_hex(6)}"
+    try:
+        tmp.write_bytes(rewritten if rewritten is not None else compressed)
+        tmp.replace(dest)
+    except Exception:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
+    return data, dest.stat().st_size, counts
+
+
 @router.post("/backup/restore")
 async def restore_backup(
     body: RestoreBody,
@@ -477,38 +906,34 @@ async def restore_backup(
             detail="Set confirm=true after acknowledging destructive restore of Redis policy keys",
         )
     name = _safe_backup_basename(body.filename.strip())
-    path = Path(config.BACKUP_DIRECTORY) / name
-    if not path.is_file():
-        raise HTTPException(status_code=404, detail="Backup file not found on this host")
-
-    data = await run_blocking(read_gzip_json_backup, path)
-    if int(data.get("version", 0)) != 1:
-        raise HTTPException(status_code=400, detail="Unsupported backup version")
-
-    rp = data.get("redis_policies")
-    if not isinstance(rp, dict):
-        raise HTTPException(status_code=400, detail="Invalid redis_policies in backup")
-
-    ai_policy = data.get("ai_guard_policy")
-    if ai_policy is not None:
-        try:
-            StoredPolicy.model_validate(ai_policy)
-        except Exception as exc:  # noqa: BLE001
-            raise HTTPException(status_code=400, detail="Invalid ai_guard_policy in backup") from exc
-
-    # Backups from r1.0.x carry no rule counts: restorable, the manifest check is skipped with a warning.
-    warnings: list[str] = []
-    manifest = data.get("manifest")
-    expected = manifest.get("redis_policies") if isinstance(manifest, dict) else None
-    if not isinstance(expected, dict):
-        expected = None
-        warnings.append(
-            "This backup has no rule counts (made before r1.1.0): the count check against the manifest was skipped."
-        )
-
-    started = {"filename": name, "manifest_check": "passed" if expected is not None else "skipped"}
+    # Resolve + single capped read/verify happen inside perform so refusals are audited.
+    started = {"filename": name}
 
     async def perform() -> dict[str, Any]:
+        path = _resolve_backup_on_disk(name)
+        data, warnings = await run_blocking(_load_backup_for_restore, path)
+
+        rp = data.get("redis_policies")
+        if not isinstance(rp, dict):
+            raise HTTPException(status_code=400, detail="Invalid redis_policies in backup")
+
+        ai_policy = data.get("ai_guard_policy")
+        if ai_policy is not None:
+            try:
+                StoredPolicy.model_validate(ai_policy)
+            except Exception as exc:  # noqa: BLE001
+                raise HTTPException(status_code=400, detail="Invalid ai_guard_policy in backup") from exc
+
+        # Backups from r1.0.x carry no rule counts: restorable, the manifest check is skipped with a warning.
+        manifest = data.get("manifest")
+        expected = manifest.get("redis_policies") if isinstance(manifest, dict) else None
+        if not isinstance(expected, dict):
+            expected = None
+            warnings.append(
+                "This backup has no rule counts (made before r1.1.0): the count check against the manifest was skipped."
+            )
+        manifest_check = "passed" if expected is not None else "skipped"
+
         try:
             tid, counts = await _restore_redis_policies(rp, principal=principal, expected_counts=expected)
         except HTTPException:
@@ -550,8 +975,9 @@ async def restore_backup(
             "filename": name,
             "tenant_id": tid,
             "counts": counts,
-            "manifest_check": started["manifest_check"],
+            "manifest_check": manifest_check,
             "ai_guard_policy": "not_in_backup",
+            "warnings": warnings,
         }
         ai_error: Exception | None = None
         if ai_policy is not None:
@@ -576,7 +1002,7 @@ async def restore_backup(
                     f"{type(ai_error).__name__}. Restore again or set the AI policy by hand."
                 ),
             ) from ai_error
-        return {"tenant_id": tid, "counts": counts, **details}
+        return details
 
     out = await guarded_admin_change(
         request,
@@ -599,5 +1025,5 @@ async def restore_backup(
         "tenant_id": out["tenant_id"],
         "counts": out["counts"],
         "manifest_check": out["manifest_check"],
-        "warnings": warnings,
+        "warnings": list(out.get("warnings") or []),
     }

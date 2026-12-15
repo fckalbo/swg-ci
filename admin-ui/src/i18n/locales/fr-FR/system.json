@@ -240,7 +240,19 @@
     "restoreUnchangedIdentity": "Comptes admin et Keycloak inchangés",
     "plainScope": "Ceci enregistre vos listes d'autorisation et de blocage, les verdicts forcés et les changements d'admin récents — pas tout l'appliance.",
     "ruleCounts": "{{allow}} autorisés · {{block}} bloqués · {{forced}} forcés",
-    "createdWithCounts": "Sauvegarde créée — {{allow}} autorisés · {{block}} bloqués · {{forced}} forcés"
+    "createdWithCounts": "Sauvegarde créée — {{allow}} autorisés · {{block}} bloqués · {{forced}} forcés",
+    "upload": "Téléverser une sauvegarde",
+    "uploading": "Téléversement…",
+    "uploadFailed": "Échec du téléversement",
+    "uploadAria": "Téléverser un fichier de sauvegarde",
+    "uploadedToast": "Sauvegarde téléversée — {{filename}}",
+    "verifyBeforeRestore": "L'intégrité est vérifiée si présente ; les archives antérieures avertissent d'abord, puis restaurent si vous confirmez",
+    "verify": "Vérifier",
+    "verifyFailed": "Échec de la vérification",
+    "integrityMissingTitle": "Sauvegarde sans empreinte d'intégrité",
+    "integrityMissingDescription": "Cette archive a été créée avant l'intégrité r1.1.0. La vérification du hash sera ignorée, comme sur le chemin API.",
+    "integrityMissingWarning": "Cette sauvegarde n'a pas d'integrity.sha256 (avant l'intégrité r1.1.0) : la vérification du hash a été ignorée. Tapez continue pour restaurer quand même.",
+    "confirmSkipIntegrity": "Poursuivre la restauration sans vérification du hash"
   },
   "scripts": {
     "title": "Scripts et outils",

@@ -10,6 +10,7 @@ import (
 	"os"
 
 	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/adminui"
+	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/backup"
 	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/console"
 	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/diskencrypt"
 	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/selftest"
@@ -33,6 +34,7 @@ Usage:
   amastan modules show
   amastan modules on|off ai_guard [--yes]
   amastan disk status [--json] [--root DIR]
+  amastan backup create|list|verify FILE|restore FILE [--confirm]
   amastan help
 `
 
@@ -195,7 +197,53 @@ func execute(args []string, stdout, stderr io.Writer) int {
 		return c
 	}
 	modulesCommand.AddCommand(modulesShow, modulesSwitch("on"), modulesSwitch("off"))
-	root.AddCommand(modulesCommand, statusCommand, selftestCommand, consoleCommand, setupCommand, adminUI, diskCommand)
+	var backupConfirm bool
+	backupCommand := &cobra.Command{
+		Use:   "backup",
+		Short: "Create, list, verify, or restore a configuration backup (sidecar API; token from env)",
+		RunE: func(*cobra.Command, []string) error {
+			return errors.New("backup needs create, list, verify FILE, or restore FILE [--confirm]")
+		},
+	}
+	backupCreate := &cobra.Command{
+		Use:   "create",
+		Short: "POST /api/backup/create",
+		Args:  cobra.NoArgs,
+		Run: func(cmd *cobra.Command, _ []string) {
+			exitCode = backup.Create(backup.Options{Stdout: cmd.OutOrStdout(), Stderr: cmd.ErrOrStderr()})
+		},
+	}
+	backupList := &cobra.Command{
+		Use:   "list",
+		Short: "GET /api/backups",
+		Args:  cobra.NoArgs,
+		Run: func(cmd *cobra.Command, _ []string) {
+			exitCode = backup.List(backup.Options{Stdout: cmd.OutOrStdout(), Stderr: cmd.ErrOrStderr()})
+		},
+	}
+	backupVerify := &cobra.Command{
+		Use:   "verify FILE",
+		Short: "POST /api/backup/verify",
+		Args:  cobra.ExactArgs(1),
+		Run: func(cmd *cobra.Command, args []string) {
+			exitCode = backup.Verify(backup.Options{Stdout: cmd.OutOrStdout(), Stderr: cmd.ErrOrStderr()}, args[0])
+		},
+	}
+	backupRestore := &cobra.Command{
+		Use:   "restore FILE",
+		Short: "POST /api/backup/restore (destructive; requires --confirm)",
+		Args:  cobra.ExactArgs(1),
+		Run: func(cmd *cobra.Command, args []string) {
+			exitCode = backup.Restore(backup.Options{
+				Confirm: backupConfirm,
+				Stdout:  cmd.OutOrStdout(),
+				Stderr:  cmd.ErrOrStderr(),
+			}, args[0])
+		},
+	}
+	backupRestore.Flags().BoolVar(&backupConfirm, "confirm", false, "required: restore overwrites Redis policy keys")
+	backupCommand.AddCommand(backupCreate, backupList, backupVerify, backupRestore)
+	root.AddCommand(modulesCommand, statusCommand, selftestCommand, consoleCommand, setupCommand, adminUI, diskCommand, backupCommand)
 
 	err := root.Execute()
 	if err == nil {
@@ -206,7 +254,7 @@ func execute(args []string, stdout, stderr io.Writer) int {
 	}
 	if len(args) > 0 && args[0] != "help" && args[0] != "-h" && args[0] != "--help" &&
 		args[0] != "status" && args[0] != "selftest" && args[0] != "console" && args[0] != "setup" &&
-		args[0] != "admin-ui" && args[0] != "disk" && args[0] != "modules" {
+		args[0] != "admin-ui" && args[0] != "disk" && args[0] != "modules" && args[0] != "backup" {
 		_, _ = fmt.Fprintf(stderr, "unknown command %q\n\n%s", args[0], usage)
 		return 2
 	}

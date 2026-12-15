@@ -16,6 +16,7 @@ from pydantic import ValidationError
 from pymongo.errors import DuplicateKeyError
 
 from sidecar.app import auth as auth_mod
+from sidecar.app import admin_audit_chain
 from sidecar.app import backup_api as backup_mod
 from sidecar.app import config, database
 from sidecar.app.ai_pack import gate, internal_routes, policy_store
@@ -312,7 +313,7 @@ async def test_backup_round_trip_keeps_the_ai_policy(monkeypatch, stores, tmp_pa
             }
         ),
     )
-    monkeypatch.setattr(backup_mod, "record_admin_change", AsyncMock())
+    monkeypatch.setattr(admin_audit_chain, "record_admin_change", AsyncMock(return_value={"seq": 1}))
 
     def fake_write(path, payload):
         captured.update(payload)

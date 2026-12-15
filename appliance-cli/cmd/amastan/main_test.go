@@ -39,6 +39,7 @@ Usage:
   amastan modules show
   amastan modules on|off ai_guard [--yes]
   amastan disk status [--json] [--root DIR]
+  amastan backup create|list|verify FILE|restore FILE [--confirm]
   amastan help
 `
 	for _, args := range [][]string{{"help"}, {"--help"}, {}} {

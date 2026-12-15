@@ -1,7 +1,7 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { DownloadIcon } from 'lucide-react'
+import { DownloadIcon, UploadIcon } from 'lucide-react'
 import { useAuth } from '@/app/AuthContext.jsx'
 import { Button } from '@/components/ksar/Button.jsx'
 import { Dialog } from '@/components/ksar/Dialog.jsx'
@@ -20,9 +20,18 @@ export default function BackupPage() {
   const { isSuperadmin } = useAuth()
   const qc = useQueryClient()
   const toast = useToast()
+  const fileInputRef = useRef(null)
   const [restoreFile, setRestoreFile] = useState(null)
+  const [integritySkipPending, setIntegritySkipPending] = useState(false)
+  const [restoreError, setRestoreError] = useState('')
   const [downloading, setDownloading] = useState(null)
   const [downloadError, setDownloadError] = useState('')
+  const [uploadError, setUploadError] = useState('')
+
+  function isMissingIntegrityError(err) {
+    const detail = String(err?.response?.data?.detail ?? formatApiError(err) ?? '').toLowerCase()
+    return detail.includes('missing integrity')
+  }
 
   const listQ = useQuery({
     queryKey: ['backups', 'list'],
@@ -51,16 +60,86 @@ export default function BackupPage() {
     onError: (err) => toast(t('backup.saveFailed', { detail: formatApiError(err) })),
   })
 
-  const restoreMut = useMutation({
-    mutationFn: async (filename) =>
-      (await api.post('/api/backup/restore', { filename, confirm: true })).data,
-    onSuccess: () => {
+  const uploadMut = useMutation({
+    mutationFn: async (file) => {
+      const form = new FormData()
+      form.append('file', file)
+      const { data } = await api.post('/api/backup/upload', form, {
+        timeout: 120_000,
+        transformRequest: [
+          (body, headers) => {
+            if (body instanceof FormData) {
+              delete headers['Content-Type']
+            }
+            return body
+          },
+        ],
+      })
+      return data
+    },
+    onSuccess: (data) => {
+      setUploadError('')
       qc.invalidateQueries({ queryKey: ['backups', 'list'] })
-      qc.invalidateQueries({ queryKey: ['admin'] })
-      setRestoreFile(null)
-      toast(t('backup.restored'))
+      toast(
+        t('backup.uploadedToast', {
+          defaultValue: 'Backup uploaded — {{filename}}',
+          filename: data?.filename || '',
+        }),
+      )
+    },
+    onError: (err) => {
+      setUploadError(formatApiError(err))
     },
   })
+
+  const restoreMut = useMutation({
+    mutationFn: async ({ filename, skipIntegrityConfirm = false }) => {
+      // Match API: missing integrity (pre-r1.1.0) is warn+confirm, not a hard block.
+      // Wrong/present digest still refuses before restore.
+      if (!skipIntegrityConfirm) {
+        try {
+          await api.post('/api/backup/verify', { filename })
+        } catch (err) {
+          if (isMissingIntegrityError(err)) {
+            const skip = new Error('MISSING_INTEGRITY')
+            skip.code = 'MISSING_INTEGRITY'
+            skip.cause = err
+            throw skip
+          }
+          throw err
+        }
+      }
+      return (await api.post('/api/backup/restore', { filename, confirm: true })).data
+    },
+    onSuccess: (data) => {
+      qc.invalidateQueries({ queryKey: ['backups', 'list'] })
+      qc.invalidateQueries({ queryKey: ['admin'] })
+      const warnings = Array.isArray(data?.warnings) ? data.warnings.filter(Boolean) : []
+      setRestoreFile(null)
+      setIntegritySkipPending(false)
+      setRestoreError('')
+      if (warnings.length > 0) {
+        toast(`${t('backup.restored')} — ${warnings[0]}`)
+      } else {
+        toast(t('backup.restored'))
+      }
+    },
+    onError: (err) => {
+      if (err?.code === 'MISSING_INTEGRITY' || err?.message === 'MISSING_INTEGRITY') {
+        setIntegritySkipPending(true)
+        setRestoreError('')
+        return
+      }
+      setRestoreError(formatApiError(err))
+    },
+  })
+
+  function closeRestoreDialog() {
+    setRestoreFile(null)
+    setIntegritySkipPending(false)
+    setRestoreError('')
+    restoreMut.reset()
+  }
 
   async function downloadBackup(filename) {
     if (!filename || downloading) return
@@ -84,6 +163,14 @@ export default function BackupPage() {
     }
   }
 
+  function onUploadPicked(event) {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+    setUploadError('')
+    uploadMut.mutate(file)
+  }
+
   if (!isSuperadmin) return <Navigate to="/" replace />
 
   const rows = listQ.data?.backups ?? []
@@ -94,9 +181,28 @@ export default function BackupPage() {
       subtitle={t('backup.subtitle')}
       honesty={t('backup.scopeDetail')}
       actions={
-        <Button type="button" variant="primary" disabled={createMut.isPending} onClick={() => createMut.mutate()}>
-          {createMut.isPending ? t('backup.working') : t('backup.createBackup')}
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".json.gz,application/gzip"
+            className="sr-only"
+            aria-label={t('backup.uploadAria', { defaultValue: 'Upload backup file' })}
+            onChange={onUploadPicked}
+          />
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={uploadMut.isPending}
+            onClick={() => fileInputRef.current?.click()}
+          >
+            <UploadIcon className="size-3.5" aria-hidden />
+            {uploadMut.isPending ? t('backup.uploading') : t('backup.upload')}
+          </Button>
+          <Button type="button" variant="primary" disabled={createMut.isPending} onClick={() => createMut.mutate()}>
+            {createMut.isPending ? t('backup.working') : t('backup.createBackup')}
+          </Button>
+        </div>
       }
     >
       <Notice tone="info" title={t('backup.scopeTitle')}>
@@ -110,6 +216,11 @@ export default function BackupPage() {
       {createMut.isError ? (
         <Notice tone="warning" title={t('backup.saveFailedTitle')}>
           {t('backup.saveFailed', { detail: formatApiError(createMut.error) })}
+        </Notice>
+      ) : null}
+      {uploadError ? (
+        <Notice tone="warning" title={t('backup.uploadFailed')}>
+          {t('backup.saveFailed', { detail: uploadError })}
         </Notice>
       ) : null}
       {downloadError ? (
@@ -181,7 +292,16 @@ export default function BackupPage() {
                       <DownloadIcon className="size-3.5" aria-hidden />
                       {t('backup.download')}
                     </Button>
-                    <Button type="button" variant="secondary" onClick={() => setRestoreFile(r.filename)}>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      onClick={() => {
+                        setIntegritySkipPending(false)
+                        setRestoreError('')
+                        restoreMut.reset()
+                        setRestoreFile(r.filename)
+                      }}
+                    >
                       {t('backup.restore')}
                     </Button>
                   </div>
@@ -193,25 +313,49 @@ export default function BackupPage() {
       ) : null}
 
       <Dialog
+        key={integritySkipPending ? 'integrity-warn' : 'restore'}
         open={Boolean(restoreFile)}
-        onClose={() => setRestoreFile(null)}
-        title={t('backup.restoreDialogTitle')}
-        description={t('backup.restoreDialogDescription')}
-        confirmLabel={restoreMut.isPending ? t('backup.restoring') : t('backup.confirmRestore')}
-        confirmText="replace"
+        onClose={closeRestoreDialog}
+        title={integritySkipPending ? t('backup.integrityMissingTitle') : t('backup.restoreDialogTitle')}
+        description={
+          integritySkipPending ? t('backup.integrityMissingDescription') : t('backup.restoreDialogDescription')
+        }
+        confirmLabel={
+          restoreMut.isPending
+            ? t('backup.restoring')
+            : integritySkipPending
+              ? t('backup.confirmSkipIntegrity')
+              : t('backup.confirmRestore')
+        }
+        confirmText={integritySkipPending ? 'continue' : 'replace'}
         confirmDisabled={restoreMut.isPending}
         danger
-        onConfirm={() => restoreFile && restoreMut.mutate(restoreFile)}
+        onConfirm={() => {
+          if (!restoreFile) return
+          restoreMut.mutate({
+            filename: restoreFile,
+            skipIntegrityConfirm: integritySkipPending,
+          })
+        }}
       >
         {restoreFile ? <MonoText className="text-xs">{restoreFile}</MonoText> : null}
-        <ul className="mt-3 list-disc ps-5 text-sm text-ink-slate">
-          <li>{t('backup.restoreUnchangedCerts')}</li>
-          <li>{t('backup.restoreUnchangedDisks')}</li>
-          <li>{t('backup.restoreUnchangedIdentity')}</li>
-        </ul>
-        {restoreMut.isError ? (
+        {integritySkipPending ? (
+          <div className="mt-3">
+            <Notice tone="warning" title={t('backup.integrityMissingTitle')}>
+              {t('backup.integrityMissingWarning')}
+            </Notice>
+          </div>
+        ) : (
+          <ul className="mt-3 list-disc ps-5 text-sm text-ink-slate">
+            <li>{t('backup.restoreUnchangedCerts')}</li>
+            <li>{t('backup.restoreUnchangedDisks')}</li>
+            <li>{t('backup.restoreUnchangedIdentity')}</li>
+            <li>{t('backup.verifyBeforeRestore')}</li>
+          </ul>
+        )}
+        {restoreError ? (
           <Notice tone="warning" title={t('backup.saveFailedTitle')}>
-            {t('backup.saveFailed', { detail: formatApiError(restoreMut.error) })}
+            {t('backup.saveFailed', { detail: restoreError })}
           </Notice>
         ) : null}
       </Dialog>

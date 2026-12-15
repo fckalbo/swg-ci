@@ -1,0 +1,37 @@
+{
+  "ai_guard_policy": {
+    "actions": {},
+    "apps": {},
+    "exceptions": [],
+    "keywords": [
+      {
+        "action": "warn",
+        "created_at": 1.0,
+        "created_by": "t",
+        "id": "bad_id_not_kw",
+        "name": "x",
+        "phrases": [
+          "hello"
+        ],
+        "state": "preview"
+      }
+    ],
+    "revision": 0,
+    "updated_at": 0.0,
+    "updated_by": ""
+  },
+  "integrity": {
+    "alg": "sha256",
+    "sha256": "d07f60e76bd605410ee693a7b3a8bdecbeb1b8a34e88533e081d6e0cb12ea0a5"
+  },
+  "redis_policies": {
+    "active_wildcard_bases": [],
+    "active_wildcards": [],
+    "blocklist": [],
+    "overrides": {},
+    "tenant_id": "global",
+    "whitelist": [],
+    "wildcard_meta": {}
+  },
+  "version": 1
+}
