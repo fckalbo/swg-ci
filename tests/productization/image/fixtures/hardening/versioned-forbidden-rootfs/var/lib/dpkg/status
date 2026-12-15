@@ -1,0 +1,29 @@
+Package: chrony
+Status: install ok installed
+Priority: optional
+Section: net
+Installed-Size: 50
+Maintainer: Fake <fake@example.invalid>
+Architecture: amd64
+Version: 1:0-test
+Description: allowed fixture package
+
+Package: gcc-12
+Status: install ok installed
+Priority: optional
+Section: devel
+Installed-Size: 50
+Maintainer: Fake <fake@example.invalid>
+Architecture: amd64
+Version: 12.3.0-1test
+Description: versioned gcc must fail package-set pattern match
+
+Package: linux-headers-6.8.0-41-generic
+Status: install ok installed
+Priority: optional
+Section: devel
+Installed-Size: 50
+Maintainer: Fake <fake@example.invalid>
+Architecture: amd64
+Version: 6.8.0-41.41
+Description: versioned linux-headers must fail package-set pattern match

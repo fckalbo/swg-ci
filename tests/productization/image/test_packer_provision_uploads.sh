@@ -23,6 +23,8 @@ bash "$REPO_ROOT/tests/productization/image/test_packer_guest_env_paths.sh" || d
 for s in "$SCRIPTS"/*.sh; do
   base=$(basename "$s")
   [[ $base == lib-provision.sh ]] && continue
+  # Host/fixture checkers invoked by 04-harden-os.sh / build-qcow2.sh — not Packer provisioners.
+  [[ $base == check-*.sh ]] && continue
   grep -q 'source /tmp/lib-provision.sh' "$s" || die "$base must source /tmp/lib-provision.sh"
 done
 

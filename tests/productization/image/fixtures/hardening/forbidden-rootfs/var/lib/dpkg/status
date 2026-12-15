@@ -1,0 +1,19 @@
+Package: ubuntu-pro-client
+Status: install ok installed
+Priority: optional
+Section: admin
+Installed-Size: 100
+Maintainer: Fake <fake@example.invalid>
+Architecture: amd64
+Version: 1:0-test
+Description: fixture forbidden package (must fail package-set check)
+
+Package: chrony
+Status: install ok installed
+Priority: optional
+Section: net
+Installed-Size: 50
+Maintainer: Fake <fake@example.invalid>
+Architecture: amd64
+Version: 1:0-test
+Description: allowed fixture package

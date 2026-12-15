@@ -1,0 +1,11 @@
+Package: linux-*
+Pin: release *
+Pin-Priority: -1
+
+Package: docker*
+Pin: release *
+Pin-Priority: -1
+
+Package: containerd*
+Pin: release *
+Pin-Priority: -1

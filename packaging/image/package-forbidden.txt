@@ -1,0 +1,35 @@
+# Packages that must not appear on a shipped Amastan appliance image (W4-OS).
+# One package name or shell glob per line (e.g. gcc-*, linux-headers-*).
+# Globs are matched against the dpkg Package: name (fail closed on any version suffix).
+# Comments (#) and blank lines are ignored.
+
+# Ubuntu Pro / ESM phone-home (founder decision 6: free 24.04 LTS only)
+ubuntu-advantage-tools
+ubuntu-pro-client
+ubuntu-pro-client-l10n
+
+# Remote management agents not used by the appliance
+landscape-client
+landscape-common
+
+# Cleartext / legacy remote services (CIS-aligned removals)
+telnet
+telnetd
+rsh-client
+rsh-redone-client
+talk
+ntalk
+nis
+xinetd
+tftpd
+tftpd-hpa
+
+# Build-only toolchains must not remain on the final image (any versioned suffix)
+build-essential
+gcc
+gcc-*
+g++
+g++-*
+make
+dpkg-dev
+linux-headers-*
