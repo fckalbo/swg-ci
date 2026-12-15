@@ -279,7 +279,22 @@
     },
     "selfTestNeverRun": "Last run — never run",
     "checkedAt": "Checked at {{when}}",
-    "openLogs": "Open logs"
+    "openLogs": "Open logs",
+    "nodeFactsTitle": "Dieses Gerät",
+    "nodeFactsHint": "Fakten vom Gerät. Unlesbares erscheint als nicht bekannt.",
+    "factVersion": "Produktversion",
+    "factEncryption": "Festplattenverschlüsselung",
+    "factClock": "Uhr",
+    "factLastBackup": "Letztes erfolgreiches Backup",
+    "factNotKnown": "nicht bekannt",
+    "encryptionOn": "Ein",
+    "encryptionOff": "Aus",
+    "clockSynced": "Synchronisiert ({{source}})",
+    "clockNotSynced": "Nicht synchronisiert",
+    "readySince": "Proxy bereit seit",
+    "imagesLoaded": "Images geladen {{loaded}} von {{total}}",
+    "imagesLoadedLabel": "Images geladen",
+    "policyAppliedTitle": "Richtlinie angewendet"
   },
   "certificates": {
     "endsOn": "Ends on {{when}}"

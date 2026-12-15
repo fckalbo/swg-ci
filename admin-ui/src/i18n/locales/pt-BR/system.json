@@ -279,7 +279,22 @@
     },
     "selfTestNeverRun": "Last run — never run",
     "checkedAt": "Checked at {{when}}",
-    "openLogs": "Open logs"
+    "openLogs": "Open logs",
+    "nodeFactsTitle": "Este appliance",
+    "nodeFactsHint": "Fatos lidos do equipamento. O que não puder ser lido aparece como não conhecido.",
+    "factVersion": "Versão do produto",
+    "factEncryption": "Criptografia do disco",
+    "factClock": "Relógio",
+    "factLastBackup": "Último backup bem-sucedido",
+    "factNotKnown": "não conhecido",
+    "encryptionOn": "Ativado",
+    "encryptionOff": "Desativado",
+    "clockSynced": "Sincronizado ({{source}})",
+    "clockNotSynced": "Não sincronizado",
+    "readySince": "Proxy pronto desde",
+    "imagesLoaded": "Imagens carregadas {{loaded}} de {{total}}",
+    "imagesLoadedLabel": "Imagens carregadas",
+    "policyAppliedTitle": "Política aplicada"
   },
   "certificates": {
     "endsOn": "Ends on {{when}}"

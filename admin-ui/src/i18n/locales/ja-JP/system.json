@@ -281,7 +281,22 @@
     },
     "selfTestNeverRun": "Last run — never run",
     "checkedAt": "Checked at {{when}}",
-    "openLogs": "Open logs"
+    "openLogs": "Open logs",
+    "nodeFactsTitle": "このアプライアンス",
+    "nodeFactsHint": "本体から読み取った事実。読めないものは「不明」と表示します。",
+    "factVersion": "製品バージョン",
+    "factEncryption": "ディスク暗号化",
+    "factClock": "時計",
+    "factLastBackup": "最後の成功したバックアップ",
+    "factNotKnown": "不明",
+    "encryptionOn": "オン",
+    "encryptionOff": "オフ",
+    "clockSynced": "同期済み（{{source}}）",
+    "clockNotSynced": "未同期",
+    "readySince": "プロキシ稼働開始",
+    "imagesLoaded": "イメージ読込 {{loaded}} / {{total}}",
+    "imagesLoadedLabel": "イメージ読込",
+    "policyAppliedTitle": "ポリシー適用済み"
   },
   "certificates": {
     "endsOn": "Ends on {{when}}"

@@ -71,6 +71,27 @@ EVENT_CATALOG: dict[str, CatalogEntry] = {
         default_severity=Severity.CRITICAL,
         summary_template="Appliance self-test has failing checks ({fail_count} FAIL)",
     ),
+    # W4-OBS C18: NIC link for management / data role interfaces (host-agent probe).
+    "network.management_link_down": CatalogEntry(
+        domain=Domain.SYSTEM,
+        default_severity=Severity.CRITICAL,
+        summary_template="Management network link is down ({interface})",
+    ),
+    "network.data_link_down": CatalogEntry(
+        domain=Domain.SYSTEM,
+        default_severity=Severity.CRITICAL,
+        summary_template="Data network link is down ({interface})",
+    ),
+    "network.management_link_up": CatalogEntry(
+        domain=Domain.SYSTEM,
+        default_severity=Severity.INFO,
+        summary_template="Management network link is up ({interface})",
+    ),
+    "network.data_link_up": CatalogEntry(
+        domain=Domain.SYSTEM,
+        default_severity=Severity.INFO,
+        summary_template="Data network link is up ({interface})",
+    ),
 }
 
 

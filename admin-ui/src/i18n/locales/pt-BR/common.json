@@ -148,7 +148,14 @@
     "partDown": "Fora",
     "checkedJustNow": "just now",
     "comingSoon": "Em breve",
-    "roleSocAnalyst": "Analista SOC"
+    "roleSocAnalyst": "Analista SOC",
+    "policyApplied": "Política aplicada",
+    "policyAppliedOf": "{{applied}} de {{total}}",
+    "policyAppliedTitle": "Política em cada gateway",
+    "policyAppliedBody": "Se cada cópia de gateway carregou a versão publicada. Não é o mesmo que a saúde dos gateways.",
+    "policyStateApplied": "Aplicada",
+    "policyStateBehind": "Atrasada",
+    "policyStateNotKnown": "não conhecido"
   },
   "errorCard": {
     "title": "Algo deu errado",

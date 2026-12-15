@@ -521,7 +521,22 @@
     },
     "selfTestNeverRun": "Dernière exécution — jamais exécuté",
     "checkedAt": "Vérifié à {{when}}",
-    "openLogs": "Ouvrir les journaux"
+    "openLogs": "Ouvrir les journaux",
+    "nodeFactsTitle": "Cet appliance",
+    "nodeFactsHint": "Faits lus sur la boîte. Ce qui ne peut pas être lu s’affiche comme non connu.",
+    "factVersion": "Version du produit",
+    "factEncryption": "Chiffrement du disque",
+    "factClock": "Horloge",
+    "factLastBackup": "Dernière sauvegarde réussie",
+    "factNotKnown": "non connu",
+    "encryptionOn": "Activé",
+    "encryptionOff": "Désactivé",
+    "clockSynced": "Synchronisée ({{source}})",
+    "clockNotSynced": "Non synchronisée",
+    "readySince": "Proxy prêt depuis",
+    "imagesLoaded": "Images chargées {{loaded}} sur {{total}}",
+    "imagesLoadedLabel": "Images chargées",
+    "policyAppliedTitle": "Politique appliquée"
   },
   "certificates": {
     "title": "Certificats",

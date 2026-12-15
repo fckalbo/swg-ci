@@ -9,6 +9,7 @@ import { formatCheckedAgo, gatewaySyncState, webPathOtherParts } from '@/app/gat
 /**
  * Honest gateway line for the top bar and the rail footer.
  * Counts gateway copies only (D-1); the entry point is listed in the popover.
+ * W4-OBS: also shows "Policy applied n of m" next to gateways up (never merged).
  * @param {{ variant?: 'bar' | 'rail' }} props
  */
 export default function GatewaySyncStatus({ variant = 'bar' }) {
@@ -21,6 +22,10 @@ export default function GatewaySyncStatus({ variant = 'bar' }) {
   const when = formatCheckedAgo(query.dataUpdatedAt, i18n.language)
   const popoverId = useId()
   const [open, setOpen] = useState(false)
+  const policyApplied = query.data?.policy_applied
+  const appliedCount = Number(policyApplied?.applied_count ?? 0)
+  const appliedTotal = Number(policyApplied?.total ?? 0)
+  const hasApplied = appliedTotal > 0
 
   if (variant === 'rail') {
     const line = query.isPending
@@ -39,6 +44,12 @@ export default function GatewaySyncStatus({ variant = 'bar' }) {
           <span className="min-w-0 truncate">
             <span className="text-ink">{host}</span>
             <span> · {nodes}</span>
+            {hasApplied ? (
+              <span>
+                {' '}
+                · {t('shell.policyApplied')} {t('shell.policyAppliedOf', { applied: appliedCount, total: appliedTotal })}
+              </span>
+            ) : null}
           </span>
         </p>
       </div>
@@ -58,6 +69,10 @@ export default function GatewaySyncStatus({ variant = 'bar' }) {
     : healthy
       ? t('shell.gatewaysHealthy', { up: state.up, total: state.total })
       : t('shell.gatewayAttention', { up: state.up, total: state.total })
+
+  const appliedLabel = hasApplied
+    ? ` · ${t('shell.policyApplied')} ${t('shell.policyAppliedOf', { applied: appliedCount, total: appliedTotal })}`
+    : ''
 
   return (
     <span className="relative hidden lg:inline-flex">
@@ -84,6 +99,7 @@ export default function GatewaySyncStatus({ variant = 'bar' }) {
           {!healthy && !state.entryPointDown
             ? ` · ${t('shell.gatewayBarOfUp', { up: state.up, total: state.total })}`
             : null}
+          {appliedLabel}
         </span>
       </button>
       {open ? (
@@ -108,6 +124,26 @@ export default function GatewaySyncStatus({ variant = 'bar' }) {
                 </li>
               ))}
           </ul>
+          {hasApplied ? (
+            <div className="mt-3 border-t border-seam pt-2">
+              <p className="text-sm font-semibold text-ink">{t('shell.policyAppliedTitle')}</p>
+              <p className="mt-1 text-xs text-ink-slate">{t('shell.policyAppliedBody')}</p>
+              <ul className="mt-2 space-y-1 text-xs text-ink">
+                {(policyApplied?.gateways || []).map((g) => (
+                  <li key={g.id} className="flex justify-between gap-2">
+                    <span className="font-mono text-ink-faint">{g.id}</span>
+                    <span>
+                      {g.state === 'applied'
+                        ? t('shell.policyStateApplied')
+                        : g.state === 'behind'
+                          ? t('shell.policyStateBehind')
+                          : t('shell.policyStateNotKnown')}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
           {others.length ? null : null}
           <Link to="/health" className="mt-2 inline-block text-xs font-medium text-ink underline" onClick={() => setOpen(false)}>
             {t('shell.openHealth')}

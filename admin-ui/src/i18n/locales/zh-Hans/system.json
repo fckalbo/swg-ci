@@ -281,7 +281,22 @@
     },
     "selfTestNeverRun": "Last run — never run",
     "checkedAt": "Checked at {{when}}",
-    "openLogs": "Open logs"
+    "openLogs": "Open logs",
+    "nodeFactsTitle": "本设备",
+    "nodeFactsHint": "从本机读取的事实。无法读取时显示为未知。",
+    "factVersion": "产品版本",
+    "factEncryption": "磁盘加密",
+    "factClock": "时钟",
+    "factLastBackup": "上次成功备份",
+    "factNotKnown": "未知",
+    "encryptionOn": "开",
+    "encryptionOff": "关",
+    "clockSynced": "已同步（{{source}}）",
+    "clockNotSynced": "未同步",
+    "readySince": "代理就绪自",
+    "imagesLoaded": "已加载镜像 {{loaded}} / {{total}}",
+    "imagesLoadedLabel": "已加载镜像",
+    "policyAppliedTitle": "策略已应用"
   },
   "certificates": {
     "endsOn": "Ends on {{when}}"

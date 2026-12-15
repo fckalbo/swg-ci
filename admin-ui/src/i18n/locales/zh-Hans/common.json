@@ -148,7 +148,14 @@
     "partDown": "故障",
     "checkedJustNow": "just now",
     "comingSoon": "即将推出",
-    "roleSocAnalyst": "SOC 分析师"
+    "roleSocAnalyst": "SOC 分析师",
+    "policyApplied": "策略已应用",
+    "policyAppliedOf": "{{applied}} / {{total}}",
+    "policyAppliedTitle": "各网关策略",
+    "policyAppliedBody": "每个网关副本是否已加载已发布的策略版本。与网关健康状态不同。",
+    "policyStateApplied": "已应用",
+    "policyStateBehind": "落后",
+    "policyStateNotKnown": "未知"
   },
   "errorCard": {
     "title": "Something went wrong",

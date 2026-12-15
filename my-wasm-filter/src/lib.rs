@@ -70,7 +70,7 @@ use request_plan::{
     PORT_REFUSED_HTML,
 };
 use serde::{Deserialize, Serialize};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tap_content::{is_high_risk_tap_content_type, streamed_body_without_length};
@@ -100,6 +100,11 @@ struct WasmMetrics {
     edge_drop_queue_error: u32,
     edge_drop_no_token: u32,
     edge_drop_per_client_cap: u32,
+    /// Gauge id for ``amastan_policy_applied_version`` (W4-OBS B08). Set only after a
+    /// fetched bundle is parsed and swapped in — never on parse failure.
+    policy_applied_version: u32,
+    /// Test-visible shadow of the gauge (host record_metric is a no-op off wasm32).
+    policy_applied_shadow: Cell<u64>,
 }
 
 impl WasmMetrics {
@@ -122,6 +127,20 @@ impl WasmMetrics {
             edge_drop_queue_error: define_counter(drop_reason_metric(DropReason::QueueError)),
             edge_drop_no_token: define_counter(drop_reason_metric(DropReason::NoToken)),
             edge_drop_per_client_cap: define_counter(drop_reason_metric(DropReason::PerClientCap)),
+            policy_applied_version: define_gauge("amastan_policy_applied_version"),
+            policy_applied_shadow: Cell::new(0),
+        }
+    }
+
+    fn policy_applied_version_for_test(&self) -> u64 {
+        self.policy_applied_shadow.get()
+    }
+
+    fn set_policy_applied_version(&self, version: u64) {
+        self.policy_applied_shadow.set(version);
+        #[cfg(target_arch = "wasm32")]
+        if self.policy_applied_version != 0 {
+            let _ = hostcalls::record_metric(self.policy_applied_version, version);
         }
     }
 
@@ -188,6 +207,18 @@ impl WasmMetrics {
 
 fn define_counter(name: &str) -> u32 {
     hostcalls::define_metric(MetricType::Counter, name).unwrap_or(0)
+}
+
+fn define_gauge(name: &str) -> u32 {
+    #[cfg(target_arch = "wasm32")]
+    {
+        hostcalls::define_metric(MetricType::Gauge, name).unwrap_or(0)
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = name;
+        0
+    }
 }
 
 fn increment_counter(metric_id: u32) {
@@ -800,6 +831,8 @@ impl Root {
                 } else {
                     self.bundle_version = new_v;
                     self.snapshot = Rc::new(snap);
+                    // W4-OBS B08: gauge only after a successful parse+swap (never on failure).
+                    self.metrics.set_policy_applied_version(new_v);
                     info!(
                         "Wasm policy bundle refreshed via HTTP v{} hash={:?}",
                         self.bundle_version, parsed.content_hash
@@ -2980,6 +3013,8 @@ mod bundle_response_tests {
                 edge_drop_queue_error: 0,
                 edge_drop_no_token: 0,
                 edge_drop_per_client_cap: 0,
+                policy_applied_version: 0,
+                policy_applied_shadow: Cell::new(0),
             }),
             bundle_fetch_token: None,
             bundle_version: 0,
@@ -3161,6 +3196,30 @@ mod bundle_response_tests {
         let fetch11 = format!(r#"{{"version":11,"bundle":{inner11}}}"#);
         assert!(root.apply_fetched_bundle(fetch11.as_bytes()));
         assert_eq!(root.bundle_version, 11);
+    }
+
+    /// W4-OBS B08: gauge moves only after a successful snapshot swap; parse failure leaves it alone.
+    #[test]
+    fn policy_applied_gauge_set_on_swap_unchanged_when_bundle_json_fails_to_parse() {
+        let mut root = bare_root(None);
+        let inner = minimal_policy_bundle_json(10, &["evil.test"]);
+        let body = format!(r#"{{"version":10,"bundle":{inner}}}"#);
+        assert!(root.apply_fetched_bundle(body.as_bytes()));
+        assert_eq!(root.bundle_version, 10);
+        assert_eq!(
+            root.metrics.policy_applied_version_for_test(),
+            10,
+            "gauge must record the applied snapshot version after a successful swap"
+        );
+
+        let before = root.metrics.policy_applied_version_for_test();
+        assert!(!root.apply_fetched_bundle(b"NOT-JSON{{{"));
+        assert_eq!(
+            root.metrics.policy_applied_version_for_test(),
+            before,
+            "gauge must not change when the fetched bundle fails to parse"
+        );
+        assert_eq!(root.bundle_version, 10);
     }
 
     /// A well-formed bundle body ends the 1 s tick even when the sidecar omits port lists (the filter keeps 80/443).

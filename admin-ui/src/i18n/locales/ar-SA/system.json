@@ -380,7 +380,22 @@
     },
     "selfTestNeverRun": "آخر تشغيل — لم يُنفَّذ قط",
     "checkedAt": "تم الفحص في {{when}}",
-    "openLogs": "فتح السجلات"
+    "openLogs": "فتح السجلات",
+    "nodeFactsTitle": "هذا الجهاز",
+    "nodeFactsHint": "حقائق تُقرأ من الجهاز. ما لا يمكن قراءته يظهر كغير معروف.",
+    "factVersion": "إصدار المنتج",
+    "factEncryption": "تشفير القرص",
+    "factClock": "الساعة",
+    "factLastBackup": "آخر نسخة احتياطية ناجحة",
+    "factNotKnown": "غير معروف",
+    "encryptionOn": "مُفعَّل",
+    "encryptionOff": "متوقف",
+    "clockSynced": "متزامنة ({{source}})",
+    "clockNotSynced": "غير متزامنة",
+    "readySince": "البروكسي جاهز منذ",
+    "imagesLoaded": "الصور المحمّلة {{loaded}} من {{total}}",
+    "imagesLoadedLabel": "الصور المحمّلة",
+    "policyAppliedTitle": "السياسة مُطبَّقة"
   },
   "certificates": {
     "title": "الشهادات",

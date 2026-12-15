@@ -279,7 +279,14 @@
     "partUp": "Up",
     "partDown": "Down",
     "checkedJustNow": "just now",
-    "comingSoon": "Coming soon"
+    "comingSoon": "Coming soon",
+    "policyApplied": "Policy applied",
+    "policyAppliedOf": "{{applied}} of {{total}}",
+    "policyAppliedTitle": "Policy on each gateway",
+    "policyAppliedBody": "Whether each gateway copy has loaded the published policy version. Not the same as gateway health.",
+    "policyStateApplied": "Applied",
+    "policyStateBehind": "Behind",
+    "policyStateNotKnown": "not known"
   },
   "errorCard": {
     "title": "Something went wrong",
