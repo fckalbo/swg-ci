@@ -17,6 +17,7 @@ It is an appliance you install, not a cloud service. It does not replace antivir
 | Known-bad download scan | no | yes (fingerprints; not a laptop antivirus) |
 | Data-leak alerts | no | yes (detect and alert; does not prevent) |
 | Cloud apps and shadow IT view | no | yes |
+| Email link protection | no | yes |
 | Investigation case (person, PC, site, file, email) | no | started; the full one-screen view is on the roadmap |
 | Licence | none needed | ships in the image |
 | Minimum VM | 4 CPU, 12 GB RAM, 80 GB disk | 6 CPU, 16 GB RAM, 120 GB disk |
