@@ -6,6 +6,7 @@ describe('locale namespaces', () => {
     expect(I18N_NAMESPACES).toEqual([
       'common',
       'overview',
+      'views',
       'protect',
       'people',
       'apps',

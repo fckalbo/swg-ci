@@ -6,6 +6,7 @@ import { DEFAULT_LOCALE, LOCALE_CODES, localeMeta, normalizeLocale } from './loc
 export const I18N_NAMESPACES = [
   'common',
   'overview',
+  'views',
   'protect',
   'people',
   'apps',
