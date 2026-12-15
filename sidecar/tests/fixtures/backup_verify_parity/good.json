@@ -1,0 +1,23 @@
+{
+  "ai_guard_policy": {
+    "actions": {},
+    "apps": {},
+    "exceptions": [],
+    "keywords": [],
+    "revision": 0
+  },
+  "integrity": {
+    "alg": "sha256",
+    "sha256": "4304925fd7961c7099fca81759d2d3fa071b3bd2e96edada2ef5f45ab539aea8"
+  },
+  "redis_policies": {
+    "active_wildcard_bases": [],
+    "active_wildcards": [],
+    "blocklist": [],
+    "overrides": {},
+    "tenant_id": "global",
+    "whitelist": [],
+    "wildcard_meta": {}
+  },
+  "version": 1
+}

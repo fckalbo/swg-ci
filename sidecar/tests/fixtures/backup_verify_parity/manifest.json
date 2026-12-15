@@ -1,0 +1,104 @@
+{
+  "description": "Shared backup verify fixtures for the Python API verifier. Go dir-mode was unshipped (W4-B round 7). Includes AI Guard Literal/id cases, oversize_compressed, gzip_magic_only.",
+  "cases": [
+    {
+      "id": "good",
+      "file": "good.json",
+      "format": "json",
+      "expect": "ok"
+    },
+    {
+      "id": "wrong_hash",
+      "file": "wrong_hash.json",
+      "format": "json",
+      "expect": "refuse"
+    },
+    {
+      "id": "missing_integrity",
+      "file": "missing_integrity.json",
+      "format": "json",
+      "expect": "refuse"
+    },
+    {
+      "id": "junk_gzip",
+      "file": "junk_gzip.txt",
+      "format": "raw_gzip_payload",
+      "expect": "refuse"
+    },
+    {
+      "id": "whitelist_not_list",
+      "file": "whitelist_not_list.json",
+      "format": "json",
+      "expect": "refuse"
+    },
+    {
+      "id": "ai_guard_not_object",
+      "file": "ai_guard_not_object.json",
+      "format": "json",
+      "expect": "refuse"
+    },
+    {
+      "id": "unknown_policy_shape",
+      "file": "unknown_policy_shape.json",
+      "format": "json",
+      "expect": "refuse"
+    },
+    {
+      "id": "oversize_decompressed",
+      "file": "oversize_decompressed.json",
+      "format": "json",
+      "expect": "refuse",
+      "caps_override": {
+        "max_decompressed_bytes": 64
+      }
+    },
+    {
+      "id": "too_many_entries",
+      "file": "too_many_entries.json",
+      "format": "json",
+      "expect": "refuse",
+      "caps_override": {
+        "max_entries": 5
+      }
+    },
+    {
+      "id": "oversize_compressed",
+      "file": "oversize_compressed.bin",
+      "format": "compressed_bytes",
+      "expect": "refuse",
+      "caps_override": {
+        "max_compressed_bytes": 32
+      }
+    },
+    {
+      "id": "ai_guard_bad_keyword_id",
+      "file": "ai_guard_bad_keyword_id.json",
+      "format": "json",
+      "expect": "refuse"
+    },
+    {
+      "id": "ai_guard_bad_fail_mode",
+      "file": "ai_guard_bad_fail_mode.json",
+      "format": "json",
+      "expect": "refuse"
+    },
+    {
+      "id": "ai_guard_bad_warn_level",
+      "file": "ai_guard_bad_warn_level.json",
+      "format": "json",
+      "expect": "refuse"
+    },
+    {
+      "id": "ai_guard_bad_exceptions",
+      "file": "ai_guard_bad_exceptions.json",
+      "format": "json",
+      "expect": "refuse"
+    },
+    {
+      "id": "gzip_magic_only",
+      "file": "gzip_magic_only.bin",
+      "format": "compressed_bytes",
+      "expect": "refuse"
+    }
+  ]
+}

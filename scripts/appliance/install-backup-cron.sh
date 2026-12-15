@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # Install daily cron for automated offsite backups (run-automated-backup.sh).
+# Idempotent: re-running replaces the previous marker line; never duplicates it.
 #
 #   ./scripts/appliance/install-backup-cron.sh
 #   BACKUP_CRON_HOUR=3 ./scripts/appliance/install-backup-cron.sh
 #
 # Logs append to ~/automated-backup.log (override with AUTOMATED_BACKUP_LOG).
+# Secrets stay in env files / AMASTAN_ADMIN_TOKEN — never on the cron argv.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"

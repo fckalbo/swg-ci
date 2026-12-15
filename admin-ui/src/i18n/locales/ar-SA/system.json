@@ -238,7 +238,19 @@
     "restoreUnchangedIdentity": "حسابات المسؤولين وKeycloak دون تغيير",
     "plainScope": "يحفظ هذا قوائم السماح والحظر والأحكام المفروضة وتغييرات المسؤول الأخيرة — وليس الجهاز بالكامل.",
     "ruleCounts": "{{allow}} سماح · {{block}} حظر · {{forced}} مفروض",
-    "createdWithCounts": "تم إنشاء النسخة الاحتياطية — {{allow}} سماح · {{block}} حظر · {{forced}} مفروض"
+    "createdWithCounts": "تم إنشاء النسخة الاحتياطية — {{allow}} سماح · {{block}} حظر · {{forced}} مفروض",
+    "upload": "رفع نسخة احتياطية",
+    "uploading": "جارٍ الرفع…",
+    "uploadFailed": "فشل الرفع",
+    "uploadAria": "رفع ملف النسخة الاحتياطية",
+    "uploadedToast": "تم رفع النسخة الاحتياطية — {{filename}}",
+    "verifyBeforeRestore": "يُتحقق من السلامة عند وجودها؛ الأرشيفات السابقة تحذّر أولاً ثم تستعيد بعد التأكيد",
+    "verify": "تحقق",
+    "verifyFailed": "فشل التحقق",
+    "integrityMissingTitle": "النسخة بلا تجزئة سلامة",
+    "integrityMissingDescription": "أُنشئ هذا الأرشيف قبل سلامة r1.1.0. سيتم تخطي التحقق من التجزئة كما في مسار واجهة البرمجة.",
+    "integrityMissingWarning": "هذه النسخة بلا integrity.sha256 (قبل سلامة r1.1.0): تم تخطي التحقق من التجزئة. اكتب continue للمتابعة.",
+    "confirmSkipIntegrity": "متابعة الاستعادة بدون تجزئة"
   },
   "rbi": {
     "title": "Remote Browser Isolation",

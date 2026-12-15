@@ -1,0 +1,38 @@
+{
+  "ai_guard_policy": {
+    "actions": {},
+    "apps": {},
+    "exceptions": [
+      {
+        "created_at": 1.0,
+        "created_by": "t",
+        "expires_at": 9999999999.0,
+        "id": "ex_nothex!!",
+        "kind": "user",
+        "reasons": [
+          "card_number"
+        ],
+        "subject": "alice",
+        "why": "test"
+      }
+    ],
+    "keywords": [],
+    "revision": 0,
+    "updated_at": 0.0,
+    "updated_by": ""
+  },
+  "integrity": {
+    "alg": "sha256",
+    "sha256": "be3d8368f54e5ad5885c6abee0a514221549dd54992ba04d4bebc0d3df2a26ba"
+  },
+  "redis_policies": {
+    "active_wildcard_bases": [],
+    "active_wildcards": [],
+    "blocklist": [],
+    "overrides": {},
+    "tenant_id": "global",
+    "whitelist": [],
+    "wildcard_meta": {}
+  },
+  "version": 1
+}

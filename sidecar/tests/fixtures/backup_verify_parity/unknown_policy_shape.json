@@ -1,0 +1,18 @@
+{
+  "integrity": {
+    "alg": "sha256",
+    "sha256": "e3f5858a5313d631bcd98c904ba802eb9809eece867742842d1f05e84dea9040"
+  },
+  "redis_policies": {
+    "active_wildcard_bases": [],
+    "active_wildcards": [],
+    "blocklist": [],
+    "overrides": {
+      "host.example": 123
+    },
+    "tenant_id": "global",
+    "whitelist": [],
+    "wildcard_meta": {}
+  },
+  "version": 1
+}

@@ -1,0 +1,33 @@
+{
+  "ai_guard_policy": {
+    "actions": {},
+    "apps": {
+      "chatgpt": {
+        "actions": {},
+        "cannot_check": "block",
+        "fail_mode": "maybe",
+        "mode": "check",
+        "warn_level": "record"
+      }
+    },
+    "exceptions": [],
+    "keywords": [],
+    "revision": 0,
+    "updated_at": 0.0,
+    "updated_by": ""
+  },
+  "integrity": {
+    "alg": "sha256",
+    "sha256": "9fe7aad804ff1ebcf843553ab38ee1a421908da790de7b491f3568d3a35d9b3b"
+  },
+  "redis_policies": {
+    "active_wildcard_bases": [],
+    "active_wildcards": [],
+    "blocklist": [],
+    "overrides": {},
+    "tenant_id": "global",
+    "whitelist": [],
+    "wildcard_meta": {}
+  },
+  "version": 1
+}

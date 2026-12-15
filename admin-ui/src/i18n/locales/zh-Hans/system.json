@@ -171,7 +171,19 @@
     "restoredDetail": "Policy keys were updated. Refresh policy pages if needed.",
     "plainScope": "This saves your allow and block lists, forced verdicts, and recent admin changes — not the whole appliance.",
     "ruleCounts": "{{allow}} allow · {{block}} block · {{forced}} forced",
-    "createdWithCounts": "Backup created — {{allow}} allow · {{block}} block · {{forced}} forced"
+    "createdWithCounts": "Backup created — {{allow}} allow · {{block}} block · {{forced}} forced",
+    "upload": "上传备份",
+    "uploading": "正在上传…",
+    "uploadFailed": "上传失败",
+    "uploadAria": "上传备份文件",
+    "uploadedToast": "已上传备份 — {{filename}}",
+    "verifyBeforeRestore": "有完整性哈希时会校验；无哈希的旧归档会先警告，确认后再还原",
+    "verify": "校验",
+    "verifyFailed": "校验失败",
+    "integrityMissingTitle": "备份缺少完整性哈希",
+    "integrityMissingDescription": "此归档制作于 r1.1.0 完整性引入之前。将跳过哈希校验，与 API 还原路径一致。",
+    "integrityMissingWarning": "此备份没有 integrity.sha256（r1.1.0 完整性之前制作）：已跳过哈希校验。输入 continue 以继续还原。",
+    "confirmSkipIntegrity": "Continue restore without hash"
   },
   "scripts": {
     "title": "Scripts & tools",

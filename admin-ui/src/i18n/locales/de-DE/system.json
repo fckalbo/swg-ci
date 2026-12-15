@@ -169,7 +169,19 @@
     "restoredDetail": "Richtlinienschlüssel wurden aktualisiert. Aktualisieren Sie die Richtlinienseiten bei Bedarf.",
     "plainScope": "This saves your allow and block lists, forced verdicts, and recent admin changes — not the whole appliance.",
     "ruleCounts": "{{allow}} allow · {{block}} block · {{forced}} forced",
-    "createdWithCounts": "Backup created — {{allow}} allow · {{block}} block · {{forced}} forced"
+    "createdWithCounts": "Backup created — {{allow}} allow · {{block}} block · {{forced}} forced",
+    "upload": "Backup hochladen",
+    "uploading": "Wird hochgeladen…",
+    "uploadFailed": "Upload fehlgeschlagen",
+    "uploadAria": "Backup-Datei hochladen",
+    "uploadedToast": "Backup hochgeladen — {{filename}}",
+    "verifyBeforeRestore": "Integrität wird geprüft, wenn vorhanden; Archive ohne Hash warnen zuerst und stellen nach Bestätigung wieder her",
+    "verify": "Prüfen",
+    "verifyFailed": "Prüfung fehlgeschlagen",
+    "integrityMissingTitle": "Backup ohne Integritäts-Hash",
+    "integrityMissingDescription": "Dieses Archiv wurde vor der r1.1.0-Integrität erstellt. Die Hash-Prüfung wird übersprungen — wie beim API-Wiederherstellungspfad.",
+    "integrityMissingWarning": "Dieses Backup hat kein integrity.sha256 (vor r1.1.0-Integrität): Hash-Prüfung wurde übersprungen. Tippen Sie continue, um trotzdem wiederherzustellen.",
+    "confirmSkipIntegrity": "Continue restore without hash"
   },
   "scripts": {
     "title": "Skripte und Tools",
