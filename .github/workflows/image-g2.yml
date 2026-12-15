@@ -23,12 +23,18 @@ on:
       - "tests/productization/image/**"
       - ".github/workflows/image-g2.yml"
 
+permissions:
+  contents: read
+
 jobs:
   image-g2-offline:
     name: G2 sanitizer + packer validate
     runs-on: ubuntu-24.04
+    env:
+      # F-024: CI never holds the release key (jobs that run scripts/release/*).
+      AMASTAN_RELEASE_SIGNING: forbid
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
       - name: Require GitHub runner Docker Compose
         run: |
