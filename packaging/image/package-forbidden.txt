@@ -28,8 +28,9 @@ tftpd-hpa
 build-essential
 gcc
 gcc-*
-# Exception: gcc-<N>-base is the runtime base package that libgcc-s1 / libstdc++6 depend on (every C/C++
-# program needs it); it contains no compiler. Compilers (gcc-<N>, gcc-<N>-x86-64-linux-gnu, cpp-<N>) stay forbidden.
+# Exception: gcc-*-base packages are documentation-only runtime base packages (gcc-<N>-base is what libgcc-s1 /
+# libstdc++6 depend on; the glob also matches cross and mingw bases, none of which ships a compiler).
+# Compilers (gcc, gcc-<N>, gcc-<N>-x86-64-linux-gnu, gcc-mingw-w64) stay forbidden.
 !gcc-*-base
 g++
 g++-*
