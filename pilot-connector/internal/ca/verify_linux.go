@@ -6,7 +6,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 )
 
 func verifyTrusted(caPath string) (bool, string) {
@@ -24,7 +23,8 @@ func verifyTrusted(caPath string) (bool, string) {
 		nss := filepath.Join(home, ".pki", "nssdb")
 		if _, err := os.Stat(nss); err == nil {
 			out, _ := exec.Command("certutil", "-d", "sql:"+nss, "-L").CombinedOutput()
-			if strings.Contains(string(out), "AI-SWG") {
+			// W4-CA: Amastan Appliance CA / Interception + legacy Pilot nicknames.
+			if NameLooksLikeApplianceCA(string(out)) {
 				return true, "NSS DB (Firefox)"
 			}
 		}

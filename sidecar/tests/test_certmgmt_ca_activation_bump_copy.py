@@ -62,6 +62,7 @@ def _leftovers(bump: Path) -> list[str]:
 
 
 def test_activation_puts_the_new_ca_in_the_bump_copy(tmp_path: Path) -> None:
+    """Legacy unified rotation: bump receives a copy of the new appliance CA."""
     ca_crt, ca_key, bump = _box(tmp_path)
     old = _fp(bump / "ca.crt")
     meta = ca_lifecycle.confirm_ca_rotation(ca_cert=ca_crt, ca_key=ca_key)
@@ -73,6 +74,47 @@ def test_activation_puts_the_new_ca_in_the_bump_copy(tmp_path: Path) -> None:
     assert stat.S_IMODE((bump / "ca.crt").stat().st_mode) == 0o444
     assert (bump / "ca.key").stat().st_gid == bump.stat().st_gid
     assert _leftovers(bump) == [], "staging files left in certs/tls-bump"
+
+
+def test_amastan_split_rotation_puts_interception_ca_in_the_bump(tmp_path: Path) -> None:
+    """W4-CA / Q9: rotating to Amastan Appliance CA stages a distinct interception CA
+    into tls-bump (not a copy of the appliance CA)."""
+    from cryptography import x509
+    from cryptography.x509.oid import NameOID
+
+    certs = tmp_path / "certs"
+    certs.mkdir()
+    pem, key = generate_ca_pem(common_name="AI-SWG Pilot CA", valid_days=30, key_size=2048)
+    ca_crt, ca_key = certs / "ca.crt", certs / "ca.key"
+    ca_crt.write_text(pem)
+    ca_key.write_text(key)
+    os.chmod(ca_key, 0o600)
+    bump = certs / "tls-bump"
+    bump.mkdir()
+    (bump / "ca.crt").write_text(pem)
+    (bump / "ca.key").write_text(key)
+    os.chmod(bump / "ca.key", 0o440)
+    os.chmod(bump / "ca.crt", 0o444)
+    os.chmod(bump, 0o2750)
+    ca_lifecycle.start_ca_rotation(
+        ca_cert=ca_crt,
+        ca_key=ca_key,
+        body={"common_name": "Amastan Appliance CA", "key_size": 2048},
+    )
+    staged_inter = ca_lifecycle.staged_interception_ca_path(ca_crt)
+    assert staged_inter.is_file()
+    want_bump_fp = _fp(staged_inter)
+    meta = ca_lifecycle.confirm_ca_rotation(ca_cert=ca_crt, ca_key=ca_key)
+    assert meta["status"] == "activated"
+    assert _fp(ca_crt) == meta["fingerprint_sha256"]
+    assert _fp(bump / "ca.crt") == want_bump_fp != _fp(ca_crt)
+    bump_cn = (
+        x509.load_pem_x509_certificate((bump / "ca.crt").read_bytes())
+        .subject.get_attributes_for_oid(NameOID.COMMON_NAME)[0]
+        .value
+    )
+    assert bump_cn == "Amastan Interception CA"
+    assert _leftovers(bump) == []
 
 
 def _refuse_writes_in(monkeypatch, folder: Path) -> None:

@@ -180,8 +180,15 @@ cmd_install_ca() {
   if command -v certutil >/dev/null 2>&1; then
     nss_db="${HOME}/.pki/nssdb"
     if [[ -d "$nss_db" ]]; then
-      if certutil -d "sql:$nss_db" -A -t "C,," -n "AI-SWG Pilot CA" -i "$CA_PATH" 2>/dev/null; then
-        echo "OK: NSS DB (Firefox/Chromium) — certutil import"
+      # W4-CA transition: NSS nickname is the cert CN when it is Pilot or Amastan Appliance.
+      nss_nick="$(openssl x509 -in "$CA_PATH" -noout -subject -nameopt RFC2253 2>/dev/null \
+        | sed -n 's/.*CN=\([^,]*\).*/\1/p')"
+      case "$nss_nick" in
+        "AI-SWG Pilot CA"|"Amastan Appliance CA") ;;
+        *) nss_nick="AI-SWG Pilot CA" ;;
+      esac
+      if certutil -d "sql:$nss_db" -A -t "C,," -n "$nss_nick" -i "$CA_PATH" 2>/dev/null; then
+        echo "OK: NSS DB (Firefox/Chromium) — certutil import ($nss_nick)"
         installed=1
       fi
     else

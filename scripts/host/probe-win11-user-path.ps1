@@ -72,7 +72,7 @@ Get-ChildItem 'C:\Users' -Directory -ErrorAction SilentlyContinue | ForEach-Obje
   $p = Join-Path $_.FullName 'AppData\Roaming\Mozilla\Firefox\Profiles'
   if (Test-Path $p) {
     Get-ChildItem $p -Filter 'cert9.db' -Recurse -ErrorAction SilentlyContinue | ForEach-Object {
-      $hit = Select-String -Path $_.FullName -Pattern 'AI-SWG Pilot CA|Browser GUI Test CA' -ErrorAction SilentlyContinue
+      $hit = Select-String -Path $_.FullName -Pattern 'AI-SWG Pilot CA|Amastan Appliance CA' -ErrorAction SilentlyContinue
       $nssHits += ("path=" + $_.FullName + " text_hit=" + [bool]$hit)
     }
   }
@@ -218,8 +218,8 @@ function Fetch-Url([string]$url) {
   $issuerOk = 'n/a'
   if ($tls -eq 'https' -and $status -ne 'SKIP') {
     $issuerOk = 'no'
-    if ($issuer -match 'CN=AI-SWG Pilot CA' -and $issuerFp -eq $want) { $issuerOk = 'yes' }
-    elseif ($issuer -match 'CN=AI-SWG Pilot CA' -and -not $issuerFp) { $issuerOk = 'cn-only' }
+    if (($issuer -match '(^|,)\s*CN=AI-SWG Pilot CA(,|$)' -or $issuer -match '(^|,)\s*CN=Amastan Appliance CA(,|$)') -and $issuerFp -eq $want) { $issuerOk = 'yes' }
+    elseif (($issuer -match '(^|,)\s*CN=AI-SWG Pilot CA(,|$)' -or $issuer -match '(^|,)\s*CN=Amastan Appliance CA(,|$)') -and -not $issuerFp) { $issuerOk = 'cn-only' }
     if ($issuerOk -eq 'no' -and $status -eq 'PASS') { $status = 'FAIL' }
   }
   $notes = @(

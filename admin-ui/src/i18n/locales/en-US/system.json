@@ -540,7 +540,10 @@
     "downloadStarted": "Download started",
     "cnRequired": "Common name is required.",
     "honestyWarnShort": "Gateway certificate expires in {{days}} days.",
-    "endsOn": "Ends on {{when}}"
+    "endsOn": "Ends on {{when}}",
+    "interceptionLegacy": "Interception CA shared with appliance CA (legacy) — split through the CA transition",
+    "interceptionSplit": "Interception CA is separate from the appliance CA ({{cn}}). Ends on {{when}}.",
+    "interceptionMissing": "No interception CA on this appliance."
   },
   "alerts": {
     "title": "Alerts",

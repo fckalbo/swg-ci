@@ -20,15 +20,15 @@ except ImportError:
 
 
 def generate_ca_pem(
-    common_name: str = "AI-SWG Pilot CA",
+    common_name: str = cert_crypto.APPLIANCE_CA_CN,
     valid_days: int = 3650,
     *,
-    organization: str | None = "AI-SWG",
+    organization: str | None = "Amastan",
     organizational_unit: str | None = None,
     country: str | None = "US",
     key_size: int = 4096,
 ) -> tuple[str, str]:
-    """Thin wrapper — issuance lives in certmgmt.crypto."""
+    """Thin wrapper — issuance lives in certmgmt.crypto (Amastan Appliance CA)."""
     return cert_crypto.generate_ca_pem(
         common_name,
         valid_days,
@@ -167,6 +167,38 @@ def bootstrap(
         changed = True
         ca_regenerated = True
         print(f"OK: wrote {ca_crt} and {ca_key}")
+
+    # Wave 2 Q9 / W4-CA round 7: same contract as tls-bootstrap.py — mint
+    # Amastan Interception CA ONLY in the same boot that mints/regenerates the appliance
+    # CA. Existing appliance CA + empty tls-bump/: restore the shared appliance CA copy
+    # (legacy). Lone files: warn.
+    bump_dir = certs_dir / "tls-bump"
+    if bump_dir.is_dir() and not bump_dir.is_symlink():
+        bump_crt, bump_key = bump_dir / "ca.crt", bump_dir / "ca.key"
+        have_b_crt, have_b_key = bump_crt.exists() and bump_crt.stat().st_size > 0, bump_key.exists() and bump_key.stat().st_size > 0
+        if have_b_crt != have_b_key:
+            lone = bump_crt if have_b_crt else bump_key
+            print(
+                f"WARN: only {lone.name} exists in certs/tls-bump/ — restore the matching "
+                "interception CA file or rotate from Certificates",
+                file=sys.stderr,
+            )
+        elif not have_b_crt and ca_regenerated:
+            icert, ikey = generate_ca_pem(common_name=cert_crypto.INTERCEPTION_CA_CN)
+            bump_crt.write_text(icert, encoding="utf-8")
+            bump_key.write_text(ikey, encoding="utf-8")
+            os.chmod(bump_key, 0o600)
+            changed = True
+            print(f"OK: wrote {bump_crt} and {bump_key} ({cert_crypto.INTERCEPTION_CA_CN})")
+        elif not have_b_crt and ca_crt.exists() and ca_key.exists():
+            bump_crt.write_text(ca_crt.read_text(encoding="utf-8"), encoding="utf-8")
+            bump_key.write_text(ca_key.read_text(encoding="utf-8"), encoding="utf-8")
+            os.chmod(bump_key, 0o600)
+            changed = True
+            print(
+                "Interception CA missing — restored the shared appliance CA (legacy); "
+                "split through the CA transition"
+            )
 
     if force_server or ca_regenerated or _needs_server_reissue(srv_crt, min_days, srv_key) or not srv_key.exists():
         if srv_crt.exists():

@@ -17,9 +17,12 @@ func verifyTrusted(caPath string) (bool, string) {
 			}
 		}
 	}
-	out, _ := exec.Command("security", "find-certificate", "-a", "-c", "AI-SWG Pilot CA").CombinedOutput()
-	if len(out) > 0 {
-		return true, "login keychain"
+	// W4-CA: accept Amastan Appliance CA and Amastan Interception CA, plus legacy Pilot.
+	for _, nick := range []string{ApplianceCACN, LegacyPilotCACN, InterceptionCACN} {
+		out, _ := exec.Command("security", "find-certificate", "-a", "-c", nick).CombinedOutput()
+		if len(out) > 0 {
+			return true, "login keychain"
+		}
 	}
 	return false, "not found — run: pilot-connect install-ca"
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CLI confirm of staged AI-SWG Pilot CA, remint :8443, copy Pilot pair to lab-secrets, codesign, package.
+# CLI confirm of staged Amastan Appliance CA, remint :8443, copy appliance pair to lab-secrets, codesign, package.
 # Does not flip HTTP :8010. Does not re-enroll. Public Authenticode C4/P1 stays open.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -22,7 +22,7 @@ print("staged_cn", rot.get("subject_cn"))
 print("staged_fp", rot.get("fingerprint_sha256"))
 print("rotation", rot.get("status"))
 assert rot.get("status")=="pending_confirm", rot
-assert rot.get("subject_cn")=="AI-SWG Pilot CA", rot
+assert rot.get("subject_cn")=="Amastan Appliance CA", rot
 open("/tmp/wave-b-live-fp-preconfirm","w").write(ca.get("fingerprint_sha256") or "")
 open("/tmp/wave-b-staged-fp","w").write(rot.get("fingerprint_sha256") or "")
 PY
@@ -38,7 +38,7 @@ assert d.get("status") in ("activated","ok") or d.get("ca_activated") is True, d
 assert d.get("fingerprint_sha256")==want, (d.get("fingerprint_sha256"), want)
 PY
 
-echo "==> copy new live Pilot pair to lab-secrets (600)"
+echo "==> copy new live appliance CA pair to lab-secrets (600)"
 mkdir -p "${SECRETS}"
 chmod 700 "${SECRETS}" || true
 IMAGE="$(docker inspect -f '{{.Config.Image}}' swg-project-cert-rotator-1)"
@@ -55,7 +55,7 @@ docker run --rm -u 0 \
 openssl x509 -in "${SECRETS}/pilot-ca.crt" -noout -subject -nameopt RFC2253
 openssl x509 -in "${SECRETS}/pilot-ca.crt" -noout -fingerprint -sha256
 CN="$(openssl x509 -in "${SECRETS}/pilot-ca.crt" -noout -subject -nameopt RFC2253 | sed -n 's/.*CN=\([^,]*\).*/\1/p')"
-[[ "${CN}" == "AI-SWG Pilot CA" ]] || { echo "FAIL: lab-secrets pilot CN=${CN}" >&2; exit 1; }
+[[ "${CN}" == "Amastan Appliance CA" ]] || { echo "FAIL: lab-secrets appliance CN=${CN}" >&2; exit 1; }
 
 echo "==> remint sidecar :8443 from new live CA"
 chmod +x "${ROOT}/scripts/appliance/ensure-sidecar-8443-cert.sh"

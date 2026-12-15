@@ -626,6 +626,34 @@ tpm_is_present() {
   [[ -e /dev/tpm0 || -e /dev/tpmrm0 ]]
 }
 
+# tpm_pcr_ids — Clevis pcr_ids string. Default is PCR 7 only (upgrade-safe).
+# New installs may opt into an expanded set by writing comma-separated PCR
+# numbers (e.g. 4,9) to /etc/amastan/tpm-extra-pcrs. AMASTAN_TPM_EXTRA_PCRS is
+# the test-gated override (stripped on production boxes). Existing PCR7-only
+# Clevis tokens still unlock after this change when extra PCRs stay OFF.
+tpm_pcr_ids() {
+  local extra="" cleaned conf
+  conf=$(prefix /etc/amastan/tpm-extra-pcrs)
+  if [[ -f $conf && -r $conf ]]; then
+    extra=$(tr -d ' \n\r' <"$conf" || true)
+  fi
+  if [[ -n ${AMASTAN_TPM_EXTRA_PCRS:-} ]]; then
+    extra=$AMASTAN_TPM_EXTRA_PCRS
+  fi
+  extra=${extra// /}
+  if [[ -z $extra ]]; then
+    # Default Clevis bind: pcr_ids":"7" only (upgrade-safe).
+    printf '%s' "7"
+    return 0
+  fi
+  cleaned=$(printf '%s' "$extra" | tr ',' '\n' | grep -E '^[0-9]+$' | grep -vx '7' | paste -sd, -)
+  if [[ -z $cleaned ]]; then
+    printf '%s' "7"
+  else
+    printf '7,%s' "$cleaned"
+  fi
+}
+
 step_tpm_bind() {
   step_done tpm-bind && return 0
   require_cmds cryptsetup
@@ -638,17 +666,21 @@ step_tpm_bind() {
     # pin). -k placed after "tpm2 CFG" is ignored, clevis then prompts for the
     # existing password on a non-tty stdin and exits 1 with no output.
     # Keep every option before the pin. -y: never prompt (no tty in Setup).
-    # PCR 7 only (CTO ruling Q10, 30 Nov 2026; F-068): PCR 7 measures the Secure Boot policy
-    # (PK/KEK/db/dbx and the SecureBoot state), so a firmware that stops enforcing Secure Boot
-    # or trusts other keys loses the unattended unlock. It does not measure the kernel, the
-    # initramfs or the command line in the cleartext /boot. Binding PCR 4/8/9/11 would detect
-    # those, but every unsigned kernel or initramfs update would then demand the recovery code
-    # at the next boot. More PCRs wait for a signed update path that can re-seal before reboot.
-    # docs/ops/disk-encryption.md states the same limit to operators.
-    run_cmd clevis luks bind -y -k "$bootstrap_key" -d "$dev" tpm2 '{"pcr_bank":"sha256","pcr_ids":"7"}' </dev/null
+    #
+    # W4-CA / Wave 2 Q10: default remains PCR 7 only so an upgrade never leaves a
+    # box that cannot unlock (old PCR7-only Clevis tokens still open). Extra PCRs
+    # are opt-in via /etc/amastan/tpm-extra-pcrs (or AMASTAN_TPM_EXTRA_PCRS in
+    # disposable-VM tests) for new installs that can re-seal on signed updates.
+    # PCR 7 measures the Secure Boot policy (PK/KEK/db/dbx and the SecureBoot
+    # state). docs/ops/disk-encryption.md states the same limit to operators.
+    local pcr_ids pcr_json pcr_state
+    pcr_ids=$(tpm_pcr_ids)
+    pcr_json=$(printf '{"pcr_bank":"sha256","pcr_ids":"%s"}' "$pcr_ids")
+    run_cmd clevis luks bind -y -k "$bootstrap_key" -d "$dev" tpm2 "$pcr_json" </dev/null
     luks_has_clevis_token "$dev" || die "clevis token not present after bind"
-    python_state_patch "$(python3 -c "import json; print(json.dumps({'tpm': 'present', 'pcrs': ['7'], 'keyslots': {'tpm': 'clevis'}, 'unlock_method': 'tpm'}))")"
-    mark_step tpm-bind "clevis tpm2 pcr7"
+    pcr_state=$(AMASTAN_PCR_IDS="$pcr_ids" python3 -c "import json,os; ids=[x for x in os.environ['AMASTAN_PCR_IDS'].split(',') if x]; print(json.dumps({'tpm': 'present', 'pcrs': ids, 'keyslots': {'tpm': 'clevis'}, 'unlock_method': 'tpm'}))")
+    python_state_patch "$pcr_state"
+    mark_step tpm-bind "clevis tpm2 pcr${pcr_ids}"
   else
     log "TPM not present — manual passphrase slot required"
     local pp_file

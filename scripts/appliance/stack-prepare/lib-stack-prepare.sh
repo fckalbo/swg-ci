@@ -437,24 +437,47 @@ prep_tls() {
 }
 
 # HTTPS inspection: the TLS bump (uid 10003, compose/community/appliance-services.yml)
-# reads its own copy of the appliance CA. Refreshed at every stack start so a rotated CA
-# reaches it. W2-PF3 round 2: a CA activation from the console writes the new CA here too
-# (certmgmt/ca_lifecycle.py, the certificate manager, uid 10004), so the folder is the
-# manager's with the bump's group and set-group-id (2750: a file the manager makes here gets
-# the bump's group); the key is 0440 (the manager, which holds certs/ca.key anyway, and the
-# bump's group; no other uid).
-# W2-PF3 round 3: certs/ is the manager's, so the folder, the copies and their owners go through
-# safe-owner.py (never through a link planted there; the key is read from certs/ca.key only if
-# that is a regular file, never a link to a host file).
+# uses certs/tls-bump/ — on new installs an Amastan Interception CA distinct from the
+# appliance/control-plane CA (Wave 2 Q9 / W4-CA). The folder must exist BEFORE tls-bootstrap
+# so first boot can mint that pair (amastan_stack_prepare calls this once before prep_tls and
+# again after, to apply owner/mode to the minted files).
+# W2-PF3 round 2: a CA activation from the console may write here too (certmgmt/ca_lifecycle.py,
+# the certificate manager, uid 10004), so the folder is the manager's with the bump's group and
+# set-group-id (2750); the key is 0440 (manager + bump group; no other uid).
+# W2-PF3 round 3 / W4-CA round 5–7: never replace an existing tls-bump pair (split or legacy).
+# Fresh install: empty bump before tls-bootstrap mints Interception CA in the same boot as the
+# appliance CA. Upgrade with existing appliance CA + empty bump: restore the legacy shared
+# copy (pre-W4 prep_safe behaviour) — silent-minting a new Interception CA would break
+# enrolled PCs that still trust the shared root. Lone bump files: leave for tls-bootstrap
+# to refuse (do not overwrite).
 TLS_BUMP_UID=${TLS_BUMP_UID:-10003}
 prep_tls_bump_ca() {
   local c="$ROOT/certs" rot_uid=${CERT_ROTATOR_UID:-10004} own
-  [[ -s $c/ca.crt && -s $c/ca.key ]] || die "appliance CA missing in certs/ (TLS bootstrap)"
   own=$(prep_root_owner "$rot_uid:$TLS_BUMP_UID")
-  # Owner before mode (a chown may clear the set-group-id bit).
+  # Owner before mode (a chown may clear the set-group-id bit). Create even when the appliance
+  # CA is not minted yet (this runs before prep_tls on first boot).
   prep_safe dir "$c" tls-bump "$own" 2750 || die "cannot set up certs/tls-bump for the TLS bump"
-  prep_safe copy "$c" ca.key tls-bump ca.key "$own" 0440 || die "cannot copy the CA key for the TLS bump"
-  prep_safe copy "$c" ca.crt tls-bump ca.crt "$own" 0444 || die "cannot copy the CA certificate for the TLS bump"
+  if [[ -s $c/tls-bump/ca.crt && -s $c/tls-bump/ca.key ]]; then
+    # Existing pair (split or legacy shared): owner/mode only — never replace content.
+    prep_safe set "$c" "$own" 0440 tls-bump/ca.key || die "cannot set owner/mode on certs/tls-bump/ca.key"
+    prep_safe set "$c" "$own" 0444 tls-bump/ca.crt || die "cannot set owner/mode on certs/tls-bump/ca.crt"
+    return 0
+  fi
+  # Lone file: do not restore over it — tls-bootstrap refuses when it runs.
+  if [[ -s $c/tls-bump/ca.crt || -s $c/tls-bump/ca.key ]]; then
+    return 0
+  fi
+  # Truly empty bump.
+  if [[ -s $c/ca.crt && -s $c/ca.key ]]; then
+    # Existing appliance CA: restore the shared copy (legacy), same owners/modes as pre-W4.
+    prep_safe copy "$c" ca.key tls-bump ca.key "$own" 0440 || die "cannot restore the CA key for the TLS bump"
+    prep_safe copy "$c" ca.crt tls-bump ca.crt "$own" 0444 || die "cannot restore the CA certificate for the TLS bump"
+    log "Interception CA missing — restored the shared appliance CA (legacy); split through the CA transition"
+    return 0
+  fi
+  # Fresh install: appliance CA not minted yet — leave empty for tls-bootstrap to mint
+  # Amastan Interception CA in the same boot.
+  return 0
 }
 
 # Envoy sees only public TLS files (F-059). Docker creates a directory at the bind-mount
@@ -1551,6 +1574,8 @@ amastan_stack_prepare() {
   # volume; the rest of the appliance still starts.
   prep_nonroot_volume_ownership || true
   prep_box_key_volume_mode || true
+  # W4-CA: tls-bump/ before tls-bootstrap (mint interception CA); again after for owner/mode.
+  prep_tls_bump_ca
   prep_tls
   prep_tls_bump_ca
   prep_envoy_certs

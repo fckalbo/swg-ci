@@ -1,4 +1,16 @@
-"""Single CA / leaf PEM issuance helpers for Certificate Management."""
+"""CA / leaf PEM issuance helpers for Certificate Management.
+
+W4-CA / Wave 2 Q9 — split CAs on new installs:
+
+- **Amastan Appliance CA** (control-plane / appliance root): issues the device
+  control-plane leaf on ``:8443``, codesign leaves, and other non-bump server
+  leaves. Agents pin this CA for ``:8443`` TLS (not the OS/browser store alone).
+- **Amastan Interception CA** (TLS bump / MITM): issues inspected-site leaves
+  via the TLS bump. Agents install this CA in the OS/browser trust store.
+
+Existing boxes that still have a single ``AI-SWG Pilot CA`` keep that subject
+until an operator stages a rotation; dual-CA staging covers both new roots.
+"""
 
 from __future__ import annotations
 
@@ -12,6 +24,11 @@ from cryptography.x509.oid import NameOID
 
 # Browsers accept at most 397 days for publicly trusted TLS server certificates.
 ADMIN_UI_MAX_VALID_DAYS = 397
+
+# W4-CA exact common names (do not change without agent verifier updates).
+APPLIANCE_CA_CN = "Amastan Appliance CA"
+INTERCEPTION_CA_CN = "Amastan Interception CA"
+LEGACY_PILOT_CA_CN = "AI-SWG Pilot CA"
 
 
 def _parse_san(value: str) -> x509.GeneralName:
@@ -31,7 +48,7 @@ def _authority_key_id(ca_cert: x509.Certificate) -> x509.AuthorityKeyIdentifier:
 
 
 def generate_ca_pem(
-    common_name: str = "AI-SWG Pilot CA",
+    common_name: str = "Amastan Appliance CA",
     valid_days: int = 3650,
     *,
     organization: str | None = "Amastan",
@@ -215,13 +232,18 @@ def issue_codesign_leaf_pem(
     for attr in ca_cert.subject.get_attributes_for_oid(NameOID.COMMON_NAME):
         issuer_cn = attr.value or ""
         break
-    # New installs keep "AI-SWG Pilot CA" until Wave 4 (agents/scripts hardcode that CN).
-    # Accepting an "Amastan appliance CA" prefix here is harmless and ready for Wave 4.
-    allowed = issuer_cn == "AI-SWG Pilot CA" or issuer_cn.startswith("Amastan appliance CA")
+    # Codesign leaves come from the control-plane / appliance CA only (never the
+    # interception CA). Accept legacy Pilot during upgrade and exact Amastan
+    # Appliance CA after rename; keep the historical lowercase prefix too.
+    allowed = (
+        issuer_cn == LEGACY_PILOT_CA_CN
+        or issuer_cn == APPLIANCE_CA_CN
+        or issuer_cn.startswith("Amastan appliance CA")
+    )
     if not allowed:
         raise ValueError(
             "refuse codesign from non-appliance CA "
-            f"(issuer CN={issuer_cn!r}; need AI-SWG Pilot CA or Amastan appliance CA…)"
+            f"(issuer CN={issuer_cn!r}; need {LEGACY_PILOT_CA_CN} or {APPLIANCE_CA_CN})"
         )
 
     private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)

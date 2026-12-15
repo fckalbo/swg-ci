@@ -25,21 +25,24 @@ def test_cert_rotation_daemon_exports_ca_days_gauge() -> None:
     )
 
 
-def test_new_install_ca_default_name() -> None:
-    """P-a waits for Wave 4: new installs keep CN 'AI-SWG Pilot CA' (agents hardcode it).
-
-    crypto.py may still accept an 'Amastan appliance CA' prefix for codesign (harmless,
-    ready for Wave 4), but generate_ca_pem / tls-bootstrap must not issue that CN yet.
-    """
+def test_new_install_ca_default_name_wave4() -> None:
+    """Wave 4: new installs mint Amastan Appliance CA; Pilot is not a generate_ca_pem default."""
     crypto = (CERTMGMT / "crypto.py").read_text(encoding="utf-8")
     bootstrap = (ROOT / "scripts/appliance/stack-prepare/tls-bootstrap.py").read_text(encoding="utf-8")
-    assert 'common_name: str = "AI-SWG Pilot CA"' in crypto, (
-        "Wave 4 hold: generate_ca_pem default must stay AI-SWG Pilot CA"
+    assert 'common_name: str = "Amastan Appliance CA"' in crypto, (
+        "Wave 4: generate_ca_pem default must be Amastan Appliance CA"
+    )
+    assert 'common_name: str = "AI-SWG Pilot CA"' not in crypto, (
+        "Wave 4: AI-SWG Pilot CA must not be a default anywhere in crypto.py"
     )
     assert "Amastan appliance CA — " not in bootstrap, (
         "Wave 4 hold: tls-bootstrap must not put the box name into the CA CN"
     )
-    assert "AI-SWG Pilot CA" in bootstrap or 'generate_ca_pem(' in bootstrap
+    # Code path (not comments): first boot mints appliance CA + separate interception CA.
+    assert 'common_name="Amastan Appliance CA"' in bootstrap
+    assert 'common_name="Amastan Interception CA"' in bootstrap
+    assert 'd / "ca.crt"' in bootstrap and 'd / "ca.key"' in bootstrap
+    assert 'bump_dir / "ca.crt"' in bootstrap and 'bump_dir / "ca.key"' in bootstrap
 
 
 def test_ca_alert_rule_fragment_exists() -> None:

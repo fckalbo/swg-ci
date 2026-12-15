@@ -32,10 +32,32 @@ export default function CertificatesPanels({ statusQ, trustQ, rotateLeaf, startC
   const s = statusQ.data || {}
   const leaf = s.leaf || {}
   const ca = s.ca || {}
+  const interception = s.interception_ca || null
   const endpoints = trustQ.data?.endpoints || {}
   const caRotation = s.ca_rotation || {}
   const pendingCa = caRotation?.status === 'pending_confirm'
   const stagedCn = String(caRotation?.subject_cn || caRotation?.params?.common_name || '').trim()
+
+  let interceptionLine = ''
+  if (interception?.state === 'legacy_shared') {
+    // Exact operator message (EN source); FR/AR translate the same sentence.
+    interceptionLine = t('certificates.interceptionLegacy', {
+      defaultValue:
+        'Interception CA shared with appliance CA (legacy) — split through the CA transition',
+    })
+  } else if (interception?.state === 'split') {
+    interceptionLine = t('certificates.interceptionSplit', {
+      defaultValue: 'Interception CA is separate from the appliance CA ({{cn}}). Ends on {{when}}.',
+      cn: interception.subject_cn || '—',
+      when: interception.not_after || '—',
+    })
+  } else if (interception?.state === 'missing') {
+    interceptionLine = t('certificates.interceptionMissing', {
+      defaultValue: 'No interception CA on this appliance.',
+    })
+  } else if (interception?.message) {
+    interceptionLine = String(interception.message)
+  }
   const stale = Number(endpoints.stale ?? 0)
   const unknown = Number(endpoints.unknown ?? 0)
   const current = Number(endpoints.current ?? 0)
@@ -164,6 +186,11 @@ export default function CertificatesPanels({ statusQ, trustQ, rotateLeaf, startC
           {ca.not_after ? (
             <p className="mt-2 text-sm text-ink" data-testid="ca-not-after">
               {t('certificates.endsOn', { defaultValue: 'Ends on {{when}}', when: ca.not_after })}
+            </p>
+          ) : null}
+          {interceptionLine ? (
+            <p className="mt-2 text-sm text-ink" data-testid="interception-ca-status">
+              {interceptionLine}
             </p>
           ) : null}
           <p className="mt-2 text-sm">

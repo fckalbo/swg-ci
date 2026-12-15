@@ -12,7 +12,10 @@ echo "==> live CA after confirm"
 openssl x509 -in certs/ca.crt -noout -subject -nameopt RFC2253
 openssl x509 -in certs/ca.crt -noout -fingerprint -sha256
 CN="$(openssl x509 -in certs/ca.crt -noout -subject -nameopt RFC2253 | sed -n 's/.*CN=\([^,]*\).*/\1/p')"
-[[ "${CN}" == "AI-SWG Pilot CA" ]] || { echo "FAIL: live CN=${CN}" >&2; exit 1; }
+case "${CN}" in
+  "AI-SWG Pilot CA"|"Amastan Appliance CA") ;;
+  *) echo "FAIL: live CN=${CN}" >&2; exit 1 ;;
+esac
 
 echo "==> chmod sidecar-8443.pem if root-owned"
 IMAGE="$(docker inspect -f '{{.Config.Image}}' swg-project-cert-rotator-1)"

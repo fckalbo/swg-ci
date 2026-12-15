@@ -24,7 +24,11 @@ router = APIRouter(prefix="/pilot", tags=["pilot-desired-state"])
 
 
 def _live_trust() -> dict[str, str]:
-    """Populate MITM CA trust material for Windows agents."""
+    """Populate trust material for Windows agents.
+
+    ``ca_cert_pem`` is the appliance/control-plane CA (``:8443`` pin). When CAs are
+    split, ``interception_ca_pem`` is the TLS-bump CA for the OS/browser store.
+    """
     try:
         from ..certificates import load_trust_material
 
@@ -59,21 +63,28 @@ class TelemetryAck(BaseModel):
 
 
 async def _trust_with_next() -> dict[str, Any]:
-    """The live CA, and (W2-PF11) while a new CA is staged the order to trust it in addition:
-    ``next_ca = {"ca_cert_pem", "ca_sha256"}``, signed by the box key with its own kind
-    (software_signing.sign_trust). The agent trusts {pinned, next} for :8443 and promotes next
-    after its first verified handshake with a leaf of the new CA (CTO ruling 23)."""
+    """The live CA(s), and (W2-PF11 / W4-CA) while a new CA is staged the order to trust it
+    in addition: ``next_ca = {"ca_cert_pem", "ca_sha256"}`` plus optional
+    ``interception_ca_pem`` (same staging channel). Signed by the box key with its own kind
+    (software_signing.sign_trust). The agent trusts {pinned, next} for :8443, installs the
+    interception CA in the OS/browser store, and promotes next after its first verified
+    handshake with a leaf of the new control-plane CA (CTO ruling 23 / founder decision 2)."""
     trust = _live_trust()
     try:
-        from ..certificates import staged_ca_for_agents
+        from ..certificates import staged_ca_for_agents, staged_interception_ca_for_agents
         from .ca_transition import ca_sha256_of_pem
 
         staged = await staged_ca_for_agents()
+        staged_interception = await staged_interception_ca_for_agents()
     except Exception:
         logger.debug("staged CA unavailable", exc_info=True)
         staged = None
+        staged_interception = None
     if staged:
-        trust["next_ca"] = {"ca_cert_pem": staged, "ca_sha256": ca_sha256_of_pem(staged)}
+        nxt: dict[str, Any] = {"ca_cert_pem": staged, "ca_sha256": ca_sha256_of_pem(staged)}
+        if staged_interception:
+            nxt["interception_ca_pem"] = staged_interception
+        trust["next_ca"] = nxt
     return trust
 
 

@@ -1,5 +1,5 @@
 [Unit]
-Description=Bring Goblin and HAProxy to the live appliance CA after a CA activation (W2-PF11)
+Description=Bring Goblin and HAProxy to the live appliance/control-plane CA after a CA activation (W2-PF11 / W4-CA)
 # The certificate manager (cert-rotator, uid 10004, no Docker socket) writes this marker after a
 # CA activation or rollback; it is the only container that writes certs/. The service it starts
 # runs one fixed program and reads nothing from the marker.

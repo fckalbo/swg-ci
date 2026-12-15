@@ -50,8 +50,21 @@ func (e *Enforcer) Remove(caPEM []byte) error {
 // promoted or dropped. The pin, not this file, is what the control plane trusts.
 const NextCAFile = "appliance-ca-next.crt"
 
+// InterceptionCAFile is the live interception (TLS bump) CA installed in the OS/browser
+// trust store when CAs are split (W4-CA / Q9). Distinct from the :8443 pin file.
+const InterceptionCAFile = "interception-ca.crt"
+
+// NextInterceptionCAFile is the staged next interception CA during dual-CA transition.
+const NextInterceptionCAFile = "interception-ca-next.crt"
+
 // NextCAPath is NextCAFile in the state directory.
 func NextCAPath() string { return filepath.Join(state.Dir(), NextCAFile) }
+
+// InterceptionCAPath is InterceptionCAFile in the state directory.
+func InterceptionCAPath() string { return filepath.Join(state.Dir(), InterceptionCAFile) }
+
+// NextInterceptionCAPath is NextInterceptionCAFile in the state directory.
+func NextInterceptionCAPath() string { return filepath.Join(state.Dir(), NextInterceptionCAFile) }
 
 func NewEnforcer(caPath string) *Enforcer {
 	return &Enforcer{CAPath: caPath}
@@ -145,10 +158,13 @@ func (e *Enforcer) applyLive(trust domain.TrustPolicy) error {
 	}
 	if path == "" {
 		_ = ca.RemoveKnownLabTestRoots()
-		return nil
+		return e.installInterception(trust.InterceptionCAPEM)
 	}
 	_ = ca.RemoveKnownLabTestRoots()
-	return e.install(path)
+	if err := e.install(path); err != nil {
+		return err
+	}
+	return e.installInterception(trust.InterceptionCAPEM)
 }
 
 // applyNext stages trust.next_ca when the pinned box key signed it with the next-CA kind, and
@@ -177,11 +193,17 @@ func (e *Enforcer) applyNext(trust domain.TrustPolicy) error {
 		}
 		switch sum {
 		case p.CASHA256:
-			return nil
+			return e.installInterception(n.InterceptionCAPEM)
 		case p.NextCASHA256():
-			return e.writeNext(pem)
+			if err := e.writeNext(pem); err != nil {
+				return err
+			}
+			return e.writeNextInterception(n.InterceptionCAPEM)
 		}
-		return e.stageNext(pem)
+		if err := e.stageNext(pem); err != nil {
+			return err
+		}
+		return e.writeNextInterception(n.InterceptionCAPEM)
 	}
 	if e.Pin == nil || e.Unstage == nil || strings.TrimSpace(trust.CACertPEM) == "" {
 		return nil
@@ -195,6 +217,10 @@ func (e *Enforcer) applyNext(trust domain.TrustPolicy) error {
 	}
 	if err := e.Unstage(); err != nil {
 		return fmt.Errorf("drop the staged CA: %w", err)
+	}
+	// Counterpart of writeNextInterception: abort also drops the staged interception root.
+	if err := e.dropNextInterception(); err != nil {
+		return fmt.Errorf("drop the staged interception CA: %w", err)
 	}
 	return nil
 }
@@ -222,6 +248,58 @@ func (e *Enforcer) writeNext(pem string) error {
 	}
 	_ = ca.RemoveKnownLabTestRoots()
 	return e.install(NextCAPath())
+}
+
+// writeNextInterception writes and installs a staged interception CA (OS/browser store).
+func (e *Enforcer) writeNextInterception(pem string) error {
+	pem = strings.TrimSpace(pem)
+	if pem == "" {
+		return nil
+	}
+	if err := os.MkdirAll(state.Dir(), 0o700); err != nil {
+		return err
+	}
+	if err := os.WriteFile(NextInterceptionCAPath(), []byte(pem), 0o644); err != nil {
+		return err
+	}
+	return e.install(NextInterceptionCAPath())
+}
+
+// dropNextInterception removes the staged interception CA file and uninstalls that root from
+// the OS trust store (abort path; counterpart of writeNextInterception).
+func (e *Enforcer) dropNextInterception() error {
+	path := NextInterceptionCAPath()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	if strings.TrimSpace(string(raw)) == "" {
+		return nil
+	}
+	return e.Remove(raw)
+}
+
+// installInterception writes and installs the live interception CA into the OS trust store.
+// Empty pem is a no-op (legacy single-CA boxes pin+install the appliance CA only).
+func (e *Enforcer) installInterception(pem string) error {
+	pem = strings.TrimSpace(pem)
+	if pem == "" {
+		return nil
+	}
+	if err := os.MkdirAll(state.Dir(), 0o700); err != nil {
+		return err
+	}
+	path := InterceptionCAPath()
+	if err := os.WriteFile(path, []byte(pem), 0o644); err != nil {
+		return err
+	}
+	return e.install(path)
 }
 
 // install prefers Local Machine Root on Windows (elevated service / installer).

@@ -36,7 +36,8 @@ func verifyTrusted(caPath string) (bool, string) {
 			continue
 		}
 		upper := string(out)
-		if strings.Contains(upper, "AI-SWG") || strings.Contains(upper, "SWG Pilot") {
+		// W4-CA: Amastan Appliance CA / Interception + legacy Pilot / AI-SWG nicknames.
+		if NameLooksLikeApplianceCA(upper) {
 			if len(args) == 3 {
 				return true, "user Root store (name)"
 			}

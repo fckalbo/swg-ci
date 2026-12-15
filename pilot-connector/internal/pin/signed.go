@@ -39,14 +39,29 @@ func SoftwareMessage(pkg domain.SoftwareBrowser) []byte {
 	})
 }
 
-// TrustMessage is the signed form of a desired-state CA.
-func TrustMessage(caCertPEM string) []byte {
-	return canonicalJSON(map[string]any{"kind": KindTrust, "ca_cert_pem": caCertPEM})
+// TrustMessage is the signed form of a desired-state CA. When interceptionCAPEM is
+// non-empty (W4-CA split), it is included so the OS/browser CA is covered by the same
+// signature; legacy single-CA boxes omit it and keep the PF11 vector bytes.
+func TrustMessage(caCertPEM string, interceptionCAPEM ...string) []byte {
+	obj := map[string]any{"kind": KindTrust, "ca_cert_pem": caCertPEM}
+	if len(interceptionCAPEM) > 0 {
+		if inter := strings.TrimSpace(interceptionCAPEM[0]); inter != "" {
+			obj["interception_ca_pem"] = inter
+		}
+	}
+	return canonicalJSON(obj)
 }
 
 // TrustNextMessage is the signed form of a staged CA (desired-state trust.next_ca).
-func TrustNextMessage(caCertPEM string) []byte {
-	return canonicalJSON(map[string]any{"kind": KindTrustNext, "ca_cert_pem": caCertPEM})
+// Optional interceptionCAPEM extends the same swg-agent-trust-next-v1 channel (W4-CA).
+func TrustNextMessage(caCertPEM string, interceptionCAPEM ...string) []byte {
+	obj := map[string]any{"kind": KindTrustNext, "ca_cert_pem": caCertPEM}
+	if len(interceptionCAPEM) > 0 {
+		if inter := strings.TrimSpace(interceptionCAPEM[0]); inter != "" {
+			obj["interception_ca_pem"] = inter
+		}
+	}
+	return canonicalJSON(obj)
 }
 
 // ControlPlaneMessage is the signed form of a control_plane_url retarget.
@@ -62,13 +77,13 @@ func (p Pin) VerifySoftware(pkg domain.SoftwareBrowser) error {
 
 // VerifyTrust refuses a desired-state CA the pinned box key did not sign.
 func (p Pin) VerifyTrust(t domain.TrustPolicy) error {
-	return p.verify("ca", TrustMessage(t.CACertPEM), t.Signature)
+	return p.verify("ca", TrustMessage(t.CACertPEM, t.InterceptionCAPEM), t.Signature)
 }
 
 // VerifyTrustNext refuses a staged CA the pinned box key did not sign with the next-CA kind,
 // exactly as received. Refusal codes "ca_next:…".
 func (p Pin) VerifyTrustNext(n domain.NextCAPolicy) error {
-	return p.verify("ca_next", TrustNextMessage(n.CACertPEM), n.Signature)
+	return p.verify("ca_next", TrustNextMessage(n.CACertPEM, n.InterceptionCAPEM), n.Signature)
 }
 
 // VerifyControlPlaneURL refuses a control-plane retarget the pinned box key did not sign.

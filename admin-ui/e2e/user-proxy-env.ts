@@ -19,7 +19,26 @@ const E2E_DIR = path.dirname(fileURLToPath(import.meta.url))
 export const FIREFOX_PROFILE_DIR =
   process.env.SWG_FIREFOX_PROFILE_DIR || path.join(E2E_DIR, '.firefox-pilot-profile')
 
-const FIREFOX_CA_NICK = 'AI-SWG Pilot CA'
+/** W4-CA transition: NSS nicknames accepted during Pilot → Amastan rename (exact only). */
+export const ALLOWED_FIREFOX_CA_NICKS = ['AI-SWG Pilot CA', 'Amastan Appliance CA'] as const
+
+export function isAllowedFirefoxCaNick(nick: string): boolean {
+  return (ALLOWED_FIREFOX_CA_NICKS as readonly string[]).includes(nick)
+}
+
+function firefoxCaNickFromPem(caPath: string): string {
+  try {
+    const subject = execSync(`openssl x509 -in "${caPath}" -noout -subject -nameopt RFC2253`, {
+      encoding: 'utf8',
+    })
+    const m = /CN=([^,]+)/.exec(subject)
+    const cn = (m?.[1] || '').trim()
+    if (isAllowedFirefoxCaNick(cn)) return cn
+  } catch {
+    /* fall through */
+  }
+  return 'AI-SWG Pilot CA'
+}
 
 function proxyHostPort(): { host: string; port: number } {
   const url = new URL(`${PROXY_GATEWAY}/`)
@@ -53,13 +72,16 @@ export function prepareFirefoxPilotProfile(): string {
     execSync(`certutil -N -d "${nssDir}" --empty-password`, { stdio: 'ignore' })
   }
 
-  try {
-    execSync(`certutil -D -d "${nssDir}" -n "${FIREFOX_CA_NICK}"`, { stdio: 'ignore' })
-  } catch {
-    /* not yet imported */
+  const nick = firefoxCaNickFromPem(CA_PATH)
+  for (const old of ALLOWED_FIREFOX_CA_NICKS) {
+    try {
+      execSync(`certutil -D -d "${nssDir}" -n "${old}"`, { stdio: 'ignore' })
+    } catch {
+      /* not yet imported */
+    }
   }
 
-  execSync(`certutil -A -d "${nssDir}" -n "${FIREFOX_CA_NICK}" -t "C,," -i "${CA_PATH}"`, {
+  execSync(`certutil -A -d "${nssDir}" -n "${nick}" -t "C,," -i "${CA_PATH}"`, {
     stdio: 'ignore',
   })
 

@@ -54,7 +54,11 @@ type NetworkPolicy struct {
 type TrustPolicy struct {
 	CAFingerprint string `json:"ca_fingerprint,omitempty"` // sha256:...
 	CACertPEM     string `json:"ca_cert_pem,omitempty"`
-	// Signature is the box-key signature over CACertPEM (internal/pin). An unsigned CA is refused.
+	// InterceptionCAPEM is the TLS-bump / MITM CA for the OS/browser trust store when
+	// CAs are split (W4-CA / Q9). Empty on legacy single-CA boxes. The :8443 pin stays CACertPEM.
+	InterceptionCAPEM string `json:"interception_ca_pem,omitempty"`
+	// Signature is the box-key signature over CACertPEM (and InterceptionCAPEM when set).
+	// An unsigned CA is refused.
 	Signature string `json:"signature,omitempty"`
 	// NextCA is present only while the appliance has a new CA staged (W2-PF11/W2-PF15): trust it
 	// in addition to the pinned CA for :8443, until a leaf it issued is seen.
@@ -63,11 +67,14 @@ type TrustPolicy struct {
 
 // NextCAPolicy is the staged CA, signed by the box key with its own kind
 // (swg-agent-trust-next-v1), so it can never stand for an order to trust instead.
+// Optional InterceptionCAPEM covers the staged interception CA on the same channel (W4-CA).
 type NextCAPolicy struct {
 	CACertPEM string `json:"ca_cert_pem"`
 	// CASHA256 is a convenience (not signed): the agent recomputes it from the PEM before use.
-	CASHA256  string `json:"ca_sha256,omitempty"`
-	Signature string `json:"signature,omitempty"`
+	CASHA256 string `json:"ca_sha256,omitempty"`
+	// InterceptionCAPEM is the staged interception CA (OS/browser store), same staging channel.
+	InterceptionCAPEM string `json:"interception_ca_pem,omitempty"`
+	Signature         string `json:"signature,omitempty"`
 }
 
 type DNSPolicy struct {
