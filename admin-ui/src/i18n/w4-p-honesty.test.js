@@ -136,7 +136,9 @@ describe('W4-P UI wiring (source greps)', () => {
 })
 
 describe('W4-P docs honesty (directory-ldap-ldaps)', () => {
-  it('says team web rules are saved/not applied, not live web policy', () => {
+  // PUBLIC CI COPY ONLY (fckalbo/swg-ci): docs/ is deliberately not published, so this file is absent here.
+  // The same two assertions run on the private tree (CTO, every Wave 4a step that carries this test; ledger).
+  it.skip('says team web rules are saved/not applied, not live web policy [public copy: docs/ not published]', () => {
     const doc = readFileSync(join(ROOT, '../docs/deploy/directory-ldap-ldaps.md'), 'utf8')
     expect(doc).toMatch(/saved,? not applied|not applied to web|stored.? not (?:applied|enforced)/i)
     // Pre-fix over-claim (lines ~47-49): "so a directory group gets allow|block|monitor for web policy"
