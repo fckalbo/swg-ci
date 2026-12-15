@@ -248,6 +248,7 @@ for c in gcc-14 gcc-14-x86-64-linux-gnu gcc; do
   rm -rf "$CC"
 done
 grep -q -- '--print-hits' "$HARDEN" || die "04-harden-os.sh must purge every --print-hits match"
+grep -q 'rm -f /etc/ssh/sshd_config.d/50-cloud-init.conf' "$HARDEN" || die "04-harden-os.sh must remove the installer's build-time sshd drop-in (PasswordAuthentication yes)"
 grep -q '^!gcc-\*-base' "$FORBIDDEN" || die "package-forbidden.txt must carry the commented !gcc-*-base exception"
 rm -rf "$LEFT" "$GCCBASE"
 pass "base-install leftovers purged by list; gcc-*-base runtime exception only; compilers still forbidden"
