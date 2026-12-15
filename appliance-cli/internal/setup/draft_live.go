@@ -10,8 +10,9 @@ import (
 func FreshDraft(hw Hardware, lang ui.Lang) Draft {
 	mgmtNIC, dataNIC := suggestNICRoles(hw)
 	return Draft{
-		Hardware: hw,
-		Lang:     lang,
+		Hardware:  hw,
+		Lang:      lang,
+		Preflight: RunPreflight(),
 		Network: NetworkDraft{
 			Mode:        defaultNetworkMode(hw),
 			MgmtNIC:     mgmtNIC,

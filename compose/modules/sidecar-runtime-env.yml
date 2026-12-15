@@ -10,6 +10,10 @@ services:
       - AMASTAN_PRODUCT_IMAGE_TAG=${AMASTAN_PRODUCT_IMAGE_TAG:-}
       - PILOT_HTTP_STRICT=${PILOT_HTTP_STRICT:-}
       - PILOT_HTTP_VALVE_DEVICES=${PILOT_HTTP_VALVE_DEVICES:-}
+      # W4-HW-a: shared AI-off passthrough (HA has no pack file). Lite wins by
+      # appending compose/packs/lite-pack.yml after this file on the Lite argv
+      # (lib-community-compose.sh / deploy-appliance.sh — later -f wins by key).
+      - SWG_ML_DISABLED=${SWG_ML_DISABLED:-}
 
   sidecar-b:
     environment:
@@ -18,6 +22,7 @@ services:
       - SWG_MODULES_REGISTRY_PATH=/config/modules/registry.yaml
       - PILOT_HTTP_STRICT=${PILOT_HTTP_STRICT:-}
       - PILOT_HTTP_VALVE_DEVICES=${PILOT_HTTP_VALVE_DEVICES:-}
+      - SWG_ML_DISABLED=${SWG_ML_DISABLED:-}
 
   sidecar-c:
     environment:
@@ -26,6 +31,7 @@ services:
       - SWG_MODULES_REGISTRY_PATH=/config/modules/registry.yaml
       - PILOT_HTTP_STRICT=${PILOT_HTTP_STRICT:-}
       - PILOT_HTTP_VALVE_DEVICES=${PILOT_HTTP_VALVE_DEVICES:-}
+      - SWG_ML_DISABLED=${SWG_ML_DISABLED:-}
 
   sidecar-d:
     environment:
@@ -34,3 +40,4 @@ services:
       - SWG_MODULES_REGISTRY_PATH=/config/modules/registry.yaml
       - PILOT_HTTP_STRICT=${PILOT_HTTP_STRICT:-}
       - PILOT_HTTP_VALVE_DEVICES=${PILOT_HTTP_VALVE_DEVICES:-}
+      - SWG_ML_DISABLED=${SWG_ML_DISABLED:-}

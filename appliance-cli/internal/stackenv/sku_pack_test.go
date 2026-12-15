@@ -74,6 +74,7 @@ func TestCommunityComposeLitePack(t *testing.T) {
 		"compose/community/appliance-ha-deps.yml",
 		"compose/archive/docker-compose.ha-data.yml",
 		"compose/packs/lite-pack.yml",
+		"compose/packs/lite-ml-pin.yml",
 		"third_party/goblin/deploy/appliance/goblin.compose.yml",
 	}
 	for _, f := range wantFiles {

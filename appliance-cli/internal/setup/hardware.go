@@ -10,14 +10,16 @@ import (
 
 // Hardware is detected server capacity (no network addresses).
 type Hardware struct {
-	CPUCores  int
-	RAMGiB    int
-	HasGPU    bool
-	DiskGiB   int
-	DiskKnown bool
-	NICCount  int
-	NICs      []string
-	NICInfos  []NICInfo
+	CPUCores         int
+	RAMGiB           int
+	HasGPU           bool
+	DiskGiB          int
+	DiskKnown        bool
+	NICCount         int
+	NICs             []string
+	NICInfos         []NICInfo
+	PhysicalNICCount int  // distinct physical NICs (Isolated gate; excludes bonds/VLANs)
+	MemoryBallooned  bool // virtio_balloon / hv_balloon loaded — MemTotal may read low
 }
 
 // Detector reads host hardware; inject a fake in tests.
@@ -54,7 +56,10 @@ func (HostDetector) Detect() (Hardware, error) {
 	hw.NICCount = len(names)
 	hw.NICs = names
 	hw.NICInfos = nicInfos
+	hw.PhysicalNICCount = CountPhysicalNICs(nicInfos)
 	hw.HasGPU = gpuPresent()
+	pf := RunPreflight()
+	hw.MemoryBallooned = pf.MemoryBallooned
 	return hw, nil
 }
 

@@ -97,12 +97,19 @@ func renderWelcome(t ui.Theme, cat *ui.Catalog, hw Hardware, d Draft, _ ViewStat
 	}
 	g.PutString(logoRow+1, tagCol, cat.T("brand.tagline"), t.Cyan, t.Background, false)
 
-	hwEnd := 13
+	// Preflight (AVX/TPM/balloon/hypervisor) under the logo so every plain line fits.
+	// When preflight is empty, hardware stays on the historic row 14 (golden screens).
+	pfEnd := paintPreflightPlain(g, t, 6, 13, d)
+	hwStart := 14
+	if pfEnd > hwStart {
+		hwStart = pfEnd
+	}
+	hwEnd := hwStart
 	for i, line := range wrapBlurb(formatHardwareLine(cat, hw), contentWidth) {
 		if i > 1 {
 			break
 		}
-		row := 14 + i
+		row := hwStart + i
 		hwEnd = row
 		g.PutString(row, contentX, line, t.Muted, t.Background, false)
 	}
@@ -132,6 +139,42 @@ func renderWelcome(t ui.Theme, cat *ui.Catalog, hw Hardware, d Draft, _ ViewStat
 
 	g.PutString(hwEnd+3, contentX, cat.T("welcome.hint"), t.Dim, t.Background, false)
 	return g.Render(t)
+}
+
+// paintPreflightPlain draws FormatPreflightPlain (+ AI-off message) up to rowMax.
+func paintPreflightPlain(g *ui.Grid, t ui.Theme, row, rowMax int, d Draft) int {
+	if len(d.Preflight.Issues) == 0 && !d.Preflight.AIBlocked {
+		return row
+	}
+	for _, line := range FormatPreflightPlain(d.Preflight) {
+		if row >= rowMax {
+			break
+		}
+		fg := t.Muted
+		low := strings.ToLower(line)
+		switch {
+		case strings.HasPrefix(low, "block:"):
+			fg = t.Red
+		case strings.HasPrefix(low, "warn:"):
+			fg = t.Yellow
+		case strings.HasPrefix(low, "assert:"):
+			fg = t.Yellow
+		}
+		g.PutString(row, contentX, clipLine(line, contentWidth), fg, t.Background, false)
+		row++
+	}
+	if !OfferAIParts(d) {
+		if msg := AIPartsBlockMessage(d); msg != "" {
+			for _, line := range wrapBlurb(msg, contentWidth) {
+				if row >= rowMax {
+					break
+				}
+				g.PutString(row, contentX, line, t.Yellow, t.Background, false)
+				row++
+			}
+		}
+	}
+	return row
 }
 
 func formatHardwareLine(cat *ui.Catalog, hw Hardware) string {
@@ -252,6 +295,10 @@ func renderPack(t ui.Theme, cat *ui.Catalog, hw Hardware, d Draft, vs ViewState)
 			}
 			g.PutString(18, contentX, cat.T(noteKey), fg, t.Background, false)
 		}
+	}
+	// Preflight plain words on the free rows under the pack list (do not cover fit notes).
+	if len(d.Preflight.Issues) > 0 || d.Preflight.AIBlocked {
+		_ = paintPreflightPlain(g, t, 15, 18, d)
 	}
 	return g.Render(t)
 }

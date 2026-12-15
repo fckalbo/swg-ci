@@ -80,6 +80,8 @@ var runtimeKeys = map[string]struct{}{
 	"SWG_DATA_DISK":               {}, "SWG_DATA_ROOT": {},
 	"AMASTAN_COMMUNITY_MODULES": {}, "SWG_MODULES_ENABLED": {},
 	"SWG_SSO_ENABLED": {},
+	// W4-HW-a: Setup writes SWG_ML_DISABLED=1 when preflight blocks AI (Lite no-AI path).
+	"SWG_ML_DISABLED": {},
 	// F-109: break-glass for old agent bundles (amastan-priv runtime-set then stack-restart).
 	"PILOT_HTTP_STRICT": {}, "PILOT_HTTP_VALVE_DEVICES": {},
 }
@@ -129,7 +131,9 @@ func Parse(verb string, args []string) error {
 		if _, allowed := runtimeKeys[k]; !allowed {
 			return fmt.Errorf("priv: runtime key %s not allowed", k)
 		}
-		if strings.TrimSpace(v) == "" {
+		// Empty values are refused for every key except SWG_ML_DISABLED, where an
+		// explicit empty clears a prior AI-off (W4-HW-a round 4).
+		if strings.TrimSpace(v) == "" && k != "SWG_ML_DISABLED" {
 			return fmt.Errorf("priv: empty value")
 		}
 		if err := ValidateRuntimeValue(k, v); err != nil {

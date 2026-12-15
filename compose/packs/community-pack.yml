@@ -62,6 +62,9 @@ services:
       - DLP_WORKER_EXTERNAL=1
       - WASM_UPLOAD_TAP_ONE_IN_N=1
       - WASM_UPLOAD_VERIFY_KILL=false
+      # When Setup blocks AI (no AVX), runtime.env has SWG_ML_DISABLED=1 and the
+      # sidecar takes the Lite no-AI path. With AVX the var is unset → empty here.
+      - SWG_ML_DISABLED=${SWG_ML_DISABLED:-}
     depends_on: !override
       keycloak:
         condition: service_started
@@ -72,6 +75,20 @@ services:
         condition: service_healthy
       # No triton entry (plan WP3 / F6): the sidecar must start without a ready AI.
       # (compose/modules/sidecar-core-deps-standard.yml replaces this list anyway.)
+
+  # HA Community layout also runs sidecar-b; pass the same AI-off switch through.
+  sidecar-b:
+    environment:
+      - SWG_ML_DISABLED=${SWG_ML_DISABLED:-}
+
+  # standard.yml names sidecar-c/d (ha-only); keep the same passthrough on every plane sidecar.
+  sidecar-c:
+    environment:
+      - SWG_ML_DISABLED=${SWG_ML_DISABLED:-}
+
+  sidecar-d:
+    environment:
+      - SWG_ML_DISABLED=${SWG_ML_DISABLED:-}
 
   triton:
     healthcheck: !override
