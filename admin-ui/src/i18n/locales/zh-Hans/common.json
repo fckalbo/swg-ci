@@ -129,7 +129,25 @@
     "loadingSession": "Loading session…",
     "accessDenied": "Access denied. You do not have permission for that page. Redirecting to the dashboard.",
     "roleDeniedTitle": "This page is not allowed for your role",
-    "roleDeniedDetail": "Your role ({{role}}) cannot open {{page}}. Ask {{ask}}."
+    "roleDeniedDetail": "Your role ({{role}}) cannot open {{page}}. Ask {{ask}}.",
+    "gatewaysHealthy": "网关正常",
+    "gatewayAttention": "有网关需要关注",
+    "gatewayChecking": "Checking gateways",
+    "gatewayUnavailable": "Gateway status unavailable",
+    "gatewaysUp": "{{up}} of {{total}} gateways up",
+    "nodesUp": "网关 {{up}} / {{total}} 正常",
+    "gatewayBarOf": "{{up}} / {{total}}",
+    "gatewayBarOfUp": "{{up}} / {{total}} 正常",
+    "gatewayCountTitle": "此数字统计什么",
+    "gatewayCountBody": "本设备上网关副本的健康状态（上次检查 {{when}}）。不表示您的最新更改是否已到达每个网关。",
+    "openHealth": "打开健康",
+    "entryPointDown": "入口点故障 · 无 Web 流量",
+    "entryPoint": "入口点",
+    "gatewayCopy": "网关副本 {{id}}",
+    "partUp": "正常",
+    "partDown": "故障",
+    "checkedJustNow": "just now",
+    "comingSoon": "即将推出"
   },
   "errorCard": {
     "title": "Something went wrong",
@@ -204,5 +222,8 @@
       "flagsOn": "{{flags}}",
       "flagsDefault": "Default compile options"
     }
+  },
+  "nav2": {
+    "physicalAccess": "物理门禁"
   }
 }

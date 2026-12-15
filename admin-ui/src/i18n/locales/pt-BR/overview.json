@@ -143,5 +143,9 @@
     "proxySourcesWarn": "Over pack",
     "licenceLabel": "Licence",
     "proxySourcesUnavailable": "Unavailable — activity count could not be read"
+  },
+  "webPath": {
+    "gatewaysUpHa": "{{up}} de {{total}} ativos · duas cópias de gateway",
+    "drawerHint": "Este appliance executa cópias de gateway atrás de um ponto de entrada."
   }
 }

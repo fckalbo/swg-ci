@@ -143,5 +143,9 @@
     "proxySourcesWarn": "Over pack",
     "licenceLabel": "Licence",
     "proxySourcesUnavailable": "Unavailable — activity count could not be read"
+  },
+  "webPath": {
+    "gatewaysUpHa": "{{up}} / {{total}} 正常 · 两个网关副本",
+    "drawerHint": "此设备在入口点后运行网关副本。"
   }
 }

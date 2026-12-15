@@ -143,5 +143,9 @@
     "proxySourcesWarn": "Over pack",
     "licenceLabel": "Licence",
     "proxySourcesUnavailable": "Unavailable — activity count could not be read"
+  },
+  "webPath": {
+    "gatewaysUpHa": "{{up}} / {{total}} 稼働 · ゲートウェイ複製 2",
+    "drawerHint": "このアプライアンスはエントリポイント背後でゲートウェイ複製を動かします。"
   }
 }

@@ -5,6 +5,7 @@ export const appsItems = [
   item('/apps/cloud', 'nav2.cloudApps', 'Cloud apps', admin, { module: 'casb' }),
   item('/apps/who-can-reach-what', 'nav2.whoCanReach', 'Who can reach what', admin, { module: 'ztna' }),
   item('/apps/cloud-rules', 'nav2.cloudRules', 'Cloud app rules', admin, { module: 'casb' }),
+  item('/apps/physical-access', 'nav2.physicalAccess', 'Physical access', admin, { badge: 'coming' }),
 ]
 
 export const appsSection = {

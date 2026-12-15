@@ -156,11 +156,14 @@
     "accept": "Accepter le pack…",
     "turnOff": "Désactiver",
     "acceptConfirmTitle": "Accepter le pack optionnel ?",
-    "acceptConfirmBody": "Cela active un contrôle optionnel sur l'appliance. Confirmez seulement si vous voulez l'activer.",
+    "acceptConfirmBody": "Accepter ce pack active les contrôles url.vet optionnels. Les adresses des liens sont envoyées au service de réputation d’URL configuré et quittent l’appliance, sauf s’il tourne ici.",
     "acceptWord": "ACCEPTER",
     "ffDisabled": "Pas encore disponible sur cette appliance",
     "cleared": "Pack désactivé",
-    "accepted": "Pack accepté"
+    "accepted": "Pack accepté",
+    "urlvetLeavesAppliance": "Les adresses des liens sont envoyées au service de réputation d’URL configuré ({{url}}) et quittent l’appliance, sauf si ce service tourne sur cette appliance.",
+    "urlvetLeavesLocal": "Les vérifications tournent sur cette appliance — rien ne part vers url.vet.",
+    "urlvetDescription": "Un second avis sur les liens. Les adresses peuvent être envoyées au service de réputation d’URL configuré."
   },
   "sites": {
     "title": "Sites et appliance",

@@ -322,7 +322,7 @@
     "roleSuperadmin": "Contrôle total, y compris les comptes administrateurs.",
     "roleAdmin": "Gérer les politiques, l'annuaire et les intégrations.",
     "roleEditor": "Modifier les politiques et règles d'accès.",
-    "roleAuditor": "Lecture seule sur les journaux, rapports et listes d'annuaire.",
+    "roleAuditor": "Lit tout, y compris l’Activité et les Changements des admins. Peut marquer des journaux comme relus. Ne change aucune règle ni aucun réglage.",
     "deleteDialogDescriptionHonest": "Retirer {{username}} des comptes console de cette appliance. Les entrées d'audit passées restent.",
     "tabAccounts": "Comptes",
     "tabSecurity": "Connexion en deux étapes",
@@ -365,7 +365,9 @@
     "totpResetFailed": "Impossible de réinitialiser la connexion en deux étapes.",
     "deleteDialogSessions": "Retirer {{username}} des comptes console. Ses sessions et jetons d’API se terminent. Les entrées d’audit restent. Tapez le nom d’utilisateur pour confirmer.",
     "createFailed": "Impossible de créer le compte.",
-    "deleteFailed": "Impossible de supprimer le compte."
+    "deleteFailed": "Impossible de supprimer le compte.",
+    "roleBackup": "Super admin uniquement",
+    "backupPermission": "Sauvegarde des politiques"
   },
   "access": {
     "groups": {
@@ -430,7 +432,7 @@
     "sessionEndedTitle": "Session terminée",
     "sessionEndedBody": "Reconnectez-vous pour revenir à la page précédente.",
     "errorTitle": "Connexion impossible",
-    "failed": "Échec de la connexion",
+    "failed": "Nom de compte ou mot de passe incorrect. Après plusieurs essais ratés, la connexion ralentit pendant un moment.",
     "callbackTitle": "Finalisation de la connexion",
     "callbackSubtitle": "Échange du code d'autorisation avec votre fournisseur d'identité.",
     "callbackWorking": "Connexion en cours…",

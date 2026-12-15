@@ -148,7 +148,7 @@
     "policyEndpointVisibility": "Sichtbarkeit",
     "policyEndpointEnforce": "Durchsetzen",
     "policyEndpointJustify": "Begründung verlangen",
-    "policyEndpointWatermark": "Ausgehend wasserzeichen",
+    "policyEndpointWatermark": "Ausgehender Stempel (Agent-Log)",
     "policyEndpointEncryptUsb": "Auf USB verschlüsseln",
     "policySave": "Richtlinie speichern",
     "policyReadOnly": "Sie können die DLP-Richtlinie anzeigen, benötigen aber eine Administratorrolle zum Ändern.",
@@ -378,5 +378,11 @@
       "backup_create": "Created a backup",
       "backup_restore": "Restored a backup"
     }
+  },
+  "cases": {
+    "listHonestyTitle": "Frühe Version",
+    "scaffoldTitle": "Frühe Version",
+    "investigatingToastWebhook": "Fall {{id}} wird jetzt untersucht. Ein Aufruf wurde an Ihren Fall-Webhook gesendet; die Antwort finden Sie unter Berichte › Fall-Webhooks.",
+    "investigatingToastNoWebhook": "Fall {{id}} wird jetzt untersucht. Es ist kein Fall-Webhook eingerichtet, daher wurde niemand außerhalb dieser Konsole benachrichtigt."
   }
 }

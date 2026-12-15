@@ -148,7 +148,7 @@
     "policyEndpointVisibility": "Visibilidade",
     "policyEndpointEnforce": "Aplicar",
     "policyEndpointJustify": "Exigir justificativa",
-    "policyEndpointWatermark": "Marca d’água de saída",
+    "policyEndpointWatermark": "Carimbo de saída (log do agente)",
     "policyEndpointEncryptUsb": "Criptografar para USB",
     "policySave": "Salvar política",
     "policyReadOnly": "Você pode ver a política DLP, mas precisa de uma função de administrador para alterá-la.",
@@ -378,5 +378,11 @@
       "backup_create": "Created a backup",
       "backup_restore": "Restored a backup"
     }
+  },
+  "cases": {
+    "listHonestyTitle": "Versão inicial",
+    "scaffoldTitle": "Versão inicial",
+    "investigatingToastWebhook": "O caso {{id}} está agora em investigação. Uma chamada foi enviada ao seu webhook de casos; a resposta está em Relatórios › Webhooks de casos.",
+    "investigatingToastNoWebhook": "O caso {{id}} está agora em investigação. Nenhum webhook de casos está configurado, então ninguém fora deste console foi avisado."
   }
 }

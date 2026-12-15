@@ -142,5 +142,10 @@
       "cycleHint": "Click to cycle Allow → Block → None",
       "checkPolicyOverlayHint": "Dry-run includes your unsaved draft (overlay — nothing written yet)."
     }
+  },
+  "physicalAccess": {
+    "title": "物理门禁",
+    "badge": "即将推出",
+    "body": "即将推出：通过连接门禁系统决定谁可进入哪些区域。尚不可用——此页面今天不会控制任何门。"
   }
 }

@@ -135,7 +135,14 @@
     "saved": "Réglages SIEM enregistrés",
     "sendTest": "Envoyer un événement test",
     "testOk": "Événement test envoyé",
-    "samplePayload": "Télécharger un exemple JSON"
+    "samplePayload": "Télécharger un exemple JSON",
+    "lastSent": "Dernier envoi",
+    "receipt": "Accusé de réception",
+    "receiptNoneUdp": "Aucun en UDP. Vérifiez dans votre SIEM.",
+    "portUdpNoReceipt": "UDP · sans accusé",
+    "sendFailedLocal": "Le dernier événement n’a pas pu quitter l’appliance : {{error}}. L’UDP ne donne pas d’accusé de réception : cette page ne peut montrer que les erreurs survenues avant le départ d’un événement.",
+    "sendFailedLocalTitle": "L’envoi a échoué sur cette appliance",
+    "testNotSent": "Test non envoyé. {{reason}}"
   },
   "caseWebhooks": {
     "title": "Webhooks de dossiers",
@@ -229,15 +236,15 @@
     "honestyUnfiltered": "Le navigateur sécurisé isole le poste de l’utilisateur de la page web. Il ne filtre pas encore le contenu ni n’applique la prévention des fuites de données à l’intérieur de la session.",
     "honestyFiltered": "Le navigateur sécurisé isole le poste de l’utilisateur de la page web. Le contenu à l’intérieur de la session est filtré selon la politique.",
     "overflowHonestyTitle": "Quand tous les créneaux sont pris",
-    "overflowHonestyBody": "L’utilisateur voit une page occupée. Le site ne s’ouvre pas dans son navigateur local sauf si le mode dégradé de débordement est configuré explicitement.",
+    "overflowHonestyBody": "Quand tous les navigateurs sécurisés sont occupés, ce que voit le personnel dépend de l’installation de cette appliance.",
     "loading": "Chargement du statut…",
     "statusError": "Impossible de charger le navigateur sécurisé",
     "downTitle": "Navigateur sécurisé indisponible",
     "downBody": "Le moteur de navigateur distant est injoignable. Aucune nouvelle session tant qu’il n’est pas rétabli.",
     "busyTitle": "Capacité atteinte ({{active}} / {{max}} utilisés)",
     "busyTitleReason": "Capacité atteinte — {{reason}}",
-    "busyPage": "Les nouvelles demandes voient la page occupée jusqu’à libération d’un créneau.",
-    "busyDegrade": "Le mode dégradé de débordement peut laisser passer le site avec alerte — vérifiez RBI_OVERFLOW_ACTION sur l’appliance.",
+    "busyPage": "Le personnel voit une page « occupé » et le site reste fermé jusqu’à ce qu’un navigateur sécurisé se libère. Ce réglage est fait à l’installation de l’appliance.",
+    "busyDegrade": "Le site s’ouvre directement dans le navigateur de la personne, avec une alerte à votre équipe, au lieu d’un navigateur sécurisé. Ce réglage est fait à l’installation de l’appliance.",
     "kpiActive": "Sessions actives",
     "kpiCapacity": "Utilisées / maximum",
     "kpiCapacityValue": "{{active}} sur {{max}}",
@@ -278,6 +285,7 @@
     "purpose_admin": "Administrateur",
     "purpose_user_block": "Utilisateur sur page de blocage",
     "purpose_user_request": "Demande utilisateur",
-    "purpose_appeal_inspect": "Revue demande d’accès"
+    "purpose_appeal_inspect": "Revue demande d’accès",
+    "busyUnknown": "Cette appliance n’indique pas ce que voit le personnel quand tous les navigateurs sécurisés sont occupés."
   }
 }

@@ -129,7 +129,25 @@
     "loadingSession": "Cargando sesión…",
     "accessDenied": "Acceso denegado. No tienes permiso para esa página. Redirigiendo al tablero.",
     "roleDeniedTitle": "This page is not allowed for your role",
-    "roleDeniedDetail": "Your role ({{role}}) cannot open {{page}}. Ask {{ask}}."
+    "roleDeniedDetail": "Your role ({{role}}) cannot open {{page}}. Ask {{ask}}.",
+    "gatewaysHealthy": "Pasarelas activas",
+    "gatewayAttention": "Una pasarela necesita atención",
+    "gatewayChecking": "Checking gateways",
+    "gatewayUnavailable": "Gateway status unavailable",
+    "gatewaysUp": "{{up}} of {{total}} gateways up",
+    "nodesUp": "pasarelas {{up}} de {{total}} activas",
+    "gatewayBarOf": "{{up}} de {{total}}",
+    "gatewayBarOfUp": "{{up}} de {{total}} activas",
+    "gatewayCountTitle": "Qué cuenta este número",
+    "gatewayCountBody": "Salud de las copias de pasarela en este appliance, del último chequeo ({{when}}). No indica si su último cambio llegó a cada pasarela.",
+    "openHealth": "Abrir Salud",
+    "entryPointDown": "Punto de entrada caído · sin tráfico web",
+    "entryPoint": "Punto de entrada",
+    "gatewayCopy": "Copia de pasarela {{id}}",
+    "partUp": "Activa",
+    "partDown": "Caída",
+    "checkedJustNow": "just now",
+    "comingSoon": "Próximamente"
   },
   "errorCard": {
     "title": "algo salió mal",
@@ -204,5 +222,8 @@
       "flagsOn": "{{flags}}",
       "flagsDefault": "Default compile options"
     }
+  },
+  "nav2": {
+    "physicalAccess": "Acceso físico"
   }
 }

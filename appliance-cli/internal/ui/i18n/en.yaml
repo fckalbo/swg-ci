@@ -217,12 +217,14 @@ storage.enc_manual_pass_sub: Type passphrase, Tab to confirm field, Enter twice 
 directory.title: Directory
 directory.subtitle: Optional. Skip if you will connect later from the Admin UI.
 directory.skipped: Skipped — connect a directory later from People.
+directory.sso_from_choice: Directory chosen — Setup turns company sign-in on. Connection details are set later in the Admin UI.
 directory.skip_hint: Press s to skip.
 
 alerts.title: Alerts
-alerts.subtitle: Optional SMTP and SIEM. Skip if you will set this later.
+alerts.subtitle: Optional. Skip if you will set this later in the Admin UI.
 alerts.skipped: Skipped — set alerts later from Settings.
 alerts.skip_hint: Press s to skip.
+alerts.not_applied: SMTP and SIEM are not applied by Setup — configure them later in Settings.
 alerts.smtp: "SMTP  %s"
 alerts.siem: "SIEM  %s"
 

@@ -59,7 +59,7 @@
     "downloadStarted": "Download started.",
     "reason": {
       "caMissing": "This appliance's certificate authority is missing. Every new PC needs it to trust the secure control link on port 8443, so the agent cannot be downloaded until it is back.",
-      "noBundle": "The Windows agent is not included on this appliance, so there is nothing to download here. Ask your Amastan contact for the Windows agent bundle.",
+      "noBundle": "Agent package not included in this image — get it from Amastan",
       "bundleIncomplete": "The Windows agent bundle on this appliance is incomplete, so it cannot be downloaded. Ask your Amastan contact for a complete bundle.",
       "unavailable": "The Windows agent cannot be downloaded from this appliance right now.",
       "checkFailed": "Could not check whether the Windows agent can be downloaded. Reload the page to try again."
@@ -132,7 +132,7 @@
     "lockProxy": "Lock proxy settings",
     "lockProxyGap": "Per-PC lock is not in the admin API yet",
     "lockProxyUnavailableTitle": "Lock proxy settings — not available yet",
-    "lockProxyUnavailableBody": "lock_user_changes exists in desired state only. Until a per-PC admin action ships, rely on the agent reconcile on the next check-in.",
+    "lockProxyUnavailableBody": "Lock proxy settings: not available yet. The per-PC lock is not in the console.",
     "revoked": "Computer disconnected.",
     "gate": {
       "agent": "Agent",

@@ -166,8 +166,10 @@
     "roleSuperadmin": "管理者アカウントを含む完全な制御。",
     "roleAdmin": "ポリシー、ディレクトリ、連携を管理。",
     "roleEditor": "ポリシーとアクセスルールを編集。",
-    "roleAuditor": "ログ、レポート、ディレクトリ一覧の読み取り専用。",
-    "deleteDialogDescriptionHonest": "このアプライアンスのコンソールアカウントから {{username}} を削除します。過去の監査エントリは残ります。"
+    "roleAuditor": "アクティビティと管理者変更を含めすべてを閲覧できます。ログを確認済みにできます。ルールや設定は変更しません。",
+    "deleteDialogDescriptionHonest": "このアプライアンスのコンソールアカウントから {{username}} を削除します。過去の監査エントリは残ります。",
+    "roleBackup": "スーパー管理者のみ",
+    "backupPermission": "ポリシーバックアップ"
   },
   "access": {
     "groups": {
@@ -228,7 +230,7 @@
     "sessionEndedTitle": "セッションが終了しました",
     "sessionEndedBody": "前のページに戻るには、もう一度サインインしてください。",
     "errorTitle": "サインインできませんでした",
-    "failed": "サインインに失敗しました",
+    "failed": "アカウント名またはパスワードが違います。誤った試行が続くと、しばらくサインインが遅くなります。",
     "callbackTitle": "サインインを完了しています",
     "callbackSubtitle": "認可コードを ID プロバイダーと交換しています。",
     "callbackWorking": "サインインを完了しています…",

@@ -149,7 +149,8 @@
     "sendToSiem": "Send to SIEM",
     "optionalPacks": "Optional packs",
     "readableRules": "Readable rules",
-    "aboutEdition": "About this edition"
+    "aboutEdition": "About this edition",
+    "physicalAccess": "Physical access"
   },
   "common": {
     "search": "Search",
@@ -247,12 +248,11 @@
     "searchEmpty": "No results.",
     "searchType": "Type to search…",
     "searchFailed": "Search failed",
-    "gatewaysInSync": "Gateways in sync",
     "gatewayAttention": "A gateway needs attention",
     "gatewayChecking": "Checking gateways",
     "gatewayUnavailable": "Gateway status unavailable",
     "gatewaysUp": "{{up}} of {{total}} gateways up",
-    "nodesUp": "{{up}} of {{total}} nodes up",
+    "nodesUp": "gateways {{up}} of {{total}} up",
     "checkedAgo": "Checked {{when}}",
     "openNavigation": "Open navigation",
     "closeNavigation": "Close navigation",
@@ -265,7 +265,20 @@
     "roleOperator": "Operator",
     "appliance": "This appliance",
     "breadcrumb": "Breadcrumb",
-    "readableRules": "Readable rules"
+    "readableRules": "Readable rules",
+    "gatewaysHealthy": "Gateways up",
+    "gatewayBarOf": "{{up}} of {{total}}",
+    "gatewayBarOfUp": "{{up}} of {{total}} up",
+    "gatewayCountTitle": "What this counts",
+    "gatewayCountBody": "Health of the gateway copies on this appliance, from the last check ({{when}}). It does not show whether your latest change has reached each gateway.",
+    "openHealth": "Open Health",
+    "entryPointDown": "Entry point down · no web traffic",
+    "entryPoint": "Entry point",
+    "gatewayCopy": "Gateway copy {{id}}",
+    "partUp": "Up",
+    "partDown": "Down",
+    "checkedJustNow": "just now",
+    "comingSoon": "Coming soon"
   },
   "errorCard": {
     "title": "Something went wrong",

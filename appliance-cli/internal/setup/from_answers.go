@@ -16,6 +16,28 @@ type AnswerPaths struct {
 	ConsolePasswordFile string
 }
 
+// AnswersIgnoredNotice returns a one-line notice when answers.yaml held fields
+// Setup no longer applies (never a silent apply claim).
+func AnswersIgnoredNotice(f answers.File) string {
+	var ignored []string
+	if strings.TrimSpace(f.Alerts.SMTPHost) != "" {
+		ignored = append(ignored, "alerts.smtp_host")
+	}
+	if strings.TrimSpace(f.Alerts.SIEMTarget) != "" {
+		ignored = append(ignored, "alerts.siem_target")
+	}
+	if strings.TrimSpace(f.Directory.URL) != "" || strings.TrimSpace(f.Directory.BaseDN) != "" {
+		// URL still drives SSO on/off; BaseDN and bind details are not applied by FullApply.
+		if strings.TrimSpace(f.Directory.BaseDN) != "" {
+			ignored = append(ignored, "directory.base_dn")
+		}
+	}
+	if len(ignored) == 0 {
+		return ""
+	}
+	return "note: ignored (not applied by Setup): " + strings.Join(ignored, ", ")
+}
+
 // DraftFromAnswers maps answers.File onto a Draft (starts from FreshDraft — no fixture passwords).
 func DraftFromAnswers(f answers.File, hw Hardware) Draft {
 	d := FreshDraft(hw, ui.ParseLang(f.Lang))
@@ -93,9 +115,11 @@ func DraftFromAnswers(f answers.File, hw Hardware) Draft {
 		Skipped: f.Directory.Skipped, URL: f.Directory.URL, BaseDN: f.Directory.BaseDN,
 		BindUser: f.Directory.BindUser, AdminGroup: f.Directory.AdminGroup,
 	}
+	// SMTP host and SIEM target are not applied by FullApply — keep skip/recipients only.
+	// Answers-file values for smtp/siem are ignored with a one-line notice (see AnswersIgnoredNotice).
 	d.Alerts = AlertsDraft{
-		Skipped: f.Alerts.Skipped, SMTPHost: f.Alerts.SMTPHost,
-		Recipients: f.Alerts.Recipients, SIEMTarget: f.Alerts.SIEMTarget,
+		Skipped:    f.Alerts.Skipped,
+		Recipients: f.Alerts.Recipients,
 	}
 	d.Traffic = TrafficDraft{
 		Agent: f.Traffic.Agent, ExplicitProxy: f.Traffic.ExplicitProxy, Inspection: f.Traffic.Inspection,

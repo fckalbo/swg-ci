@@ -224,5 +224,10 @@
     "inventory": "Inventaire (partages externes/anonymes)",
     "noFindings": "Aucun constat ouvert.",
     "remediationNote": "Remédiation (révoquer le partage) : P1 — copie de conseils seulement. Pas CASB API complet."
+  },
+  "physicalAccess": {
+    "title": "Accès physique",
+    "badge": "À venir",
+    "body": "À venir : décider qui peut entrer dans quelle zone en connectant votre système de contrôle d’accès. Pas encore disponible — rien sur cette page ne commande une porte aujourd’hui."
   }
 }

@@ -433,6 +433,9 @@ export default function AdminsPage() {
                     <span className="text-ink-faint">{adminRoleLabels(t)[r]}</span>
                   </label>
                 ))}
+                <p className="text-xs text-ink-slate" data-testid="backup-role-row">
+                  {t('adminUsers.backupPermission', 'Policy backup')}: {adminRoleLabels(t).backup}
+                </p>
               </fieldset>
               {createMut.isError ? (
                 <p className="text-sm text-block">{createMut.error?.response?.data?.detail ?? createMut.error?.message}</p>

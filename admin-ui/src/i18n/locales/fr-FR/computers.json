@@ -59,7 +59,7 @@
     "downloadStarted": "Téléchargement lancé.",
     "reason": {
       "caMissing": "L’autorité de certification de l’appliance est introuvable. Chaque nouveau PC en a besoin pour faire confiance au lien de contrôle sécurisé sur le port 8443 : l’agent ne peut pas être téléchargé tant qu’elle manque.",
-      "noBundle": "L’agent Windows n’est pas inclus sur cette appliance : il n’y a rien à télécharger ici. Demandez le paquet de l’agent Windows à votre contact Amastan.",
+      "noBundle": "Le paquet agent n’est pas inclus dans cette image — obtenez-le auprès d’Amastan",
       "bundleIncomplete": "Le paquet de l’agent Windows sur cette appliance est incomplet : il ne peut pas être téléchargé. Demandez un paquet complet à votre contact Amastan.",
       "unavailable": "L’agent Windows ne peut pas être téléchargé depuis cette appliance pour le moment.",
       "checkFailed": "Impossible de vérifier si l’agent Windows est téléchargeable. Rechargez la page pour réessayer."
@@ -132,7 +132,7 @@
     "lockProxy": "Verrouiller le proxy",
     "lockProxyGap": "Verrou par PC absent de l’API admin",
     "lockProxyUnavailableTitle": "Verrouillage proxy — pas encore disponible",
-    "lockProxyUnavailableBody": "lock_user_changes n’existe que dans l’état désiré. En attendant, comptez sur la réconciliation à la prochaine visite.",
+    "lockProxyUnavailableBody": "Verrouiller les réglages proxy : pas encore disponible. Le verrou par PC n’est pas dans la console.",
     "revoked": "Ordinateur déconnecté.",
     "gate": {
       "agent": "Agent",

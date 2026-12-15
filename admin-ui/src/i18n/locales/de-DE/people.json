@@ -166,8 +166,10 @@
     "roleSuperadmin": "Volle Kontrolle, einschließlich Administratorkonten.",
     "roleAdmin": "Richtlinien, Verzeichnis und Integrationen verwalten.",
     "roleEditor": "Richtlinien und Zugriffsregeln bearbeiten.",
-    "roleAuditor": "Nur Lesen für Protokolle, Berichte und Verzeichnislisten.",
-    "deleteDialogDescriptionHonest": "{{username}} aus Konsolenkonten dieser Appliance entfernen. Frühere Audit-Einträge bleiben."
+    "roleAuditor": "Liest alles, inklusive Aktivität und Admin-Änderungen. Kann Protokolle als geprüft markieren. Ändert keine Regeln oder Einstellungen.",
+    "deleteDialogDescriptionHonest": "{{username}} aus Konsolenkonten dieser Appliance entfernen. Frühere Audit-Einträge bleiben.",
+    "roleBackup": "Nur Super-Admin",
+    "backupPermission": "Richtlinien-Backup"
   },
   "access": {
     "groups": {
@@ -268,7 +270,7 @@
     "sessionEndedTitle": "Sitzung beendet",
     "sessionEndedBody": "Melden Sie sich erneut an, um zur vorherigen Seite zurückzukehren.",
     "errorTitle": "Anmeldung nicht möglich",
-    "failed": "Anmeldung fehlgeschlagen",
+    "failed": "Falscher Kontoname oder Passwort. Nach mehreren Fehlversuchen verlangsamt sich die Anmeldung eine Weile.",
     "callbackTitle": "Anmeldung wird abgeschlossen",
     "callbackSubtitle": "Autorisierungscode wird mit Ihrem Identitätsanbieter ausgetauscht.",
     "callbackWorking": "Anmeldung wird abgeschlossen…",

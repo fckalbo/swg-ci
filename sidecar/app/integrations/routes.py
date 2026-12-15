@@ -141,9 +141,55 @@ async def test_log_export(
             "line_preview": line[:400],
             "honesty": cfg.get("honesty"),
         }
+    if dest == "webhook":
+        url = str(cfg.get("webhook_url") or "").strip()
+        if not url:
+            return {
+                "status": "not_sent",
+                "message": "not sent: webhook URL is not configured",
+                "sample": event,
+                "line_preview": line[:400],
+                "honesty": cfg.get("honesty"),
+            }
+        import httpx
+
+        from ..workers.siem_forwarder import _post_siem_event
+
+        # Same sender + validation path the forwarder uses (_post_siem_event):
+        # circuit check, URL resolve, retries/backoff, spill/DLQ on failure.
+        try:
+            async with httpx.AsyncClient() as client:
+                ok = await _post_siem_event(client, event)
+        except Exception as exc:  # noqa: BLE001
+            return {
+                "status": "not_sent",
+                "message": f"not sent: {exc}",
+                "sample": event,
+                "line_preview": line[:400],
+                "honesty": cfg.get("honesty"),
+            }
+        cfg_after = await get_log_export_config()
+        if ok:
+            return {
+                "status": "ok",
+                # _post_siem_event returns bool; True means the SIEM answered HTTP 2xx.
+                "status_code": 200,
+                "message": "Test sent · your SIEM answered HTTP 2xx",
+                "sample": event,
+                "line_preview": line[:400],
+                "honesty": cfg.get("honesty"),
+            }
+        err = str(cfg_after.get("last_error") or "").strip() or "delivery failed"
+        return {
+            "status": "not_sent",
+            "message": f"not sent: {err}",
+            "sample": event,
+            "line_preview": line[:400],
+            "honesty": cfg.get("honesty"),
+        }
     return {
-        "status": "ok",
-        "message": "Test event generated (webhook delivery uses SIEM forwarder when configured)",
+        "status": "not_sent",
+        "message": "not sent: no destination configured",
         "sample": event,
         "line_preview": line[:400],
         "honesty": cfg.get("honesty"),

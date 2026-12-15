@@ -148,11 +148,12 @@ describe('reports Ksar pages', () => {
     cleanup()
   })
 
-  it('safe browser shows busy-page notice when all slots are in use', async () => {
+  it('safe browser shows unknown overflow notice when API omits overflow_action', async () => {
     const { container, cleanup, flush } = render(<SafeBrowserPage />)
     await flush()
     await flush()
-    expect(container.textContent).toMatch(/busy page/i)
+    expect(container.textContent).toMatch(/does not report what staff see/i)
+    expect(container.textContent).not.toMatch(/busy page/i)
     cleanup()
   })
 

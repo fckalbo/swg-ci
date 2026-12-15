@@ -10,7 +10,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import { formatApiError } from '@/shared/lib/formatApiError.js'
-import { buildClientGatewayPac, buildGpoProxySnippet } from '@/features/network/lib/clientGatewayPac.js'
+import { buildGpoProxySnippet } from '@/features/network/lib/clientGatewayGpo.js'
 import { resolveGatewayHostForPac } from '@/features/network/lib/clientGatewayHost.js'
 import { isLoopbackOrUnspecifiedHost } from '@/features/setup/lib/enrollServerUrl.js'
 
@@ -73,12 +73,10 @@ function formToPayload(form) {
 }
 
 /**
- * Operator-published client proxy endpoint (Redis) with PAC / GPO export helpers.
+ * Operator-published client proxy endpoint (Redis) with GPO direct-proxy snippet.
+ * PAC export is not offered (project lock: no PAC).
  */
-/**
- * @param {{ hidePacExport?: boolean }} props
- */
-export default function ClientGatewayProfile({ hidePacExport = false }) {
+export default function ClientGatewayProfile() {
   const { t } = useTranslation()
   const toast = useToast()
   const qc = useQueryClient()
@@ -133,27 +131,15 @@ export default function ClientGatewayProfile({ hidePacExport = false }) {
     setSaveNote(null)
   }
 
-  const pacExportProfile = {
+  const gpoProfile = {
     ...exportProfile,
     suggested_gateway_host: profileQ.data?.suggested_gateway_host ?? null,
   }
-  const exportHost = resolveGatewayHostForPac(pacExportProfile)
+  const exportHost = resolveGatewayHostForPac(gpoProfile)
   const exportBlocked = Boolean(hostProblem) || !exportHost
 
-  function downloadPac() {
-    const pac = buildClientGatewayPac(pacExportProfile)
-    if (!pac) return
-    const blob = new Blob([pac], { type: 'application/x-ns-proxy-autoconfig' })
-    const url = URL.createObjectURL(blob)
-    const anchor = document.createElement('a')
-    anchor.href = url
-    anchor.download = 'ai-swg-client.pac'
-    anchor.click()
-    URL.revokeObjectURL(url)
-  }
-
   async function copyGpoSnippet() {
-    const snippet = buildGpoProxySnippet(pacExportProfile)
+    const snippet = buildGpoProxySnippet(gpoProfile)
     if (!snippet) return
     try {
       await navigator.clipboard.writeText(snippet)
@@ -167,9 +153,7 @@ export default function ClientGatewayProfile({ hidePacExport = false }) {
     <Card>
       <CardHeader>
         <CardTitle>{t('network.clientGateway.title')}</CardTitle>
-        <CardDescription>
-          {hidePacExport ? t('network.clientGateway.description') : t('network.clientGateway.descriptionPac')}
-        </CardDescription>
+        <CardDescription>{t('network.clientGateway.description')}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         {profileQ.isPending ? <Skeleton className="h-28 w-full" /> : null}
@@ -311,26 +295,14 @@ export default function ClientGatewayProfile({ hidePacExport = false }) {
           >
             {saveMut.isPending ? t('network.clientGateway.saving') : t('network.clientGateway.saveProfile')}
           </Button>
-          {!hidePacExport ? (
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={!profileQ.isSuccess || exportBlocked}
-              onClick={downloadPac}
-            >
-              {t('network.clientGateway.downloadPac')}
-            </Button>
-          ) : null}
-          {!hidePacExport ? (
-            <Button
-              type="button"
-              variant="outline"
-              disabled={!profileQ.isSuccess || exportBlocked}
-              onClick={() => void copyGpoSnippet()}
-            >
-              {t('network.clientGateway.copyGpo')}
-            </Button>
-          ) : null}
+          <Button
+            type="button"
+            variant="outline"
+            disabled={!profileQ.isSuccess || exportBlocked}
+            onClick={() => void copyGpoSnippet()}
+          >
+            {t('network.clientGateway.copyGpo')}
+          </Button>
         </div>
         {copyNote ? <p className="text-muted-foreground text-xs">{copyNote}</p> : null}
         </>

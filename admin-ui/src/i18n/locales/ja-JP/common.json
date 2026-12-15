@@ -129,7 +129,25 @@
     "loadingSession": "Loading session…",
     "accessDenied": "Access denied. You do not have permission for that page. Redirecting to the dashboard.",
     "roleDeniedTitle": "This page is not allowed for your role",
-    "roleDeniedDetail": "Your role ({{role}}) cannot open {{page}}. Ask {{ask}}."
+    "roleDeniedDetail": "Your role ({{role}}) cannot open {{page}}. Ask {{ask}}.",
+    "gatewaysHealthy": "ゲートウェイ稼働",
+    "gatewayAttention": "ゲートウェイに注意が必要です",
+    "gatewayChecking": "Checking gateways",
+    "gatewayUnavailable": "Gateway status unavailable",
+    "gatewaysUp": "{{up}} of {{total}} gateways up",
+    "nodesUp": "ゲートウェイ {{up}} / {{total}} 稼働",
+    "gatewayBarOf": "{{up}} / {{total}}",
+    "gatewayBarOfUp": "{{up}} / {{total}} 稼働",
+    "gatewayCountTitle": "この数字の意味",
+    "gatewayCountBody": "このアプライアンス上のゲートウェイ複製の健全性（最終確認 {{when}}）。最新の変更が各ゲートウェイに届いたかは示しません。",
+    "openHealth": "ヘルスを開く",
+    "entryPointDown": "エントリポイント停止 · Web トラフィックなし",
+    "entryPoint": "エントリポイント",
+    "gatewayCopy": "ゲートウェイ複製 {{id}}",
+    "partUp": "稼働",
+    "partDown": "停止",
+    "checkedJustNow": "just now",
+    "comingSoon": "近日公開"
   },
   "errorCard": {
     "title": "Something went wrong",
@@ -204,5 +222,8 @@
       "flagsOn": "{{flags}}",
       "flagsDefault": "Default compile options"
     }
+  },
+  "nav2": {
+    "physicalAccess": "物理アクセス"
   }
 }

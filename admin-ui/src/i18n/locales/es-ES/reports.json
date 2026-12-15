@@ -35,5 +35,20 @@
   "auditEvidence": {
     "offTitle": "Evidence files are not enabled",
     "offBody": "Evidence files are not enabled on this appliance"
+  },
+  "siem": {
+    "lastSent": "Último envío",
+    "receipt": "Receipt",
+    "receiptNoneUdp": "Ninguno por UDP. Compruébelo en su SIEM.",
+    "portUdpNoReceipt": "UDP · no receipt",
+    "sendFailedLocal": "The last event could not leave the appliance: {{error}}. UDP gives no receipt, so this page can only show errors that happen before an event leaves.",
+    "sendFailedLocalTitle": "Sending failed on this appliance",
+    "testNotSent": "Test not sent. {{reason}}"
+  },
+  "safeBrowser": {
+    "busyUnknown": "This appliance does not report what staff see when every safe browser is in use.",
+    "busyDegrade": "The site opens directly in the person's browser, with an alert to your team, instead of in a safe browser. This is set when the appliance is installed.",
+    "busyPage": "Staff see a busy page and the site stays closed until a safe browser is free. This is set when the appliance is installed.",
+    "overflowHonestyBody": "When every safe browser is in use, what staff see depends on how this appliance was installed."
   }
 }

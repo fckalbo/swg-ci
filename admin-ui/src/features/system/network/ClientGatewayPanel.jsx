@@ -10,5 +10,5 @@ export default function ClientGatewayPanel() {
   if (!isSuperadmin) {
     return <Notice tone="viewOnly">{t('network.clientSuperadmin')}</Notice>
   }
-  return <ClientGatewayProfile hidePacExport />
+  return <ClientGatewayProfile />
 }

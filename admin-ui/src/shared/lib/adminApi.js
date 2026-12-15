@@ -350,7 +350,7 @@ export async function postNetworkRollback() {
   return data
 }
 
-/** Client gateway profile for PAC / GPO generation. */
+/** Client gateway profile for GPO / direct-proxy snippet generation. */
 export async function getClientGatewayProfile() {
   const { data } = await api.get('/admin/network/client-gateway')
   return data

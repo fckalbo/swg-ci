@@ -649,7 +649,6 @@
     "clientGateway": {
       "title": "ملف بوابة العميل",
       "description": "اسم المضيف/العنوان والمنافذ المنشورة لوكيل SWG والمتصفح.",
-      "descriptionPac": "اسم المضيف/العنوان والمنافذ، مع تصدير PAC وGPO اختياريًا.",
       "loadErrorTitle": "تعذّر تحميل الملف",
       "suggestedTitle": "استخدم IPv4 مستوى البيانات",
       "suggestedBody": "البوابة ما زالت افتراضية. عيّن FQDN أو طبّق العنوان المقترح {{host}}.",
@@ -668,7 +667,6 @@
       "saveProfile": "حفظ الملف",
       "saving": "جارٍ الحفظ…",
       "savedToast": "تم حفظ ملف بوابة العميل",
-      "downloadPac": "تنزيل PAC (اختياري)",
       "copyGpo": "نسخ مقطع GPO",
       "gpoCopied": "نُسخ مقطع GPO.",
       "gpoCopyFailed": "تعذّر النسخ — انسخ يدويًا."
@@ -764,7 +762,7 @@
     "configured": "Configuré",
     "notConfigured": "Non configuré",
     "subtitle": "L’appliance envoie les notifications et rapports via votre propre serveur mail (Microsoft 365, Exchange, Google ou tout relais SMTP). Ce n’est pas un serveur mail.",
-    "off": "L’e-mail est désactivé sur cette appliance. Demandez à votre intégrateur d’activer le moteur mail (FF_MAIL_ENGINE_ENABLED).",
+    "off": "ليست في Lite — إشعارات البريد غير مشمولة في هذه الطبعة.",
     "host": "Serveur",
     "security": "Sécurité",
     "none": "Aucune (labo uniquement)",
@@ -813,9 +811,9 @@
     "snmpTest": "Envoyer un trap de test",
     "snmpSent": "Trap envoyé. Vérifiez votre outil de supervision (les traps ne sont pas acquittés).",
     "snmpOid": "OID du trap {{oid}} ; champs .1 titre, .2 gravité, .3 catégorie, .4 identifiant, .5 état.",
-    "m365Title": "Boîtes Microsoft 365 (lecture seule)",
-    "m365Hint": "Les nouveaux e-mails de ces boîtes voient leurs liens vérifiés, comme le courrier journalisé. Les boîtes ne sont jamais modifiées. Nécessite une application Entra ID avec la permission d’application Mail.Read (consentement admin).",
-    "m365InboundOff": "Le courrier entrant est désactivé sur cette appliance (FF_MAIL_ENGINE_INBOUND) ; les paramètres peuvent être enregistrés mais rien n’est synchronisé.",
+    "m365Title": "صناديق Microsoft 365",
+    "m365Hint": "غير متاح بعد — مزامنة Microsoft 365 غير معروضة على هذا الجهاز اليوم.",
+    "m365InboundOff": "مزامنة البريد الوارد غير متاحة على هذا الجهاز.",
     "m365Tenant": "ID de l’annuaire (tenant)",
     "m365Client": "ID d’application (client)",
     "m365Secret": "Secret client",
@@ -832,7 +830,8 @@
       "auth_failed": "Microsoft a refusé la connexion (tenant, ID d’application ou secret)",
       "unreachable": "Microsoft injoignable (accès internet depuis l’appliance ?)",
       "mailbox_denied": "Connecté, mais cette boîte n’est pas lisible (consentement Mail.Read ou stratégie d’accès)"
-    }
+    },
+    "m365Unavailable": "غير متاح بعد"
   },
   "notifPrefs": {
     "title": "À quelle fréquence être prévenu",
@@ -926,5 +925,36 @@
     "category_identity": "الهوية",
     "category_devices": "الأجهزة",
     "category_reports": "التقارير"
+  },
+  "networkDns": {
+    "title": "خوادم الأسماء",
+    "subtitle": "خوادم الأسماء التي تستخدمها البوابات للبحث عن المواقع. الحفظ يعيد تشغيل نُسخ البوابة لتأخذ الخوادم الجديدة.",
+    "currentTitle": "الإعداد الحالي",
+    "lastUpdate": "آخر تحديث: {{when}}",
+    "never": "—",
+    "loadError": "تعذّر التحميل",
+    "notSavedTitle": "لم تُحفظ خوادم الأسماء بعد",
+    "notSavedBody": "القائمة أدناه في المتصفح فقط حتى تضغط تطبيق التغييرات.",
+    "driftTitle": "تغيّرت خوادم الأسماء على الخادم",
+    "driftBody": "حُدّثت القائمة المحفوظة أثناء وجود تعديلات غير محفوظة.",
+    "discardReload": "تجاهل تعديلاتي وإعادة التحميل",
+    "remove": "إزالة",
+    "add": "إضافة خادم أسماء",
+    "testTitle": "اختبار التحليل",
+    "testSubtitle": "يستخدم الخوادم المحفوظة (طبّق بعد التعديل).",
+    "hostname": "اسم المضيف",
+    "testing": "جارٍ الاستعلام…",
+    "test": "اختبار التحليل",
+    "answerTitle": "إجابة DNS",
+    "failTitle": "فشل البحث",
+    "applyTitle": "تطبيق التغييرات",
+    "applySubtitle": "يحفظ القائمة ويعيد تشغيل نُسخ البوابة.",
+    "applied": "تم التطبيق",
+    "partial": "تطبيق جزئي",
+    "applyFailed": "فشل التطبيق",
+    "applying": "جارٍ التطبيق…",
+    "apply": "تطبيق التغييرات",
+    "savedOk": "تم حفظ {{count}} خادم(خوادم). اكتملت إعادة تشغيل البوابات.",
+    "savedPartial": "تم الحفظ، لكن فشلت محاولة أو أكثر لإعادة تشغيل البوابة (راجع السلامة)."
   }
 }

@@ -1,8 +1,8 @@
 ╭──────────────────────┬──────── Amastan Setup ────────────────────────────────╮
 │ Steps                │                                                       │
 │ ✓ Welcome            │ Alerts                                                │
-│ ✓ Language           │ Optional SMTP and SIEM. Skip if you will set this     │
-│ ✓ Pack               │ later.                                                │
+│ ✓ Language           │ Optional. Skip if you will set this later in the      │
+│ ✓ Pack               │ Admin UI.                                             │
 │ ✓ Agreement          │                                                       │
 │ ✓ Licence            │ Skipped — set alerts later from Settings.             │
 │ ✓ Network            │                                                       │

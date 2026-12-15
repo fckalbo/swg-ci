@@ -143,5 +143,9 @@
     "proxySourcesWarn": "Over pack",
     "licenceLabel": "Licence",
     "proxySourcesUnavailable": "Unavailable — activity count could not be read"
+  },
+  "webPath": {
+    "gatewaysUpHa": "{{up}} de {{total}} activas · dos copias de pasarela",
+    "drawerHint": "Este appliance ejecuta copias de pasarela detrás de un punto de entrada."
   }
 }

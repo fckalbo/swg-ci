@@ -361,7 +361,7 @@
     "configured": "Configuré",
     "notConfigured": "Non configuré",
     "subtitle": "L’appliance envoie les notifications et rapports via votre propre serveur mail (Microsoft 365, Exchange, Google ou tout relais SMTP). Ce n’est pas un serveur mail.",
-    "off": "L’e-mail est désactivé sur cette appliance. Demandez à votre intégrateur d’activer le moteur mail (FF_MAIL_ENGINE_ENABLED).",
+    "off": "Pas dans Lite — les notifications e-mail ne sont pas incluses dans cette édition.",
     "host": "Serveur",
     "security": "Sécurité",
     "none": "Aucune (labo uniquement)",
@@ -410,9 +410,9 @@
     "snmpTest": "Envoyer un trap de test",
     "snmpSent": "Trap envoyé. Vérifiez votre outil de supervision (les traps ne sont pas acquittés).",
     "snmpOid": "OID du trap {{oid}} ; champs .1 titre, .2 gravité, .3 catégorie, .4 identifiant, .5 état.",
-    "m365Title": "Boîtes Microsoft 365 (lecture seule)",
-    "m365Hint": "Les nouveaux e-mails de ces boîtes voient leurs liens vérifiés, comme le courrier journalisé. Les boîtes ne sont jamais modifiées. Nécessite une application Entra ID avec la permission d’application Mail.Read (consentement admin).",
-    "m365InboundOff": "Le courrier entrant est désactivé sur cette appliance (FF_MAIL_ENGINE_INBOUND) ; les paramètres peuvent être enregistrés mais rien n’est synchronisé.",
+    "m365Title": "Boîtes Microsoft 365",
+    "m365Hint": "Pas encore disponible — la synchronisation Microsoft 365 n’est pas proposée sur cette appliance aujourd’hui.",
+    "m365InboundOff": "La synchronisation du courrier entrant n’est pas disponible sur cette appliance.",
     "m365Tenant": "ID de l’annuaire (tenant)",
     "m365Client": "ID d’application (client)",
     "m365Secret": "Secret client",
@@ -429,7 +429,8 @@
       "auth_failed": "Microsoft a refusé la connexion (tenant, ID d’application ou secret)",
       "unreachable": "Microsoft injoignable (accès internet depuis l’appliance ?)",
       "mailbox_denied": "Connecté, mais cette boîte n’est pas lisible (consentement Mail.Read ou stratégie d’accès)"
-    }
+    },
+    "m365Unavailable": "Pas encore disponible"
   },
   "healthPage": {
     "title": "Santé",
@@ -789,7 +790,6 @@
     "clientGateway": {
       "title": "Client gateway profile",
       "description": "Published proxy hostname/IP and ports for the SWG Agent direct proxy and browser manual settings.",
-      "descriptionPac": "Published proxy hostname/IP and ports for the SWG Agent direct proxy, optional PAC export, GPO, and browser manual settings.",
       "loadErrorTitle": "Could not load profile",
       "suggestedTitle": "Use appliance data-plane IPv4",
       "suggestedBody": "Gateway is still a placeholder. Set an explicit FQDN or apply the suggested appliance IP {{host}}.",
@@ -808,7 +808,6 @@
       "saveProfile": "Save profile",
       "saving": "Saving…",
       "savedToast": "Client gateway profile saved",
-      "downloadPac": "Download PAC (optional)",
       "copyGpo": "Copy GPO snippet",
       "gpoCopied": "GPO snippet copied to clipboard.",
       "gpoCopyFailed": "Could not copy — select and copy manually from the preview below."
@@ -997,5 +996,36 @@
     "requestFailed": "La demande a échoué",
     "saving": "Économie…",
     "success": "Succès"
+  },
+  "networkDns": {
+    "title": "Serveurs de noms",
+    "subtitle": "Serveurs de noms que les passerelles utilisent pour résoudre les sites. L’enregistrement redémarre les copies de passerelle pour qu’elles prennent les nouveaux serveurs.",
+    "currentTitle": "Configuration actuelle",
+    "lastUpdate": "Dernière mise à jour : {{when}}",
+    "never": "—",
+    "loadError": "Chargement impossible",
+    "notSavedTitle": "Résolveurs pas encore enregistrés",
+    "notSavedBody": "La liste ci-dessous n’est que dans le navigateur jusqu’à Appliquer les changements. Le test lit les valeurs enregistrées et échouera jusque-là.",
+    "driftTitle": "Résolveurs serveur modifiés",
+    "driftBody": "La liste enregistrée a été rafraîchie pendant que vous avez des modifications non enregistrées.",
+    "discardReload": "Abandonner mes modifications et recharger",
+    "remove": "Retirer",
+    "add": "Ajouter un résolveur",
+    "testTitle": "Tester la résolution",
+    "testSubtitle": "Utilise les résolveurs déjà enregistrés (appliquez après édition).",
+    "hostname": "Nom d’hôte",
+    "testing": "Interrogation…",
+    "test": "Tester la résolution",
+    "answerTitle": "Réponse DNS",
+    "failTitle": "Échec de la résolution",
+    "applyTitle": "Appliquer les changements",
+    "applySubtitle": "Enregistre la liste et redémarre les copies de passerelle.",
+    "applied": "Appliqué",
+    "partial": "Application partielle",
+    "applyFailed": "Échec de l’application",
+    "applying": "Application…",
+    "apply": "Appliquer les changements",
+    "savedOk": "{{count}} résolveur(s) enregistré(s). Redémarrages des passerelles terminés.",
+    "savedPartial": "Enregistré, mais un ou plusieurs redémarrages de passerelle ont échoué (voir Santé)."
   }
 }

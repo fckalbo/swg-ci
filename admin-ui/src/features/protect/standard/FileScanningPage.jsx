@@ -223,11 +223,16 @@ export default function FileScanningPage() {
 
           <Button
             variant="secondary"
-            disabled={!file || scanMut.isPending || overLimit}
+            disabled={!file || scanMut.isPending || overLimit || ui.chip === 'down'}
             onClick={() => scanMut.mutate()}
           >
             {scanMut.isPending ? t('fileScan.scanning') : t('fileScan.scanNow')}
           </Button>
+          {ui.chip === 'down' ? (
+            <p className="text-xs text-ink-slate" role="note">
+              {t('fileScan.testDisabledReason')}
+            </p>
+          ) : null}
 
           {scanMut.isError ? (
             <State kind="error" title={t('fileScan.scanFailed')}>

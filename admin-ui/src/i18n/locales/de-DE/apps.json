@@ -142,5 +142,10 @@
       "cycleHint": "Click to cycle Allow → Block → None",
       "checkPolicyOverlayHint": "Dry-run includes your unsaved draft (overlay — nothing written yet)."
     }
+  },
+  "physicalAccess": {
+    "title": "Physischer Zugang",
+    "badge": "Demnächst",
+    "body": "Demnächst: festlegen, wer welchen Bereich betreten darf, indem Sie Ihr Zutrittskontrollsystem anbinden. Noch nicht verfügbar — nichts auf dieser Seite steuert heute eine Tür."
   }
 }
