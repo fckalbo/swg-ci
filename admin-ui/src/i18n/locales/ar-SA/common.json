@@ -86,7 +86,56 @@
     "confirm": "تأكيد",
     "close": "إغلاق",
     "clear": "مسح",
-    "actions": "الإجراءات"
+    "actions": "الإجراءات",
+    "longTask": {
+      "state": {
+        "running": "قيد التنفيذ",
+        "waiting": "بانتظار {{thing}}",
+        "queued": "بانتظار دوره",
+        "done": "تمّ",
+        "failed": "فشل",
+        "cancelled": "أُلغي"
+      },
+      "step": "الخطوة {{n}} من {{m}} · {{name}}",
+      "elapsed": "الوقت المنقضي {{time}}",
+      "took": "استغرق {{time}}",
+      "measured": "{{done}} من {{total}} {{unit}} · {{pct}}",
+      "countOnly": "{{done}} {{unit}} حتى الآن",
+      "notMeasured": "لا يُقاس تقدّم هذه الخطوة",
+      "leave": {
+        "pageOk": "يمكنك مغادرة هذه الصفحة. تستمر المهمة؛ تجدها في «المهام».",
+        "pageStay": "أبقِ هذه الصفحة مفتوحة حتى تنتهي. إغلاقها يوقف {{what}}.",
+        "noPowerOff": "لا تُطفئ الجهاز ولا تُعِد تشغيله."
+      },
+      "startedBy": "بدأها {{who}} · {{time}}",
+      "startedBySystem": "بدأها الجهاز · {{time}}",
+      "next": "ما العمل: {{next}}",
+      "log": "السجل: {{path}}",
+      "logNotReadable": "هذا السجل غير قابل للقراءة من وحدة التحكم في هذا الإصدار.",
+      "copyLog": "نسخ مسار السجل",
+      "logCopied": "تم نسخ مسار السجل",
+      "openLogs": "فتح السجلات",
+      "techDetails": "تفاصيل تقنية",
+      "cancel": "إلغاء",
+      "cancelTitle": "إلغاء هذه المهمة؟",
+      "cancelBody": "الخطوات المنجزة تبقى كما هي: {{doneSteps}}. ولن يُنفَّذ الباقي.",
+      "cancelledBy": "ألغاها {{who}} في {{time}}. {{kept}}",
+      "checkAgain": "تحقّق مجدداً",
+      "tryAgain": "أعد المحاولة",
+      "stale": "لا أخبار من هذه المهمة منذ {{time}}. ربما ما زالت تعمل.",
+      "connectionLost": "انقطع الاتصال بالجهاز. ربما ما زالت المهمة تعمل؛ ستُحدَّث هذه الصفحة عند عودة الاتصال.",
+      "unit": {
+        "bytes": "بايت",
+        "pcs": "حواسيب",
+        "images": "صور",
+        "rows": "صفوف",
+        "lines": "أسطر",
+        "checks": "فحوص",
+        "services": "خدمات",
+        "gateways": "نسخ البوابة",
+        "blocks": "كتل"
+      }
+    }
   },
   "auth": {
     "signIn": "تسجيل الدخول",
@@ -188,7 +237,8 @@
     "sites": "المواقع",
     "runbooks": "دلائل التشغيل",
     "aboutEdition": "حول هذا الإصدار",
-    "physicalAccess": "الوصول المادي"
+    "physicalAccess": "الوصول المادي",
+    "tasks": "المهام"
   },
   "shell": {
     "loadingSession": "جارٍ تحميل الجلسة…",
@@ -458,5 +508,83 @@
       "onestory": "القضايا: أحداث مترابطة مجمّعة للتحقيق"
     },
     "dlpDetectOnly": "كشف وتنبيه فقط: لا يحتفظ هذا الإصدار بنسخة من المحتوى المسرَّب."
+  },
+  "tasks": {
+    "title": "المهام",
+    "subtitle": "كل ما يستغرق وقتاً على هذا الجهاز: من بدأه، وأين وصل، وما العمل إذا فشل.",
+    "detailTitle": "مهمة",
+    "viewOnly": "يمكنك رؤية كل المهام وسجلاتها. بدء المهام أو إلغاؤها يحتاج إلى مسؤول.",
+    "filter": {
+      "all": "الكل",
+      "running": "قيد التنفيذ",
+      "waiting": "بانتظار",
+      "failed": "فشل",
+      "done": "تمّ",
+      "cancelled": "أُلغي"
+    },
+    "startedBy": "بدأها",
+    "startedByMe": "أنا",
+    "startedByAnyone": "أي شخص",
+    "period": "الفترة",
+    "period24h": "24 ساعة",
+    "period7d": "7 أيام",
+    "period30d": "30 يوماً",
+    "col": {
+      "state": "الحالة",
+      "task": "المهمة",
+      "startedBy": "بدأها",
+      "progress": "التقدّم"
+    },
+    "empty": "لا توجد مهام في هذه الفترة.",
+    "emptyBody": "تظهر هنا المهام الجارية والمنتهية حسب عوامل التصفية.",
+    "errorTitle": "لم تُحمَّل قائمة المهام",
+    "errorBody": "المهام الجارية غير متأثرة.",
+    "openAll": "فتح كل المهام",
+    "openDetail": "فتح المهمة",
+    "panelEmpty": "لا توجد مهمة طويلة قيد التنفيذ. تظهر هنا المهام التي انتهت خلال آخر 24 ساعة.",
+    "bellLabel": "المهام، {{running}} قيد التنفيذ، {{failed}} فشلت"
+  },
+  "task": {
+    "title": {
+      "backupCreate": "Back up now",
+      "backupRestore": "Restore a policy backup",
+      "blocklistFeed": "Refresh block-list feed",
+      "blocklistImport": "Import a block list",
+      "trancoRefresh": "Refresh Tranco allow list",
+      "listImport": "Import a list",
+      "caChange": "Change the gateway CA",
+      "reportExport": "Export a report",
+      "setupApply": "Apply Setup",
+      "diskEncrypt": "Encrypt the disk",
+      "imagesLoad": "Load images"
+    },
+    "now": {
+      "writingBackup": "Writing the backup file",
+      "stagingLists": "Staging the lists",
+      "started": "Started",
+      "jobMessage": "{{message}}",
+      "backupReady": "Backup ready: {{filename}}",
+      "restoreDone": "Restore finished",
+      "encrypting": "Encrypting the disk",
+      "loadingImages": "Loading images",
+      "cancelledBy": "Cancelled by {{who}} at {{time}}"
+    },
+    "step": {
+      "collect": "Collect your rules",
+      "writeFile": "Write the file",
+      "checkFile": "Check the file",
+      "stageLists": "Stage the lists",
+      "swap": "Swap in one go"
+    },
+    "next": {
+      "tryAgain": "Try again; if it fails, open Health"
+    },
+    "state": {
+      "queued": "Waiting on its turn"
+    },
+    "wait": {
+      "turn": "its turn",
+      "cert": "certificate service"
+    }
   }
 }

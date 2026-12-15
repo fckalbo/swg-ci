@@ -40,6 +40,9 @@ Usage:
   amastan modules on|off ai_guard [--yes]
   amastan disk status [--json] [--root DIR]
   amastan backup create|list|verify FILE|restore FILE [--confirm]
+  amastan tasks [--json] [--state running|waiting|failed|done|cancelled] [--since 24h|7d|30d] [--mine]
+  amastan tasks show <id> [--json]
+  amastan tasks follow <id>
   amastan help
 `
 	for _, args := range [][]string{{"help"}, {"--help"}, {}} {

@@ -668,6 +668,39 @@ def _ca_fingerprints(remote: Any) -> dict[str, Any]:
     return {k: v for k, v in remote.items() if "fingerprint" in str(k).lower() and isinstance(v, str)}
 
 
+def _ca_staged_identity(remote: Any) -> tuple[str | None, str | None]:
+    """Return (fingerprint, staged_at) from a rotator start/confirm/status payload."""
+    if not isinstance(remote, dict):
+        return None, None
+    fp = remote.get("fingerprint_sha256")
+    staged_at = remote.get("staged_at")
+    timeout = remote.get("timeout_no_admin_action")
+    if isinstance(timeout, dict) and not staged_at:
+        staged_at = timeout.get("staged_at")
+    rotation = remote.get("ca_rotation")
+    if isinstance(rotation, dict):
+        if not fp:
+            fp = rotation.get("fingerprint_sha256")
+        if not staged_at:
+            staged_at = rotation.get("staged_at")
+        rot_timeout = rotation.get("timeout_no_admin_action")
+        if isinstance(rot_timeout, dict) and not staged_at:
+            staged_at = rot_timeout.get("staged_at")
+    fp_s = str(fp).strip() if isinstance(fp, str) and str(fp).strip() else None
+    at_s = str(staged_at).strip() if isinstance(staged_at, str) and str(staged_at).strip() else None
+    return fp_s, at_s
+
+
+def _ca_change_task_id(remote: Any) -> str | None:
+    """Task id for one guided CA change, derived from staged CA identity."""
+    from .tasks.adapters import ca_task_id
+
+    fp, staged_at = _ca_staged_identity(remote)
+    if not fp and not staged_at:
+        return None
+    return ca_task_id(fingerprint=fp, staged_at=staged_at)
+
+
 @router.post("/ca/rotate/start")
 async def ca_rotate_start(
     body: CaStageBody,
@@ -693,6 +726,31 @@ async def ca_rotate_start(
         perform=perform,
         completed_details=lambda _r: payload,
     )
+    try:
+        from .tasks.adapters import (
+            cancel_superseded_ca_change_tasks,
+            mint_ca_task_id,
+            publish_job_as_task,
+            set_current_ca_change_task_id,
+        )
+
+        tenant_id = principal.tenant_id or "global"
+        # One guided CA change in flight per box: cancel prior non-terminal rows first.
+        await cancel_superseded_ca_change_tasks(tenant_id=tenant_id)
+        # start response carries fingerprint_sha256 + staged_at (cert-rotator).
+        # When the rotator omits them, mint a unique id so the row can still finish.
+        job_id = _ca_change_task_id(remote) or mint_ca_task_id()
+        await publish_job_as_task(
+            kind="ca.change",
+            job_id=job_id,
+            started_by=principal.user_id or "admin",
+            status="running",
+            title_key="task.title.caChange",
+            tenant_id=tenant_id,
+        )
+        await set_current_ca_change_task_id(tenant_id, job_id)
+    except Exception:  # noqa: BLE001
+        logger.exception("tasks adapter: ca.change publish failed")
     return remote if isinstance(remote, dict) else {"result": remote}
 
 
@@ -720,6 +778,20 @@ async def ca_rotate_confirm(
         perform=perform,
         completed_details=lambda r: _ca_fingerprints(r),
     )
+    try:
+        from .tasks.adapters import finish_ca_change_tasks
+
+        tenant_id = principal.tenant_id or "global"
+        # Terminal publish via finish_ca_change_tasks → publish_job_as_task;
+        # identity when present; recorded only if identity row was missing/minted.
+        await finish_ca_change_tasks(
+            tenant_id=tenant_id,
+            started_by=principal.user_id or "admin",
+            status="done",
+            job_id=_ca_change_task_id(remote),
+        )
+    except Exception:  # noqa: BLE001
+        logger.exception("tasks adapter: ca.change confirm publish failed")
     return remote if isinstance(remote, dict) else {"result": remote}
 
 
@@ -729,6 +801,15 @@ async def ca_rotate_abort(
     principal: Identity = Depends(require_role("admin")),
 ) -> dict[str, Any]:
     """Discard staged CA. Live root unchanged. Does not delete .ca-rotate/backup."""
+
+    # Abort clears staged state; read identity from /v1/certs/status before perform.
+    staged_identity: dict[str, Any] | None = None
+    try:
+        code, status_body = await _rotator_get("/v1/certs/status")
+        if code == 200 and isinstance(status_body, dict):
+            staged_identity = status_body
+    except Exception:  # noqa: BLE001
+        logger.debug("tasks adapter: could not read staged CA identity before abort", exc_info=True)
 
     async def perform() -> Any:
         code, remote = await _rotator_post("/v1/certs/ca/rotate/abort", {})
@@ -747,6 +828,20 @@ async def ca_rotate_abort(
         perform=perform,
         completed_details=lambda r: _ca_fingerprints(r),
     )
+    try:
+        from .tasks.adapters import finish_ca_change_tasks
+
+        tenant_id = principal.tenant_id or "global"
+        # Terminal publish via finish_ca_change_tasks → publish_job_as_task;
+        # identity when present; recorded only if identity row was missing/minted.
+        await finish_ca_change_tasks(
+            tenant_id=tenant_id,
+            started_by=principal.user_id or "admin",
+            status="cancelled",
+            job_id=_ca_change_task_id(staged_identity),
+        )
+    except Exception:  # noqa: BLE001
+        logger.exception("tasks adapter: ca.change abort publish failed")
     return remote if isinstance(remote, dict) else {"result": remote}
 
 

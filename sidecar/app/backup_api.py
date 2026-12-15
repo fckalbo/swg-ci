@@ -665,6 +665,28 @@ async def create_backup(
         perform=perform,
         completed_details=lambda r: r,
     )
+    try:
+        from .tasks import publish as task_publish
+
+        task = await task_publish.publish_task(
+            kind="backup.create",
+            title={"key": "task.title.backupCreate", "params": {}},
+            started_by=principal.user_id or "admin",
+            task_id=f"backup-create-{out['filename'][:32]}",
+            tenant_id=tenant_id,
+            state="running",
+            leave=["page_ok"],
+            audit=False,
+        )
+        await task_publish.complete_task(
+            task["id"],
+            result={"filename": out["filename"], "size_bytes": out["size_bytes"], "counts": out["counts"]},
+            now={"key": "task.now.backupReady", "params": {"filename": out["filename"]}},
+            tenant_id=tenant_id,
+            audit=False,
+        )
+    except Exception:  # noqa: BLE001
+        logger.exception("tasks adapter: backup.create publish failed")
     return {
         "task_id": out["filename"],
         "filename": out["filename"],
@@ -1019,6 +1041,28 @@ async def restore_backup(
             "ai_guard_policy": r.get("ai_guard_policy"),
         },
     )
+    try:
+        from .tasks import publish as task_publish
+
+        task = await task_publish.publish_task(
+            kind="backup.restore",
+            title={"key": "task.title.backupRestore", "params": {"date": name}},
+            started_by=principal.user_id or "admin",
+            task_id=f"backup-restore-{name[:40]}",
+            tenant_id="global",
+            state="running",
+            leave=["page_ok"],
+            audit=False,
+        )
+        await task_publish.complete_task(
+            task["id"],
+            result={"filename": name, "counts": out["counts"]},
+            now={"key": "task.now.restoreDone", "params": {}},
+            tenant_id="global",
+            audit=False,
+        )
+    except Exception:  # noqa: BLE001
+        logger.exception("tasks adapter: backup.restore publish failed")
     return {
         "status": "restored",
         "filename": name,

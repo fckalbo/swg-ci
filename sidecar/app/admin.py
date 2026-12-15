@@ -467,6 +467,32 @@ async def _blocklist_job_load(job_id: str) -> dict | None:
         return None
 
 
+async def _mirror_blocklist_task(
+    *,
+    kind: str,
+    job_id: str,
+    user_id: str,
+    status: str,
+    message: str | None,
+    title_key: str,
+    tenant_id: str,
+) -> None:
+    try:
+        from .tasks.adapters import publish_job_as_task
+
+        await publish_job_as_task(
+            kind=kind,
+            job_id=job_id,
+            started_by=user_id or "admin",
+            status=status,
+            message=message,
+            title_key=title_key,
+            tenant_id=tenant_id,
+        )
+    except Exception:  # noqa: BLE001 — task mirror must not break the job API
+        logger.exception("tasks adapter: mirror %s failed for %s", kind, job_id)
+
+
 async def _run_blocklist_feed_job(job_id: str, tenant_id: str, user_id: str) -> None:
     try:
         await _blocklist_job_save(
@@ -478,6 +504,15 @@ async def _run_blocklist_feed_job(job_id: str, tenant_id: str, user_id: str) -> 
                 "tenant_id": tenant_id,
                 "updated_at": datetime.now(timezone.utc).isoformat(),
             },
+        )
+        await _mirror_blocklist_task(
+            kind="intel.refresh",
+            job_id=job_id,
+            user_id=user_id,
+            status="running",
+            message="ingesting feeds",
+            title_key="task.title.blocklistFeed",
+            tenant_id=tenant_id,
         )
         merged = await run_domain_blocklist_feed_once(tenant_id)
         await _blocklist_job_save(
@@ -491,6 +526,15 @@ async def _run_blocklist_feed_job(job_id: str, tenant_id: str, user_id: str) -> 
                 "updated_at": datetime.now(timezone.utc).isoformat(),
             },
         )
+        await _mirror_blocklist_task(
+            kind="intel.refresh",
+            job_id=job_id,
+            user_id=user_id,
+            status="done",
+            message="ok",
+            title_key="task.title.blocklistFeed",
+            tenant_id=tenant_id,
+        )
         logger.info("Blocklist feed job %s done tenant=%s user=%s merged=%s", job_id, tenant_id, user_id, merged)
     except Exception as exc:
         logger.exception("Blocklist feed job %s failed", job_id)
@@ -503,6 +547,15 @@ async def _run_blocklist_feed_job(job_id: str, tenant_id: str, user_id: str) -> 
                 "tenant_id": tenant_id,
                 "updated_at": datetime.now(timezone.utc).isoformat(),
             },
+        )
+        await _mirror_blocklist_task(
+            kind="intel.refresh",
+            job_id=job_id,
+            user_id=user_id,
+            status="error",
+            message=str(exc)[:800],
+            title_key="task.title.blocklistFeed",
+            tenant_id=tenant_id,
         )
 
 
@@ -528,6 +581,19 @@ async def blocklist_feed_refresh(principal: Identity = Depends(with_write_limit(
             "updated_at": datetime.now(timezone.utc).isoformat(),
         },
     )
+    try:
+        from .tasks.adapters import publish_job_as_task
+
+        await publish_job_as_task(
+            kind="intel.refresh",
+            job_id=job_id,
+            started_by=principal.user_id or "admin",
+            status="queued",
+            title_key="task.title.blocklistFeed",
+            tenant_id=tenant,
+        )
+    except Exception:  # noqa: BLE001 — task mirror must not break the job API
+        logger.exception("tasks adapter: blocklist feed publish failed")
     create_tracked_task(
         _run_blocklist_feed_job(job_id, tenant, principal.user_id),
         name=f"blocklist_feed:{job_id}",
@@ -592,6 +658,15 @@ async def _run_blocklist_tranco_job(job_id: str, tenant_id: str, user_id: str) -
                 "updated_at": datetime.now(timezone.utc).isoformat(),
             },
         )
+        await _mirror_blocklist_task(
+            kind="list.import",
+            job_id=job_id,
+            user_id=user_id,
+            status="error",
+            message="WHITELIST_TRANCO_URL is not set",
+            title_key="task.title.trancoRefresh",
+            tenant_id=tenant_id,
+        )
         return
     try:
         await _blocklist_tranco_job_save(
@@ -603,6 +678,15 @@ async def _run_blocklist_tranco_job(job_id: str, tenant_id: str, user_id: str) -
                 "tenant_id": tenant_id,
                 "updated_at": datetime.now(timezone.utc).isoformat(),
             },
+        )
+        await _mirror_blocklist_task(
+            kind="list.import",
+            job_id=job_id,
+            user_id=user_id,
+            status="running",
+            message="downloading Tranco CSV",
+            title_key="task.title.trancoRefresh",
+            tenant_id=tenant_id,
         )
         timeout = httpx.Timeout(config.WHITELIST_TRANCO_HTTP_TIMEOUT_SECONDS, connect=30.0)
         async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
@@ -638,6 +722,15 @@ async def _run_blocklist_tranco_job(job_id: str, tenant_id: str, user_id: str) -
                 "updated_at": datetime.now(timezone.utc).isoformat(),
             },
         )
+        await _mirror_blocklist_task(
+            kind="list.import",
+            job_id=job_id,
+            user_id=user_id,
+            status="done",
+            message="ok",
+            title_key="task.title.trancoRefresh",
+            tenant_id=tenant_id,
+        )
         logger.info("Blocklist Tranco job %s done tenant=%s user=%s merged=%s", job_id, tenant_id, user_id, n)
     except Exception as exc:
         logger.exception("Blocklist Tranco job %s failed", job_id)
@@ -650,6 +743,15 @@ async def _run_blocklist_tranco_job(job_id: str, tenant_id: str, user_id: str) -
                 "tenant_id": tenant_id,
                 "updated_at": datetime.now(timezone.utc).isoformat(),
             },
+        )
+        await _mirror_blocklist_task(
+            kind="list.import",
+            job_id=job_id,
+            user_id=user_id,
+            status="error",
+            message=str(exc)[:800],
+            title_key="task.title.trancoRefresh",
+            tenant_id=tenant_id,
         )
 
 
@@ -744,6 +846,15 @@ async def _run_blocklist_upload_job(job_id: str, tenant_id: str, text: str, repl
                 "updated_at": datetime.now(timezone.utc).isoformat(),
             },
         )
+        await _mirror_blocklist_task(
+            kind="list.import",
+            job_id=job_id,
+            user_id=user_id,
+            status="running",
+            message="writing domains",
+            title_key="task.title.blocklistImport",
+            tenant_id=tenant_id,
+        )
         key = get_tenant_key("swg:blocklist", tenant_id=tenant_id)
         if replace:
             await database.redis_client.delete(key)
@@ -775,6 +886,15 @@ async def _run_blocklist_upload_job(job_id: str, tenant_id: str, text: str, repl
                 "updated_at": datetime.now(timezone.utc).isoformat(),
             },
         )
+        await _mirror_blocklist_task(
+            kind="list.import",
+            job_id=job_id,
+            user_id=user_id,
+            status="done",
+            message="ok",
+            title_key="task.title.blocklistImport",
+            tenant_id=tenant_id,
+        )
         logger.info("Blocklist upload job %s done tenant=%s user=%s lines=%s", job_id, tenant_id, user_id, n)
     except Exception as exc:
         logger.exception("Blocklist upload job %s failed", job_id)
@@ -787,6 +907,15 @@ async def _run_blocklist_upload_job(job_id: str, tenant_id: str, text: str, repl
                 "tenant_id": tenant_id,
                 "updated_at": datetime.now(timezone.utc).isoformat(),
             },
+        )
+        await _mirror_blocklist_task(
+            kind="list.import",
+            job_id=job_id,
+            user_id=user_id,
+            status="error",
+            message=str(exc)[:800],
+            title_key="task.title.blocklistImport",
+            tenant_id=tenant_id,
         )
 
 
@@ -854,6 +983,19 @@ async def blocklist_upload(
             "updated_at": datetime.now(timezone.utc).isoformat(),
         },
     )
+    try:
+        from .tasks.adapters import publish_job_as_task
+
+        await publish_job_as_task(
+            kind="list.import",
+            job_id=job_id,
+            started_by=principal.user_id or "admin",
+            status="queued",
+            title_key="task.title.blocklistImport",
+            tenant_id=tenant,
+        )
+    except Exception:  # noqa: BLE001
+        logger.exception("tasks adapter: blocklist upload publish failed")
     create_tracked_task(
         _run_blocklist_upload_job(job_id, tenant, text, replace, principal.user_id),
         name=f"blocklist_upload:{job_id}",

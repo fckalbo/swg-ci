@@ -106,6 +106,7 @@ from .security_packs.routes import router as security_packs_router
 from .pilot.routes import router as pilot_router
 from .pilot.admin_routes import router as pilot_admin_router
 from .certificates import router as certificates_router
+from .tasks.routes import router as tasks_router
 from .notifications.routes import router as notifications_router
 from .mail.routes import router as mail_engine_router
 from .preferences_ssh import router as preferences_ssh_router
@@ -650,6 +651,7 @@ ROUTER_GROUPS = [
         ("control", pilot_router),
         ("control", pilot_admin_router),
         ("control", certificates_router),
+        ("control", tasks_router),
         ("control", notifications_router),
         ("control", error_codes_router),
         ("control", selftest_router),

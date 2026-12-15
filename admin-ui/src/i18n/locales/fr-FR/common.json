@@ -116,7 +116,8 @@
     "optionalPacks": "Packs optionnels",
     "readableRules": "Règles lisibles",
     "aboutEdition": "À propos de cette édition",
-    "physicalAccess": "Accès physique"
+    "physicalAccess": "Accès physique",
+    "tasks": "Tâches"
   },
   "common": {
     "search": "Recherche",
@@ -156,7 +157,56 @@
     "confirm": "Confirmer",
     "close": "Fermer",
     "clear": "Effacer",
-    "actions": "Actions"
+    "actions": "Actions",
+    "longTask": {
+      "state": {
+        "running": "En cours",
+        "waiting": "En attente : {{thing}}",
+        "queued": "En attente de son tour",
+        "done": "Terminé",
+        "failed": "Échec",
+        "cancelled": "Annulé"
+      },
+      "step": "Étape {{n}} sur {{m}} · {{name}}",
+      "elapsed": "Temps écoulé {{time}}",
+      "took": "Durée {{time}}",
+      "measured": "{{done}} sur {{total}} {{unit}} · {{pct}}",
+      "countOnly": "{{done}} {{unit}} pour l'instant",
+      "notMeasured": "La progression de cette étape n'est pas mesurée",
+      "leave": {
+        "pageOk": "Vous pouvez quitter cette page. La tâche continue ; retrouvez-la dans Tâches.",
+        "pageStay": "Gardez cette page ouverte jusqu'à la fin. La fermer arrête {{what}}.",
+        "noPowerOff": "N'éteignez pas et ne redémarrez pas l'appliance."
+      },
+      "startedBy": "Lancée par {{who}} · {{time}}",
+      "startedBySystem": "Lancée par l'appliance · {{time}}",
+      "next": "À faire : {{next}}",
+      "log": "Journal : {{path}}",
+      "logNotReadable": "Ce journal n'est pas lisible depuis la console sur cette édition.",
+      "copyLog": "Copier le chemin du journal",
+      "logCopied": "Chemin du journal copié",
+      "openLogs": "Ouvrir les journaux",
+      "techDetails": "Détails techniques",
+      "cancel": "Annuler",
+      "cancelTitle": "Annuler cette tâche ?",
+      "cancelBody": "Les étapes déjà faites le restent : {{doneSteps}}. Le reste ne sera pas fait.",
+      "cancelledBy": "Annulée par {{who}} à {{time}}. {{kept}}",
+      "checkAgain": "Vérifier de nouveau",
+      "tryAgain": "Réessayer",
+      "stale": "Aucune nouvelle de cette tâche depuis {{time}}. Elle travaille peut-être encore.",
+      "connectionLost": "Connexion à l'appliance perdue. La tâche continue peut-être ; cette page se mettra à jour au retour de la connexion.",
+      "unit": {
+        "bytes": "octets",
+        "pcs": "PC",
+        "images": "images",
+        "rows": "lignes",
+        "lines": "lignes",
+        "checks": "contrôles",
+        "services": "services",
+        "gateways": "copies de passerelle",
+        "blocks": "blocs"
+      }
+    }
   },
   "auth": {
     "signIn": "Se connecter",
@@ -471,5 +521,83 @@
       "onestory": "Dossiers : événements liés regroupés pour l'enquête"
     },
     "dlpDetectOnly": "Détection et alerte uniquement : cette édition ne conserve pas de copie du contenu divulgué."
+  },
+  "tasks": {
+    "title": "Tâches",
+    "subtitle": "Tout ce qui prend du temps sur cette appliance : qui l'a lancé, où il en est, et quoi faire en cas d'échec.",
+    "detailTitle": "Tâche",
+    "viewOnly": "Vous voyez toutes les tâches et leur journal. Lancer ou annuler une tâche demande un administrateur.",
+    "filter": {
+      "all": "Tous",
+      "running": "En cours",
+      "waiting": "En attente",
+      "failed": "Échec",
+      "done": "Terminé",
+      "cancelled": "Annulé"
+    },
+    "startedBy": "Lancée par",
+    "startedByMe": "Moi",
+    "startedByAnyone": "Tout le monde",
+    "period": "Période",
+    "period24h": "24 heures",
+    "period7d": "7 jours",
+    "period30d": "30 jours",
+    "col": {
+      "state": "État",
+      "task": "Tâche",
+      "startedBy": "Lancée par",
+      "progress": "Progression"
+    },
+    "empty": "Aucune tâche sur cette période.",
+    "emptyBody": "Les tâches terminées et en cours pour ces filtres apparaissent ici.",
+    "errorTitle": "La liste des tâches n'a pas chargé",
+    "errorBody": "Les tâches en cours ne sont pas touchées.",
+    "openAll": "Ouvrir toutes les tâches",
+    "openDetail": "Ouvrir la tâche",
+    "panelEmpty": "Aucune tâche longue en cours. Les tâches terminées dans les dernières 24 heures apparaissent ici.",
+    "bellLabel": "Tâches, {{running}} en cours, {{failed}} en échec"
+  },
+  "task": {
+    "title": {
+      "backupCreate": "Back up now",
+      "backupRestore": "Restore a policy backup",
+      "blocklistFeed": "Refresh block-list feed",
+      "blocklistImport": "Import a block list",
+      "trancoRefresh": "Refresh Tranco allow list",
+      "listImport": "Import a list",
+      "caChange": "Change the gateway CA",
+      "reportExport": "Export a report",
+      "setupApply": "Apply Setup",
+      "diskEncrypt": "Encrypt the disk",
+      "imagesLoad": "Load images"
+    },
+    "now": {
+      "writingBackup": "Writing the backup file",
+      "stagingLists": "Staging the lists",
+      "started": "Started",
+      "jobMessage": "{{message}}",
+      "backupReady": "Backup ready: {{filename}}",
+      "restoreDone": "Restore finished",
+      "encrypting": "Encrypting the disk",
+      "loadingImages": "Loading images",
+      "cancelledBy": "Cancelled by {{who}} at {{time}}"
+    },
+    "step": {
+      "collect": "Collect your rules",
+      "writeFile": "Write the file",
+      "checkFile": "Check the file",
+      "stageLists": "Stage the lists",
+      "swap": "Swap in one go"
+    },
+    "next": {
+      "tryAgain": "Try again; if it fails, open Health"
+    },
+    "state": {
+      "queued": "Waiting on its turn"
+    },
+    "wait": {
+      "turn": "its turn",
+      "cert": "certificate service"
+    }
   }
 }

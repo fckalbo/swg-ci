@@ -180,6 +180,31 @@ async def remove_whitelist(
     return {"status": "removed", "domain": domain}
 
 
+async def _mirror_whitelist_task(
+    *,
+    job_id: str,
+    user_id: str,
+    status: str,
+    message: str | None,
+    title_key: str,
+    tenant_id: str,
+) -> None:
+    try:
+        from .tasks.adapters import publish_job_as_task
+
+        await publish_job_as_task(
+            kind="list.import",
+            job_id=job_id,
+            started_by=user_id or "admin",
+            status=status,
+            message=message,
+            title_key=title_key,
+            tenant_id=tenant_id,
+        )
+    except Exception:  # noqa: BLE001
+        logger.exception("tasks adapter: whitelist mirror failed for %s", job_id)
+
+
 async def _run_tranco_job(job_id: str, tenant_id: str, user_id: str) -> None:
     """Background task: download Tranco list, merge into Redis, refresh local cache."""
     url = (config.WHITELIST_TRANCO_URL or "").strip()
@@ -194,6 +219,14 @@ async def _run_tranco_job(job_id: str, tenant_id: str, user_id: str) -> None:
                 "updated_at": datetime.now(timezone.utc).isoformat(),
             },
         )
+        await _mirror_whitelist_task(
+            job_id=job_id,
+            user_id=user_id,
+            status="error",
+            message="WHITELIST_TRANCO_URL is not set",
+            title_key="task.title.trancoRefresh",
+            tenant_id=tenant_id,
+        )
         return
     try:
         await _job_save(
@@ -205,6 +238,14 @@ async def _run_tranco_job(job_id: str, tenant_id: str, user_id: str) -> None:
                 "tenant_id": tenant_id,
                 "updated_at": datetime.now(timezone.utc).isoformat(),
             },
+        )
+        await _mirror_whitelist_task(
+            job_id=job_id,
+            user_id=user_id,
+            status="running",
+            message="downloading",
+            title_key="task.title.trancoRefresh",
+            tenant_id=tenant_id,
         )
         timeout = httpx.Timeout(config.WHITELIST_TRANCO_HTTP_TIMEOUT_SECONDS, connect=30.0)
         async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
@@ -242,6 +283,14 @@ async def _run_tranco_job(job_id: str, tenant_id: str, user_id: str) -> None:
                 "updated_at": datetime.now(timezone.utc).isoformat(),
             },
         )
+        await _mirror_whitelist_task(
+            job_id=job_id,
+            user_id=user_id,
+            status="done",
+            message="ok",
+            title_key="task.title.trancoRefresh",
+            tenant_id=tenant_id,
+        )
         logger.info("Tranco whitelist job %s done tenant=%s user=%s merged=%s", job_id, tenant_id, user_id, n)
     except Exception as exc:
         logger.exception("Tranco whitelist job %s failed", job_id)
@@ -254,6 +303,14 @@ async def _run_tranco_job(job_id: str, tenant_id: str, user_id: str) -> None:
                 "tenant_id": tenant_id,
                 "updated_at": datetime.now(timezone.utc).isoformat(),
             },
+        )
+        await _mirror_whitelist_task(
+            job_id=job_id,
+            user_id=user_id,
+            status="error",
+            message=str(exc)[:800],
+            title_key="task.title.trancoRefresh",
+            tenant_id=tenant_id,
         )
 
 
@@ -281,6 +338,19 @@ async def whitelist_tranco_refresh(
             "updated_at": datetime.now(timezone.utc).isoformat(),
         },
     )
+    try:
+        from .tasks.adapters import publish_job_as_task
+
+        await publish_job_as_task(
+            kind="list.import",
+            job_id=job_id,
+            started_by=principal.user_id or "admin",
+            status="queued",
+            title_key="task.title.trancoRefresh",
+            tenant_id=tenant,
+        )
+    except Exception:  # noqa: BLE001
+        logger.exception("tasks adapter: tranco publish failed")
     create_tracked_task(
         _run_tranco_job(job_id, tenant, principal.user_id),
         name=f"whitelist_tranco:{job_id}",
@@ -301,6 +371,14 @@ async def _run_upload_job(job_id: str, tenant_id: str, text: str, replace: bool,
                 "replace": replace,
                 "updated_at": datetime.now(timezone.utc).isoformat(),
             },
+        )
+        await _mirror_whitelist_task(
+            job_id=job_id,
+            user_id=user_id,
+            status="running",
+            message="writing domains",
+            title_key="task.title.listImport",
+            tenant_id=tenant_id,
         )
         n = await whitelist_manager.merge_domain_lines_into_redis(tenant_id, text.splitlines(), replace=replace)
         await _job_save(
@@ -327,6 +405,14 @@ async def _run_upload_job(job_id: str, tenant_id: str, text: str, replace: bool,
                 "updated_at": datetime.now(timezone.utc).isoformat(),
             },
         )
+        await _mirror_whitelist_task(
+            job_id=job_id,
+            user_id=user_id,
+            status="done",
+            message="ok",
+            title_key="task.title.listImport",
+            tenant_id=tenant_id,
+        )
         logger.info("Whitelist upload job %s done tenant=%s user=%s lines=%s", job_id, tenant_id, user_id, n)
     except Exception as exc:
         logger.exception("Whitelist upload job %s failed", job_id)
@@ -339,6 +425,14 @@ async def _run_upload_job(job_id: str, tenant_id: str, text: str, replace: bool,
                 "tenant_id": tenant_id,
                 "updated_at": datetime.now(timezone.utc).isoformat(),
             },
+        )
+        await _mirror_whitelist_task(
+            job_id=job_id,
+            user_id=user_id,
+            status="error",
+            message=str(exc)[:800],
+            title_key="task.title.listImport",
+            tenant_id=tenant_id,
         )
 
 
@@ -389,6 +483,19 @@ async def whitelist_upload(
             "updated_at": datetime.now(timezone.utc).isoformat(),
         },
     )
+    try:
+        from .tasks.adapters import publish_job_as_task
+
+        await publish_job_as_task(
+            kind="list.import",
+            job_id=job_id,
+            started_by=principal.user_id or "admin",
+            status="queued",
+            title_key="task.title.listImport",
+            tenant_id=tenant,
+        )
+    except Exception:  # noqa: BLE001
+        logger.exception("tasks adapter: whitelist upload publish failed")
     create_tracked_task(
         _run_upload_job(job_id, tenant, text, replace, principal.user_id),
         name=f"whitelist_upload:{job_id}",

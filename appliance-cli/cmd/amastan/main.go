@@ -35,6 +35,9 @@ Usage:
   amastan modules on|off ai_guard [--yes]
   amastan disk status [--json] [--root DIR]
   amastan backup create|list|verify FILE|restore FILE [--confirm]
+  amastan tasks [--json] [--state running|waiting|failed|done|cancelled] [--since 24h|7d|30d] [--mine]
+  amastan tasks show <id> [--json]
+  amastan tasks follow <id>
   amastan help
 `
 
@@ -244,6 +247,7 @@ func execute(args []string, stdout, stderr io.Writer) int {
 	backupRestore.Flags().BoolVar(&backupConfirm, "confirm", false, "required: restore overwrites Redis policy keys")
 	backupCommand.AddCommand(backupCreate, backupList, backupVerify, backupRestore)
 	root.AddCommand(modulesCommand, statusCommand, selftestCommand, consoleCommand, setupCommand, adminUI, diskCommand, backupCommand)
+	addTasksCommand(root, func(code int) { exitCode = code })
 
 	err := root.Execute()
 	if err == nil {
@@ -254,7 +258,7 @@ func execute(args []string, stdout, stderr io.Writer) int {
 	}
 	if len(args) > 0 && args[0] != "help" && args[0] != "-h" && args[0] != "--help" &&
 		args[0] != "status" && args[0] != "selftest" && args[0] != "console" && args[0] != "setup" &&
-		args[0] != "admin-ui" && args[0] != "disk" && args[0] != "modules" && args[0] != "backup" {
+		args[0] != "admin-ui" && args[0] != "disk" && args[0] != "modules" && args[0] != "backup" && args[0] != "tasks" {
 		_, _ = fmt.Fprintf(stderr, "unknown command %q\n\n%s", args[0], usage)
 		return 2
 	}
