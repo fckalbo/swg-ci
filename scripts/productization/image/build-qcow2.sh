@@ -191,7 +191,9 @@ Installer logs on autoinstall failure:
   With --keep-on-error, mount the qcow2 and copy /var/log/installer/
   or run: scripts/productization/image/collect-install-logs.sh <qcow2-path>
 
-OVA/VHDX: planned (slice 2.6).
+After a successful edition build, export-appliance-formats.sh writes raw, VHDX
+and OVA next to the qcow2 (each with .sha256; optional IMAGE_RELEASE_SIGNING_KEY
+uses the W4-S sign-release-blob hook).
 EOF
 }
 
@@ -634,5 +636,20 @@ if [[ -n $EDITION ]]; then
 fi
 ln -sf "qcow2/$(basename "$qcow_built")" "$qcow_link"
 log "OK: qcow2 $qcow_built (link: $qcow_link)"
+
+# W4-HW-b: raw + VHDX + OVA next to the qcow2 (sha256; optional IMAGE_RELEASE_SIGNING_KEY).
+EXPORT_FMTS="$REPO_ROOT/scripts/productization/image/export-appliance-formats.sh"
+[[ -x $EXPORT_FMTS ]] || die "missing executable $EXPORT_FMTS"
+export_name=$(basename "$qcow_built" .qcow2)
+"$EXPORT_FMTS" --qcow2 "$qcow_built" --outdir "$PACKER_OUTPUT_DIR" --name "$export_name"
+for ext in raw vhdx ova; do
+  art="$PACKER_OUTPUT_DIR/${export_name}.${ext}"
+  [[ -f $art ]] || die "format export missing $art"
+  ln -sf "qcow2/$(basename "$art")" "$ARTIFACTS/$(basename "$art")"
+  [[ -f $art.sha256 ]] && ln -sf "qcow2/$(basename "$art").sha256" "$ARTIFACTS/$(basename "$art").sha256"
+  [[ -f $art.sig ]] && ln -sf "qcow2/$(basename "$art").sig" "$ARTIFACTS/$(basename "$art").sig"
+done
+log "OK: formats raw/vhdx/ova under $PACKER_OUTPUT_DIR (name $export_name)"
+
 log "serial console log: $SERIAL_LOG"
 log "packer log: $PACKER_LOG_FILE"

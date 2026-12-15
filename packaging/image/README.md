@@ -1,6 +1,6 @@
 # G2 — Customer KVM qcow2 image build
 
-Produces a **sanitized Community Standard** qcow2 from a **git ref** (never from the lab appliance). OVA/VHDX and release signatures are **planned** (slice 2.6).
+Produces a **sanitized Community Standard** qcow2 from a **git ref** (never from the lab appliance). After a successful build, `export-appliance-formats.sh` also writes **raw**, **VHDX** (Hyper-V Gen 2 disk) and **OVA** (VMware UEFI + vmxnet3 + pvscsi, fixed memory) next to the qcow2, each with a `.sha256` sidecar. Set `IMAGE_RELEASE_SIGNING_KEY` to sign those blobs with the W4-S `sign-release-blob.sh` hook (offline / stub key only — CI never holds the release key). Customer publish still needs founder sign-off.
 
 ## Prerequisites (KVM build host)
 
@@ -109,6 +109,21 @@ Hardening gate: an **Amastan hardening baseline** (CIS-aligned subset of ~26 con
 **Proof builds** (`--proof-build`) use the same hardening profile; they differ only by the known boot-menu password marker and banners (`proof_build=yes`). They are **LabDocs / QA test-only** and must never be published as customer images without founder sign-off.
 
 Offline fixture tests: `tests/productization/image/test_os_hardening.sh`.
+
+## Platform formats & guest support (W4-HW-b)
+
+| Artefact | Role |
+|----------|------|
+| `scripts/productization/image/export-appliance-formats.sh` | qcow2 → raw / VHDX / OVA + `.sha256` (+ optional `.sig`) |
+| `packaging/image/templates/vmware/amastan.ovf.tmpl` | OVF: UEFI, vmxnet3, pvscsi, memory reservation locked (no memctl reclaim) |
+| `packaging/image/templates/hyperv/New-AmastanVM.ps1` | Gen 2 VM helper; `DynamicMemoryEnabled = $false` |
+| `packaging/image/scripts/05-platform-support.sh` | Installs qemu-guest-agent, open-vm-tools, linux-cloud-tools-common + linux-cloud-tools-<kernel> (Ubuntu's Hyper-V daemons); merges storage modules; pins cloud-init. Runs before 04-harden-os (linux-* holds, package gate) |
+| `files/systemd/*/amastan-virt.conf` | `ConditionVirtualization=` gates so each guest tool starts only on its hypervisor |
+| `files/initramfs-tools-modules-amastan-storage` | virtio, vmw_pvscsi, hv_storvsc, nvme, megaraid_sas, smartpqi, ahci |
+| `files/cloud.cfg.d-99-amastan-datasource.cfg` | `datasource_list: [ NoCloud, None ]` (never probe VMware/Azure) |
+| `scripts/productization/image/boot-test-storage-controllers.sh` | `--list` offline; `--boot --qcow2` on a KVM host for virtio/nvme/ahci |
+
+Offline gates: `tests/productization/image/test_hw_b_*.sh`.
 
 ## Layout
 

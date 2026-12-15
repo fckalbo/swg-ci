@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Amastan appliance OVF (W4-HW-b).
+  Firmware: UEFI. Disk controller: pvscsi. NIC: vmxnet3.
+  Memory is fixed/reserved (memoryReservationLockedToMax); dynamic memory disabled.
+  Placeholders substituted by export-appliance-formats.sh.
+-->
+<Envelope xmlns="http://schemas.dmtf.org/ovf/envelope/1"
+          xmlns:ovf="http://schemas.dmtf.org/ovf/envelope/1"
+          xmlns:rasd="http://schemas.dmtf.org/wbem/wscim/1/cim-schema/2/CIM_ResourceAllocationSettingData"
+          xmlns:vssd="http://schemas.dmtf.org/wbem/wscim/1/cim-schema/2/CIM_VirtualSystemSettingData"
+          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+          xmlns:vmw="http://www.vmware.com/schema/ovf">
+  <References>
+    <File ovf:href="@DISK_FILE@" ovf:id="file1" ovf:size="@DISK_POPULATED@"/>
+  </References>
+  <DiskSection>
+    <Info>Virtual disk information</Info>
+    <Disk ovf:capacity="@DISK_CAPACITY@"
+          ovf:capacityAllocationUnits="byte"
+          ovf:diskId="vmdisk1"
+          ovf:fileRef="file1"
+          ovf:format="http://www.vmware.com/interfaces/specifications/vmdk.html#streamOptimized"
+          ovf:populatedSize="@DISK_POPULATED@"/>
+  </DiskSection>
+  <NetworkSection>
+    <Info>Logical networks</Info>
+    <Network ovf:name="VM Network">
+      <Description>Management / data NICs attach here; roles stay separate in guest netplan</Description>
+    </Network>
+  </NetworkSection>
+  <VirtualSystem ovf:id="@NAME@">
+    <Info>Amastan AI-SWG appliance</Info>
+    <Name>@NAME@</Name>
+    <OperatingSystemSection ovf:id="100" vmw:osType="ubuntu64Guest">
+      <Info>Ubuntu 64-bit</Info>
+      <Description>Ubuntu 24.04 LTS (UEFI)</Description>
+    </OperatingSystemSection>
+    <VirtualHardwareSection>
+      <Info>Virtual hardware requirements</Info>
+      <System>
+        <vssd:ElementName>Virtual Hardware Family</vssd:ElementName>
+        <vssd:InstanceID>0</vssd:InstanceID>
+        <vssd:VirtualSystemIdentifier>@NAME@</vssd:VirtualSystemIdentifier>
+        <vssd:VirtualSystemType>vmx-19</vssd:VirtualSystemType>
+      </System>
+      <!-- Firmware: UEFI (not BIOS). -->
+      <vmw:Config ovf:required="false" vmw:key="firmware" vmw:value="efi"/>
+      <!-- Fixed memory: reservation equals size; maxmemctl=0 disables memctl reclaim. -->
+      <vmw:Config ovf:required="false" vmw:key="memoryReservationLockedToMax" vmw:value="true"/>
+      <vmw:Config ovf:required="false" vmw:key="sched.mem.maxmemctl" vmw:value="0"/>
+      <Item>
+        <rasd:AllocationUnits>hertz * 10^6</rasd:AllocationUnits>
+        <rasd:Description>Number of Virtual CPUs</rasd:Description>
+        <rasd:ElementName>@CPUS@ virtual CPU(s)</rasd:ElementName>
+        <rasd:InstanceID>1</rasd:InstanceID>
+        <rasd:ResourceType>3</rasd:ResourceType>
+        <rasd:VirtualQuantity>@CPUS@</rasd:VirtualQuantity>
+      </Item>
+      <Item>
+        <rasd:AllocationUnits>byte * 2^20</rasd:AllocationUnits>
+        <rasd:Description>Memory Size (fixed; reservation locked to VirtualQuantity)</rasd:Description>
+        <rasd:ElementName>@MEMORY_MB@ MB of memory</rasd:ElementName>
+        <rasd:InstanceID>2</rasd:InstanceID>
+        <rasd:Reservation>@MEMORY_MB@</rasd:Reservation>
+        <rasd:ResourceType>4</rasd:ResourceType>
+        <rasd:VirtualQuantity>@MEMORY_MB@</rasd:VirtualQuantity>
+      </Item>
+      <!-- SCSI controller: VMware Paravirtual (pvscsi). -->
+      <Item>
+        <rasd:Address>0</rasd:Address>
+        <rasd:Description>SCSI Controller</rasd:Description>
+        <rasd:ElementName>SCSI Controller 0</rasd:ElementName>
+        <rasd:InstanceID>3</rasd:InstanceID>
+        <rasd:ResourceSubType>VirtualSCSI</rasd:ResourceSubType>
+        <rasd:ResourceType>6</rasd:ResourceType>
+      </Item>
+      <Item>
+        <rasd:AddressOnParent>0</rasd:AddressOnParent>
+        <rasd:ElementName>Hard Disk 1</rasd:ElementName>
+        <rasd:HostResource>ovf:/disk/vmdisk1</rasd:HostResource>
+        <rasd:InstanceID>4</rasd:InstanceID>
+        <rasd:Parent>3</rasd:Parent>
+        <rasd:ResourceType>17</rasd:ResourceType>
+      </Item>
+      <!-- NIC 0: vmxnet3 (management role). -->
+      <Item>
+        <rasd:AddressOnParent>0</rasd:AddressOnParent>
+        <rasd:AutomaticAllocation>true</rasd:AutomaticAllocation>
+        <rasd:Connection>VM Network</rasd:Connection>
+        <rasd:Description>vmxnet3 ethernet adapter</rasd:Description>
+        <rasd:ElementName>Network adapter 1</rasd:ElementName>
+        <rasd:InstanceID>5</rasd:InstanceID>
+        <rasd:ResourceSubType>vmxnet3</rasd:ResourceSubType>
+        <rasd:ResourceType>10</rasd:ResourceType>
+      </Item>
+      <!-- NIC 1: vmxnet3 (data role; Isolated needs two NICs). -->
+      <Item>
+        <rasd:AddressOnParent>1</rasd:AddressOnParent>
+        <rasd:AutomaticAllocation>true</rasd:AutomaticAllocation>
+        <rasd:Connection>VM Network</rasd:Connection>
+        <rasd:Description>vmxnet3 ethernet adapter</rasd:Description>
+        <rasd:ElementName>Network adapter 2</rasd:ElementName>
+        <rasd:InstanceID>6</rasd:InstanceID>
+        <rasd:ResourceSubType>vmxnet3</rasd:ResourceSubType>
+        <rasd:ResourceType>10</rasd:ResourceType>
+      </Item>
+    </VirtualHardwareSection>
+    <ProductSection>
+      <Info>Amastan AI-SWG</Info>
+      <Product>Amastan AI-SWG appliance</Product>
+      <Vendor>Amastan</Vendor>
+      <Property ovf:key="amastan.memory_policy" ovf:type="string" ovf:value="fixed-reserved">
+        <Label>Memory policy</Label>
+        <Description>Reserve all guest RAM; do not enable VMware memctl reclaim or dynamic memory.</Description>
+      </Property>
+    </ProductSection>
+  </VirtualSystem>
+</Envelope>

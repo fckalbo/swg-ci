@@ -1,0 +1,11 @@
+# W4-HW-b: storage controllers required at boot across supported platforms.
+# Merged into /etc/initramfs-tools/modules by 05-platform-support.sh.
+virtio_blk
+virtio_scsi
+virtio_pci
+vmw_pvscsi
+hv_storvsc
+nvme
+megaraid_sas
+smartpqi
+ahci

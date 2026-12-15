@@ -81,6 +81,8 @@ jobs:
             scripts/release/lib-community-compose.sh \
             scripts/productization/scan-image-secrets.sh \
             scripts/productization/image/build-qcow2.sh \
+            scripts/productization/image/export-appliance-formats.sh \
+            scripts/productization/image/boot-test-storage-controllers.sh \
             scripts/productization/image/lib-packer-build.sh \
             scripts/productization/image/collect-install-logs.sh \
             tests/productization/image/*.sh; do
@@ -98,6 +100,8 @@ jobs:
           shellcheck -S warning scripts/release/lib-image-pin-check.sh
           shellcheck -S warning scripts/release/lib-community-compose.sh
           shellcheck -S warning scripts/productization/image/build-qcow2.sh
+          shellcheck -S warning scripts/productization/image/export-appliance-formats.sh
+          shellcheck -S warning scripts/productization/image/boot-test-storage-controllers.sh
           shellcheck -S warning packaging/image/scripts/*.sh
           shellcheck -S warning packaging/image/scripts/lib-provision.sh
           shellcheck -S warning packaging/image/scripts/000-image-build-mode.sh
@@ -209,3 +213,40 @@ jobs:
 
       - name: build-qcow2 print (artifacts layout)
         run: bash tests/productization/image/test_build_qcow2_print.sh
+
+      - name: Install qemu-utils and cosign for the W4-HW-b format gate
+        env:
+          # Same pin as test.yml (cosign_checksums.txt for v2.4.1).
+          COSIGN_VERSION: v2.4.1
+          COSIGN_LINUX_AMD64_SHA256: 8b24b946dd5809c6bd93de08033bcf6bc0ed7d336b7785787c080f574b89249b
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq qemu-utils
+          curl -fsSL -o /tmp/cosign \
+            "https://github.com/sigstore/cosign/releases/download/${COSIGN_VERSION}/cosign-linux-amd64"
+          echo "${COSIGN_LINUX_AMD64_SHA256}  /tmp/cosign" | sha256sum -c -
+          sudo install -m 0755 /tmp/cosign /usr/local/bin/cosign
+          cosign version
+          qemu-img --version
+
+      - name: W4-HW-b format export and OVA/OVF gates
+        env:
+          # The format test exercises the signing hook with a throwaway stub key only; the job default stays forbid.
+          AMASTAN_RELEASE_SIGNING: ""
+        run: |
+          set -euo pipefail
+          # Bind the empty forbid override to a throwaway tree minted in this step only (W4-S rule).
+          export AMASTAN_RELEASE_SIGNING_STUB_DIR
+          AMASTAN_RELEASE_SIGNING_STUB_DIR=$(mktemp -d)
+          trap 'rm -rf "$AMASTAN_RELEASE_SIGNING_STUB_DIR"' EXIT
+          bash tests/productization/image/test_hw_b_formats.sh
+
+      - name: W4-HW-b guest tools hypervisor gating
+        run: bash tests/productization/image/test_hw_b_guest_tools.sh
+
+      - name: W4-HW-b initramfs storage modules
+        run: bash tests/productization/image/test_hw_b_initramfs_modules.sh
+
+      - name: W4-HW-b cloud-init datasource pin
+        run: bash tests/productization/image/test_hw_b_cloud_init_datasource.sh
