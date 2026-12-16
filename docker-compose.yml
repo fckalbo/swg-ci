@@ -918,6 +918,9 @@ services:
       - box_key_data:/var/lib/swg-box-key
       - report_artifacts:/data/report-artifacts
       - audit_bundles:/data/audit-bundles
+      # W5-SSO: the console writes the IdP keytab here (0640, group SWG_KERBEROS_GID); keycloak mounts the same
+      # host dir :ro. Without this mount an uploaded keytab stayed inside the container (proof33 reading, CTO).
+      - ${SWG_KERBEROS_DIR:-/var/lib/amastan/kerberos}:/var/lib/amastan/kerberos
     depends_on:
       keycloak:
         condition: service_started
@@ -1048,6 +1051,9 @@ services:
       - box_key_data:/var/lib/swg-box-key
       - report_artifacts:/data/report-artifacts
       - audit_bundles:/data/audit-bundles
+      # W5-SSO: the console writes the IdP keytab here (0640, group SWG_KERBEROS_GID); keycloak mounts the same
+      # host dir :ro. Without this mount an uploaded keytab stayed inside the container (proof33 reading, CTO).
+      - ${SWG_KERBEROS_DIR:-/var/lib/amastan/kerberos}:/var/lib/amastan/kerberos
     depends_on:
       keycloak:
         condition: service_started
