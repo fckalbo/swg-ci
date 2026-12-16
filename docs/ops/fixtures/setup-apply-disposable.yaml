@@ -33,7 +33,6 @@ certificates:
   admin_ui: self-signed
 storage:
   data_disk: /dev/sdb
-  retention_days: 90
   disk_encryption_acknowledged: true
   backup:
     type: local
