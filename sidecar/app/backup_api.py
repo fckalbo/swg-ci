@@ -52,8 +52,28 @@ BACKUP_UPLOAD_MAX_DECOMPRESSED_BYTES = int(
     (os.getenv("BACKUP_UPLOAD_MAX_DECOMPRESSED_BYTES") or str(128 * 1024 * 1024)).strip()
     or str(128 * 1024 * 1024)
 )
+# Entry cap = what this appliance fills by itself, plus room for what operators add by hand.
+# The old fixed 500,000 sat below the product's own default feeds: a fresh Lite box holds the
+# Tranco allow list (WHITELIST_TRANCO_MAX_DOMAINS, default 1,000,000; proof33 counted 1,000,003)
+# plus the domain block feed (DOMAIN_BLOCKLIST_FEED_MAX_DOMAINS, default 200,000; proof33 90,767),
+# so every backup it made was refused by its own verify/restore (413).
+# Default: max(2,000,000, allow feed + block feed + audit rows per backup + 500,000 headroom).
+# At default feeds that is 2,000,000 (proof33 box: 1,092,770 = 55% of the cap).
+# The byte caps (32 MiB compressed, 128 MiB inflated, checked before JSON parse) still bound
+# parse memory; the entry cap bounds the Redis write volume of a restore.
+BACKUP_AUDIT_EXPORT_LIMIT = 2000
+BACKUP_ENTRY_HEADROOM = 500_000
+BACKUP_ENTRY_FLOOR = 2_000_000
+
+
+def default_backup_max_entries() -> int:
+    """Entry cap that every backup this appliance can make by itself fits under."""
+    feeds = int(config.WHITELIST_TRANCO_MAX_DOMAINS) + int(config.DOMAIN_BLOCKLIST_FEED_MAX_DOMAINS)
+    return max(BACKUP_ENTRY_FLOOR, feeds + BACKUP_AUDIT_EXPORT_LIMIT + BACKUP_ENTRY_HEADROOM)
+
+
 BACKUP_UPLOAD_MAX_ENTRIES = int(
-    (os.getenv("BACKUP_UPLOAD_MAX_ENTRIES") or "500000").strip() or "500000"
+    (os.getenv("BACKUP_UPLOAD_MAX_ENTRIES") or "").strip() or str(default_backup_max_entries())
 )
 
 # Inbox key when EXEC returns a command error after some MULTI ops may have applied (F-187).
@@ -615,7 +635,11 @@ async def create_backup(
         redis_policies = await _collect_redis_policies(tenant_id)
         counts = _policy_counts(redis_policies)
         audit_export: list[dict[str, Any]] = []
-        cursor = database.admin_audit_collection.find({}).sort("timestamp", -1).limit(2000)
+        cursor = (
+            database.admin_audit_collection.find({})
+            .sort("timestamp", -1)
+            .limit(BACKUP_AUDIT_EXPORT_LIMIT)
+        )
         async for doc in cursor:
             doc.pop("_id", None)
             if isinstance(doc.get("timestamp"), datetime):
@@ -642,8 +666,28 @@ async def create_backup(
             payload["ai_guard_policy"] = policy_store.export_for_backup(await policy_store.load_stored())
         except Exception as exc:  # noqa: BLE001
             logger.warning("backup: AI policy not included (%s)", type(exc).__name__)
+        # Never write a backup this appliance's own verify/restore would refuse: say so now instead.
+        entries = count_backup_entries(payload)
+        if entries > BACKUP_UPLOAD_MAX_ENTRIES:
+            raise HTTPException(
+                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                detail=(
+                    f"Backup not written: this appliance holds {entries} entries, above the backup "
+                    f"entry-count cap ({BACKUP_UPLOAD_MAX_ENTRIES}). Raise BACKUP_UPLOAD_MAX_ENTRIES "
+                    "or trim the allow/block lists."
+                ),
+            )
         attach_backup_integrity(payload)
         size_bytes = await run_blocking(write_gzip_json_backup, path, payload)
+        if size_bytes > BACKUP_UPLOAD_MAX_COMPRESSED_BYTES:
+            await run_blocking(path.unlink, missing_ok=True)
+            raise HTTPException(
+                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                detail=(
+                    f"Backup not kept: {size_bytes} compressed bytes, above the backup size cap "
+                    f"({BACKUP_UPLOAD_MAX_COMPRESSED_BYTES}). Raise BACKUP_UPLOAD_MAX_COMPRESSED_BYTES."
+                ),
+            )
         meta = {
             "filename": filename,
             "size_bytes": size_bytes,
