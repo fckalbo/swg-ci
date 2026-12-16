@@ -12,12 +12,31 @@ import json
 import os
 import secrets
 import sys
+import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+def _write_owner_only(path: Path, text: str) -> None:
+    """Secret file owner-only (0600) from the first byte: mkstemp in the same dir, fsync, atomic rename."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(text)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except FileNotFoundError:
+            pass
+        raise
 
 
 def _req(url: str, method: str = "GET", token: str | None = None, data: dict | None = None):
@@ -166,9 +185,7 @@ def main() -> int:
         print(f"Created client {args.client_id!r}")
 
     secret_path = Path(args.secret_file)
-    secret_path.parent.mkdir(parents=True, exist_ok=True)
-    secret_path.write_text(secret + "\n", encoding="utf-8")
-    secret_path.chmod(0o600)
+    _write_owner_only(secret_path, secret + "\n")
     # Keep per-box secrets dir in sync when present (ensure-pomerium-secrets layout).
     secrets_dir = Path(
         os.environ.get("POMERIUM_SECRETS_DIR")
@@ -177,8 +194,7 @@ def main() -> int:
     if secrets_dir.is_dir() or secret_path.name == "oidc-client-secret":
         secrets_dir.mkdir(parents=True, exist_ok=True)
         mirrored = secrets_dir / "oidc_client_secret"
-        mirrored.write_text(secret + "\n", encoding="utf-8")
-        mirrored.chmod(0o600)
+        _write_owner_only(mirrored, secret + "\n")
     print(f"Wrote OIDC client secret → {secret_path}")
     return 0
 

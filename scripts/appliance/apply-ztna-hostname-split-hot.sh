@@ -78,21 +78,12 @@ def read_cfg(p: Path) -> str:
         return subprocess.check_output(["docker","run","--rm","-v",f"{p.parent.resolve()}:/out:ro","alpine","cat",f"/out/{p.name}"]).decode()
 
 def write_cfg(p: Path, t: str) -> None:
-    p.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        tmp = p.with_suffix(p.suffix + ".tmp")
-        tmp.write_text(t, encoding="utf-8")
-        os.chmod(tmp, 0o600)
-        os.replace(tmp, p)
-        os.chmod(p, 0o600)
-        print("updated", p)
-        return
-    except PermissionError:
-        pass
-    tmp=tempfile.NamedTemporaryFile("w",delete=False,encoding="utf-8"); tmp.write(t); tmp.close()
-    os.chmod(tmp.name, 0o600)
-    subprocess.check_call(["docker","run","--rm","-v",f"{p.parent.resolve()}:/out","-v",f"{tmp.name}:/in/config.yaml:ro","alpine","sh","-c","cp /in/config.yaml /out/config.yaml && chmod 600 /out/config.yaml"])
-    print("updated via docker", p)
+    # Owner-only (0600) from the first byte, atomic rename; scripts/appliance/lib/secret_write.py.
+    import sys as _sys
+    _sys.path.insert(0, "scripts/appliance/lib")
+    from secret_write import write_secret_file
+    how = write_secret_file(p, t)
+    print("updated" if how == "direct" else "updated via docker", p)
 
 # Lab Strong* allowlist — do not scrape leftover matrix emails into the live route.
 users_email=["ztna.member@corp.amastan.local"]

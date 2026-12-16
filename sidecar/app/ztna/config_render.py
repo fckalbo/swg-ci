@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import os
 import re
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +13,24 @@ from .. import config
 from . import store
 
 logger = logging.getLogger(__name__)
+
+
+def _write_owner_only(path: Path, text: str) -> None:
+    """Rendered config carries secrets: owner-only (0600) from the first byte (mkstemp in the same
+    dir, fsync, atomic rename), so it never exists with wider bits, not even for an instant."""
+    fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(text)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except FileNotFoundError:
+            pass
+        raise
 
 # Explicit deny when a catalog app has no grant-derived users (never domain ACL / empty criteria).
 DENY_SENTINEL_USER = "__amastan_deny_all@invalid.invalid"
@@ -249,11 +268,7 @@ cookie_expire: 1h
     text = base + _routes_yaml(apps, data_ip=data_ip)
     path = Path(out_path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    # Secrets are embedded in the rendered YAML — owner-only (0600), never 0644.
-    tmp.write_text(text, encoding="utf-8")
-    os.chmod(tmp, 0o600)
-    os.replace(tmp, path)
-    os.chmod(path, 0o600)
+    # Secrets are embedded in the rendered YAML — owner-only (0600) from the first byte, never 0644.
+    _write_owner_only(path, text)
     logger.info("pomerium config rendered → %s", out_path)
     return out_path

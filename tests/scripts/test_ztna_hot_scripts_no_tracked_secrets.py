@@ -70,6 +70,9 @@ def box(tmp_path: Path) -> Path:
 
     for rel in SCRIPTS:
         shutil.copy(ROOT / rel, root / rel)
+    # Shared owner-only writer the scripts import (scripts/appliance/lib/secret_write.py).
+    (root / "scripts/appliance/lib").mkdir(parents=True)
+    shutil.copy(ROOT / "scripts/appliance/lib/secret_write.py", root / "scripts/appliance/lib/secret_write.py")
     # auth-split nests oidc-client; keep both present.
     assert (root / SCRIPTS[0]).is_file()
 

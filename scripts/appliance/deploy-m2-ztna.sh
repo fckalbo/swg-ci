@@ -29,14 +29,17 @@ if [[ ! -f config/pomerium/tls/tls.crt || ! -f config/pomerium/tls/tls.key ]]; t
   chmod 600 config/pomerium/tls/tls.key
 fi
 echo "==> seed data/pomerium/config.yaml from template"
-TMP_CFG="$(mktemp)"
-sed "s/192.168.122.79/${DATA_IP}/g" config/pomerium/config.yaml > "${TMP_CFG}"
-if ! cp -f "${TMP_CFG}" data/pomerium/config.yaml 2>/dev/null; then
-  # File may be root-owned after container write — replace via docker alpine.
-  docker run --rm -v "${ROOT}/data/pomerium:/out" -v "${TMP_CFG}:/in/config.yaml:ro" alpine \
-    sh -c 'cp /in/config.yaml /out/config.yaml && chmod 600 /out/config.yaml'
-fi
-rm -f "${TMP_CFG}"
+# The runtime file carries Pomerium secrets once rendered: owner-only from the first byte through
+# scripts/appliance/lib/secret_write.py (root container when data/pomerium is root-owned).
+python3 - "${DATA_IP}" <<'PY'
+import sys
+from pathlib import Path
+sys.path.insert(0, "scripts/appliance/lib")
+from secret_write import write_secret_file
+text = Path("config/pomerium/config.yaml").read_text(encoding="utf-8").replace("192.168.122.79", sys.argv[1])
+how = write_secret_file(Path("data/pomerium/config.yaml"), text)
+print("seeded data/pomerium/config.yaml", how)
+PY
 
 HA_COMPOSE=(
   docker compose -p swg-project
@@ -93,11 +96,12 @@ t = re.sub(r'(?m)^idp_client_secret:\s*.*$', f'idp_client_secret: "{sec}"', t)
 t = re.sub(r'(?m)^idp_provider_url:\s*.*$', f'idp_provider_url: "{issuer}"', t)
 t = t.replace("192.168.122.79", data_ip)
 t = t.replace("REPLACE_MGMT_IP", mgmt_ip)
-p.parent.mkdir(parents=True, exist_ok=True)
-p.write_text(t, encoding="utf-8")
-import os
-os.chmod(p, 0o600)  # holds idp_client_secret: owner-only, never world-readable
-print("updated", p, "issuer", issuer)
+# Holds shared/cookie/idp_client secrets: owner-only (0600) from the first byte, atomic rename.
+import sys
+sys.path.insert(0, "scripts/appliance/lib")
+from secret_write import write_secret_file
+how = write_secret_file(p, t)
+print("updated", p, "issuer", issuer, how)
 PY
 
 echo "==> build sidecar-a + admin-ui (M2 ztna)"
