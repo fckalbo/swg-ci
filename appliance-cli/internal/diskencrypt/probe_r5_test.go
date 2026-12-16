@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/blockdev"
 )
 
 func writeProbeBin(t *testing.T, bin, name, body string) {
@@ -20,7 +22,7 @@ func TestRootSourceDevicePlainPartitionNotEncrypted(t *testing.T) {
 	bin := t.TempDir()
 	writeProbeBin(t, bin, "findmnt", `echo /dev/sda1`)
 	writeProbeBin(t, bin, "lsblk", `case "$*" in
-  "-no TYPE /dev/sda1") echo part;;
+  "-ndo TYPE /dev/sda1") echo part;;
   *) exit 1;;
 esac`)
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -38,13 +40,22 @@ esac`)
 func TestRootSourceDeviceLVMWithoutCryptNotEncrypted(t *testing.T) {
 	bin := t.TempDir()
 	writeProbeBin(t, bin, "findmnt", `echo /dev/mapper/vg0-root`)
+	// Real util-linux 2.39: no PKNAME for a dm node named alone; the PV comes from sysfs slaves.
 	writeProbeBin(t, bin, "lsblk", `case "$*" in
-  "-no TYPE /dev/mapper/vg0-root") echo lvm;;
-  "-ndo PKNAME /dev/mapper/vg0-root") echo sda2;;
-  "-no TYPE /dev/sda2") echo part;;
+  "-ndo TYPE /dev/mapper/vg0-root") echo lvm;;
+  "-ndo KNAME /dev/mapper/vg0-root") echo dm-1;;
+  "-ndo PKNAME /dev/mapper/vg0-root") echo;;
+  "-ndo TYPE /dev/sda2") echo part;;
   *) exit 1;;
 esac`)
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	sys := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(sys, "dm-1", "slaves", "sda2"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	old := blockdev.SysClassBlock
+	blockdev.SysClassBlock = sys
+	t.Cleanup(func() { blockdev.SysClassBlock = old })
 
 	got, err := RootSourceDevice()
 	if !errors.Is(err, ErrRootNotEncrypted) {
@@ -76,7 +87,7 @@ func TestRootSourceDeviceEmptyTypeFailClosed(t *testing.T) {
 	bin := t.TempDir()
 	writeProbeBin(t, bin, "findmnt", `echo /dev/sda1`)
 	writeProbeBin(t, bin, "lsblk", `case "$*" in
-  "-no TYPE /dev/sda1") printf '\n';;
+  "-ndo TYPE /dev/sda1") printf '\n';;
   *) exit 1;;
 esac`)
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))

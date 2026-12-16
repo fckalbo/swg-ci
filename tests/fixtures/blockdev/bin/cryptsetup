@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Fake cryptsetup: only `status cryptroot` (the LUKS mapping over vda3) answers.
+if [[ ${1:-} == status ]]; then
+  case ${2:-} in
+    cryptroot)
+      echo "/dev/mapper/cryptroot is active and is in use."
+      echo "  type:    LUKS2"
+      echo "  device:  /dev/vda3"
+      exit 0
+      ;;
+  esac
+  echo "Device ${2:-} not found" >&2
+  exit 4
+fi
+exit 1

@@ -84,8 +84,43 @@ case $DEV in
     die "refused: partitions are not allowed"
     ;;
 esac
+# One lsblk value for the device itself (-nd): util-linux 2.39 prints every descendant without -d
+# (measured on proof33). Parents come from sysfs: it prints no PKNAME for a device-mapper node named alone.
+SYSFS_BLOCK=$(prefix /sys/class/block)
+blk_one() {
+  local out n
+  out=$(lsblk -ndo "$1" "$2" 2>/dev/null) || return 1
+  out=$(printf '%s\n' "$out" | sed '/^[[:space:]]*$/d')
+  n=$(printf '%s\n' "$out" | grep -c . || true)
+  [[ $n -eq 1 ]] || return 1
+  out=${out#"${out%%[![:space:]]*}"}
+  out=${out%"${out##*[![:space:]]}"}
+  printf '%s' "$out"
+}
+blk_parent() {
+  local kn sys slaves n
+  kn=$(blk_one KNAME "$1") || return 1
+  [[ -n $kn && $kn != . && $kn != .. && $kn != */* ]] || return 1
+  sys=$SYSFS_BLOCK/$kn
+  [[ -e $sys ]] || return 1
+  if [[ -d $sys/slaves ]]; then
+    slaves=$(ls -A "$sys/slaves") || return 1
+    if [[ -n $slaves ]]; then
+      n=$(printf '%s\n' "$slaves" | grep -c . || true)
+      [[ $n -eq 1 ]] || return 1
+      printf '%s' "$slaves"
+      return 0
+    fi
+  fi
+  if [[ -e $sys/partition ]]; then
+    basename "$(dirname "$(readlink -f "$sys")")"
+    return 0
+  fi
+  return 1
+}
+
 set +e
-TYPE_OUT=$(lsblk -no TYPE "$DEV" 2>/dev/null)
+TYPE_OUT=$(blk_one TYPE "$DEV")
 TYPE_RC=$?
 set -e
 [[ $TYPE_RC -eq 0 ]] || die "lsblk TYPE probe failed for $DEV"
@@ -93,7 +128,7 @@ TYPE=$(printf '%s' "$TYPE_OUT" | tr -d ' \n')
 [[ -n $TYPE ]] || die "lsblk TYPE probe returned empty for $DEV"
 [[ $TYPE == disk ]] || die "data disk must be a whole disk, got type ${TYPE}"
 
-# Not the system disk: walk findmnt SOURCE via lsblk PKNAME (LVM/LUKS/part → disk).
+# Not the system disk: walk findmnt SOURCE (LVM/LUKS/part → disk); parents from sysfs (blk_parent).
 root_whole_disk() {
   local cur typ pk name part line typ_rc pk_rc name_rc
   set +e
@@ -103,10 +138,9 @@ root_whole_disk() {
   [[ $frc -eq 0 ]] || die "findmnt / failed"
   cur=$(printf '%s' "$cur" | tr -d ' \n')
   [[ -n $cur ]] || die "findmnt / returned empty SOURCE"
-  local i
-  for i in 1 2 3 4 5 6 7 8; do
+  for _ in 1 2 3 4 5 6 7 8; do
     set +e
-    typ=$(lsblk -no TYPE "$cur" 2>/dev/null)
+    typ=$(blk_one TYPE "$cur")
     typ_rc=$?
     set -e
     [[ $typ_rc -eq 0 ]] || die "lsblk TYPE failed for $cur"
@@ -117,7 +151,7 @@ root_whole_disk() {
         name=${cur#/dev/mapper/}
         if [[ $name == "$cur" ]]; then
           set +e
-          name=$(lsblk -no NAME "$cur" 2>/dev/null | head -n1 | tr -d ' \n')
+          name=$(blk_one NAME "$cur")
           name_rc=$?
           set -e
           [[ $name_rc -eq 0 && -n $name ]] || die "lsblk NAME failed for $cur"
@@ -139,19 +173,19 @@ root_whole_disk() {
         ;;
       lvm)
         set +e
-        pk=$(lsblk -ndo PKNAME "$cur" 2>/dev/null | tr -d ' \n')
+        pk=$(blk_parent "$cur")
         pk_rc=$?
         set -e
-        [[ $pk_rc -eq 0 ]] || die "lsblk PKNAME failed for $cur"
+        [[ $pk_rc -eq 0 ]] || die "cannot find the device under $cur (sysfs)"
         [[ -n $pk ]] || die "LVM parent for $cur not found"
         cur=/dev/$pk
         ;;
       part)
         set +e
-        pk=$(lsblk -ndo PKNAME "$cur" 2>/dev/null | tr -d ' \n')
+        pk=$(blk_parent "$cur")
         pk_rc=$?
         set -e
-        [[ $pk_rc -eq 0 ]] || die "lsblk PKNAME failed for $cur"
+        [[ $pk_rc -eq 0 ]] || die "cannot find the device under $cur (sysfs)"
         [[ -n $pk ]] || die "disk under partition $cur not found"
         printf '%s\n' "/dev/$pk"
         return 0
@@ -162,10 +196,10 @@ root_whole_disk() {
         ;;
       *)
         set +e
-        pk=$(lsblk -ndo PKNAME "$cur" 2>/dev/null | tr -d ' \n')
+        pk=$(blk_parent "$cur")
         pk_rc=$?
         set -e
-        [[ $pk_rc -eq 0 ]] || die "lsblk PKNAME failed for $cur"
+        [[ $pk_rc -eq 0 ]] || die "cannot find the device under $cur (sysfs)"
         [[ -n $pk ]] || die "cannot resolve system disk from $cur"
         cur=/dev/$pk
         ;;

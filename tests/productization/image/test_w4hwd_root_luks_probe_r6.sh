@@ -17,11 +17,13 @@ trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/bin"
 
 extract_walk() {
+  # The walk and its helpers (blk_one, blk_parent); sysfs comes from $tmp/sys (SYSFS_BLOCK).
+  printf 'SYSFS_BLOCK=%q\n' "$tmp/sys" >"$tmp/walk.sh"
   awk '
-    /^detect_luks_via_lvm_walk\(\)/ {grab=1}
+    /^(blk_one|blk_parent|detect_luks_via_lvm_walk)\(\)/ {grab=1}
     grab {print}
-    grab && /^}/ {exit}
-  ' "$ENROL_SH" >"$tmp/walk.sh"
+    grab && /^}/ {grab=0}
+  ' "$ENROL_SH" >>"$tmp/walk.sh"
   [[ -s $tmp/walk.sh ]] || die "could not extract detect_luks_via_lvm_walk"
 }
 
@@ -68,7 +70,7 @@ STUB
 cat >"$tmp/bin/lsblk" <<'STUB'
 #!/usr/bin/env bash
 case "$*" in
-  *-no\ TYPE*)
+  *-ndo\ TYPE*)
     printf 'part\ncrypt\n'
     ;;
   *)
@@ -90,7 +92,7 @@ STUB
 cat >"$tmp/bin/lsblk" <<'STUB'
 #!/usr/bin/env bash
 case "$*" in
-  *-no\ TYPE*)
+  *-ndo\ TYPE*)
     echo loop
     ;;
   *)
@@ -116,7 +118,7 @@ STUB
 cat >"$tmp/bin/lsblk" <<'STUB'
 #!/usr/bin/env bash
 case "$*" in
-  *-no\ TYPE*)
+  *-ndo\ TYPE*)
     echo part
     ;;
   *)

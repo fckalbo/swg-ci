@@ -133,7 +133,7 @@ cat >"$tmp/bin/lsblk" <<'STUB'
 #!/usr/bin/env bash
 echo "lsblk $*" >>"${CALL_LOG:?}"
 case "$*" in
-  *-no\ TYPE*|*[[:space:]]TYPE)
+  *-no\ TYPE*|*-ndo\ TYPE*|*[[:space:]]TYPE)
     # Whole-disk TYPE ok so we reach the partition re-check.
     if [[ $* == *NAME,TYPE* ]]; then
       echo "lsblk: NAME,TYPE probe error" >&2

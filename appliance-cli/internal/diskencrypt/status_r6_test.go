@@ -32,7 +32,7 @@ func TestFromStateProbeNotEncryptedThreeState(t *testing.T) {
 	bin := t.TempDir()
 	writeStatusProbeBin(t, bin, "findmnt", `echo /dev/sda1`)
 	writeStatusProbeBin(t, bin, "lsblk", `case "$*" in
-  "-no TYPE /dev/sda1") echo part;;
+  "-ndo TYPE /dev/sda1") echo part;;
   *) exit 1;;
 esac`)
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))

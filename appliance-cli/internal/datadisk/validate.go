@@ -17,6 +17,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/blockdev"
 )
 
 // DataDiskMinGiB is the smallest empty extra disk Setup/priv will encrypt (W4-HW-d).
@@ -305,21 +307,21 @@ func rootWholeDiskLive() (string, error) {
 		return "", err
 	}
 	cur := strings.TrimSpace(string(out))
+	// One row per question (-nd) and parents from sysfs: lsblk 2.39 prints every descendant without -d
+	// and no PKNAME for a device-mapper node named alone (internal/blockdev; proof33).
 	for i := 0; i < 8; i++ {
-		typOut, err := exec.Command("lsblk", "-no", "TYPE", cur).Output()
+		typ, err := blockdev.Type(cur)
 		if err != nil {
 			return "", fmt.Errorf("lsblk TYPE %s: %w", cur, err)
 		}
-		typ := strings.TrimSpace(string(typOut))
 		switch typ {
 		case "crypt":
 			name := strings.TrimPrefix(cur, "/dev/mapper/")
 			if name == cur {
-				nameOut, err := exec.Command("lsblk", "-no", "NAME", cur).Output()
+				name, err = blockdev.Name(cur)
 				if err != nil {
 					return "", fmt.Errorf("lsblk NAME %s: %w", cur, err)
 				}
-				name = strings.TrimSpace(string(nameOut))
 			}
 			st, err := exec.Command("cryptsetup", "status", name).Output()
 			if err != nil {
@@ -340,36 +342,24 @@ func rootWholeDiskLive() (string, error) {
 			cur = part
 			continue
 		case "lvm":
-			parent, err := exec.Command("lsblk", "-ndo", "PKNAME", cur).Output()
+			pk, err := blockdev.Parent(cur)
 			if err != nil {
-				return "", err
-			}
-			pk := strings.TrimSpace(string(parent))
-			if pk == "" {
-				return "", fmt.Errorf("LVM parent for %s not found", cur)
+				return "", fmt.Errorf("LVM parent for %s: %w", cur, err)
 			}
 			cur = "/dev/" + pk
 			continue
 		case "part":
-			parent, err := exec.Command("lsblk", "-ndo", "PKNAME", cur).Output()
+			pk, err := blockdev.Parent(cur)
 			if err != nil {
-				return "", err
-			}
-			pk := strings.TrimSpace(string(parent))
-			if pk == "" {
-				return "", fmt.Errorf("disk under partition %s not found", cur)
+				return "", fmt.Errorf("disk under partition %s: %w", cur, err)
 			}
 			return "/dev/" + pk, nil
 		case "disk":
 			return cur, nil
 		default:
-			parent, err := exec.Command("lsblk", "-ndo", "PKNAME", cur).Output()
+			pk, err := blockdev.Parent(cur)
 			if err != nil {
-				return "", fmt.Errorf("lsblk PKNAME %s: %w", cur, err)
-			}
-			pk := strings.TrimSpace(string(parent))
-			if pk == "" {
-				return "", fmt.Errorf("cannot resolve root whole disk from %s (type %s)", cur, typ)
+				return "", fmt.Errorf("cannot resolve root whole disk from %s (type %s): %w", cur, typ, err)
 			}
 			cur = "/dev/" + pk
 		}
@@ -500,15 +490,8 @@ func hasPartitionsLive(dev string) (bool, error) {
 }
 
 func sysfsTypeLive(dev string) (string, error) {
-	out, err := exec.Command("lsblk", "-no", "TYPE", dev).Output()
-	if err != nil {
-		return "", err
-	}
-	s := strings.TrimSpace(string(out))
-	if s == "" {
-		return "", fmt.Errorf("lsblk TYPE empty for %s", dev)
-	}
-	return s, nil
+	// The device's own TYPE: without -d lsblk also prints every partition/holder below it.
+	return blockdev.Type(dev)
 }
 
 // PickDeviceIdentity selects a stable device identity.

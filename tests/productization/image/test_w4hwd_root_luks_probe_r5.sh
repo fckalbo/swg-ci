@@ -21,11 +21,13 @@ mkdir -p "$tmp/bin"
 extract_walk() {
   # shellcheck disable=SC1090
   # Pull the function body by sourcing a trimmed copy.
+  # The walk and its helpers (blk_one, blk_parent); sysfs comes from $tmp/sys (SYSFS_BLOCK).
+  printf 'SYSFS_BLOCK=%q\n' "$tmp/sys" >"$tmp/walk.sh"
   awk '
-    /^detect_luks_via_lvm_walk\(\)/ {grab=1}
+    /^(blk_one|blk_parent|detect_luks_via_lvm_walk)\(\)/ {grab=1}
     grab {print}
-    grab && /^}/ {exit}
-  ' "$ENROL_SH" >"$tmp/walk.sh"
+    grab && /^}/ {grab=0}
+  ' "$ENROL_SH" >>"$tmp/walk.sh"
   [[ -s $tmp/walk.sh ]] || die "could not extract detect_luks_via_lvm_walk"
 }
 
@@ -52,7 +54,7 @@ STUB
 cat >"$tmp/bin/lsblk" <<'STUB'
 #!/usr/bin/env bash
 case "$*" in
-  *-no\ TYPE\ /dev/sda1|*-no\ TYPE*)
+  *-ndo\ TYPE\ /dev/sda1|*-ndo\ TYPE*)
     echo part
     ;;
   *)
@@ -74,13 +76,17 @@ STUB
 cat >"$tmp/bin/lsblk" <<'STUB'
 #!/usr/bin/env bash
 case "$*" in
-  *-no\ TYPE\ /dev/mapper/vg0-root|*-no\ TYPE\ /dev/dm-1)
+  *-ndo\ TYPE\ /dev/mapper/vg0-root|*-ndo\ TYPE\ /dev/dm-1)
     echo lvm
     ;;
-  *-ndo\ PKNAME\ /dev/mapper/vg0-root|*-ndo\ PKNAME*)
-    echo sda2
+  # Real util-linux 2.39: no PKNAME for a dm node named alone; the PV comes from sysfs slaves.
+  *-ndo\ PKNAME*)
+    echo
     ;;
-  *-no\ TYPE\ /dev/sda2)
+  *-ndo\ KNAME\ /dev/mapper/vg0-root)
+    echo dm-1
+    ;;
+  *-ndo\ TYPE\ /dev/sda2)
     echo part
     ;;
   *)
@@ -89,48 +95,20 @@ case "$*" in
 esac
 STUB
 chmod +x "$tmp/bin"/*
+rm -rf "$tmp/sys"; mkdir -p "$tmp/sys/dm-1/slaves/sda2"
 rc=$(run_walk)
 [[ $rc == 2 ]] || die "LVM without crypt must exit 2 (not encrypted), got $rc"
 pass "LVM without crypt → exit 2 (not encrypted)"
 
-# --- LVM-in-LUKS still resolves (exit 0) ---
-cat >"$tmp/bin/findmnt" <<'STUB'
-#!/usr/bin/env bash
-echo /dev/mapper/vg0-root
-STUB
-cat >"$tmp/bin/lsblk" <<'STUB'
-#!/usr/bin/env bash
-case "$*" in
-  *-no\ TYPE\ /dev/mapper/vg0-root)
-    echo lvm
-    ;;
-  *-ndo\ PKNAME\ /dev/mapper/vg0-root)
-    echo dm-0
-    ;;
-  *-no\ TYPE\ /dev/dm-0)
-    echo crypt
-    ;;
-  *-no\ NAME\ /dev/dm-0)
-    echo cryptroot
-    ;;
-  *)
-    exit 0
-    ;;
-esac
-STUB
-cat >"$tmp/bin/cryptsetup" <<'STUB'
-#!/usr/bin/env bash
-if [[ $1 == status && $2 == cryptroot ]]; then
-  echo "  type:    LUKS2"
-  echo "  device:  /dev/vda3"
-  exit 0
-fi
-exit 1
-STUB
-chmod +x "$tmp/bin"/*
+# --- LVM-in-LUKS still resolves (exit 0): built-appliance fixture, real util-linux 2.39 answers ---
+FX="$REPO_ROOT/tests/fixtures/blockdev"
+rm -rf "$tmp/sys" "$tmp/fx"; mkdir -p "$tmp/fx"
+bash "$FX/make-sysfs.sh" "$tmp/fx"
+ln -s "$tmp/fx/sys/class/block" "$tmp/sys"
 set +e
 out=$(
   # shellcheck disable=SC1090
+  PATH="$FX/bin:/usr/bin:/bin"
   source "$tmp/walk.sh"
   detect_luks_via_lvm_walk
 )

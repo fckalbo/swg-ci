@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os/exec"
 	"strings"
+
+	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/blockdev"
 )
 
 // ErrRootNotEncrypted means a successful block-layer probe found no dm-crypt
@@ -110,12 +112,14 @@ func RootSourceDevice() (string, error) {
 		return "", fmt.Errorf("root SOURCE %q is not a block device", cur)
 	}
 
+	// One row per question (-nd) and parents from sysfs: lsblk 2.39 prints every descendant without -d
+	// and no PKNAME for a device-mapper node named alone (internal/blockdev; proof33 Setup failure).
 	for i := 0; i < 8; i++ {
-		typOut, err := exec.Command("lsblk", "-no", "TYPE", cur).Output()
+		typOut, err := blockdev.Type(cur)
 		if err != nil {
 			return "", fmt.Errorf("lsblk TYPE %s: %w", cur, err)
 		}
-		typ, err := parseLsblkType(string(typOut))
+		typ, err := parseLsblkType(typOut)
 		if err != nil {
 			return "", fmt.Errorf("lsblk TYPE %s: %w", cur, err)
 		}
@@ -136,13 +140,9 @@ func RootSourceDevice() (string, error) {
 			}
 			return "", fmt.Errorf("cannot resolve LUKS device for %s", cur)
 		case "lvm":
-			parent, err := exec.Command("lsblk", "-ndo", "PKNAME", cur).Output()
+			pk, err := blockdev.Parent(cur)
 			if err != nil {
-				return "", fmt.Errorf("lsblk PKNAME %s: %w", cur, err)
-			}
-			pk := strings.TrimSpace(string(parent))
-			if pk == "" {
-				return "", fmt.Errorf("LVM parent for %s not found", cur)
+				return "", fmt.Errorf("LVM parent for %s: %w", cur, err)
 			}
 			cur = "/dev/" + pk
 			continue
@@ -161,9 +161,9 @@ func mapperName(dev string) string {
 	if strings.HasPrefix(dev, "/dev/mapper/") {
 		return strings.TrimPrefix(dev, "/dev/mapper/")
 	}
-	out, err := exec.Command("lsblk", "-no", "NAME", dev).Output()
+	name, err := blockdev.Name(dev)
 	if err != nil {
 		return strings.TrimPrefix(dev, "/dev/")
 	}
-	return strings.TrimSpace(string(out))
+	return name
 }
