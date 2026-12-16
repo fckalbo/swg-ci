@@ -66,6 +66,7 @@ fi
 LUKS_MAPPER="${AMASTAN_DISK_MAPPER:-cryptroot}"
 CALL_LOG="${AMASTAN_DISK_CALL_LOG:-}"
 REENCRYPT_RESILIENCE="${AMASTAN_REENCRYPT_RESILIENCE:-journal}"
+SYSFS_BLOCK="${AMASTAN_SYSFS_BLOCK:-/sys/class/block}"
 
 amastan_tmp_file() {
   local prefix=${1:-amastan}
@@ -135,38 +136,62 @@ resolved_mapper_name() {
   printf '%s' "${LUKS_MAPPER:-cryptroot}"
 }
 
+# One lsblk value for the device itself. util-linux 2.39 prints every descendant without -d (TYPE of the
+# crypt layer is "crypt" plus one "lvm" per LV) — measured on proof33, where the walk stopped Setup.
+blk_one() {
+  local out n
+  out=$(lsblk -ndo "$1" "$2") || return 1
+  out=$(printf '%s\n' "$out" | sed '/^[[:space:]]*$/d')
+  n=$(printf '%s\n' "$out" | grep -c . || true)
+  [[ $n -eq 1 ]] || return 1
+  out=${out#"${out%%[![:space:]]*}"}
+  out=${out%"${out##*[![:space:]]}"}
+  printf '%s' "$out"
+}
+
+# Kernel name of the device $1 sits on, from sysfs: lsblk 2.39 prints no PKNAME for a device-mapper node
+# named alone. dm (LVM, crypt): its single slaves/ entry; partition: its disk. Fails closed otherwise.
+blk_parent() {
+  local kn sys slaves n
+  kn=$(blk_one KNAME "$1") || return 1
+  [[ -n $kn && $kn != . && $kn != .. && $kn != */* ]] || return 1
+  sys=$SYSFS_BLOCK/$kn
+  [[ -e $sys ]] || return 1
+  if [[ -d $sys/slaves ]]; then
+    slaves=$(ls -A "$sys/slaves") || return 1
+    if [[ -n $slaves ]]; then
+      n=$(printf '%s\n' "$slaves" | grep -c . || true)
+      [[ $n -eq 1 ]] || return 1
+      printf '%s' "$slaves"
+      return 0
+    fi
+  fi
+  if [[ -e $sys/partition ]]; then
+    basename "$(dirname "$(readlink -f "$sys")")"
+    return 0
+  fi
+  return 1
+}
+
 # Walk / → LV (vg0-root) → PV (dm/crypt) → LUKS partition (W4-OS-CIS LVM-in-LUKS).
 # Exit codes (W4-HW-d r5):
 #   0 — prints LUKS backing device (crypt layer found)
 #   2 — not encrypted: successful probe, TYPE=part|disk (no crypt)
 #   1 — probe error or ambiguous result (fail closed)
 detect_luks_via_lvm_walk() {
-  local cur typ name parent part typ_lines typ_n name_lines name_n parent_lines parent_n
+  local cur typ name part parent
   cur=$(findmnt -n -o SOURCE /) || return 1
   [[ -n $cur ]] || return 1
   # Non-/dev/ SOURCE (overlay, tmpfs, nfs, …) is a probe error — never encrypted (r6).
   [[ $cur == /dev/* ]] || return 1
   for _ in 1 2 3 4 5 6 7 8; do
-    # Capture lsblk alone (no pipe) so a probe failure is exit 1, not empty TYPE.
-    typ=$(lsblk -no TYPE "$cur") || return 1
-    # Exactly one known TYPE line (same rule as Go parseLsblkType; r6 P3).
-    typ_lines=$(printf '%s\n' "$typ" | sed '/^[[:space:]]*$/d')
-    typ_n=$(printf '%s\n' "$typ_lines" | grep -c . || true)
-    [[ $typ_n -eq 1 ]] || return 1
-    typ=$typ_lines
-    typ=${typ#"${typ%%[![:space:]]*}"}
-    typ=${typ%"${typ##*[![:space:]]}"}
+    typ=$(blk_one TYPE "$cur") || return 1
     case $typ in
       crypt)
         name=$cur
         name=${name#/dev/mapper/}
         if [[ $name == "$cur" ]]; then
-          name=$(lsblk -no NAME "$cur") || return 1
-          name_lines=$(printf '%s\n' "$name" | sed '/^[[:space:]]*$/d')
-          name_n=$(printf '%s\n' "$name_lines" | grep -c . || true)
-          [[ $name_n -eq 1 ]] || return 1
-          name=$name_lines
-          [[ -n $name ]] || return 1
+          name=$(blk_one NAME "$cur") || return 1
         fi
         part=$(cryptsetup status "$name" | awk '/device:/ {print $2; exit}') || return 1
         [[ -n $part ]] || return 1
@@ -174,12 +199,7 @@ detect_luks_via_lvm_walk() {
         return 0
         ;;
       lvm)
-        parent=$(lsblk -ndo PKNAME "$cur") || return 1
-        parent_lines=$(printf '%s\n' "$parent" | sed '/^[[:space:]]*$/d')
-        parent_n=$(printf '%s\n' "$parent_lines" | grep -c . || true)
-        [[ $parent_n -eq 1 ]] || return 1
-        parent=$parent_lines
-        [[ -n $parent ]] || return 1
+        parent=$(blk_parent "$cur") || return 1
         cur=/dev/$parent
         continue
         ;;
@@ -188,7 +208,6 @@ detect_luks_via_lvm_walk() {
         return 2
         ;;
       *)
-        # Odd/unknown TYPE: probe error (aligned with Go; never soft-pass).
         return 1
         ;;
     esac
@@ -579,7 +598,10 @@ tee_reencrypt_progress() {
   progress=$(reencrypt_progress_path)
   mkdir -p "$(dirname "$progress")"
   # Forward JSON lines to the status file and to stdout (journal / Setup tee).
-  python3 - "$progress" <<'PY'
+  # The program goes in -c, never in a heredoc: `python3 - <<PY` makes the heredoc python's stdin, so the
+  # pipe from cryptsetup was never read and the reencrypt died of SIGPIPE at its first progress line
+  # (proof33: "online LUKS2 reencrypt ... exit status 1" after ~130 MB).
+  python3 -c '
 import json, os, sys
 path = sys.argv[1]
 for line in sys.stdin:
@@ -598,7 +620,7 @@ for line in sys.stdin:
     with open(tmp, "w", encoding="utf-8") as f:
         f.write(s + "\n")
     os.replace(tmp, path)
-PY
+' "$progress"
 }
 
 run_luks_reencrypt() {

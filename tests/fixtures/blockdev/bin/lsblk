@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# Fake lsblk answering like util-linux 2.39.3 on a built appliance (measured on proof33, 2026-12-16):
+#   vda (disk) -> vda3 (part) -> dm-0 "cryptroot" (crypt) -> dm-1 "vg0-root" (lvm), dm-8 "vg0-docker" (lvm)
+#   vdb (disk, empty): a candidate data disk.
+# Real behaviour kept on purpose:
+#   - `-ndo PKNAME <dm node>` prints NOTHING (lsblk gives no parent for a dm node named alone);
+#   - without -d, TYPE/NAME/KNAME/PKNAME print the device AND every descendant;
+#   - partitions do get PKNAME (their disk).
+set -u
+nodeps=0 col=""
+args=("$@")
+dev=${args[${#args[@]}-1]}
+for a in "${args[@]:0:${#args[@]}-1}"; do
+  case $a in
+    -n) ;;
+    -d|--nodeps) nodeps=1 ;;
+    -o) ;;
+    -nd|-dn) nodeps=1 ;;
+    -no|-on) ;;
+    -ndo|-dno|-nod|-ond) nodeps=1 ;;
+    -*) echo "fake lsblk: unsupported option $a" >&2; exit 64 ;;
+    *) col=$a ;;
+  esac
+done
+case $dev in
+  /dev/mapper/cryptroot) dev=/dev/dm-0 ;;
+  /dev/mapper/vg0-root) dev=/dev/dm-1 ;;
+  /dev/mapper/vg0-docker) dev=/dev/dm-8 ;;
+esac
+kn=${dev#/dev/}
+row() { # KNAME COL -> value
+  local k=$1
+  case $2 in
+    KNAME) echo "$k" ;;
+    NAME) case $k in dm-0) echo cryptroot ;; dm-1) echo vg0-root ;; dm-8) echo vg0-docker ;; *) echo "$k" ;; esac ;;
+    TYPE) case $k in vda|vdb) echo disk ;; vda[0-9]) echo part ;; dm-0) echo crypt ;; dm-1|dm-8) echo lvm ;; esac ;;
+    PKNAME) case $k in vda[0-9]) echo vda ;; *) echo "" ;; esac ;;
+    *) echo "fake lsblk: unsupported column $2" >&2; exit 64 ;;
+  esac
+}
+children() {
+  case $1 in
+    vda) echo vda1 vda2 vda3 ;;
+    vda3) echo dm-0 ;;
+    dm-0) echo dm-1 dm-8 ;;
+  esac
+}
+walk() {
+  local k=$1 c
+  row "$k" "$col"
+  for c in $(children "$k"); do walk "$c"; done
+}
+case $kn in
+  vda|vdb|vda1|vda2|vda3|dm-0|dm-1|dm-8) ;;
+  *) echo "lsblk: $dev: not a block device" >&2; exit 32 ;;
+esac
+if [[ $nodeps -eq 1 ]]; then
+  # PKNAME of a dm node named alone is empty even with -d (real 2.39 behaviour).
+  row "$kn" "$col"
+else
+  walk "$kn"
+fi

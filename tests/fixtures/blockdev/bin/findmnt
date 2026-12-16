@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Fake findmnt: / is the LVM root inside LUKS (built appliance, W4-OS-CIS layout).
+case "$*" in
+  *SOURCE*) echo /dev/mapper/vg0-root ;;
+  *FSTYPE*) echo ext4 ;;
+  *) exit 1 ;;
+esac

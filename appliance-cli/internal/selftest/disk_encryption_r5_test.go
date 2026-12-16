@@ -23,7 +23,7 @@ func TestDiskEncryptionST19PlainPartitionSkips(t *testing.T) {
 	bin := t.TempDir()
 	writeST19Bin(t, bin, "findmnt", `echo /dev/sda1`)
 	writeST19Bin(t, bin, "lsblk", `case "$*" in
-  "-no TYPE /dev/sda1") echo part;;
+  "-ndo TYPE /dev/sda1") echo part;;
   *) exit 1;;
 esac`)
 	writeST19Bin(t, bin, "cryptsetup", `exit 1`)
