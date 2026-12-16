@@ -205,7 +205,7 @@ func DesiredFromDraft(d Draft) plan.Desired {
 		Hostname: d.Identity.Hostname, Timezone: d.Identity.Timezone, NTP: d.Identity.NTP,
 		AdminFQDN: d.Identity.AdminFQDN, AdminUser: d.Accounts.AdminUser, ConsoleUser: d.Accounts.ConsoleUser,
 		Inspection: d.Certs.Inspection, AdminUICert: d.Certs.AdminUI,
-		DataDisk: normalizeDataDisk(d.Storage.DataDisk), RetentionDays: d.Storage.RetentionDays,
+		DataDisk:   normalizeDataDisk(d.Storage.DataDisk),
 		BackupType: d.Storage.BackupType, BackupPath: d.Storage.BackupPath,
 		NetMode: d.Network.Mode, MgmtNIC: d.Network.MgmtNIC, DataNIC: d.Network.DataNIC,
 		MgmtAddr: d.Network.MgmtAddr, DataAddr: d.Network.DataAddr, Gateway: d.Network.Gateway,

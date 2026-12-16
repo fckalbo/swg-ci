@@ -99,7 +99,7 @@ type Backup struct {
 
 type Storage struct {
 	DataDisk            string `yaml:"data_disk"`
-	RetentionDays       int    `yaml:"retention_days"`
+	RetentionDays       int    `yaml:"retention_days,omitempty"`         // refused by Setup validation: set in Admin UI › Settings › Retention
 	RetentionCapPercent int    `yaml:"retention_disk_percent,omitempty"` // refused by Setup validation: no disk-size cap is enforced
 	Backup              Backup `yaml:"backup"`
 	DiskEncAck          bool   `yaml:"disk_encryption_acknowledged"`
@@ -282,10 +282,9 @@ func Example() File {
 		},
 		Certificates: Certificates{Inspection: "generate", AdminUI: "ca-issued"},
 		Storage: Storage{
-			DataDisk:      "/dev/disk/by-id/data-disk",
-			RetentionDays: 90,
-			Backup:        Backup{Type: "local", Path: "/var/lib/amastan/backup", Schedule: "0 2 * * *", Keep: 14},
-			DiskEncAck:    false,
+			DataDisk:   "/dev/disk/by-id/data-disk",
+			Backup:     Backup{Type: "local", Path: "/var/lib/amastan/backup", Schedule: "0 2 * * *", Keep: 14},
+			DiskEncAck: false,
 		},
 		Directory: Directory{Skipped: true},
 		Alerts:    Alerts{Skipped: true},

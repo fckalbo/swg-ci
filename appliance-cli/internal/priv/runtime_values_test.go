@@ -17,7 +17,7 @@ func TestParseRejectsBadRuntimeValue(t *testing.T) {
 	if Parse(VerbRuntimeSet, []string{"FAIL_MODE=not-a-mode"}) == nil {
 		t.Fatal("want parse error")
 	}
-	if Parse(VerbRuntimeSet, []string{"RETENTION_DAYS=-1"}) == nil {
+	if Parse(VerbRuntimeSet, []string{"SWG_LAYOUT=bogus"}) == nil {
 		t.Fatal("want parse error")
 	}
 }

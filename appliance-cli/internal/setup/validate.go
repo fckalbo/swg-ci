@@ -17,7 +17,9 @@ import (
 
 var hostnameRE = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$`)
 
-var allowedRetention = map[int]struct{}{30: {}, 90: {}, 180: {}, 365: {}}
+// msgRetentionDaysInSettings refuses answers.yaml retention_days: Setup wrote RETENTION_DAYS to
+// runtime.env but nothing on the appliance read it. Age retention is set in the Admin UI.
+const msgRetentionDaysInSettings = "retention_days is not set in Setup: set how many days to keep activity, logs and evidence in Admin UI › Settings › Retention; remove this line"
 
 // msgRetentionCapUnsupported refuses answers.yaml retention_disk_percent (W4-HW-d follow-up):
 // Setup offered "keep logs/activity within X% of the disk" but nothing on the appliance enforced it.
@@ -340,8 +342,8 @@ func validateStorage(s StorageDraft, pack PackID) []StepIssue {
 	} else if !strings.HasPrefix(disk, "/dev/") {
 		issues = append(issues, StepIssue{Field: "disk", Level: "error", Message: "data disk must be /dev/... or none"})
 	}
-	if _, ok := allowedRetention[s.RetentionDays]; !ok {
-		issues = append(issues, StepIssue{Field: "retention", Level: "error", Message: "retention must be 30, 90, 180 or 365 days"})
+	if s.RetentionDays != 0 {
+		issues = append(issues, StepIssue{Field: "retention", Level: "error", Message: msgRetentionDaysInSettings})
 	}
 	if s.RetentionCapPercent != 0 {
 		// Nothing on the appliance enforces a disk-size cap: refuse it rather than accept a

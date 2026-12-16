@@ -64,7 +64,7 @@ type savedDraft struct {
 	Certs   CertsDraft `json:"certs"`
 	Storage struct {
 		DataDisk            string `json:"data_disk"`
-		RetentionDays       int    `json:"retention_days"`
+		RetentionDays       int    `json:"retention_days,omitempty"`         // read and dropped: set in Admin UI › Settings › Retention
 		RetentionCapPercent int    `json:"retention_disk_percent,omitempty"` // read and dropped: no disk-size cap exists
 		BackupType          string `json:"backup_type"`
 		BackupPath          string `json:"backup_path"`
@@ -119,7 +119,7 @@ func toSaved(d Draft, step int) savedDraft {
 	s.Accounts.SSHKeyOnly, s.Accounts.SSHPubKey = a.SSHKeyOnly, a.SSHPubKey
 	s.Certs = d.Certs
 	st := d.Storage
-	s.Storage.DataDisk, s.Storage.RetentionDays, s.Storage.BackupType = st.DataDisk, st.RetentionDays, st.BackupType
+	s.Storage.DataDisk, s.Storage.BackupType = st.DataDisk, st.BackupType
 	s.Storage.BackupPath, s.Storage.Schedule, s.Storage.Keep = st.BackupPath, st.Schedule, st.Keep
 	dir := d.Directory
 	s.Directory.Skipped, s.Directory.URL, s.Directory.BaseDN = dir.Skipped, stripURLSecret(dir.URL), dir.BaseDN
@@ -222,9 +222,6 @@ func restoreDraft(fresh Draft, s savedDraft) (Draft, int) {
 	}
 	st := s.Storage
 	d.Storage.DataDisk = st.DataDisk
-	if st.RetentionDays > 0 {
-		d.Storage.RetentionDays = st.RetentionDays
-	}
 	d.Storage.BackupType = firstNonEmpty(st.BackupType, d.Storage.BackupType)
 	d.Storage.BackupPath = firstNonEmpty(st.BackupPath, d.Storage.BackupPath)
 	d.Storage.Schedule = firstNonEmpty(st.Schedule, d.Storage.Schedule)

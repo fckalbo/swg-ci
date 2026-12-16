@@ -360,7 +360,7 @@ func (r *Runner) Disk() Check {
 	case worst > 90:
 		c.Status, c.Detail, c.Fix = Fail, strings.Join(notes, ", "), "free space now: a full disk stops the gateway (2026-10-31 incident)"
 	case worst > 80:
-		c.Status, c.Detail, c.Fix = Warn, strings.Join(notes, ", "), "lower log retention or add disk: amastan setup storage"
+		c.Status, c.Detail, c.Fix = Warn, strings.Join(notes, ", "), "keep fewer days in Admin UI › Settings › Retention, or add disk"
 	default:
 		c.Status, c.Detail = Pass, strings.Join(notes, ", ")
 	}

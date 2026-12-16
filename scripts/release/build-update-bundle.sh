@@ -79,6 +79,7 @@ rows = export.get("images") if isinstance(export, dict) else None
 if not isinstance(rows, list) or not rows:
     raise SystemExit("build-update-bundle: export manifest lists no images")
 names = []
+owner = {}  # bundle basename -> image ref of the first row naming it
 for img in rows:
     if not isinstance(img, dict):
         raise SystemExit(f"build-update-bundle: export manifest row is not an object: {img!r}")
@@ -86,6 +87,13 @@ for img in rows:
     base = os.path.basename(blob)
     if not base or base in (".", "..") or "\n" in base or "\0" in base:
         raise SystemExit(f"build-update-bundle: export manifest row has a bad bundle name: {img!r}")
+    ref = str(img.get("image") or img.get("name") or "").strip()
+    if base in owner and owner[base] != ref:
+        # One tarball claimed by two image names: do not guess which one it carries.
+        raise SystemExit(
+            f"build-update-bundle: export manifest names {base} for two images: {owner[base]!r} and {ref!r}"
+        )
+    owner.setdefault(base, ref)
     if base not in names:
         names.append(base)
 with open(out, "w", encoding="utf-8") as f:
@@ -96,6 +104,8 @@ PY
   for blob in "${LISTED[@]}"; do
     [[ -f $IMAGE_SRC/$blob && ! -L $IMAGE_SRC/$blob ]] \
       || die "export manifest names $blob, missing from the export ($IMAGE_SRC)"
+    # A zero-byte tarball is an interrupted export, not an image: never hash and sign it.
+    [[ -s $IMAGE_SRC/$blob ]] || die "export manifest names $blob, which is 0 bytes (broken export)"
     cp -a "$IMAGE_SRC/$blob" "$BUNDLE/images/$blob"
   done
 elif [[ -d $EXPORT_DIR/images ]]; then
@@ -147,6 +157,10 @@ if os.path.isfile(export_manifest):
         if not name or not blob:
             raise SystemExit(f"build-update-bundle: export manifest row needs image and bundle: {img}")
         rel = f"images/{blob}"
+        if any(i["bundle"] == rel for i in images):
+            # Same file listed twice for the same image (the listing step refuses two names): one row,
+            # so the updater loads the tarball once.
+            continue
         path = pathlib.Path(bundle) / rel
         if not path.is_file():
             raise SystemExit(f"build-update-bundle: export manifest names {blob}, missing from the export")

@@ -86,7 +86,7 @@ var ipv4Re = regexp.MustCompile(`^((25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(
 
 var runtimeKeys = map[string]struct{}{
 	"FAIL_MODE": {}, "START_POLICY": {}, "SWG_ADMIN_FQDN": {},
-	"ADMIN_UI_SCHEME": {}, "RETENTION_DAYS": {}, "RETENTION_DISK_PERCENT": {}, "CERT_INSPECTION": {},
+	"ADMIN_UI_SCHEME": {}, "CERT_INSPECTION": {},
 	"SWG_MGMT_IP": {}, "SWG_DATA_IP": {}, "SWG_COMPOSE_CMD": {},
 	"SWG_LICENSE_KEY_FILE": {}, "ENVIRONMENT": {}, "SWG_LAYOUT": {},
 	"GOBLIN_LICENCE_MAX_SESSIONS": {},

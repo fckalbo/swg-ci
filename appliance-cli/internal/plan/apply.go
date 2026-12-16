@@ -68,9 +68,6 @@ func runtimeSets(d Desired) []string {
 	if d.Inspection != "" {
 		out = append(out, "CERT_INSPECTION="+d.Inspection)
 	}
-	if d.RetentionDays > 0 {
-		out = append(out, fmt.Sprintf("RETENTION_DAYS=%d", d.RetentionDays))
-	}
 	return out
 }
 

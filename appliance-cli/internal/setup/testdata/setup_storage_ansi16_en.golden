@@ -1,8 +1,8 @@
 [90;40m╭──────────────────────┬────────[0m[1;96;40m Amastan Setup [0m[90;40m────────────────────────────────╮[0m
 [90;40m│[0m[37;40m [0m[1;90;40mSteps[0m[37;40m                [0m[90;40m│[0m[37;40m                                                       [0m[90;40m│[0m
 [90;40m│[0m[37;40m [0m[92;40m✓[0m[37;40m Welcome            [0m[90;40m│[0m[37;40m [0m[1;96;40mStorage and backup[0m[37;40m                                    [0m[90;40m│[0m
-[90;40m│[0m[37;40m [0m[92;40m✓[0m[37;40m Language           [0m[90;40m│[0m[37;40m [0m[90;40mData disk, log retention, backup target. Nothing is[0m[37;40m   [0m[90;40m│[0m
-[90;40m│[0m[37;40m [0m[92;40m✓[0m[37;40m Pack               [0m[90;40m│[0m[37;40m [0m[90;40mformatted yet.[0m[37;40m                                        [0m[90;40m│[0m
+[90;40m│[0m[37;40m [0m[92;40m✓[0m[37;40m Language           [0m[90;40m│[0m[37;40m [0m[90;40mData disk and backup target. Nothing is formatted[0m[37;40m     [0m[90;40m│[0m
+[90;40m│[0m[37;40m [0m[92;40m✓[0m[37;40m Pack               [0m[90;40m│[0m[37;40m [0m[90;40myet. Days kept: Admin UI › Settings › Retention.[0m[37;40m      [0m[90;40m│[0m
 [90;40m│[0m[37;40m [0m[92;40m✓[0m[37;40m Agreement          [0m[90;40m│[0m[37;40m   No data disk                                        [0m[90;40m│[0m
 [90;40m│[0m[37;40m [0m[92;40m✓[0m[37;40m Licence            [0m[90;40m│[0m[37;40m [0m[1;97;44m▸                     /dev/sdb  200 GiB  VDISK▏[0m[37;44m      [0m[37;40m [0m[90;40m│[0m
 [90;40m│[0m[37;40m [0m[92;40m✓[0m[37;40m Network            [0m[90;40m│[0m[37;40m [0m[90;40mUp/Down move  n=none[0m[37;40m                                  [0m[90;40m│[0m

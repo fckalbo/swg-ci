@@ -62,7 +62,7 @@ func TestStorageScreenSaysRemovedByAgeNotDiskSize(t *testing.T) {
 
 func TestAnswersDiskPercentCapIsRefused(t *testing.T) {
 	s := StorageDraft{
-		DataDisk: "/dev/sdb", RetentionDays: 90, RetentionCapPercent: 20,
+		DataDisk: "/dev/sdb", RetentionCapPercent: 20,
 		BackupType: "local", BackupPath: "/var/lib/amastan/backup", Schedule: "0 2 * * *", Keep: 14,
 	}
 	found := false

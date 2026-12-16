@@ -197,13 +197,19 @@ func ReadImagesLoaded(manifestPath string, present ImagePresence) ImagesFact {
 	return ImagesFact{ImagesLoaded: &loaded, ImagesTotal: &total, State: FactKnown}
 }
 
+// dockerImageInspectArgs ends the options with "--" so a manifest ref that starts with "-"
+// is read as an image name, never as a docker flag.
+func dockerImageInspectArgs(ref string) []string {
+	return []string{"image", "inspect", "--format", "{{.Id}}", "--", ref}
+}
+
 // DockerImagePresent asks `docker image inspect` (5 s). "No such image/object" is a real
 // answer (false); any other failure (daemon down, permission, timeout) is an error.
 func DockerImagePresent(ref string) (bool, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	var stderr bytes.Buffer
-	cmd := exec.CommandContext(ctx, binDocker, "image", "inspect", "--format", "{{.Id}}", ref) //nolint:gosec // fixed absolute path; ref from the root-owned manifest, no shell
+	cmd := exec.CommandContext(ctx, binDocker, dockerImageInspectArgs(ref)...) //nolint:gosec // fixed absolute path; ref from the root-owned manifest, no shell
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
 		var exitErr *exec.ExitError
@@ -261,11 +267,13 @@ const (
 	DefaultReleaseEnv     = "/etc/amastan/release.env"
 )
 
+var timedatectlArgs = []string{"show", "-p", "NTPSynchronized", "-p", "NTP", "--value"}
+
 // RunTimedatectl runs the read-only clock query (3 s).
 func RunTimedatectl() ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	return exec.CommandContext(ctx, binTimedatectl, "show", "-p", "NTPSynchronized", "-p", "NTP", "--value").Output() //nolint:gosec // fixed absolute path
+	return exec.CommandContext(ctx, binTimedatectl, timedatectlArgs...).Output() //nolint:gosec // fixed absolute path
 }
 
 // Collect returns the facts, from the cache when younger than MaxAge.
