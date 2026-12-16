@@ -42,7 +42,7 @@ export default function WhoCanReachWhatPage() {
           lastApplied={editor.lastCompileAt}
         />
 
-        {!editor.halfEnforced ? <WatchOnlyNotice /> : null}
+        {!editor.halfEnforced || !editor.pomeriumEnforced ? <WatchOnlyNotice /> : null}
 
         {readOnly ? <Notice tone="viewOnly" roleName={t('roles.policyEditor')} /> : null}
 
@@ -76,7 +76,11 @@ export default function WhoCanReachWhatPage() {
                     {editor.systems.map((s) => (
                       <TableCell key={refKey(s)} header>
                         <span className="block font-medium">{s.dupHint ? `${s.label} · ${s.dupHint}` : s.label}</span>
-                        <span className="text-[10px] font-normal text-ink-slate">{t('matrix.cloudApp')}</span>
+                        <span className="text-[10px] font-normal text-ink-slate">
+                          {s.kind === 'private_app' || s.half === 'inside'
+                            ? t('matrix.privateApp')
+                            : t('matrix.cloudApp')}
+                        </span>
                       </TableCell>
                     ))}
                   </TableRow>
@@ -94,7 +98,7 @@ export default function WhoCanReachWhatPage() {
                           <TableCell key={pk} className="text-center">
                             <GrantCycleButton
                               effect={effect}
-                              enforced={editor.halfEnforced}
+                              enforced={editor.cellEnforced(s)}
                               disabled={readOnly}
                               onClick={() => editor.toggleCell(g, s)}
                             />

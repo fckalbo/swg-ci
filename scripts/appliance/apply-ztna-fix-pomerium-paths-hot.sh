@@ -26,7 +26,7 @@ def write_cfg(p: Path, t: str) -> None:
     tmp=tempfile.NamedTemporaryFile("w",delete=False,encoding="utf-8"); tmp.write(t); tmp.close()
     subprocess.check_call([
         "docker","run","--rm","-v",f"{p.parent.resolve()}:/out","-v",f"{tmp.name}:/in/config.yaml:ro",
-        "alpine","sh","-c","cp /in/config.yaml /out/config.yaml && chmod 644 /out/config.yaml",
+        "alpine","sh","-c","cp /in/config.yaml /out/config.yaml && chmod 600 /out/config.yaml",
     ])
     print("updated via docker", p)
 

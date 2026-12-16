@@ -34,7 +34,7 @@ sed "s/192.168.122.79/${DATA_IP}/g" config/pomerium/config.yaml > "${TMP_CFG}"
 if ! cp -f "${TMP_CFG}" data/pomerium/config.yaml 2>/dev/null; then
   # File may be root-owned after container write — replace via docker alpine.
   docker run --rm -v "${ROOT}/data/pomerium:/out" -v "${TMP_CFG}:/in/config.yaml:ro" alpine \
-    sh -c 'cp /in/config.yaml /out/config.yaml && chmod 644 /out/config.yaml'
+    sh -c 'cp /in/config.yaml /out/config.yaml && chmod 600 /out/config.yaml'
 fi
 rm -f "${TMP_CFG}"
 
@@ -49,6 +49,9 @@ HA_COMPOSE=(
   --profile appliance --profile ha --profile ha-redundant --profile email
 )
 
+echo "==> per-box Pomerium secrets (shared/cookie/OIDC)"
+./scripts/appliance/ensure-pomerium-secrets.sh
+
 echo "==> Keycloak Pomerium OIDC client (best-effort)"
 KC_PASS="${KEYCLOAK_ADMIN_PASSWORD:-${KEYCLOAK_MASTER_PASSWORD:-}}"
 if [[ -n "${KC_PASS}" ]]; then
@@ -58,33 +61,44 @@ if [[ -n "${KC_PASS}" ]]; then
     --base-url "http://127.0.0.1:8090" \
     --data-ip "${DATA_IP}" || echo "WARN: Keycloak pomerium client configure failed (retry later)"
 else
-  echo "WARN: KEYCLOAK_ADMIN_PASSWORD unset — skipping OIDC client; using template secret"
-  if [[ ! -f config/pomerium/oidc-client-secret ]]; then
-    printf '%s\n' 'lab-pomerium-change-me' > config/pomerium/oidc-client-secret
-    chmod 600 config/pomerium/oidc-client-secret || true
-  fi
+  echo "WARN: KEYCLOAK_ADMIN_PASSWORD unset — skipping OIDC client configure (secrets already minted)"
 fi
 
-# Inject secret into live config if present
-if [[ -f config/pomerium/oidc-client-secret ]]; then
-  export POMERIUM_OIDC_SECRET="$(tr -d '\n' < config/pomerium/oidc-client-secret)"
-  export SWG_DATA_IP="${DATA_IP}"
-  python3 - <<'PY'
+# Inject per-box secrets into live rendered config (never leave REPLACE_VIA_SECRETS placeholders).
+SECRETS_DIR="${POMERIUM_SECRETS_DIR:-config/pomerium/secrets}"
+export SECRETS_DIR SWG_DATA_IP="${DATA_IP}" SWG_MGMT_IP="${MGMT_IP:-${SWG_MGMT_IP:-}}"
+python3 - <<'PY'
 from pathlib import Path
 import os, re
+secrets_dir = Path(os.environ["SECRETS_DIR"])
+def read_secret(name: str) -> str:
+    path = secrets_dir / name
+    if not path.is_file():
+        raise SystemExit(f"pomerium_secrets_missing:{name}")
+    val = path.read_text(encoding="utf-8").strip()
+    if not val or len(val) < 24:
+        raise SystemExit(f"pomerium_secrets_missing:{name}")
+    return val
+shared = read_secret("shared_secret")
+cookie = read_secret("cookie_secret")
+sec = read_secret("oidc_client_secret")
 p = Path("data/pomerium/config.yaml")
 t = p.read_text(encoding="utf-8") if p.is_file() else Path("config/pomerium/config.yaml").read_text(encoding="utf-8")
-sec = os.environ.get("POMERIUM_OIDC_SECRET", "lab-pomerium-change-me")
 data_ip = os.environ.get("SWG_DATA_IP", "192.168.122.79")
 mgmt_ip = os.environ.get("SWG_MGMT_IP", "192.168.122.78")
 issuer = f"http://{mgmt_ip}:8090/realms/ai-swg"
+t = re.sub(r'(?m)^shared_secret:\s*.*$', f'shared_secret: "{shared}"', t)
+t = re.sub(r'(?m)^cookie_secret:\s*.*$', f'cookie_secret: "{cookie}"', t)
 t = re.sub(r'(?m)^idp_client_secret:\s*.*$', f'idp_client_secret: "{sec}"', t)
 t = re.sub(r'(?m)^idp_provider_url:\s*.*$', f'idp_provider_url: "{issuer}"', t)
 t = t.replace("192.168.122.79", data_ip)
+t = t.replace("REPLACE_MGMT_IP", mgmt_ip)
+p.parent.mkdir(parents=True, exist_ok=True)
 p.write_text(t, encoding="utf-8")
+import os
+os.chmod(p, 0o600)  # holds idp_client_secret: owner-only, never world-readable
 print("updated", p, "issuer", issuer)
 PY
-fi
 
 echo "==> build sidecar-a + admin-ui (M2 ztna)"
 "${HA_COMPOSE[@]}" build sidecar-a admin-ui

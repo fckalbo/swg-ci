@@ -9,27 +9,29 @@ import { AppsDomainChrome } from '@/features/apps/components/AppsDomainChrome.js
 import { LicensedCloudAppsGate } from '@/features/apps/components/LicensedCloudAppsGate.jsx'
 import { Link } from 'react-router-dom'
 import { cn } from '@/lib/utils'
+import {
+  accessStatusFromZtna,
+  internalStatusMessage,
+  revokeBoundMessage,
+} from './internalStatus.js'
 
-function ztnaStatusMessage(status, t) {
-  const s = String(status || '').toLowerCase()
-  if (s === 'configured' || s === 'enforced' || s === 'ok') return t('internal.statusLabReady')
-  if (s === 'degraded') return t('internal.statusDegraded')
-  return t('internal.statusNotAvailable')
-}
-
-/** A10 / A15 — ZTNA-style one app is roadmap only; never show as available. */
+/** Internal apps — real ACCESS status when the ztna module can be on. */
 export default function InternalAppsPage() {
   const { t } = useTranslation('apps')
   const statusQ = useZtnaStatus()
+  const accessStatus = accessStatusFromZtna(statusQ.data)
+  const moduleOff = accessStatus === 'not_available'
+  const enforced = accessStatus === 'enforced'
 
   return (
     <LicensedCloudAppsGate title={t('internal.title')} subtitle={t('internal.subtitle')}>
       <StandardPage title={t('internal.title')} subtitle={t('internal.subtitle')} honesty={t('internal.honesty')}>
-        <AppsDomainChrome active="internal" outsideStatus={undefined} lastApplied={null} />
-
-        <Notice tone="info" title={t('internal.comingTitle')}>
-          {t('internal.comingBody')}
-        </Notice>
+        <AppsDomainChrome
+          active="internal"
+          outsideStatus={undefined}
+          internalStatus={accessStatus}
+          lastApplied={null}
+        />
 
         {statusQ.isPending ? (
           <State kind="skeleton" title={t('internal.loading')} />
@@ -38,11 +40,31 @@ export default function InternalAppsPage() {
             {formatApiError(statusQ.error)}
           </State>
         ) : (
-          <p className="text-sm text-ink-slate">{ztnaStatusMessage(statusQ.data?.status, t)}</p>
+          <>
+            <p className="text-sm text-ink-slate" data-testid="internal-access-status">
+              {internalStatusMessage(statusQ.data, t)}
+            </p>
+            {!moduleOff ? (
+              <p className="text-sm text-ink-slate" data-testid="internal-revoke-bound">
+                {revokeBoundMessage(statusQ.data, t)}
+              </p>
+            ) : null}
+            {accessStatus === 'domain_acl' ? (
+              <Notice tone="warning" title={t('internal.statusDomainAcl')}>
+                {t('internal.domainAclBody')}
+              </Notice>
+            ) : null}
+          </>
         )}
 
         <div className="flex flex-wrap gap-2">
-          <Chip tone="neutral">{t('chrome.coming')}</Chip>
+          <Chip tone={enforced ? 'allow' : 'neutral'} data-testid="internal-status-chip">
+            {enforced
+              ? t('internal.statusEnforced')
+              : moduleOff
+                ? t('internal.statusNotAvailable')
+                : t('internal.statusNotEnforced')}
+          </Chip>
           <Link
             to="/groups"
             className={cn(
@@ -50,6 +72,14 @@ export default function InternalAppsPage() {
             )}
           >
             {t('internal.groupsCta')}
+          </Link>
+          <Link
+            to="/apps/matrix"
+            className={cn(
+              'inline-flex min-h-9 items-center justify-center rounded-md border border-seam-strong bg-panel px-3.5 py-2 text-sm font-medium text-ink hover:bg-panel-sunk',
+            )}
+          >
+            {t('internal.matrixCta')}
           </Link>
         </div>
 

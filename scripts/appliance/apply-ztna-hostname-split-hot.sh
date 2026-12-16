@@ -44,8 +44,13 @@ python3 ./scripts/identity/keycloak_configure_pomerium.py \
   --base-url "http://127.0.0.1:8090" \
   --data-ip "$DATA_IP"
 
-SEC="$(tr -d '\n' < config/pomerium/oidc-client-secret 2>/dev/null || true)"
-export SEC
+echo "==> ensure per-box Pomerium secrets (fail closed if missing after mint)"
+./scripts/appliance/ensure-pomerium-secrets.sh
+SECRETS_DIR="${POMERIUM_SECRETS_DIR:-config/pomerium/secrets}"
+for f in shared_secret cookie_secret oidc_client_secret; do
+  [[ -s "${SECRETS_DIR}/${f}" ]] || { echo "ERROR: missing ${SECRETS_DIR}/${f}" >&2; exit 1; }
+done
+export SECRETS_DIR
 
 echo "==> write Pomerium config (hostname split)"
 python3 - <<'PY'
@@ -53,7 +58,19 @@ from pathlib import Path
 import os, re, tempfile, subprocess
 
 auth_url=os.environ["AUTH_URL"]; app_url=os.environ["APP_URL"]
-issuer=os.environ["ISSUER"]; sec=(os.environ.get("SEC") or "lab-pomerium-change-me").strip()
+issuer=os.environ["ISSUER"]
+secrets_dir=Path(os.environ["SECRETS_DIR"])
+
+def read_secret(name: str) -> str:
+    path = secrets_dir / name
+    val = path.read_text(encoding="utf-8").strip()
+    if not val or len(val) < 24:
+        raise SystemExit(f"pomerium_secrets_missing:{name}")
+    return val
+
+shared = read_secret("shared_secret")
+cookie = read_secret("cookie_secret")
+sec = read_secret("oidc_client_secret")
 
 def read_cfg(p: Path) -> str:
     try: return p.read_text(encoding="utf-8")
@@ -61,12 +78,20 @@ def read_cfg(p: Path) -> str:
         return subprocess.check_output(["docker","run","--rm","-v",f"{p.parent.resolve()}:/out:ro","alpine","cat",f"/out/{p.name}"]).decode()
 
 def write_cfg(p: Path, t: str) -> None:
+    p.parent.mkdir(parents=True, exist_ok=True)
     try:
-        p.write_text(t, encoding="utf-8"); print("updated", p); return
+        tmp = p.with_suffix(p.suffix + ".tmp")
+        tmp.write_text(t, encoding="utf-8")
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, p)
+        os.chmod(p, 0o600)
+        print("updated", p)
+        return
     except PermissionError:
         pass
     tmp=tempfile.NamedTemporaryFile("w",delete=False,encoding="utf-8"); tmp.write(t); tmp.close()
-    subprocess.check_call(["docker","run","--rm","-v",f"{p.parent.resolve()}:/out","-v",f"{tmp.name}:/in/config.yaml:ro","alpine","sh","-c","cp /in/config.yaml /out/config.yaml && chmod 644 /out/config.yaml"])
+    os.chmod(tmp.name, 0o600)
+    subprocess.check_call(["docker","run","--rm","-v",f"{p.parent.resolve()}:/out","-v",f"{tmp.name}:/in/config.yaml:ro","alpine","sh","-c","cp /in/config.yaml /out/config.yaml && chmod 600 /out/config.yaml"])
     print("updated via docker", p)
 
 # Lab Strong* allowlist — do not scrape leftover matrix emails into the live route.
@@ -93,8 +118,8 @@ cfg=f'''address: ":443"
 certificate_file: "/pomerium/tls/tls.crt"
 certificate_key_file: "/pomerium/tls/tls.key"
 authenticate_service_url: "{auth_url}"
-shared_secret: "CHANGE_ME_POMERIUM_SHARED_SECRET_B64"
-cookie_secret: "CHANGE_ME_POMERIUM_COOKIE_SECRET_B64"
+shared_secret: "{shared}"
+cookie_secret: "{cookie}"
 idp_provider: oidc
 idp_provider_url: "{issuer}"
 idp_client_id: pomerium
@@ -107,8 +132,8 @@ routes:
     to: "http://ztna-demo-app:80"
     pass_identity_headers: true
 {route_users}'''
-for rel in ("config/pomerium/config.yaml", "data/pomerium/config.yaml"):
-    write_cfg(Path(rel), cfg)
+# Template stays placeholder-only; live rendered config goes under data/pomerium/.
+write_cfg(Path("data/pomerium/config.yaml"), cfg)
 print("wrote hostname-split config auth=", auth_url, "app=", app_url)
 print("sams", users_sam, "emails", users_email)
 PY

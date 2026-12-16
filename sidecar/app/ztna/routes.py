@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 
 from .. import config
 from ..auth import Identity, require_role
-from . import config_render, pomerium_client, store
+from . import pomerium_client, store
 from ..modules import require_module
 from .metrics import bump_auth
 
@@ -89,18 +89,30 @@ async def ztna_status(principal: Identity = Depends(require_role("auditor"))):
     _ = principal
     op_mode = await store.get_operator_mode()
     if not await store.ztna_active():
-        return _honesty_disabled(op_mode=op_mode)
+        body = _honesty_disabled(op_mode=op_mode)
+        # ACCESS vocabulary: never map process status to enforced when module/operator off.
+        body["access_status"] = "not_available"
+        body["access_enforced"] = False
+        body["access_reasons"] = ["module_or_operator_off"]
+        return body
     up = await pomerium_client.ping_pomerium()
     tenant = (principal.tenant_id or "global").strip() or "global"
     apps = await store.list_apps(tenant_id=tenant, limit=50)
     status_s = "ok" if up else "degraded"
+    from ..access.compile import access_enforced_predicate
+
+    pred = await access_enforced_predicate(tenant=tenant)
+    sync_held = await _sync_held_active()  # True | False | None (unread → unknown)
+    drift = int(getattr(config, "DIRECTORY_DRIFT_CHECK_SECONDS", 900) or 900)
     honesty = (
         "Pomerium HTTP identity-aware proxy — one internal HTTP app via Keycloak OIDC. "
         "HTTP-only; Headscale mesh later. Does not open the whole office network. "
-        "Lab TLS is self-signed on DATA:8445 — not production ZTNA. Windows agent unchanged."
+        "Lab TLS is self-signed on DATA:8445 — not production ZTNA. Windows agent unchanged. "
+        "ACCESS enforced only when compile, ACL, and health sensors all pass — "
+        "status=ok alone is not enforced."
         if up
         else (
-            "Pomerium is unavailable — private app access may not be enforced. "
+            "Pomerium is unavailable — private app access is not enforced. "
             "/ready stays independent of this sensor. HTTP-only; Headscale later."
         )
     )
@@ -116,6 +128,19 @@ async def ztna_status(principal: Identity = Depends(require_role("auditor"))):
         "apps_count": len(apps),
         "headscale": False,
         "sites": _sites_honesty(),
+        # ACCESS console words — bind UI to these, never to status=ok alone.
+        "access_status": pred.get("access_status") or "reporting_only",
+        "access_enforced": bool(pred.get("enforced")),
+        "access_reasons": list(pred.get("reasons") or []),
+        "half_status": pred.get("half_status"),
+        # A3 revoke bound — sync is not a ceiling while sync_held is true.
+        # sync_held None = unread/unknown: UI must not claim a sync ceiling.
+        "revoke_bound_seconds": {
+            "sync": drift,
+            "sync_held": sync_held,
+            "session": 3600,
+            "reload": None,
+        },
         "claims": {
             "whole_office_network": False,
             "headscale": False,
@@ -183,6 +208,45 @@ async def list_private_apps(
     }
 
 
+async def _sync_held_active() -> bool | None:
+    """A3 sync_held from admin-inbox evt:identity.sync_held.
+
+    Returns True/False when the inbox row was read; None when the source could
+    not be read (UI must say "not known", never invent sync_held=false).
+    """
+    try:
+        from ..notifications import inbox
+
+        coll = inbox._coll()  # noqa: SLF001 — same collection upsert_firing writes
+        if coll is None:
+            return None
+        doc = await coll.find_one({"_id": "evt:identity.sync_held"}, {"state": 1})
+        if not doc:
+            return False
+        return doc.get("state") in (inbox.OPEN, inbox.ACKED)
+    except Exception:
+        return None
+
+
+async def _audit_ztna(action: str, principal: Identity, details: dict[str, Any]) -> None:
+    from .. import database as db
+    from ..admin_audit_chain import append_admin_audit_entry
+
+    if db.admin_audit_collection is None or db.admin_audit_meta_collection is None:
+        return
+    try:
+        await append_admin_audit_entry(
+            db.admin_audit_collection,
+            meta_coll=db.admin_audit_meta_collection,
+            user_id=principal.user_id or "admin",
+            tenant_id=(principal.tenant_id or "global").strip() or "global",
+            action=action,
+            details=details,
+        )
+    except Exception:
+        pass
+
+
 @router.post("/ztna/apps")
 async def upsert_private_app(
     body: UpsertAppBody,
@@ -195,6 +259,17 @@ async def upsert_private_app(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="allowed_users is derived from grants — use /api/v1/access/grants",
         )
+    # A2: refuse broad domain ACL on private apps.
+    if any(str(d).strip() for d in (body.allowed_domains or [])):
+        await _audit_ztna(
+            "ztna.domain_acl.refused",
+            principal,
+            {"app_id": body.app_id, "domains": list(body.allowed_domains or [])},
+        )
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="domain_acl_forbidden",
+        )
     tenant = (principal.tenant_id or "global").strip() or "global"
     existing = await store.get_app(body.app_id, tenant_id=tenant)
     try:
@@ -204,7 +279,7 @@ async def upsert_private_app(
             from_url=body.from_url,
             to_url=body.to_url,
             tenant_id=tenant,
-            allowed_domains=body.allowed_domains,
+            allowed_domains=[],
             allowed_users=list((existing or {}).get("allowed_users") or []),
             enabled=body.enabled,
         )
@@ -216,8 +291,13 @@ async def upsert_private_app(
         from ..access.compile import compile_tenant
 
         await compile_tenant(tenant, dry_run=False)
-    except Exception:
-        await config_render.render_pomerium_config(tenant_id=tenant)
+    except Exception as exc:
+        # Hard-fail: never soft-succeed via raw render after a failed apply.
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="ztna_apply_failed",
+        ) from exc
+    await _audit_ztna("ztna.app.upsert", principal, {"app_id": body.app_id})
     return {"ok": True, "app": store.serialize_app(doc)}
 
 
@@ -236,8 +316,12 @@ async def delete_private_app(
         from ..access.compile import compile_tenant
 
         await compile_tenant(tenant, dry_run=False)
-    except Exception:
-        await config_render.render_pomerium_config(tenant_id=tenant)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="ztna_apply_failed",
+        ) from exc
+    await _audit_ztna("ztna.app.delete", principal, {"app_id": app_id})
     return {"ok": True, "deleted": app_id}
 
 
@@ -279,9 +363,12 @@ async def seed_demo_app(principal: Identity = Depends(require_role("admin"))):
             "compile": compiled,
             "honesty": "Seed uses access_grants + compile — allowed_users is derived.",
         }
-    except Exception:
-        path = await config_render.render_pomerium_config(tenant_id=tenant)
-        return {"ok": True, "app": store.serialize_app(doc), "config_path": path}
+    except Exception as exc:
+        # Hard-fail: do not soft-succeed with a domain-open raw render.
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="ztna_seed_failed",
+        ) from exc
 
 
 @router.post("/ztna/events")

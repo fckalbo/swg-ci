@@ -147,5 +147,23 @@
     "title": "Acesso físico",
     "badge": "Em breve",
     "body": "Em breve: decida quem pode entrar em cada área conectando seu sistema de controle de portas. Ainda não disponível — nada nesta página controla uma porta hoje."
+  },
+  "chrome": {
+    "notAvailable": "Indisponível",
+    "domainAcl": "ACL de domínio"
+  },
+  "internal": {
+    "statusNotEnforced": "Apps internas configuradas, mas não aplicadas (Pomerium indisponível, compile não verificado ou ACL de domínio presente).",
+    "statusEnforced": "Apps internas aplicadas — grupos concedidos alcançam só seus apps após o login da empresa.",
+    "statusDomainAcl": "Há uma lista de domínios — o console não dirá «aplicado» até limpá-la.",
+    "domainAclBody": "Apps por grupo recusam ACL ampla de allowed_domains. Limpe a lista, conceda por grupo e compile.",
+    "revokeBound": "Após remover alguém de um grupo, a Amastan atualiza a lista em cerca de {{minutes}} minutos (sync do diretório; grupos locais antes). Uma sessão aberta pode continuar até o cookie do Pomerium expirar (1 h) ou novo login. Revogação instantânea em todo lugar ainda não é prometida.",
+    "revokeBoundHeld": "A sync do diretório está pausada (proteção contra remoção em massa). A revogação AD não avança até Sync now. Grupos locais ainda compilam na hora. Aviso de cookie permanece (até 1 h).",
+    "matrixCta": "Quem pode alcançar o quê",
+    "revokeBoundUnknown": "O estado de pausa da sync do diretório não é conhecido, então a Amastan não afirma um teto de janela de sync para revogação. Grupos locais ainda compilam na hora. Uma sessão aberta pode continuar até o cookie do Pomerium expirar (1 h) ou novo login."
+  },
+  "matrix": {
+    "honesty": "Concessões compilam para Pomerium (interno) e listas CASB (nuvem). Só observação até a metade correspondente estar aplicada. Papéis do console não abrem apps.",
+    "privateApp": "App interna"
   }
 }

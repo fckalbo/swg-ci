@@ -24,6 +24,8 @@ vi.mock('@/features/apps/hooks/useMatrixEditor.js', () => ({
     systems: [],
     draftEffects: new Map(),
     halfEnforced: true,
+    pomeriumEnforced: true,
+    cellEnforced: () => true,
     halfStatus: 'enforced',
     lastCompileAt: null,
     dirty: false,

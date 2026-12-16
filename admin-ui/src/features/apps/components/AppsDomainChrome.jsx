@@ -6,13 +6,29 @@ import { halfLabel } from '@/features/access/halfStatus.js'
 
 /**
  * Cross-links between cloud apps and internal apps with live outside-half status.
- * @param {{ active: 'cloud' | 'internal' | 'matrix' | 'rules', outsideStatus?: string, lastApplied?: string | null }} props
+ * @param {{
+ *   active: 'cloud' | 'internal' | 'matrix' | 'rules',
+ *   outsideStatus?: string,
+ *   internalStatus?: 'enforced'|'reporting_only'|'not_available'|'domain_acl'|string,
+ *   lastApplied?: string | null
+ * }} props
  */
-export function AppsDomainChrome({ active, outsideStatus, lastApplied }) {
+export function AppsDomainChrome({ active, outsideStatus, internalStatus, lastApplied }) {
   const { t } = useTranslation('apps')
   const location = useLocation()
   const ht = (key) => t(`half.${key}`)
   const enforced = outsideStatus === 'enforced'
+  const internalEnforced = internalStatus === 'enforced'
+  const internalOff = !internalStatus || internalStatus === 'not_available'
+  const internalDomainAcl = internalStatus === 'domain_acl'
+  // domain_acl is not "watch only" — say so (review P3).
+  const internalChip = internalOff
+    ? t('chrome.notAvailable')
+    : internalEnforced
+      ? t('chrome.enforced')
+      : internalDomainAcl
+        ? t('chrome.domainAcl')
+        : t('chrome.watchOnly')
   const links = [
     {
       id: 'cloud',
@@ -25,8 +41,8 @@ export function AppsDomainChrome({ active, outsideStatus, lastApplied }) {
       id: 'internal',
       to: '/apps/internal',
       label: t('chrome.tabInternal'),
-      chip: t('chrome.coming'),
-      chipTone: 'neutral',
+      chip: internalChip,
+      chipTone: internalEnforced ? 'allow' : 'neutral',
     },
   ]
 

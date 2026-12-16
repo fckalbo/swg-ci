@@ -232,7 +232,7 @@
       },
       "noMatch": "No groups match.",
       "allEmpty": "No groups yet",
-      "allEmptyHint": "Import groups from your directory or create a local group to start granting access.",
+      "allEmptyHint": "Importe grupos del directorio o cree un grupo local. Para una persona, cree un grupo local de uno y concédalo a una app.",
       "readOnly": "Read-only. Managed in the directory.",
       "readOnlyShort": "Locked",
       "keycloakOff": "Keycloak groups are not enabled on this appliance.",

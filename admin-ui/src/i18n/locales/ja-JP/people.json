@@ -232,7 +232,7 @@
       },
       "noMatch": "No groups match.",
       "allEmpty": "No groups yet",
-      "allEmptyHint": "Import groups from your directory or create a local group to start granting access.",
+      "allEmptyHint": "ディレクトリからグループを取り込むか、ローカルグループを作成します。一人に付与するにはメンバー1人のローカルグループを作り、そのグループをアプリに付与します。",
       "readOnly": "Read-only. Managed in the directory.",
       "readOnlyShort": "Locked",
       "keycloakOff": "Keycloak groups are not enabled on this appliance.",

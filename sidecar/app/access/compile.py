@@ -26,15 +26,178 @@ def _recurse_local() -> bool:
     )
 
 
-async def async_half_pomerium() -> str:
+def _yaml_has_allowed_domains(text: str) -> bool:
+    """True when rendered Pomerium YAML contains an allowed_domains key (A2)."""
+    for line in text.splitlines():
+        if line.lstrip().startswith("#"):
+            continue
+        if "allowed_domains:" in line:
+            return True
+    return False
+
+
+def _yaml_has_empty_allow_criteria(text: str) -> bool:
+    """True when a route block has neither allowed_users nor allowed_idp_claims nor domains.
+
+    Used as a soft check for sensor 5; prefer explicit deny sentinel after Slice B.
+    """
+    # Heuristic: if routes exist and none of the allow keys appear anywhere, treat as empty.
+    if "routes:" not in text:
+        return True
+    has_users = "allowed_users:" in text
+    has_claims = "allowed_idp_claims:" in text
+    has_domains = "allowed_domains:" in text
+    return not (has_users or has_claims or has_domains)
+
+
+async def access_enforced_predicate(*, tenant: str = "global") -> dict[str, Any]:
+    """ACCESS console `enforced` sensors (§2.3). Cannot verify → not-enforced.
+
+    Returns a structured verdict for half/`can`/status. Never derive ACCESS
+    `enforced` from `/ztna/status.status=ok` alone.
+    """
+    from pathlib import Path
+
+    from ..ztna import pomerium_client, store as zstore
+
+    tid = (tenant or "global").strip() or "global"
+    reasons: list[str] = []
+    active = await zstore.ztna_active()
+    if not active:
+        return {
+            "enforced": False,
+            "access_status": "not_available",
+            "half_status": "configured_off",
+            "pomerium_up": False,
+            "domain_acl_present": False,
+            "compile_ok": False,
+            "yaml_hash_ok": False,
+            "reasons": ["module_or_operator_off"],
+        }
+
+    up = await pomerium_client.ping_pomerium()
+    if not up:
+        reasons.append("pomerium_down")
+
+    status = await store.load_compile_status(tid)
+    compile_ok = status.get("last_compile_ok") is True
+    stored_hash = status.get("pomerium_hash") or status.get("pomerium_yaml_hash")
+    if not compile_ok:
+        reasons.append("compile_ok_missing_or_false")
+    if not stored_hash:
+        reasons.append("yaml_hash_missing")
+
+    yaml_path = (config.POMERIUM_CONFIG_PATH or "").strip()
+    domain_acl = False
+    yaml_hash_ok = False
+    empty_allow = False
+    yaml_text = ""
+    if not yaml_path:
+        reasons.append("yaml_path_unset")
+    else:
+        path = Path(yaml_path)
+        try:
+            raw = path.read_bytes()
+            yaml_text = raw.decode("utf-8", errors="replace")
+        except OSError:
+            reasons.append("yaml_unreadable")
+            yaml_text = ""
+        else:
+            digest = "sha256:" + hashlib.sha256(raw).hexdigest()
+            yaml_hash_ok = bool(stored_hash) and digest == str(stored_hash)
+            if stored_hash and not yaml_hash_ok:
+                reasons.append("yaml_hash_mismatch")
+            domain_acl = _yaml_has_allowed_domains(yaml_text)
+            if domain_acl:
+                reasons.append("domain_acl")
+            empty_allow = _yaml_has_empty_allow_criteria(yaml_text)
+            if empty_allow:
+                reasons.append("empty_allow_criteria")
+
+    # Mongo residual domains (necessary but not sufficient alone).
+    try:
+        apps = await zstore.list_apps(tenant_id=tid, limit=200)
+        if any(
+            bool(a.get("enabled", True)) and list(a.get("allowed_domains") or [])
+            for a in apps
+        ):
+            domain_acl = True
+            if "domain_acl" not in reasons:
+                reasons.append("domain_acl")
+    except Exception:
+        # Cannot verify Mongo → do not claim enforced.
+        reasons.append("apps_unreadable")
+
+    enforced = (
+        up
+        and compile_ok
+        and bool(stored_hash)
+        and yaml_hash_ok
+        and not domain_acl
+        and not empty_allow
+        and "yaml_unreadable" not in reasons
+        and "yaml_path_unset" not in reasons
+        and "apps_unreadable" not in reasons
+    )
+    if enforced:
+        access_status = "enforced"
+        half = "enforced"
+    elif not up:
+        access_status = "reporting_only"
+        half = "configured_off"
+    else:
+        access_status = "reporting_only"
+        half = "configured_off"
+
+    return {
+        "enforced": enforced,
+        "access_status": access_status,
+        "half_status": half,
+        "pomerium_up": up,
+        "domain_acl_present": domain_acl,
+        "compile_ok": compile_ok,
+        "yaml_hash_ok": yaml_hash_ok,
+        "reasons": reasons,
+    }
+
+
+async def async_half_pomerium(*, tenant: str = "global") -> str:
+    """Pomerium half — enforced only when §2.3 sensors all measure true."""
     from ..ztna import store as zstore
 
     active = await zstore.ztna_active()
-    if active:
-        return "enforced"
-    if bool(getattr(config, "FF_ZTNA_ENABLED", False)):
+    if not active:
         return "configured_off"
-    return "configured_off"
+    pred = await access_enforced_predicate(tenant=tenant)
+    return "enforced" if pred.get("enforced") else "configured_off"
+
+
+async def _mark_compile_failed(tenant: str, *, error: str) -> None:
+    """Persist last_compile_ok=False before re-raising (Sensor 4 fail-closed)."""
+    tid = (tenant or "global").strip() or "global"
+    prev = await store.load_compile_status(tid)
+    status = {
+        **dict(prev or {}),
+        "last_compile_ok": False,
+        "pomerium_hash": None,
+        "last_compile_error": (error or "")[:200],
+        "last_compile_at": now_iso(),
+    }
+    await store.save_compile_status(tid, status)
+    if database.admin_audit_collection is not None and database.admin_audit_meta_collection is not None:
+        try:
+            from ..admin_audit_chain import append_admin_audit_entry
+
+            await append_admin_audit_entry(
+                database.admin_audit_collection,
+                meta_coll=database.admin_audit_meta_collection,
+                user_id="system",
+                tenant_id=tid,
+                action="access.compile.failed",
+                details={"ok": False, "error": (error or "")[:200]},
+            )
+        except Exception:
+            logger.warning("access.compile.failed audit failed", exc_info=True)
 
 
 async def run_casb_access_canary(*, tenant: str = "global") -> dict[str, Any]:
@@ -243,7 +406,8 @@ async def _apply_ztna_user_cache(tenant: str, by_app: dict[str, set[str]]) -> di
             from_url=str(app.get("from_url") or ""),
             to_url=str(app.get("to_url") or ""),
             tenant_id=tenant,
-            allowed_domains=list(app.get("allowed_domains") or []),
+            # A2: compile always clears residual domain ACLs.
+            allowed_domains=[],
             allowed_users=users,
             enabled=bool(app.get("enabled", True)),
         )
@@ -324,6 +488,23 @@ async def compile_tenant(
     in memory so Check policy can preview unsaved draft edits.
     """
     tid = (tenant or "global").strip() or "global"
+    try:
+        return await _compile_tenant_body(tid, dry_run=dry_run, overlay=overlay)
+    except Exception as exc:
+        if not dry_run:
+            try:
+                await _mark_compile_failed(tid, error=str(exc))
+            except Exception:
+                logger.warning("compile failure status persist failed", exc_info=True)
+        raise
+
+
+async def _compile_tenant_body(
+    tid: str,
+    *,
+    dry_run: bool = False,
+    overlay: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     grants_override = None
     overlay_applied = False
     if overlay and dry_run:
@@ -340,8 +521,8 @@ async def compile_tenant(
     decisions, grant_ids, meta = await _build_decisions(tid, grants_override=grants_override)
     by_priv = _users_by_private_app(decisions)
     by_casb = _users_by_casb_app(decisions)
-    pom_half = await async_half_pomerium()
-    casb_half = await async_half_casb()
+    pom_half = await async_half_pomerium(tenant=tid)
+    casb_half = await async_half_casb(tenant=tid)
 
     # Build would-be YAML via existing renderer after cache update (or dry-run skip write).
     result: dict[str, Any] = {
@@ -373,36 +554,25 @@ async def compile_tenant(
 
     ztna_delta: dict[str, Any] = {"users_added": [], "users_removed": []}
     pomerium_yaml_hash: str | None = None
-    if pom_half == "enforced" or True:
-        # Always refresh derived cache so Private apps UI stays truthful; Pomerium YAML only if active.
-        ztna_delta = await _apply_ztna_user_cache(tid, by_priv)
-        path = None
-        if await ztna_store.ztna_active():
-            path = await config_render.render_pomerium_config(tenant_id=tid)
-            # 107: hash rendered YAML bytes (not decision hash)
-            if path:
-                try:
-                    from pathlib import Path
+    # Always refresh derived cache so Private apps UI stays truthful; Pomerium YAML only if active.
+    ztna_delta = await _apply_ztna_user_cache(tid, by_priv)
+    path = None
+    if await ztna_store.ztna_active():
+        path = await config_render.render_pomerium_config(tenant_id=tid)
+        # 107: hash rendered YAML bytes (not decision hash)
+        if path:
+            try:
+                from pathlib import Path
 
-                    raw = Path(path).read_bytes()
-                    pomerium_yaml_hash = "sha256:" + hashlib.sha256(raw).hexdigest()
-                except Exception:
-                    pomerium_yaml_hash = None
-        result["pomerium"] = {
-            "half_status": pom_half if await ztna_store.ztna_active() else "configured_off",
-            "enforced": await ztna_store.ztna_active(),
-            "config_path": path,
-            "yaml_hash": pomerium_yaml_hash,
-            **ztna_delta,
-        }
-    else:
-        result["pomerium"] = {"half_status": pom_half, "enforced": False, "reason": "ztna_off"}
+                raw = Path(path).read_bytes()
+                pomerium_yaml_hash = "sha256:" + hashlib.sha256(raw).hexdigest()
+            except Exception:
+                pomerium_yaml_hash = None
 
     casb_delta = await _apply_casb_allowlists(tid, by_casb)
     # half_status from async_half_casb() — never upgrade to enforced via stamp alone (C0a)
     # Re-evaluate after stamp so canary sees fresh allowlists
     casb_half = await async_half_casb(tenant=tid)
-    result["casb"] = {**casb_delta, "half_status": casb_half}
 
     blob = repr(
         sorted((d.resource, d.effect, tuple(d.subjects), tuple(d.grant_ids)) for d in decisions)
@@ -411,7 +581,9 @@ async def compile_tenant(
     at = now_iso()
     await store.mark_grants_compiled(tid, grant_ids, compiled_at=at, compiled_hash=compiled_hash)
     casb_stamped = int(casb_delta.get("matched") or 0) > 0
-    status = {
+
+    # Persist compile_ok + yaml hash BEFORE sensor re-eval so hash match can pass.
+    provisional = {
         "last_compile_at": at,
         "last_compile_ok": True,
         "compiled_hash": compiled_hash,
@@ -419,12 +591,33 @@ async def compile_tenant(
         "rendered_hash_after": pomerium_yaml_hash or compiled_hash,
         "pomerium_hash": pomerium_yaml_hash,  # YAML only; None when ZTNA off / no file
         "casb_hash": compiled_hash if casb_stamped else None,
+        "users_added": ztna_delta.get("users_added") or [],
+        "users_removed": ztna_delta.get("users_removed") or [],
+    }
+    await store.save_compile_status(tid, provisional)
+
+    pom_half = await async_half_pomerium(tenant=tid)
+    pred = await access_enforced_predicate(tenant=tid)
+    result["pomerium"] = {
+        "half_status": pom_half if await ztna_store.ztna_active() else "configured_off",
+        "enforced": bool(pred.get("enforced")),
+        "access_status": pred.get("access_status"),
+        "config_path": path,
+        "yaml_hash": pomerium_yaml_hash,
+        **ztna_delta,
+    }
+    result["casb"] = {**casb_delta, "half_status": casb_half}
+
+    status = {
+        **provisional,
         "half_status": {
             "pomerium": result["pomerium"].get("half_status"),
             "casb": casb_half,
         },
-        "users_added": ztna_delta.get("users_added") or [],
-        "users_removed": ztna_delta.get("users_removed") or [],
+        "enforced_sensors": {
+            "enforced": bool(pred.get("enforced")),
+            "reasons": list(pred.get("reasons") or []),
+        },
     }
     await store.save_compile_status(tid, status)
     result["compiled_hash"] = compiled_hash
@@ -444,6 +637,8 @@ async def compile_tenant(
                     "ok": True,
                     "half_status": status["half_status"],
                     "compiled_hash": compiled_hash,
+                    "compile_ok": True,
+                    "enforced_sensors": status["enforced_sensors"],
                     "users_added": status["users_added"][:50],
                     "users_removed": status["users_removed"][:50],
                 },
@@ -491,7 +686,11 @@ async def can_access(
         if user_keys & expanded:
             matched.append(d)
     status = await store.load_compile_status(tenant)
-    half = await async_half_pomerium() if system_kind == "private_app" else await async_half_casb()
+    half = (
+        await async_half_pomerium(tenant=tenant)
+        if system_kind == "private_app"
+        else await async_half_casb(tenant=tenant)
+    )
     # C0a: CASB Outside must not return allowed=true while half is metadata_only
     dataplane_enforced = half == "enforced"
     blocked_hits = [d for d in matched if d.effect == "block"]

@@ -169,6 +169,16 @@ def main() -> int:
     secret_path.parent.mkdir(parents=True, exist_ok=True)
     secret_path.write_text(secret + "\n", encoding="utf-8")
     secret_path.chmod(0o600)
+    # Keep per-box secrets dir in sync when present (ensure-pomerium-secrets layout).
+    secrets_dir = Path(
+        os.environ.get("POMERIUM_SECRETS_DIR")
+        or (ROOT / "config" / "pomerium" / "secrets")
+    )
+    if secrets_dir.is_dir() or secret_path.name == "oidc-client-secret":
+        secrets_dir.mkdir(parents=True, exist_ok=True)
+        mirrored = secrets_dir / "oidc_client_secret"
+        mirrored.write_text(secret + "\n", encoding="utf-8")
+        mirrored.chmod(0o600)
     print(f"Wrote OIDC client secret → {secret_path}")
     return 0
 

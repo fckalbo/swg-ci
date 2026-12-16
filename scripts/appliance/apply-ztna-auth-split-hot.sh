@@ -14,8 +14,14 @@ fi
 AUTH_URL="https://${DATA_IP}:8446"
 APP_URL="https://${DATA_IP}:8445"
 ISSUER="http://${MGMT_IP}:8090/realms/ai-swg"
+# Live secret only into untracked data/pomerium/ (never tracked config/pomerium/config.yaml).
+SECRETS_DIR="${POMERIUM_SECRETS_DIR:-config/pomerium/secrets}"
 SEC=""
-[[ -f config/pomerium/oidc-client-secret ]] && SEC="$(tr -d '\n' < config/pomerium/oidc-client-secret)"
+if [[ -f "${SECRETS_DIR}/oidc_client_secret" ]]; then
+  SEC="$(tr -d '\n' < "${SECRETS_DIR}/oidc_client_secret")"
+elif [[ -f config/pomerium/oidc-client-secret ]]; then
+  SEC="$(tr -d '\n' < config/pomerium/oidc-client-secret)"
+fi
 export DATA_IP AUTH_URL ISSUER SEC
 
 echo "==> Keycloak pomerium client (8445+8446 redirects)"
@@ -39,17 +45,25 @@ def read_cfg(p: Path) -> str:
         ]).decode()
 
 def write_cfg(p: Path, t: str) -> None:
+    p.parent.mkdir(parents=True, exist_ok=True)
     try:
-        p.write_text(t, encoding="utf-8"); print("updated", p); return
+        tmp = p.with_suffix(p.suffix + ".tmp")
+        tmp.write_text(t, encoding="utf-8")
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, p)
+        os.chmod(p, 0o600)
+        print("updated", p)
+        return
     except PermissionError:
         pass
     tmp = tempfile.NamedTemporaryFile("w", delete=False, encoding="utf-8")
     tmp.write(t); tmp.close()
+    os.chmod(tmp.name, 0o600)
     subprocess.check_call([
         "docker", "run", "--rm",
         "-v", f"{p.parent.resolve()}:/out",
         "-v", f"{tmp.name}:/in/config.yaml:ro",
-        "alpine", "sh", "-c", "cp /in/config.yaml /out/config.yaml && chmod 644 /out/config.yaml",
+        "alpine", "sh", "-c", "cp /in/config.yaml /out/config.yaml && chmod 600 /out/config.yaml",
     ])
     print("updated via docker", p)
 
@@ -125,24 +139,29 @@ def fix_routes(text: str) -> str:
         i += 1
     return "\n".join(out) + "\n"
 
-for rel in ("config/pomerium/config.yaml", "data/pomerium/config.yaml"):
-    p = Path(rel)
-    if not p.is_file():
-        print("skip", rel); continue
-    t = read_cfg(p)
-    t = re.sub(r'(?m)^authenticate_service_url:\s*.*$', f'authenticate_service_url: "{auth_url}"', t)
-    t = re.sub(r'(?m)^idp_provider_url:\s*.*$', f'idp_provider_url: "{issuer}"', t)
-    if sec:
-        t = re.sub(r'(?m)^idp_client_secret:\s*.*$', f'idp_client_secret: "{sec}"', t)
-    t = fix_routes(t)
-    bad = re.findall(r'from:\s*"(https?://[^"]+/\S+)"', t)
-    if bad:
-        raise SystemExit(f"still path-in-from: {bad}")
-    if f'authenticate_service_url: "{auth_url}"' not in t and f"authenticate_service_url: '{auth_url}'" not in t:
-        if f'authenticate_service_url: "{auth_url}"' not in t:
-            # already set via re.sub with quotes
-            pass
-    write_cfg(p, t)
+# Runtime only — never rewrite tracked config/pomerium/config.yaml with secrets.
+runtime = Path("data/pomerium/config.yaml")
+template = Path("config/pomerium/config.yaml")
+if not runtime.is_file():
+    if template.is_file():
+        runtime.parent.mkdir(parents=True, exist_ok=True)
+        runtime.write_text(read_cfg(template), encoding="utf-8")
+        os.chmod(runtime, 0o600)
+    else:
+        raise SystemExit("missing data/pomerium/config.yaml")
+p = runtime
+t = read_cfg(p)
+t = re.sub(r'(?m)^authenticate_service_url:\s*.*$', f'authenticate_service_url: "{auth_url}"', t)
+t = re.sub(r'(?m)^idp_provider_url:\s*.*$', f'idp_provider_url: "{issuer}"', t)
+if sec:
+    t = re.sub(r'(?m)^idp_client_secret:\s*.*$', f'idp_client_secret: "{sec}"', t)
+t = fix_routes(t)
+bad = re.findall(r'from:\s*"(https?://[^"]+/\S+)"', t)
+if bad:
+    raise SystemExit(f"still path-in-from: {bad}")
+write_cfg(p, t)
+if sec and template.is_file() and sec in template.read_text(encoding="utf-8"):
+    raise SystemExit("refusing: secret leaked into tracked config/pomerium/config.yaml")
 print("YAML OK auth=", auth_url)
 PY
 

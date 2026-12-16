@@ -2,12 +2,14 @@ address: ":443"
 certificate_file: "/pomerium/tls/tls.crt"
 certificate_key_file: "/pomerium/tls/tls.key"
 authenticate_service_url: "https://ztna-auth.lab:8445"
-shared_secret: "CHANGE_ME_POMERIUM_SHARED_SECRET_B64"
-cookie_secret: "CHANGE_ME_POMERIUM_COOKIE_SECRET_B64"
+# Placeholders — replaced at render from config/pomerium/secrets/ (per-box, 0600).
+# Never commit real values. Mint: scripts/appliance/ensure-pomerium-secrets.sh
+shared_secret: "REPLACE_VIA_SECRETS_DIR"
+cookie_secret: "REPLACE_VIA_SECRETS_DIR"
 idp_provider: oidc
-idp_provider_url: "http://192.168.122.78:8090/realms/ai-swg"
+idp_provider_url: "http://REPLACE_MGMT_IP:8090/realms/ai-swg"
 idp_client_id: pomerium
-idp_client_secret: "CHANGE_ME_IDP_CLIENT_SECRET"
+idp_client_secret: "REPLACE_VIA_SECRETS_DIR"
 cookie_name: "_amastan_ztna"
 cookie_expire: 1h
 

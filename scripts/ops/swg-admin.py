@@ -3648,9 +3648,9 @@ def build_parser(interactive: bool = False) -> argparse.ArgumentParser:
     cfg_ztna_up.add_argument("--to-url", required=True, dest="to_url")
     cfg_ztna_up.add_argument(
         "--allowed-domains",
-        default="ai-swg.local",
+        default="",
         dest="allowed_domains",
-        help="comma-separated OIDC email domains",
+        help="comma-separated OIDC email domains (refused when non-empty for group-enforced apps)",
     )
     cfg_ztna_up.add_argument("--disabled", action="store_true", help="store app as disabled")
     cfg_ztna_rm = cfg_ztna_sub.add_parser("remove", help="DELETE /api/v1/ztna/apps/{id}")
