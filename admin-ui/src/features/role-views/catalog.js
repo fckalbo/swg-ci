@@ -68,7 +68,7 @@ export const ROLE_VIEWS = {
         href: '/health',
         api: {
           route: 'GET /api/dashboard/system-health',
-          cite: 'sidecar/app/metrics_api.py:2073',
+          cite: 'sidecar/app/metrics_api.py:2086',
           gate: 'session',
         },
       },
@@ -86,7 +86,7 @@ export const ROLE_VIEWS = {
         href: '/health',
         api: {
           route: 'GET /api/dashboard/runtime-errors',
-          cite: 'sidecar/app/metrics_api.py:2599',
+          cite: 'sidecar/app/metrics_api.py:2612',
           gate: 'auditor',
         },
       },
@@ -95,7 +95,7 @@ export const ROLE_VIEWS = {
         href: '/health',
         api: {
           route: 'GET /api/dashboard/system-health',
-          cite: 'sidecar/app/metrics_api.py:2073',
+          cite: 'sidecar/app/metrics_api.py:2086',
           gate: 'session',
         },
       },
@@ -248,7 +248,7 @@ export const ROLE_VIEWS = {
         href: '/health',
         api: {
           route: 'GET /api/dashboard/system-health',
-          cite: 'sidecar/app/metrics_api.py:2073',
+          cite: 'sidecar/app/metrics_api.py:2086',
           gate: 'session',
         },
       },
