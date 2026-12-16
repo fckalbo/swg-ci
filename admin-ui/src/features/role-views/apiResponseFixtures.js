@@ -457,7 +457,7 @@ export const API_RESPONSE_FIXTURES = {
     },
   },
   'systems.backups': {
-    responseCite: 'sidecar/app/backup_api.py:709',
+    responseCite: 'sidecar/app/backup_api.py:753',
     keys: ['backups'],
     sample: { backups: [{ filename: 'b1.tgz' }] },
   },

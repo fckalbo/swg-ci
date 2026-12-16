@@ -284,7 +284,7 @@ export const ROLE_VIEWS = {
         href: '/backup',
         api: {
           route: 'GET /admin/backups',
-          cite: 'sidecar/app/backup_api.py:700',
+          cite: 'sidecar/app/backup_api.py:744',
           gate: 'superadmin',
         },
       },
