@@ -25,6 +25,7 @@ VM_MEMORY_MB=4096
 TOKEN_FILE=""
 BG_PUB_FILE=""
 RELEASE_PUB_FILE=""
+RELEASE_VERSION=""
 AI_WEIGHTS_DIR=""
 ALLOW_MISSING_AI_WEIGHTS=0
 EDITION=""
@@ -164,6 +165,10 @@ Options:
                        Output: amastan-<edition>-<version>.qcow2 + .sha256
   --licence-token PATH built-in Community licence token (also IMAGE_COMMUNITY_TOKEN_FILE)
   --breakglass-pub PATH vendor breakglass verify key (also IMAGE_BREAKGLASS_PUBKEY_FILE)
+  --release-version VER installed release version for signed updates (/etc/amastan/release.env
+                       AMASTAN_RELEASE_VERSION; the updater refuses bundles that are not newer).
+                       r<major>.<minor>.<patch>[+N]. Default: --version when it has that shape;
+                       release builds fail without one (proof builds name images r1.1.0-p<sha>).
   --release-pub PATH   proof builds only: the QA test public key signed updates trust (installed at
                        /etc/amastan/release/cosign.pub; also IMAGE_RELEASE_PUBKEY_FILE). Customer images
                        always carry config/release/cosign.pub (the founder's release public key) and the
@@ -195,6 +200,7 @@ Release build env:
   IMAGE_BREAKGLASS_PUBKEY_FILE
   IMAGE_GRUB_PBKDF2_FILE
   IMAGE_RELEASE_PUBKEY_FILE   proof builds only (see --release-pub)
+  IMAGE_RELEASE_VERSION       see --release-version
   IMAGE_GO                optional host Go binary (default: PATH go, else ~/.local/go/bin/go)
 
 Logs (under packaging/image/artifacts/, never inside qcow2/):
@@ -303,6 +309,7 @@ stage_amastan_payload() {
   stage_boot_menu_policy "$payload"
   stage_proof_marker "$payload"
   stage_release_pub "$payload"
+  stage_release_version "$payload"
   stage_goblin_wheels "$payload" "$work"
   log "staged cli payload: $payload (go=$("$gobin" version))"
 }
@@ -375,6 +382,36 @@ stage_release_pub() {
   else
     log "staged release public key $(sha256sum <"$RELEASE_PUB_FILE" | cut -c1-16) from ${RELEASE_PUB_FILE#"$REPO_ROOT"/}"
   fi
+}
+
+# The installed release version (W4-U): the updater compares every bundle against it and refuses when it is
+# missing or unparseable, so a release image must record one. Same grammar as appliance-cli
+# update.parseReleaseVersion: optional r/R, 1-3 numeric parts, optional +N.
+release_version_ok() { [[ $1 =~ ^[rR]?[0-9]+(\.[0-9]+){0,2}(\+[0-9]+)?$ ]]; }
+
+resolve_release_version() {
+  if [[ -n $RELEASE_VERSION ]]; then
+    release_version_ok "$RELEASE_VERSION" || die "--release-version must be r<major>.<minor>.<patch>[+N] (got: $RELEASE_VERSION)"
+    return 0
+  fi
+  if release_version_ok "$VERSION"; then
+    RELEASE_VERSION=$VERSION
+    return 0
+  fi
+  if [[ $DEV_BUILD -eq 1 || $PRINT_ONLY -eq 1 ]]; then
+    log "WARNING: no release version (--version $VERSION is not r<major>.<minor>.<patch>): updates refuse on this image (development build)"
+    return 0
+  fi
+  die "release builds need a release version: --version r<major>.<minor>.<patch>[+N], or --release-version (got --version $VERSION)"
+}
+
+stage_release_version() {
+  local payload=${1:?}
+  rm -f "$payload/release-version"
+  [[ -n $RELEASE_VERSION ]] || return 0
+  printf '%s\n' "$RELEASE_VERSION" >"$payload/release-version"
+  chmod 0644 "$payload/release-version"
+  log "installed release version for updates: $RELEASE_VERSION"
 }
 
 # Design A only on request: the payload carries the image setting Setup reads.
@@ -573,6 +610,7 @@ while [[ $# -gt 0 ]]; do
   --licence-token) shift; TOKEN_FILE=${1:?}; shift ;;
   --breakglass-pub) shift; BG_PUB_FILE=${1:?}; shift ;;
   --release-pub) shift; RELEASE_PUB_FILE=${1:?}; shift ;;
+  --release-version) shift; RELEASE_VERSION=${1:?}; shift ;;
   --ai-weights) shift; AI_WEIGHTS_DIR=${1:?}; shift ;;
   --edition) shift; EDITION=${1:?}; shift ;;
   --allow-missing-ai-weights) shift; ALLOW_MISSING_AI_WEIGHTS=1 ;;
@@ -612,6 +650,8 @@ fi
 [[ $PROOF_BUILD -eq 0 || -n $GRUB_PBKDF2_FILE ]] || die "--proof-build needs --grub-pbkdf2-file (the QA test hash)"
 RELEASE_PUB_FILE="${IMAGE_RELEASE_PUBKEY_FILE:-${RELEASE_PUB_FILE:-}}"
 resolve_release_pub
+RELEASE_VERSION="${IMAGE_RELEASE_VERSION:-${RELEASE_VERSION:-}}"
+resolve_release_version
 
 ISO_URL="$ISO_URL_DEFAULT"
 if [[ -n $ISO_PATH ]]; then

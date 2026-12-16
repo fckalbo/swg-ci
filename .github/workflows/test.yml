@@ -221,6 +221,7 @@ jobs:
             tests/productization/image/test_workflow_release_signing_forbid.sh \
             tests/productization/image/test_agent_source_paths_allowlist.sh \
             tests/productization/image/test_build_qcow2_release_pub.sh \
+            tests/productization/image/test_build_qcow2_release_version.sh \
             tests/productization/image/test_scan_image_secrets.sh
           bash tests/productization/image/test_sign_verify_release_blob.sh
           bash tests/productization/image/test_emit_release_sbom.sh
@@ -228,9 +229,10 @@ jobs:
           bash tests/productization/image/test_workflow_action_pins.sh
           bash tests/productization/image/test_workflow_release_signing_forbid.sh
           bash tests/productization/image/test_agent_source_paths_allowlist.sh
-          # W4-U: the image's cosign pin equals CI's; release key rules; private keys never ship.
+          # W4-U: the image's cosign pin equals CI's; release key + installed version rules; private keys never ship.
           python3 tests/scripts/test_w4u_release_key_image.py
           bash tests/productization/image/test_build_qcow2_release_pub.sh
+          bash tests/productization/image/test_build_qcow2_release_version.sh
           bash tests/productization/image/test_scan_image_secrets.sh
 
   pilot-connect:

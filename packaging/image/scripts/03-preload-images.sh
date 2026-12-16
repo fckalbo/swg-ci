@@ -62,7 +62,15 @@ if [[ -f $MANIFEST ]]; then
   install -m 0644 "$MANIFEST" /var/lib/amastan/preloaded-images-manifest.json
   WRITE_REL=/opt/amastan/scripts/release/write-release-env-from-manifest.sh
   [[ -x $WRITE_REL ]] || die "missing $WRITE_REL (image build cannot record AMASTAN_PRODUCT_IMAGE_TAG)"
-  bash "$WRITE_REL" "$MANIFEST" /etc/amastan/release.env
+  # W4-U: the installed release version (build-qcow2.sh --version / --release-version). The updater refuses
+  # every bundle without it; release builds always stage one.
+  REL_VER_FILE=/var/lib/amastan-build/amastan-payload/release-version
+  REL_VER=""
+  [[ -f $REL_VER_FILE ]] && REL_VER=$(tr -d '[:space:]' <"$REL_VER_FILE")
+  if [[ -z $REL_VER && ${AMASTAN_IMAGE_DEV:-false} != true && ${AMASTAN_IMAGE_DEV:-false} != 1 ]]; then
+    die "release version missing from the payload (build-qcow2.sh --version/--release-version)"
+  fi
+  AMASTAN_RELEASE_VERSION=$REL_VER bash "$WRITE_REL" "$MANIFEST" /etc/amastan/release.env
   if [[ -f $LIB_VERIFY ]] && [[ -r $LIB_VERIFY ]]; then
     # shellcheck source=/dev/null
     source "$LIB_VERIFY"

@@ -8,9 +8,16 @@ GOBLIN_IMAGE_FILE=${3:-/opt/amastan/config/goblin/IMAGE}
 
 die() { printf 'write-release-env: %s\n' "$*" >&2; exit 1; }
 
+# Optional AMASTAN_RELEASE_VERSION (image build, W4-U): the installed release version the updater compares
+# bundles against. Same grammar as appliance-cli update.parseReleaseVersion.
+REL_VER=${AMASTAN_RELEASE_VERSION:-}
+if [[ -n $REL_VER ]]; then
+  [[ $REL_VER =~ ^[rR]?[0-9]+(\.[0-9]+){0,2}(\+[0-9]+)?$ ]] || die "AMASTAN_RELEASE_VERSION is not r<major>.<minor>.<patch>[+N]: $REL_VER"
+fi
+
 [[ -f $MANIFEST ]] || die "missing manifest: $MANIFEST"
 
-MANIFEST_PATH="$MANIFEST" GOBLIN_IMAGE_FILE="$GOBLIN_IMAGE_FILE" python3 - <<'PY' >"${OUT}.tmp"
+MANIFEST_PATH="$MANIFEST" GOBLIN_IMAGE_FILE="$GOBLIN_IMAGE_FILE" REL_VER="$REL_VER" python3 - <<'PY' >"${OUT}.tmp"
 import json
 import os
 import sys
@@ -25,6 +32,8 @@ if not git_ref:
     sys.exit(1)
 
 lines = [f"AMASTAN_PRODUCT_IMAGE_TAG={git_ref}"]
+if os.environ.get("REL_VER"):
+    lines.append(f"AMASTAN_RELEASE_VERSION={os.environ['REL_VER']}")
 
 def from_manifest_images():
     out = {}
