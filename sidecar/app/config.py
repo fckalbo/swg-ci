@@ -750,6 +750,22 @@ def parse_sso_enabled(raw: str | None) -> tuple[bool, bool]:
 
 SWG_SSO_ENABLED, SWG_SSO_UNKNOWN = parse_sso_enabled(os.getenv("SWG_SSO_ENABLED"))
 
+# W5-SSO slice (a): IdP Kerberos keytab custody (mgmt plane). Gateway keytab is step (b).
+SWG_KERBEROS_DIR = (os.getenv("SWG_KERBEROS_DIR") or "/var/lib/amastan/kerberos").strip() or "/var/lib/amastan/kerberos"
+SWG_KERBEROS_IDP_KEYTAB_PATH = (
+    os.getenv("SWG_KERBEROS_IDP_KEYTAB_PATH") or f"{SWG_KERBEROS_DIR.rstrip('/')}/idp.keytab"
+).strip()
+SWG_KERBEROS_KEYTAB_CONTAINER_PATH = (
+    os.getenv("SWG_KERBEROS_KEYTAB_CONTAINER_PATH") or "/opt/keycloak/conf/kerberos/idp.keytab"
+).strip() or "/opt/keycloak/conf/kerberos/idp.keytab"
+# Dedicated keytab group G (never world-readable, never gid 0). Sidecar owner 10005 + Keycloak
+# group_add share this gid so idp.keytab can be 0640. Default 10006 — unused by any image/host
+# user the repo creates (10001–10005, 10010 are taken; verified in w5-sso report).
+SWG_KERBEROS_GID = int((os.getenv("SWG_KERBEROS_GID") or "10006").strip() or "10006")
+# Console origin registered on the admin-ui OIDC client (keycloak_configure_ai_swg).
+# SPNEGO probe uses client_id=OIDC_CLIENT_ID (admin-ui) and redirect_uri={origin}/callback.
+ADMIN_UI_ORIGIN = (os.getenv("ADMIN_UI_ORIGIN") or "").strip().rstrip("/")
+
 
 # Backup archives (superadmin); created under this directory on the sidecar host.
 BACKUP_DIRECTORY = (os.getenv("BACKUP_DIRECTORY") or "/var/lib/swg-backups").strip() or "/var/lib/swg-backups"

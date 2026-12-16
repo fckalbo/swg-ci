@@ -21,7 +21,46 @@
       "notVisibleTitle": "Not visible to your role",
       "notVisibleBody": "Directory sync status is not available for your role. Ask an admin if you need the last sync time."
     },
-    "teamRulesNotEnforced": "Guardado para más tarde. Estas acciones de grupo aún no se aplican a la navegación web en este dispositivo."
+    "teamRulesNotEnforced": "Guardado para más tarde. Estas acciones de grupo aún no se aplican a la navegación web en este dispositivo.",
+    "windowsLogin": {
+      "title": "Inicio de sesión de Windows (Kerberos)",
+      "lead": "Cargue el keytab del proveedor de identidad para que el personal pueda iniciar sesión en la consola con su cuenta de Windows. Las listas de permiso y bloqueo web siguen aplicándose a todos.",
+      "loading": "Cargando inicio de sesión de Windows…",
+      "superadminOnlyTitle": "Solo superadmin",
+      "superadminOnlyBody": "La carga del keytab de Kerberos está limitada al superadmin del appliance.",
+      "ssoOffTitle": "El SSO de la empresa está desactivado",
+      "ssoOffBody": "Active SWG_SSO_ENABLED y reinicie la pila antes de cargar un keytab o probar el inicio de sesión de Windows.",
+      "status": {
+        "sso_off": "SSO desactivado — inicio de sesión de Windows no disponible",
+        "not_working": "No funciona — Negotiate no verificado",
+        "working": "Funciona — la prueba Negotiate tuvo éxito"
+      },
+      "everyoneWeb": "Las reglas web siguen aplicándose a todos. La identidad web por usuario en la puerta de enlace aún no está activa.",
+      "keytabMeta": "Keytab sha256 {{sha}}… · modo {{mode}} · SPN {{spn}}",
+      "spn": "Principal de servicio (HTTP/<host del navegador Keycloak>@REALM)",
+      "spnPlaceholder": "HTTP/idp.corp.example@CORP.EXAMPLE",
+      "keytabFile": "Archivo keytab IdP",
+      "needFile": "Elija primero un archivo keytab.",
+      "needSpn": "Introduzca primero el principal de servicio HTTP.",
+      "upload": "Cargar keytab",
+      "uploading": "Cargando…",
+      "uploadOk": "Keytab IdP almacenado.",
+      "remove": "Quitar keytab",
+      "deleteOk": "Keytab IdP eliminado.",
+      "realm": "Reino Kerberos",
+      "configure": "Configurar SPNEGO en Keycloak",
+      "configuring": "Configurando…",
+      "configureOk": "Kerberos/SPNEGO configurado (el inicio con contraseña sigue disponible).",
+      "negotiate": "Token Negotiate (opcional — desde un navegador unido al dominio)",
+      "negotiatePlaceholder": "Token SPNEGO en Base64",
+      "test": "Probar inicio de sesión de Windows",
+      "probing": "Probando…",
+      "probeOkTitle": "Negotiate correcto",
+      "probeOk": "La prueba SPNEGO tuvo éxito. El inicio de sesión de Windows funciona.",
+      "probeFailedTitle": "No verificado",
+      "probeFailed": "Se requiere Negotiate. El inicio de sesión de Windows sigue sin funcionar hasta que un ticket real tenga éxito.",
+      "honesty": "No sustituye la MFA. No cambia las listas de permiso/bloqueo web. Las aplicaciones de la empresa heredan el inicio de sesión de Keycloak solo cuando las aplicaciones internas ya están habilitadas por separado."
+    }
   },
   "endpoints": {
     "title": "Puntos finales piloto",

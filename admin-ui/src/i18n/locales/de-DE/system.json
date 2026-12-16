@@ -262,7 +262,8 @@
       "keycloakOff": "Single Sign-on — aus, wird nicht verwendet",
       "proxy": "Proxy (Envoy)",
       "notInEdition": "{{label}} — nicht in dieser Edition",
-      "haproxy": "HAProxy"
+      "haproxy": "HAProxy",
+      "kerberos": "Windows-Anmeldung"
     },
     "settingsWarningsTitle": "Appliance-Einstellungen brauchen Aufmerksamkeit",
     "unknownReason": "Grund: {{reason}}",

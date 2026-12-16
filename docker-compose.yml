@@ -200,6 +200,13 @@ services:
     command: start
     ports:
       - "${KEYCLOAK_BIND:-127.0.0.1}:8090:8080"
+    volumes:
+      # W5-SSO (a): IdP keytab dir only (S2). File idp.keytab is 0640 group G on the host.
+      # Mount the directory (not the file) so a missing keytab is not created as a directory.
+      - ${SWG_KERBEROS_DIR:-/var/lib/amastan/kerberos}:/opt/keycloak/conf/kerberos:ro
+    # Keycloak image runs uid=1000 gid=0; group G lets it read 0640 idp.keytab (never world-readable).
+    group_add:
+      - "${SWG_KERBEROS_GID:-10006}"
     depends_on:
       keycloak-db:
         condition: service_healthy
@@ -370,6 +377,9 @@ services:
   sidecar:
     profiles: ["single"]
     user: "10005:10005"
+    # Supplementary G so atomic keytab writes can chgrp to SWG_KERBEROS_GID (setgid dir 2750).
+    group_add:
+      - "${SWG_KERBEROS_GID:-10006}"
     build:
       context: .
       dockerfile: sidecar/Dockerfile
@@ -394,6 +404,8 @@ services:
       - LISTENERS_YAML_PATH=/etc/envoy/dynamic/listeners.yaml
       - ENVOY_ADMIN_URLS=http://envoy:9901
       - SWG_SSO_ENABLED=${SWG_SSO_ENABLED:-0}
+      - SWG_KERBEROS_GID=${SWG_KERBEROS_GID:-10006}
+      - ADMIN_UI_ORIGIN=${ADMIN_UI_SCHEME:-http}://${SWG_MGMT_IP:-127.0.0.1}:8080
       - OIDC_ISSUER_URL=http://localhost:8090/realms/ai-swg
       - OIDC_CLIENT_ID=admin-ui
       - OIDC_JWKS_URL=http://keycloak:8080/realms/ai-swg/protocol/openid-connect/certs
@@ -449,6 +461,8 @@ services:
       - box_key_data:/var/lib/swg-box-key
       - report_artifacts:/data/report-artifacts
       - audit_bundles:/data/audit-bundles
+      # W5-SSO (a): control plane writes IdP keytab (0640 group G); Keycloak mounts the dir :ro.
+      - ${SWG_KERBEROS_DIR:-/var/lib/amastan/kerberos}:/var/lib/amastan/kerberos
     tmpfs:
       - /tmp/prom-multiproc
     depends_on:
@@ -798,6 +812,8 @@ services:
   sidecar-a:
     profiles: ["appliance"]
     user: "10005:10005"
+    group_add:
+      - "${SWG_KERBEROS_GID:-10006}"
     build:
       context: .
       dockerfile: sidecar/Dockerfile
@@ -843,6 +859,8 @@ services:
       - JWT_PUBLIC_KEY_PATH=/config/jwt/public.pem
       - JWT_PRIVATE_KEY_PATH=/config/jwt/private.pem
       - SWG_SSO_ENABLED=${SWG_SSO_ENABLED:-0}
+      - SWG_KERBEROS_GID=${SWG_KERBEROS_GID:-10006}
+      - ADMIN_UI_ORIGIN=${ADMIN_UI_SCHEME:-http}://${SWG_MGMT_IP:-127.0.0.1}:8080
       - OIDC_ISSUER_URL=http://localhost:8090/realms/ai-swg
       - OIDC_JWKS_URL=http://keycloak:8080/realms/ai-swg/protocol/openid-connect/certs
       - OIDC_CLIENT_ID=admin-ui
@@ -936,6 +954,8 @@ services:
   sidecar-b:
     profiles: ["appliance"]
     user: "10005:10005"
+    group_add:
+      - "${SWG_KERBEROS_GID:-10006}"
     build:
       context: .
       dockerfile: sidecar/Dockerfile
@@ -979,6 +999,8 @@ services:
       - JWT_PUBLIC_KEY_PATH=/config/jwt/public.pem
       - JWT_PRIVATE_KEY_PATH=/config/jwt/private.pem
       - SWG_SSO_ENABLED=${SWG_SSO_ENABLED:-0}
+      - SWG_KERBEROS_GID=${SWG_KERBEROS_GID:-10006}
+      - ADMIN_UI_ORIGIN=${ADMIN_UI_SCHEME:-http}://${SWG_MGMT_IP:-127.0.0.1}:8080
       - OIDC_ISSUER_URL=http://localhost:8090/realms/ai-swg
       - OIDC_JWKS_URL=http://keycloak:8080/realms/ai-swg/protocol/openid-connect/certs
       - OIDC_CLIENT_ID=admin-ui

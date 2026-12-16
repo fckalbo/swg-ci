@@ -21,7 +21,46 @@
       "notVisibleTitle": "Not visible to your role",
       "notVisibleBody": "Directory sync status is not available for your role. Ask an admin if you need the last sync time."
     },
-    "teamRulesNotEnforced": "Salvo para depois. Estas ações de grupo ainda não são aplicadas à navegação web neste aparelho."
+    "teamRulesNotEnforced": "Salvo para depois. Estas ações de grupo ainda não são aplicadas à navegação web neste aparelho.",
+    "windowsLogin": {
+      "title": "Login do Windows (Kerberos)",
+      "lead": "Envie o keytab do provedor de identidade para que a equipe entre no console com o login do Windows. As listas de permissão e bloqueio da Web ainda se aplicam a todos.",
+      "loading": "Carregando login do Windows…",
+      "superadminOnlyTitle": "Somente superadmin",
+      "superadminOnlyBody": "O envio do keytab Kerberos é limitado ao superadmin do appliance.",
+      "ssoOffTitle": "O SSO da empresa está desligado",
+      "ssoOffBody": "Ative SWG_SSO_ENABLED e reinicie a pilha antes de enviar um keytab ou testar o login do Windows.",
+      "status": {
+        "sso_off": "SSO desligado — login do Windows indisponível",
+        "not_working": "Não funciona — Negotiate não verificado",
+        "working": "Funcionando — sonda Negotiate bem-sucedida"
+      },
+      "everyoneWeb": "As regras da Web ainda se aplicam a todos. A identidade Web por usuário no gateway ainda não está ativa.",
+      "keytabMeta": "Keytab sha256 {{sha}}… · modo {{mode}} · SPN {{spn}}",
+      "spn": "Principal de serviço (HTTP/<host do navegador Keycloak>@REALM)",
+      "spnPlaceholder": "HTTP/idp.corp.example@CORP.EXAMPLE",
+      "keytabFile": "Arquivo keytab IdP",
+      "needFile": "Escolha primeiro um arquivo keytab.",
+      "needSpn": "Informe primeiro o principal de serviço HTTP.",
+      "upload": "Enviar keytab",
+      "uploading": "Enviando…",
+      "uploadOk": "Keytab IdP armazenado.",
+      "remove": "Remover keytab",
+      "deleteOk": "Keytab IdP removido.",
+      "realm": "Realm Kerberos",
+      "configure": "Configurar SPNEGO no Keycloak",
+      "configuring": "Configurando…",
+      "configureOk": "Kerberos/SPNEGO configurado (o fallback de senha permanece).",
+      "negotiate": "Token Negotiate (opcional — de um navegador ingressado no domínio)",
+      "negotiatePlaceholder": "Token SPNEGO em Base64",
+      "test": "Testar login do Windows",
+      "probing": "Testando…",
+      "probeOkTitle": "Negotiate bem-sucedido",
+      "probeOk": "A sonda SPNEGO teve sucesso. O login do Windows está funcionando.",
+      "probeFailedTitle": "Não verificado",
+      "probeFailed": "Negotiate é necessário. O login do Windows permanece sem funcionar até que um tíquete real tenha sucesso.",
+      "honesty": "Não substitui a MFA. Não altera as listas de permissão/bloqueio da Web. Os aplicativos da empresa herdam o login do Keycloak somente quando os aplicativos internos já estão habilitados separadamente."
+    }
   },
   "endpoints": {
     "title": "Pontos de extremidade piloto",

@@ -153,7 +153,11 @@ def test_feature_modules_do_not_import_channels():
     assert offenders == []
 
 
-def test_catalog_stays_small():
+def test_catalog_stays_small(monkeypatch):
+    # SSO off = programme/r1.1.0 @ ea79bd13 catalog (no Kerberos event).
+    from sidecar.app import config as config_mod
+
+    monkeypatch.setattr(config_mod, "SWG_SSO_ENABLED", False)
     assert set(EVENT_CATALOG) == {
         "cert.leaf_expiring",
         "cert.leaf_critical",
@@ -172,3 +176,5 @@ def test_catalog_stays_small():
         "network.management_link_up",
         "network.data_link_up",
     }
+    monkeypatch.setattr(config_mod, "SWG_SSO_ENABLED", True)
+    assert "identity.kerberos_unhealthy" in set(EVENT_CATALOG)

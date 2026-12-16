@@ -61,6 +61,7 @@ import {
 } from '@/shared/lib/adminApi.js'
 import { formatApiError } from '@/shared/lib/formatApiError.js'
 import { api } from '@/shared/lib/api.js'
+import WindowsLoginPanel from '@/features/people/directory/WindowsLoginPanel.jsx'
 
 const DEFAULT_SCREEN = 'welcome'
 
@@ -748,6 +749,7 @@ function PeoplePanel({
       ) : testResult && !testResult.ok ? (
         <Notice tone="warning" title={t('people.testFailedTitle')}>{testResult.detail || t('people.testFailedBody')}</Notice>
       ) : null}
+      <WindowsLoginPanel />
     </div>
   )
 }

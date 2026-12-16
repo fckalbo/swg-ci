@@ -21,7 +21,46 @@
       "notVisibleTitle": "Not visible to your role",
       "notVisibleBody": "Directory sync status is not available for your role. Ask an admin if you need the last sync time."
     },
-    "teamRulesNotEnforced": "後で使うために保存されています。これらのグループ操作は、このアプライアンスのウェブ閲覧にはまだ適用されません。"
+    "teamRulesNotEnforced": "後で使うために保存されています。これらのグループ操作は、このアプライアンスのウェブ閲覧にはまだ適用されません。",
+    "windowsLogin": {
+      "title": "Windows ログイン（Kerberos）",
+      "lead": "コンソールに Windows ログインでサインインできるよう、ID プロバイダーの keytab をアップロードします。Web の許可／ブロックリストは引き続き全員に適用されます。",
+      "loading": "Windows ログインを読み込み中…",
+      "superadminOnlyTitle": "スーパー管理者のみ",
+      "superadminOnlyBody": "Kerberos keytab のアップロードはアプライアンスのスーパー管理者に限定されています。",
+      "ssoOffTitle": "企業 SSO はオフです",
+      "ssoOffBody": "keytab をアップロードしたり Windows ログインをテストする前に、SWG_SSO_ENABLED をオンにしてスタックを再起動してください。",
+      "status": {
+        "sso_off": "SSO オフ — Windows ログインは利用不可",
+        "not_working": "動作していません — Negotiate 未検証",
+        "working": "動作中 — Negotiate プローブ成功"
+      },
+      "everyoneWeb": "Web ルールは引き続き全員に適用されます。ゲートウェイでのユーザー単位の Web ID はまだ有効ではありません。",
+      "keytabMeta": "Keytab sha256 {{sha}}… · モード {{mode}} · SPN {{spn}}",
+      "spn": "サービスプリンシパル（HTTP/<Keycloak ブラウザホスト>@REALM）",
+      "spnPlaceholder": "HTTP/idp.corp.example@CORP.EXAMPLE",
+      "keytabFile": "IdP keytab ファイル",
+      "needFile": "先に keytab ファイルを選択してください。",
+      "needSpn": "先に HTTP サービスプリンシパルを入力してください。",
+      "upload": "keytab をアップロード",
+      "uploading": "アップロード中…",
+      "uploadOk": "IdP keytab を保存しました。",
+      "remove": "keytab を削除",
+      "deleteOk": "IdP keytab を削除しました。",
+      "realm": "Kerberos レルム",
+      "configure": "Keycloak で SPNEGO を構成",
+      "configuring": "構成中…",
+      "configureOk": "Kerberos/SPNEGO を構成しました（パスワードのフォールバックは残ります）。",
+      "negotiate": "Negotiate トークン（任意 — ドメイン参加ブラウザから）",
+      "negotiatePlaceholder": "Base64 SPNEGO トークン",
+      "test": "Windows ログインをテスト",
+      "probing": "テスト中…",
+      "probeOkTitle": "Negotiate 成功",
+      "probeOk": "SPNEGO プローブが成功しました。Windows ログインは動作しています。",
+      "probeFailedTitle": "未検証",
+      "probeFailed": "Negotiate が必要です。実際のチケットが成功するまで Windows ログインは動作しません。",
+      "honesty": "MFA の代わりにはなりません。Web の許可／ブロックリストは変更しません。社内アプリが別途有効な場合に限り、企業アプリは Keycloak サインインを継承します。"
+    }
   },
   "endpoints": {
     "title": "Pilot endpoints",

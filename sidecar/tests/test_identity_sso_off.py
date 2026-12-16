@@ -33,6 +33,7 @@ LDAP_BODY = {
 }
 
 # (method, path, json) for every route that reaches Keycloak.
+# Kerberos IdP keytab routes are superadmin-only (W5-SSO); covered in test_w5_sso_kerberos_*.
 KEYCLOAK_ROUTES = [
     ("GET", "/admin/identity/ldap", None),
     ("POST", "/admin/identity/ldap", LDAP_BODY),

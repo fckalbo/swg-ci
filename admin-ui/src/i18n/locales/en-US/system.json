@@ -482,6 +482,7 @@
       "redis": "Policy cache",
       "grafana": "Charts",
       "keycloak": "Sign-in",
+      "kerberos": "Windows login",
       "goblin": "Safe browser",
       "rbi": "Safe browser",
       "_other": "Service {{id}}",

@@ -59,7 +59,10 @@ _EXPECTED_SENSORS = {
     "rspamd",
     "urlvet",
 }
-_EXPECTED_IDS = _EXPECTED_CORE | _EXPECTED_OPS | _EXPECTED_SENSORS
+# Base ids from programme/r1.1.0 @ ea79bd13. Kerberos is added only when SSO is on
+# (conftest defaults SWG_SSO_ENABLED=True; SSO-off exact surface is test_w5_sso_off_surface.py).
+_EXPECTED_IDS_SSO_OFF = _EXPECTED_CORE | _EXPECTED_OPS | _EXPECTED_SENSORS
+_EXPECTED_IDS = _EXPECTED_IDS_SSO_OFF | {"kerberos"}
 
 
 def _user() -> Identity:
@@ -130,6 +133,7 @@ async def test_dashboard_system_health_all_healthy(monkeypatch: pytest.MonkeyPat
         assert by_id[cid]["status"] == "healthy", cid
         assert "latency_ms" in by_id[cid]
     # FF/pack off + DLP worker not external → honest not_configured (never red for Community defaults).
+    # Kerberos (SSO on, no keytab yet) stays not_configured — never green on Keycloak alone.
     for cid in (
         "clamav",
         "blocky",
@@ -139,6 +143,7 @@ async def test_dashboard_system_health_all_healthy(monkeypatch: pytest.MonkeyPat
         "urlvet",
         "dlp_engine",
         "dlp_worker",
+        "kerberos",
     ):
         assert by_id[cid]["status"] == "not_configured", cid
     assert by_id["grafana"].get("group") == "ops"

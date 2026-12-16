@@ -264,7 +264,8 @@
       "keycloakOff": "单点登录 — 已关闭，未使用",
       "proxy": "代理（Envoy）",
       "notInEdition": "{{label}} — 不在此版本中",
-      "haproxy": "HAProxy"
+      "haproxy": "HAProxy",
+      "kerberos": "Windows 登录"
     },
     "settingsWarningsTitle": "设备设置需要注意",
     "unknownReason": "原因：{{reason}}",
