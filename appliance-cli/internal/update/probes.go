@@ -18,6 +18,7 @@ package update
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/ed25519"
 	"crypto/x509"
@@ -213,15 +214,27 @@ func probeLatestBackupAt() (time.Time, bool, error) {
 	if err != nil {
 		return time.Time{}, false, fmt.Errorf("backup volume unreadable: %w", err)
 	}
-	return latestBackupIn(dir)
+	return latestBackupIn(dir, time.Now())
 }
 
-// latestBackupIn returns the newest swg-backup-*.json.gz regular file (symlinks never count).
-func latestBackupIn(dir string) (time.Time, bool, error) {
+// maxBackupDecompressed bounds the inflate of one backup (sidecar BACKUP_UPLOAD_MAX_DECOMPRESSED_BYTES).
+const maxBackupDecompressed = 128 << 20
+
+// latestBackupIn returns the time of the newest swg-backup-*.json.gz regular file (symlinks never
+// count). A backup's time is the earlier of its mtime and the created_at recorded inside it, so an
+// old backup uploaded through the Admin UI (fresh mtime, old created_at) does not pass as fresh.
+// Only files whose mtime could be fresh are opened; a recent file without a readable created_at
+// does not count.
+//
+// Known limit: whoever can write the backup volume (root, the docker group) can forge both mtime and
+// created_at; the backup's integrity hash is not a signature. The check proves that a recent backup
+// was made through the product, not that nobody with host root tampered with the volume.
+func latestBackupIn(dir string, now time.Time) (time.Time, bool, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return time.Time{}, false, fmt.Errorf("backup directory unreadable: %w", err)
 	}
+	window := 2 * time.Duration(BackupMaxAge) * time.Second
 	var newest time.Time
 	found := false
 	for _, e := range entries {
@@ -235,12 +248,76 @@ func latestBackupIn(dir string) (time.Time, bool, error) {
 		if !info.Mode().IsRegular() {
 			continue
 		}
-		if mt := info.ModTime(); !found || mt.After(newest) {
-			newest = mt
+		at := info.ModTime()
+		if now.Sub(at) <= window {
+			created, err := backupCreatedAt(filepath.Join(dir, e.Name()))
+			if err != nil {
+				continue
+			}
+			if created.Before(at) {
+				at = created
+			}
+		}
+		if !found || at.After(newest) {
+			newest = at
 			found = true
 		}
 	}
 	return newest, found, nil
+}
+
+// backupCreatedAt reads the top-level created_at (ISO 8601 with offset, as the sidecar writes it)
+// from a gzip JSON backup. A missing, duplicated or naive timestamp is an error.
+func backupCreatedAt(path string) (time.Time, error) {
+	f, err := openUntrustedFile(path)
+	if err != nil {
+		return time.Time{}, err
+	}
+	defer f.Close()
+	zr, err := gzip.NewReader(io.LimitReader(f, maxBackupDecompressed))
+	if err != nil {
+		return time.Time{}, err
+	}
+	defer zr.Close()
+	dec := json.NewDecoder(io.LimitReader(zr, maxBackupDecompressed))
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
+		return time.Time{}, fmt.Errorf("backup is not a JSON object")
+	}
+	var created time.Time
+	seen := false
+	for dec.More() {
+		tok, err := dec.Token()
+		if err != nil {
+			return time.Time{}, err
+		}
+		key, _ := tok.(string)
+		if key != "created_at" {
+			var skip json.RawMessage
+			if err := dec.Decode(&skip); err != nil {
+				return time.Time{}, err
+			}
+			continue
+		}
+		if seen {
+			return time.Time{}, fmt.Errorf("created_at appears twice")
+		}
+		var s string
+		if err := dec.Decode(&s); err != nil {
+			return time.Time{}, fmt.Errorf("created_at: %w", err)
+		}
+		created, err = time.Parse(time.RFC3339Nano, s)
+		if err != nil {
+			return time.Time{}, fmt.Errorf("created_at: %w", err)
+		}
+		seen = true
+	}
+	if _, err := dec.Token(); err != nil {
+		return time.Time{}, err
+	}
+	if !seen {
+		return time.Time{}, fmt.Errorf("created_at missing")
+	}
+	return created, nil
 }
 
 // --- CA ---
@@ -331,7 +408,8 @@ func decodeB64URL(s string) ([]byte, error) {
 }
 
 // verifyLicenceToken checks the token the way the sidecar does (sidecar/app/licensing/verify.py):
-// SWG-LIC-v2.<header>.<payload>.<sig>, Ed25519 over the payload bytes, key <keyring>/<kid>.pub,
+// SWG-LIC-v2.<header>.<payload>.<sig>, Ed25519 over the canonical payload JSON (which the raw
+// payload must be), key <keyring>/<kid>.pub,
 // no lab kid. Expiry is reported, not refused: an expired licence runs with Community limits.
 func verifyLicenceToken(path, keyringDir string, now time.Time) (bool, string) {
 	raw, err := readUntrustedFile(path, maxLicenceBytes)
@@ -396,17 +474,25 @@ func verifyLicenceToken(path, keyringDir string, now time.Time) (bool, string) {
 	if err != nil || len(sig) != ed25519.SignatureSize {
 		return false, "licence signature malformed"
 	}
-	if !ed25519.Verify(pub, body, sig) {
+	// The sidecar verifies over the canonical JSON of the payload; the vendor tool ships exactly those
+	// bytes. Require the raw segment to be that canonical form so both verifiers check the same bytes
+	// (licence_canon.go); otherwise a token could pass here and fail in the sidecar.
+	canon, payload, err := canonicalLicencePayload(body)
+	if err != nil {
+		return false, "licence payload refused: " + err.Error()
+	}
+	if !bytes.Equal(canon, body) {
+		return false, "licence payload is not in canonical form (sorted keys, compact, ASCII-escaped)"
+	}
+	if !ed25519.Verify(pub, canon, sig) {
 		return false, "licence signature verification failed"
 	}
-	var claims struct {
-		LicID     string `json:"lic_id"`
-		ExpiresAt *int64 `json:"expires_at"`
+	// Claims the sidecar requires and checks after the signature (licence_claims.go).
+	claims, err := validateLicenceClaims(payload)
+	if err != nil {
+		return false, "licence claims refused: " + err.Error()
 	}
-	if err := json.Unmarshal(body, &claims); err != nil || strings.TrimSpace(claims.LicID) == "" || claims.ExpiresAt == nil {
-		return false, "licence claims incomplete (lic_id, expires_at)"
-	}
-	exp := time.Unix(*claims.ExpiresAt, 0).UTC()
+	exp := time.Unix(claims.ExpiresAt, 0).UTC()
 	detail := fmt.Sprintf("verified kid=%s lic_id=%s expires=%s", kid, claims.LicID, exp.Format("2006-01-02"))
 	if now.After(exp) {
 		detail += " (expired: Community limits apply)"

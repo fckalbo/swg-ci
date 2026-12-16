@@ -28,19 +28,10 @@ func PreCheck(m *Manifest, deps Deps) error {
 	if m == nil {
 		return &RefuseError{Key: "update.refuseHealth", Msg: "update: manifest missing for pre-check"}
 	}
-	if deps.FreeBytes == nil {
-		return &RefuseError{Key: "update.refuseHealth", Msg: "update: free-space probe not configured"}
-	}
-	free, err := deps.FreeBytes("/")
-	if err != nil {
-		return &RefuseError{Key: "update.refuseHealth", Msg: fmt.Sprintf("update: disk probe failed: %v", err)}
-	}
-	need := uint64(m.SizeBytes) + uint64(m.SizeBytes) + DiskReserveBytes
-	if free < need {
-		return &RefuseError{
-			Key: "update.refuseHealth",
-			Msg: fmt.Sprintf("update: insufficient free space: have %d need %d", free, need),
-		}
+	// Update root volume (bundle copies + margin) and Docker volume (loaded images + reserve), each
+	// on its own filesystem: see freespace.go.
+	if err := checkFreeSpace(m.SizeBytes, deps); err != nil {
+		return err
 	}
 
 	if deps.EdgeReady == nil {

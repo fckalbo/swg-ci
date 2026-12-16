@@ -6,7 +6,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/edition"
@@ -17,7 +16,9 @@ import (
 // Deps holds injectable host/side effects. Production uses DefaultDeps().
 // Tests set fields on a copy — never product env switches (rule 9).
 type Deps struct {
-	FreeBytes        func(mount string) (uint64, error)
+	FreeBytes        func(path string) (uint64, error) // free bytes on the filesystem holding path
+	FilesystemID     func(path string) (uint64, error) // device of the filesystem holding path
+	DockerRoot       func() (string, error)            // Docker data root (images, volumes, logs)
 	CosignVerify     func(keyPath, artifactPath, sigPath string) error
 	EdgeReady        func() (bool, error)
 	LatestBackupAt   func() (time.Time, bool, error) // ok=false → no backup
@@ -36,7 +37,9 @@ type Deps struct {
 // Probes that cannot run refuse via PreCheck (fail closed) — never nil.
 func DefaultDeps() Deps {
 	return Deps{
-		FreeBytes: freeBytesStatfs,
+		FreeBytes:    freeBytesStatfs,
+		FilesystemID: filesystemIDStat,
+		DockerRoot:   probeDockerRoot,
 		CosignVerify: func(keyPath, artifactPath, sigPath string) error {
 			return cosignVerifyBlob(BinCosign, keyPath, artifactPath, sigPath)
 		},
@@ -52,14 +55,6 @@ func DefaultDeps() Deps {
 		Now:              time.Now,
 		After:            time.After,
 	}
-}
-
-func freeBytesStatfs(mount string) (uint64, error) {
-	var st syscall.Statfs_t
-	if err := syscall.Statfs(mount, &st); err != nil {
-		return 0, err
-	}
-	return st.Bavail * uint64(st.Bsize), nil
 }
 
 // cosignVerifyBlob checks an offline key-based signature with the cosign binary at bin.

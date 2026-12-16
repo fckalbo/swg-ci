@@ -106,11 +106,8 @@ func TestBackupProbeReadsComposeBackupVolume(t *testing.T) {
 			writeRuntimeEnv(t, root, "SWG_COMPOSE_CMD="+tc.cmd, "SWG_LAYOUT=lite")
 			vol := filepath.Join(t.TempDir(), "volumes", tc.wantVol, "_data")
 			backup := filepath.Join(vol, "swg-backup-20261215T115500Z-admin.json.gz")
-			writeProbeFile(t, backup, "gz", 0o600)
 			want := time.Now().Add(-5 * time.Minute).Truncate(time.Second)
-			if err := os.Chtimes(backup, want, want); err != nil {
-				t.Fatal(err)
-			}
+			writeBackup(t, backup, `{"version":1,"created_at":"`+want.UTC().Format("2006-01-02T15:04:05.000000+00:00")+`"}`, want)
 			// Not a backup: never counted, however new.
 			writeProbeFile(t, filepath.Join(vol, "box-private.pem"), "k", 0o600)
 			argsFile := fakeDocker(t, vol, 0)
