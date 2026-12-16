@@ -23,11 +23,14 @@ curl
 gnupg
 zstd
 
-# Container runtime (versions pinned in docker-engine-versions.env; held from unattended-upgrades until W4-U)
+# Container runtime: all six pinned in docker-engine-versions.env and installed by 00-install-docker.sh
+# (held from unattended-upgrades until W4-U)
 docker-ce
 docker-ce-cli
+docker-ce-rootless-extras
 containerd.io
 docker-compose-plugin
+docker-buildx-plugin
 
 # Security updates (security pocket only; never auto-reboot)
 unattended-upgrades

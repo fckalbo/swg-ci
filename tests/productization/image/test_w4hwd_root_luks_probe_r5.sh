@@ -21,10 +21,10 @@ mkdir -p "$tmp/bin"
 extract_walk() {
   # shellcheck disable=SC1090
   # Pull the function body by sourcing a trimmed copy.
-  # The walk and its helpers (blk_one, blk_parent); sysfs comes from $tmp/sys (SYSFS_BLOCK).
+  # The walk and its helpers (blk_one, blk_name_ok, blk_parent); sysfs comes from $tmp/sys (SYSFS_BLOCK).
   printf 'SYSFS_BLOCK=%q\n' "$tmp/sys" >"$tmp/walk.sh"
   awk '
-    /^(blk_one|blk_parent|detect_luks_via_lvm_walk)\(\)/ {grab=1}
+    /^(blk_one|blk_name_ok|blk_parent|detect_luks_via_lvm_walk)\(\)/ {grab=1}
     grab {print}
     grab && /^}/ {grab=0}
   ' "$ENROL_SH" >>"$tmp/walk.sh"

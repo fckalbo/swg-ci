@@ -4,8 +4,12 @@ set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 GATE_SRC="$REPO_ROOT/packaging/host/bin/amastan-ssh-gate"
-STUB_DIR=$(mktemp -d)
+# Everything this test writes (stubs and captured stderr) lives in its own directory under TMPDIR, never
+# in the caller's working directory; the trap removes only that directory.
+STUB_DIR=$(mktemp -d "${TMPDIR:-/tmp}/amastan-ssh-gate.XXXXXX")
 trap 'rm -rf "$STUB_DIR"' EXIT
+ERR="$STUB_DIR/stderr"
+mkdir -p "$ERR"
 
 bash -n "$GATE_SRC"
 
@@ -53,26 +57,30 @@ out=$(SSH_ORIGINAL_COMMAND="set-hostname amastan-box" "$GATE")
 [[ $out == "PRIV set-hostname amastan-box" ]]
 
 # Unknown verb → non-zero, no raw echo
-if SSH_ORIGINAL_COMMAND="destroy-all" "$GATE" >/dev/null 2>err.out; then
+if SSH_ORIGINAL_COMMAND="destroy-all" "$GATE" >/dev/null 2>"$ERR/err.out"; then
   echo "expected failure for unknown verb" >&2
   exit 1
 fi
-grep -q 'unknown verb' err.out
-! grep -q 'destroy-all' err.out
+grep -q 'unknown verb' "$ERR/err.out"
+# (`! grep` never stops a set -e script, so the raw-echo check is an explicit if.)
+if grep -q 'destroy-all' "$ERR/err.out"; then
+  echo "unknown verb echoed back raw" >&2
+  exit 1
+fi
 
 # Metacharacters
-if SSH_ORIGINAL_COMMAND='set-hostname foo;rm -rf /' "$GATE" >/dev/null 2>err2.out; then
+if SSH_ORIGINAL_COMMAND='set-hostname foo;rm -rf /' "$GATE" >/dev/null 2>"$ERR/err2.out"; then
   echo "expected failure for metachar" >&2
   exit 1
 fi
-grep -q 'whitespace-separated words only' err2.out
+grep -q 'whitespace-separated words only' "$ERR/err2.out"
 
 # Quoted argument with space must refuse (not split into two args silently)
-if SSH_ORIGINAL_COMMAND='set-hostname "my box"' "$GATE" >/dev/null 2>err3.out; then
+if SSH_ORIGINAL_COMMAND='set-hostname "my box"' "$GATE" >/dev/null 2>"$ERR/err3.out"; then
   echo "expected refusal for quoted space" >&2
   exit 1
 fi
-grep -q 'whitespace-separated words only' err3.out
+grep -q 'whitespace-separated words only' "$ERR/err3.out"
 if SSH_ORIGINAL_COMMAND='set-hostname my' "$GATE" 2>/dev/null | grep -q 'PRIV set-hostname my'; then
   :
 else

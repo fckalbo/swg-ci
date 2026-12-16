@@ -54,8 +54,51 @@ BUNDLE="$OUT_DIR/amastan-update-${EDITION}-${RELEASE_VERSION}.d"
 rm -rf "$BUNDLE"
 mkdir -p "$BUNDLE"/{images,sbom,wasm,migrations,config,agent}
 
+EXPORT_MANIFEST="$EXPORT_DIR/manifest.json"
+SBOM_INPUT=$(mktemp)
+LISTED_FILE=$(mktemp)
+trap 'rm -f "$SBOM_INPUT" "$SBOM_INPUT.images" "$LISTED_FILE"' EXIT
+
 # Copy image tarballs from export-images layout (bundle_format 2).
 if [[ -d $EXPORT_DIR/images ]]; then
+  IMAGE_SRC=$EXPORT_DIR/images
+else
+  IMAGE_SRC=$EXPORT_DIR
+fi
+if [[ -f $EXPORT_MANIFEST ]]; then
+  # The export manifest decides which images ship: only the files it lists are copied (and so hashed
+  # and signed into members). Anything else in the export directory stays out of the bundle.
+  python3 - "$EXPORT_MANIFEST" "$LISTED_FILE" <<'PY' || die "export manifest refused: $EXPORT_MANIFEST"
+import json, os, sys
+manifest, out = sys.argv[1:3]
+try:
+    export = json.load(open(manifest, encoding="utf-8"))
+except (OSError, ValueError) as e:
+    raise SystemExit(f"build-update-bundle: export manifest unreadable: {e}")
+rows = export.get("images") if isinstance(export, dict) else None
+if not isinstance(rows, list) or not rows:
+    raise SystemExit("build-update-bundle: export manifest lists no images")
+names = []
+for img in rows:
+    if not isinstance(img, dict):
+        raise SystemExit(f"build-update-bundle: export manifest row is not an object: {img!r}")
+    blob = str(img.get("bundle") or "").strip()
+    base = os.path.basename(blob)
+    if not base or base in (".", "..") or "\n" in base or "\0" in base:
+        raise SystemExit(f"build-update-bundle: export manifest row has a bad bundle name: {img!r}")
+    if base not in names:
+        names.append(base)
+with open(out, "w", encoding="utf-8") as f:
+    f.write("".join(n + "\0" for n in names))
+PY
+  mapfile -d '' LISTED <"$LISTED_FILE"
+  ((${#LISTED[@]} > 0)) || die "export manifest lists no images"
+  for blob in "${LISTED[@]}"; do
+    [[ -f $IMAGE_SRC/$blob && ! -L $IMAGE_SRC/$blob ]] \
+      || die "export manifest names $blob, missing from the export ($IMAGE_SRC)"
+    cp -a "$IMAGE_SRC/$blob" "$BUNDLE/images/$blob"
+  done
+elif [[ -d $EXPORT_DIR/images ]]; then
   cp -a "$EXPORT_DIR"/images/. "$BUNDLE/images/"
 elif compgen -G "$EXPORT_DIR"/*.tar.zst >/dev/null; then
   cp -a "$EXPORT_DIR"/*.tar.zst "$BUNDLE/images/"
@@ -79,9 +122,6 @@ GIT_REF=${GIT_REF:-$(git -C "$REPO_ROOT" rev-parse HEAD 2>/dev/null || true)}
 [[ -n $GIT_REF ]] || die "git-ref required (pass --git-ref)"
 
 # Build SBOM input from image digests when export manifest exists.
-EXPORT_MANIFEST="$EXPORT_DIR/manifest.json"
-SBOM_INPUT=$(mktemp)
-trap 'rm -f "$SBOM_INPUT"' EXIT
 python3 - "$EXPORT_MANIFEST" "$SBOM_INPUT" "$RELEASE_VERSION" "$GIT_REF" "$BUNDLE" <<'PY'
 import hashlib, json, os, sys, pathlib
 export_manifest, out_path, release_version, git_ref, bundle = sys.argv[1:6]
@@ -111,6 +151,8 @@ if os.path.isfile(export_manifest):
         if not path.is_file():
             raise SystemExit(f"build-update-bundle: export manifest names {blob}, missing from the export")
         images.append({"name": name, "digest": "sha256:" + sha256_file(path), "bundle": rel})
+    if not images:
+        raise SystemExit("build-update-bundle: export manifest lists no images")
 if not images:
     # Digest each tarball as sha256 of file contents (fixture / incomplete export).
     img_dir = pathlib.Path(bundle) / "images"
