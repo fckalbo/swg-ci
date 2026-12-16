@@ -110,6 +110,25 @@ def test_compose_keycloak_group_add_matches_sidecar_gid():
         assert "amastan/kerberos" in block
         assert ":ro" not in [p for p in block.splitlines() if "kerberos" in p][0]
 
+    # Built appliances (Lite/Community) run scripts/release/lib-community-compose.sh: docker-compose.yml +
+    # compose/community/*.yml, never the lab file. The console sidecars there must mount the same host dir
+    # keycloak reads, read-write, or an uploaded keytab stays inside the container (proof33 reading; rendered
+    # with `docker compose config`: sidecar-a had no kerberos mount before this fix).
+    mount = "- ${SWG_KERBEROS_DIR:-/var/lib/amastan/kerberos}:/var/lib/amastan/kerberos"
+    for name in ("sidecar-a", "sidecar-b"):
+        lines = [ln.strip() for ln in _service_block(base, name).splitlines() if "kerberos" in ln and ln.strip().startswith("- ")]
+        assert mount in lines, (name, lines)
+    community = ROOT / "compose/community"
+    for f in sorted(community.glob("*.yml")):
+        text = f.read_text(encoding="utf-8")
+        for name in ("sidecar-a", "sidecar-b"):
+            if f"\n  {name}:\n" not in text:
+                continue
+            block = _service_block(text, name)
+            assert "volumes: !override" not in block and "volumes: !reset" not in block, (
+                f"{f.name} {name} would drop the base keytab mount"
+            )
+
     for name in ("sidecar-c", "sidecar-d"):
         block = _service_block(base, name)
         assert "kerberos" not in block, name
