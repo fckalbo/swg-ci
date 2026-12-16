@@ -147,5 +147,23 @@
     "title": "物理门禁",
     "badge": "即将推出",
     "body": "即将推出：通过连接门禁系统决定谁可进入哪些区域。尚不可用——此页面今天不会控制任何门。"
+  },
+  "chrome": {
+    "notAvailable": "不可用",
+    "domainAcl": "域 ACL"
+  },
+  "internal": {
+    "statusNotEnforced": "内部应用已配置但未强制执行（Pomerium 不可用、编译未验证或存在域名 ACL）。",
+    "statusEnforced": "内部应用已强制执行 — 获授权的组在公司登录后只能访问其应用。",
+    "statusDomainAcl": "存在域名允许列表 — 清除前控制台不会显示“已强制执行”。",
+    "domainAclBody": "按组强制的应用拒绝宽泛的 allowed_domains ACL。清除域名列表、按组授权，然后编译。",
+    "revokeBound": "从组中移除后，Amastan 约在 {{minutes}} 分钟内更新允许列表（目录同步；本地组更快）。已登录会话可能持续到 Pomerium Cookie（1 小时）过期或重新登录。尚未宣称处处即时撤销。",
+    "revokeBoundHeld": "目录同步已挂起（防批量移除）。AD 成员撤销在管理员执行“立即同步”前不会推进。本地组变更仍立即编译。会话 Cookie 说明仍适用（最多 1 小时）。",
+    "matrixCta": "谁能到达什么",
+    "revokeBoundUnknown": "目录同步挂起状态未知，因此 Amastan 不宣称撤销的同步窗口上限。本地组变更仍立即编译。已登录会话可能持续到 Pomerium Cookie（1 小时）过期或重新登录。"
+  },
+  "matrix": {
+    "honesty": "授权编译到 Pomerium（内部）与 CASB 允许列表（云）。对应 half 未强制前仅为观察。控制台角色不会打开应用。",
+    "privateApp": "内部应用"
   }
 }

@@ -18,7 +18,9 @@
     "outsideEnforced": "Applis externes : {{label}}",
     "outsideWatch": "Applis externes : {{label}}",
     "lastApplied": "Dernière application {{at}}",
-    "neverApplied": "Pas encore appliqué"
+    "neverApplied": "Pas encore appliqué",
+    "notAvailable": "Indisponible",
+    "domainAcl": "ACL domaine"
   },
   "half": {
     "enforced": "Appliqué",
@@ -83,7 +85,7 @@
   "matrix": {
     "title": "Qui accède à quoi",
     "subtitle": "Chaque équipe face à chaque appli cloud. Modifiez une case, vérifiez, puis appliquez.",
-    "honesty": "Applis cloud seulement — pas les applis internes ZTNA. Bloquer retire l'accès à la passerelle pour cette équipe.",
+    "honesty": "Les grants compilent vers Pomerium (interne) et les listes CASB (cloud). Observation seule tant que la moitié correspondante n’est pas appliquée. Les rôles console n’ouvrent pas les applis.",
     "loadError": "Impossible de charger le tableau",
     "errorKeepsWorking": "Les passerelles gardent leurs règles. Personne ne gagne ni ne perd d'accès à cause de cette erreur.",
     "loading": "Chargement du tableau…",
@@ -91,7 +93,8 @@
     "emptyBody": "Importez ou créez des équipes et enregistrez des applis cloud d'abord.",
     "counts": "{{groups}} équipes · {{apps}} applis · {{rules}} règles",
     "colTeam": "Équipe",
-    "cloudApp": "Appli cloud"
+    "cloudApp": "Appli cloud",
+    "privateApp": "Appli interne"
   },
   "rules": {
     "title": "Règles des applis cloud",
@@ -186,7 +189,15 @@
     "statusNotAvailable": "Les applis internes ne sont pas encore disponibles sur cette appliance.",
     "groupsCta": "Gérer les groupes",
     "willBe": "Ce sera : une appli interne nommée par route, octroyée par équipe.",
-    "willNotBe": "Ce ne sera pas : un VPN site à site ni un tunnel réseau complet."
+    "willNotBe": "Ce ne sera pas : un VPN site à site ni un tunnel réseau complet.",
+    "statusNotEnforced": "Les applis internes sont configurées mais non appliquées (Pomerium indisponible, compile non vérifié, ou liste de domaines présente).",
+    "statusEnforced": "Les applis internes sont appliquées — les groupes accordés n’atteignent que leurs applis après connexion.",
+    "statusDomainAcl": "Une liste de domaines est présente — la console ne dira pas « appliqué » tant qu’elle n’est pas effacée.",
+    "domainAclBody": "Les applis à groupes refusent une ACL allowed_domains large. Effacez la liste, accordez par groupe, puis compilez.",
+    "revokeBound": "Après retrait d’un groupe, Amastan met à jour la liste en environ {{minutes}} min (sync annuaire ; groupes locaux plus tôt). Une session ouverte peut continuer jusqu’à l’expiration du cookie Pomerium (1 h) ou une nouvelle connexion. La révocation instantanée partout n’est pas promise.",
+    "revokeBoundHeld": "La sync annuaire est en pause (protection anti-retrait massif). La révocation AD n’avance pas tant qu’un admin n’exécute pas Sync now. Les groupes locaux compilent toujours tout de suite. Caveat cookie (jusqu’à 1 h).",
+    "matrixCta": "Qui peut atteindre quoi",
+    "revokeBoundUnknown": "L’état de pause de la sync annuaire n’est pas connu ; Amastan ne revendique donc pas de plafond de fenêtre de sync pour la révocation. Les groupes locaux compilent toujours immédiatement. Une session ouverte peut continuer jusqu’à l’expiration du cookie Pomerium (1 h) ou une nouvelle connexion."
   },
   "dev": {
     "previewNote": "Aperçu développeur — API réelle si le sidecar est joignable ; changez thème et langue dans Paramètres › Apparence."

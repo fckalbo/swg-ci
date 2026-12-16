@@ -12,24 +12,34 @@ import { annotateDuplicateLabels, summarizeCompileResult } from '@/features/acce
 import { catalogGroups, catalogSystems, grantPairKey, refKey } from '@/features/access/accessRefs.js'
 import { clearMatrixDraft, loadMatrixDraft, saveMatrixDraft } from '@/features/access/draftPersist.js'
 import { indexServerGrants, nextEffect } from '@/features/access/policyDraft.js'
+import { cellEnforcedForSystem } from '@/features/apps/hooks/matrixCellEnforced.js'
 
-/** Cloud apps only (outside half) — matches A04. */
+/** Cloud (outside) + private_app (inside) halves for Who can reach what. */
 export function useMatrixEditor() {
   const invalidate = useInvalidateAccess()
   const bundleQ = useEntitlementsBundle()
   const statusQ = useCompileStatus()
 
   const groups = useMemo(() => catalogGroups(bundleQ.data?.groups || {}), [bundleQ.data?.groups])
-  const { outside } = useMemo(
+  const { outside, inside } = useMemo(
     () => catalogSystems(bundleQ.data?.systems || {}),
     [bundleQ.data?.systems],
   )
-  const systems = useMemo(() => annotateDuplicateLabels(outside), [outside])
+  // Include private_app systems; keep cloud apps. Watch-only when Pomerium half ≠ enforced.
+  const systems = useMemo(
+    () => annotateDuplicateLabels([...(outside || []), ...(inside || [])]),
+    [outside, inside],
+  )
   const grants = bundleQ.data?.grants?.items || []
   const serverIndex = useMemo(() => indexServerGrants(grants), [grants])
 
-  const halfStatus = statusQ.data?.half_status?.casb
-  const halfEnforced = halfStatus === 'enforced'
+  const casbHalf = statusQ.data?.half_status?.casb
+  const pomHalf = statusQ.data?.half_status?.pomerium
+  // Deploy/watch: private_app cells are watch-only unless Pomerium half is enforced;
+  // cloud cells follow CASB half. Overall editor stays honest if either half is soft.
+  const halfStatus = casbHalf
+  const halfEnforced = casbHalf === 'enforced'
+  const pomeriumEnforced = pomHalf === 'enforced'
   const lastCompileAt = statusQ.data?.last_compile_at ?? statusQ.data?.compiled_at ?? null
 
   const [draftEffects, setDraftEffects] = useState(() => new Map())
@@ -184,6 +194,10 @@ export function useMatrixEditor() {
 
   const activeGrantCount = grants.filter((g) => g.enabled !== false).length
 
+  function cellEnforced(system) {
+    return cellEnforcedForSystem(system, { casbEnforced: halfEnforced, pomeriumEnforced })
+  }
+
   return {
     pending: bundleQ.isPending,
     error: bundleQ.error,
@@ -191,6 +205,8 @@ export function useMatrixEditor() {
     systems,
     draftEffects,
     halfEnforced,
+    pomeriumEnforced,
+    cellEnforced,
     halfStatus,
     lastCompileAt,
     dirty,

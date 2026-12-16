@@ -4,6 +4,10 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
+# The config backup carries Pomerium secrets: a private 0700 dir, removed on exit.
+POMERIUM_BACKUP_DIR="$(mktemp -d)"
+export POMERIUM_BACKUP_DIR
+echo "probe-ztna-allow-any-auth: config backup (owner-only) in $POMERIUM_BACKUP_DIR until restored"
 
 python3 - <<'PY'
 from pathlib import Path
@@ -15,16 +19,18 @@ def read_cfg(p: Path) -> str:
         return subprocess.check_output(["docker","run","--rm","-v",f"{p.parent.resolve()}:/out:ro","alpine","cat",f"/out/{p.name}"]).decode()
 
 def write_cfg(p: Path, t: str) -> None:
-    try:
-        p.write_text(t, encoding="utf-8"); return
-    except PermissionError:
-        tmp=tempfile.NamedTemporaryFile("w",delete=False,encoding="utf-8"); tmp.write(t); tmp.close()
-        subprocess.check_call(["docker","run","--rm","-v",f"{p.parent.resolve()}:/out","-v",f"{tmp.name}:/in/config.yaml:ro","alpine","sh","-c","cp /in/config.yaml /out/config.yaml && chmod 644 /out/config.yaml"])
+    # Owner-only (0600) from the first byte, atomic rename; scripts/appliance/lib/secret_write.py.
+    import sys as _sys
+    _sys.path.insert(0, "scripts/appliance/lib")
+    from secret_write import write_secret_file
+    how = write_secret_file(p, t)
+    print("updated" if how == "direct" else "updated via docker", p)
 
 p=Path("data/pomerium/config.yaml")
 t=read_cfg(p)
-# Backup
-Path("/tmp/pomerium-config.backup.yaml").write_text(t, encoding="utf-8")
+# Backup (secrets inside): owner-only file in the 0700 dir made by the shell, never /tmp.
+import os
+write_cfg(Path(os.environ["POMERIUM_BACKUP_DIR"]) / "config.yaml", t)
 # Strip allowed_users / allowed_domains / allowed_idp_claims from routes → any authenticated
 out=[]; skip_until_next_route_key=False
 lines=t.splitlines()
@@ -59,16 +65,14 @@ USER=ztna.member PASS="${ZTNA_OIDC_PASS:-Lab!Pass2026#Xk9}" ./scripts/appliance/
 
 # restore
 python3 - <<'PY'
+import os, sys
 from pathlib import Path
-import tempfile, subprocess
-t=Path("/tmp/pomerium-config.backup.yaml").read_text(encoding="utf-8")
-p=Path("data/pomerium/config.yaml")
-try:
-    p.write_text(t, encoding="utf-8")
-except PermissionError:
-    tmp=tempfile.NamedTemporaryFile("w",delete=False,encoding="utf-8"); tmp.write(t); tmp.close()
-    subprocess.check_call(["docker","run","--rm","-v",f"{p.parent.resolve()}:/out","-v",f"{tmp.name}:/in/config.yaml:ro","alpine","sh","-c","cp /in/config.yaml /out/config.yaml"])
+sys.path.insert(0, "scripts/appliance/lib")
+from secret_write import write_secret_file
+t = (Path(os.environ["POMERIUM_BACKUP_DIR"]) / "config.yaml").read_text(encoding="utf-8")
+write_secret_file(Path("data/pomerium/config.yaml"), t)
 print("restored backup")
 PY
+rm -rf "$POMERIUM_BACKUP_DIR"
 "${HA_COMPOSE[@]}" up -d --no-deps --force-recreate pomerium
 echo "probe-ztna-allow-any-auth: done"

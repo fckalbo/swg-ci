@@ -430,7 +430,7 @@
       },
       "noMatch": "Aucun groupe ne correspond.",
       "allEmpty": "Aucun groupe pour l'instant",
-      "allEmptyHint": "Importez des groupes depuis l'annuaire ou créez un groupe local pour commencer à accorder l'accès.",
+      "allEmptyHint": "Importez des groupes depuis l’annuaire, ou créez un groupe local. Pour une personne, créez un groupe local d’un membre, puis accordez ce groupe à une appli.",
       "readOnly": "Lecture seule. Géré dans l'annuaire.",
       "readOnlyShort": "Verrouillé",
       "keycloakOff": "Les groupes Keycloak ne sont pas activés sur cette appliance.",

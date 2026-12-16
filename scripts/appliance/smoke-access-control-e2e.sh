@@ -97,7 +97,7 @@ PY
 INSIDE_N="$(python3 -c 'import json; print(len(json.load(open("/tmp/access-systems.json")).get("inside") or []))')"
 if [[ "$INSIDE_N" == "0" ]]; then
   curl -sf -m 15 -X POST "${SIDECAR}/api/v1/ztna/apps" "${auth[@]}" \
-    -d '{"app_id":"timesheets","name":"Timesheets (lab smoke)","from_url":"https://192.168.122.79:8445","to_url":"http://ztna-demo-app:80","allowed_domains":["ai-swg.local"],"enabled":true}' \
+    -d '{"app_id":"timesheets","name":"Timesheets (lab smoke)","from_url":"https://192.168.122.79:8445","to_url":"http://ztna-demo-app:80","allowed_domains":[],"enabled":true}' \
     >/tmp/access-app.json
 fi
 

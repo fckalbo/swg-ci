@@ -85,7 +85,7 @@ do
 import json
 print(json.dumps({
   "app_id": "$aid", "name": "$aname", "from_url": "$from", "to_url": "$to",
-  "allowed_domains": ["corp.amastan.local","ai-swg.local"], "enabled": True,
+  "allowed_domains": [], "enabled": True,
 }))
 PY
 )" >/tmp/ztna-app-${aid}.json || true

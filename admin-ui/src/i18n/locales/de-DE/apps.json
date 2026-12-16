@@ -147,5 +147,23 @@
     "title": "Physischer Zugang",
     "badge": "Demnächst",
     "body": "Demnächst: festlegen, wer welchen Bereich betreten darf, indem Sie Ihr Zutrittskontrollsystem anbinden. Noch nicht verfügbar — nichts auf dieser Seite steuert heute eine Tür."
+  },
+  "chrome": {
+    "notAvailable": "Nicht verfügbar",
+    "domainAcl": "Domain-ACL"
+  },
+  "internal": {
+    "statusNotEnforced": "Interne Apps sind konfiguriert, aber nicht enforced (Pomerium down, Compile ungeprüft oder Domain-ACL vorhanden).",
+    "statusEnforced": "Interne Apps sind enforced — gewährte Gruppen erreichen nur ihre Apps nach Firmen-Login.",
+    "statusDomainAcl": "Eine Domain-Allowlist ist vorhanden — die Konsole sagt nicht „enforced“, bis sie entfernt ist.",
+    "domainAclBody": "Gruppen-enforced Apps lehnen eine breite allowed_domains-ACL ab. Domainliste leeren, per Gruppe gewähren, dann kompilieren.",
+    "revokeBound": "Nach Entfernen aus einer Gruppe aktualisiert Amastan die Liste in ca. {{minutes}} Minuten (Verzeichnissync; lokale Gruppen früher). Eine bestehende Sitzung kann bis zum Pomerium-Cookie (1 Std.) oder erneutem Login weiterlaufen. Sofortiger Entzug überall wird noch nicht behauptet.",
+    "revokeBoundHeld": "Verzeichnissync ist angehalten (Mass-Removal-Schutz). AD-Revoke läuft erst nach „Sync now“. Lokale Gruppen kompilieren weiterhin sofort. Cookie-Hinweis bleibt (bis 1 Std.).",
+    "matrixCta": "Wer erreicht was",
+    "revokeBoundUnknown": "Der Sync-Hold-Status ist nicht bekannt; Amastan beansprucht daher keine Sync-Fenster-Obergrenze für Widerruf. Lokale Gruppenänderungen kompilieren weiterhin sofort. Eine angemeldete Sitzung kann bis zum Ablauf des Pomerium-Cookies (1 Std.) oder erneutem Login fortbestehen."
+  },
+  "matrix": {
+    "honesty": "Grants kompilieren zu Pomerium (intern) und CASB-Listen (Cloud). Nur Beobachtung, bis die passende Half enforced ist. Konsolenrollen öffnen keine Apps.",
+    "privateApp": "Interne App"
   }
 }

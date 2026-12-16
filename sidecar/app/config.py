@@ -1057,6 +1057,11 @@ POMERIUM_CONFIG_PATH = (os.getenv("POMERIUM_CONFIG_PATH") or "/data/pomerium/con
 POMERIUM_CONFIG_TEMPLATE = (
     os.getenv("POMERIUM_CONFIG_TEMPLATE") or "/config/pomerium/config.yaml"
 ).strip()
+# Per-box secrets (shared_secret, cookie_secret, oidc_client_secret) — mint via
+# scripts/appliance/ensure-pomerium-secrets.sh; never hard-code in git.
+POMERIUM_SECRETS_DIR = (
+    os.getenv("POMERIUM_SECRETS_DIR") or "/config/pomerium/secrets"
+).strip()
 POMERIUM_OIDC_CLIENT_SECRET = (os.getenv("POMERIUM_OIDC_CLIENT_SECRET") or "").strip()
 POMERIUM_OIDC_CLIENT_SECRET_FILE = (
     os.getenv("POMERIUM_OIDC_CLIENT_SECRET_FILE") or "/config/pomerium/oidc-client-secret"

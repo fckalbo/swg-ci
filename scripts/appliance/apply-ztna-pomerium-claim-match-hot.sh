@@ -18,16 +18,12 @@ def read_cfg(p: Path) -> str:
         ]).decode()
 
 def write_cfg(p: Path, t: str) -> None:
-    try:
-        p.write_text(t, encoding="utf-8"); print("updated", p); return
-    except PermissionError:
-        pass
-    tmp=tempfile.NamedTemporaryFile("w",delete=False,encoding="utf-8"); tmp.write(t); tmp.close()
-    subprocess.check_call([
-        "docker","run","--rm","-v",f"{p.parent.resolve()}:/out","-v",f"{tmp.name}:/in/config.yaml:ro",
-        "alpine","sh","-c","cp /in/config.yaml /out/config.yaml && chmod 644 /out/config.yaml",
-    ])
-    print("updated via docker", p)
+    # Owner-only (0600) from the first byte, atomic rename; scripts/appliance/lib/secret_write.py.
+    import sys as _sys
+    _sys.path.insert(0, "scripts/appliance/lib")
+    from secret_write import write_secret_file
+    how = write_secret_file(p, t)
+    print("updated" if how == "direct" else "updated via docker", p)
 
 p=Path("data/pomerium/config.yaml")
 t=read_cfg(p)

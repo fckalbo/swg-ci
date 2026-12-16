@@ -119,8 +119,9 @@ website/**/*.env
 !website/env.example
 !website/lab-agent.env.example
 
-# Pomerium lab OIDC secret
+# Pomerium lab OIDC secret + per-box shared/cookie secrets (mint via ensure-pomerium-secrets.sh)
 config/pomerium/oidc-client-secret
+config/pomerium/secrets/
 data/pomerium/config.yaml
 
 config/pomerium/tls/tls.key

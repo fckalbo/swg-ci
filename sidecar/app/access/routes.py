@@ -21,6 +21,20 @@ def _tenant(principal: Identity) -> str:
     return (principal.tenant_id or "global").strip() or "global"
 
 
+async def _refuse_grant_if_domain_acl(tenant: str, system_ref: dict[str, str]) -> None:
+    """A2: refuse grants to private apps that still carry a broad domain ACL."""
+    kind = str((system_ref or {}).get("kind") or "").strip()
+    app_id = str((system_ref or {}).get("id") or "").strip()
+    if kind != "private_app" or not app_id:
+        return
+    app = await ztna_store.get_app(app_id, tenant_id=tenant)
+    if not app:
+        return
+    domains = [d for d in (app.get("allowed_domains") or []) if str(d).strip()]
+    if domains:
+        raise ValueError("clear_domain_acl_first")
+
+
 class LocalGroupBody(BaseModel):
     name: str = Field(..., max_length=128)
     description: str = Field(default="", max_length=512)
@@ -188,6 +202,7 @@ async def upsert_grant(
 ):
     tid = _tenant(principal)
     try:
+        await _refuse_grant_if_domain_acl(tid, body.system_ref)
         grant = await store.upsert_grant(
             tid,
             group_ref=body.group_ref,
@@ -234,12 +249,16 @@ async def batch_grants(
     """
     tid = _tenant(principal)
     try:
+        for g in body.grants or []:
+            await _refuse_grant_if_domain_acl(tid, g.system_ref)
         result = await store.apply_grant_batch(
             tid,
             revokes=list(body.revokes or []),
             grants=[g.model_dump() for g in (body.grants or [])],
             actor=principal.user_id or "",
         )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 

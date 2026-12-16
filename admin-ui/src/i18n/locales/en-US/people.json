@@ -548,7 +548,7 @@
       },
       "noMatch": "No groups match.",
       "allEmpty": "No groups yet",
-      "allEmptyHint": "Import groups from your directory or create a local group to start granting access.",
+      "allEmptyHint": "Import groups from your directory, or create a local group. To grant one person access, create a local group of one (add only their email or username), then grant that group to an app.",
       "readOnly": "Read-only. Managed in the directory.",
       "readOnlyShort": "Locked",
       "keycloakOff": "Keycloak groups are not enabled on this appliance.",

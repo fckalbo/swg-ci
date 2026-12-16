@@ -147,5 +147,23 @@
     "title": "Acceso físico",
     "badge": "Próximamente",
     "body": "Próximamente: decida quién puede entrar en cada zona conectando su sistema de control de accesos. Aún no disponible: nada en esta página controla una puerta hoy."
+  },
+  "chrome": {
+    "notAvailable": "No disponible",
+    "domainAcl": "ACL de dominio"
+  },
+  "internal": {
+    "statusNotEnforced": "Las apps internas están configuradas pero no aplicadas (Pomerium caído, compile sin verificar o ACL de dominio presente).",
+    "statusEnforced": "Las apps internas están aplicadas: los grupos con permiso solo alcanzan sus apps tras el inicio de sesión.",
+    "statusDomainAcl": "Hay una lista de dominios: la consola no dirá «aplicado» hasta que se borre.",
+    "domainAclBody": "Las apps por grupo rechazan una ACL allowed_domains amplia. Borre la lista, conceda por grupo y compile.",
+    "revokeBound": "Tras quitar a alguien de un grupo, Amastan actualiza la lista en unos {{minutes}} minutos (sincronización de directorio; grupos locales antes). Una sesión abierta puede seguir hasta que caduque la cookie de Pomerium (1 h) o vuelva a iniciar sesión. No se promete revocación instantánea en todas partes.",
+    "revokeBoundHeld": "La sincronización de directorio está en pausa (protección ante borrados masivos). La revocación AD no avanza hasta «Sync now». Los grupos locales siguen compilando al momento. Aviso de cookie (hasta 1 h).",
+    "matrixCta": "Quién puede llegar a qué",
+    "revokeBoundUnknown": "El estado de pausa de sincronización no se conoce, así que Amastan no afirma un techo de ventana de sync para la revocación. Los grupos locales siguen compilando de inmediato. Una sesión abierta puede continuar hasta que caduque la cookie de Pomerium (1 h) o vuelva a iniciar sesión."
+  },
+  "matrix": {
+    "honesty": "Los grants compilan a Pomerium (interno) y listas CASB (nube). Solo observación hasta que la mitad correspondiente esté aplicada. Los roles de consola no abren apps.",
+    "privateApp": "App interna"
   }
 }

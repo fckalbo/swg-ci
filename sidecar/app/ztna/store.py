@@ -120,7 +120,7 @@ async def ensure_demo_app(*, tenant_id: str = "global", data_ip: str | None = No
         from_url=f"https://{ip}:8445",
         to_url="http://ztna-demo-app:80",
         tenant_id=tenant_id,
-        allowed_domains=["ai-swg.local"],
+        allowed_domains=[],
         enabled=True,
     )
 
