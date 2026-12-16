@@ -168,10 +168,13 @@ async def test_pf20_r2_policy_only_bump_still_skips_lds_when_no_snapshot_embedde
         wasm_cfg.write_text(json.dumps(_payload(version)), encoding="utf-8")
         result = await patch_mod.apply_wasm_plugin_envoy_patch(version=version)
         assert result.get("ok") is True, result
+        # Every bump takes the policy-only skip; never a coalesced (pending) LDS write.
+        assert result.get("reason") == "policy_via_http_refresh", result
+        assert result.get("skipped_reload") is True, result
 
     assert write_count["n"] == 0
     assert listeners.read_text(encoding="utf-8") == before
-    assert result.get("reason") in ("policy_via_http_refresh", "wasm_yaml_unchanged", "lds_coalesced")
+    assert result.get("reason") == "policy_via_http_refresh"
 
 
 @pytest.mark.asyncio

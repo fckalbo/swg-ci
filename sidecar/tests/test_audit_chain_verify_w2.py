@@ -324,10 +324,17 @@ async def test_moving_the_unsigned_boundary_is_detected_by_the_checkpoint(monkey
     coll.by_seq(3).pop("entry_signature")
     rep = await _report(coll, meta, cps, box)
     assert rep["ok"] is False
-    reasons = _reasons(rep)
-    assert "signature_boundary_moved" in reasons or (
-        "signature_missing" in reasons and any(i["seq"] == 3 for i in rep["issues"] if i["reason"] == "signature_missing")
-    )
+    # A bare strip leaves the hashed signing_state="signed": a missing signature at row 3.
+    assert {"seq": 3, "reason": "signature_missing"} in rep["issues"], rep["issues"]
+
+    # Make row 3 look like a legacy row (unsigned state, no key id): the boundary sealed in the
+    # checkpoint (first_signed_seq=3) must catch the move.
+    row3 = coll.by_seq(3)
+    row3["signing_state"] = "unsigned"
+    row3.pop("signing_key_id")
+    rep = await _report(coll, meta, cps, box)
+    assert rep["ok"] is False
+    assert {"seq": 3, "reason": "signature_boundary_moved"} in rep["issues"], rep["issues"]
 
 
 @pytest.mark.asyncio

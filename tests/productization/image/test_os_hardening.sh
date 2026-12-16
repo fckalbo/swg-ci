@@ -195,6 +195,62 @@ if grep -RniE 'apt-get install.*ubuntu-pro|apt-get install.*ubuntu-advantage|All
   | grep -viE 'must not|purge|forbidden'; then
   die "04-harden/check scripts must not apt-install or allow Ubuntu Pro / ESM"
 fi
+# Every apt install form that names a Pro package fails, wherever "install" and the flags sit: apt,
+# apt-get, aptitude, the provisioners' amastan_apt_get wrapper, backslash-continued package lists.
+# Read as logical lines (backslash-newline joined, shell/YAML comments dropped); no exemption words.
+PRO_INSTALL_RX='(^|[^[:alnum:]_.-])(apt|apt-get|aptitude|[[:alnum:]_]*apt_get)[[:space:]]([^;&|]*[[:space:]])?(re)?install[[:space:]][^;&|]*ubuntu-(pro|advantage)'
+pro_install_hits() { # FILE...: print "FILE: logical line" for each Pro install
+  local f
+  for f in "$@"; do
+    sed -E -e ':a' -e '/\\$/{N' -e 's/\\\n//' -e 'ba' -e '}' -e 's/(^|[[:space:]])#.*$//' "$f" \
+      | grep -iE "$PRO_INSTALL_RX" | awk -v f="$f" '{print f ": " $0}' || true
+  done
+}
+mapfile -t PRO_SCAN < <(find "$REPO_ROOT/packaging/image/scripts" "$REPO_ROOT/packaging/image/files" \
+  "$REPO_ROOT/packaging/image/http" -type f; printf '%s\n' "$PKR")
+[[ ${#PRO_SCAN[@]} -gt 3 ]] || die "found no packaging/image files to scan for Pro installs"
+PRO_HITS=$(pro_install_hits "${PRO_SCAN[@]}")
+[[ -z $PRO_HITS ]] || die "owned packaging/image must not apt-install Ubuntu Pro / ESM packages: $PRO_HITS"
+# Negative fixtures: each install form must be caught.
+PRO_BAD=(
+  'apt-get install ubuntu-pro-client'
+  'apt-get install -y ubuntu-pro-client'
+  'apt-get -y install ubuntu-pro-client'
+  'apt-get --yes install ubuntu-advantage-tools'
+  'apt-get -qq install ubuntu-pro-client-l10n'
+  'apt install ubuntu-pro-client'
+  'apt -y install ubuntu-pro-client'
+  'aptitude install -y ubuntu-pro-client'
+  'apt-get reinstall ubuntu-pro-client'
+  'sudo DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=120 install -y -qq ubuntu-pro-client'
+  '/usr/bin/apt-get install --no-install-recommends "ubuntu-pro-client=32.3"'
+  'amastan_apt_get install -y -qq ubuntu-pro-client'
+  $'amastan_apt_get install -y -qq \\\n  curl \\\n  ubuntu-advantage-tools'
+  'if true; then apt-get install -y ubuntu-pro-client; fi'
+  'apt-get install -y ubuntu-pro-client # must not (purge later)'
+  '  - curtin in-target -- apt-get install -y ubuntu-pro-client'
+)
+# Lines that only purge, query or name Pro packages (04-harden-os.sh) must not be caught.
+PRO_OK=(
+  'for pkg in ubuntu-advantage-tools ubuntu-pro-client ubuntu-pro-client-l10n; do'
+  '    amastan_apt_get purge -y -qq "$pkg" || die "failed to purge $pkg (must not remain)"'
+  'amastan_apt_get purge -y -qq ubuntu-pro-client'
+  'amastan_apt_get install -y -qq unattended-upgrades'
+  'amastan_apt_get install -y -qq unattended-upgrades && amastan_apt_get purge -y ubuntu-pro-client'
+  '# never apt-get install ubuntu-pro-client'
+  'dpkg -s ubuntu-pro-client >/dev/null 2>&1'
+  'apt-cache policy ubuntu-pro-client'
+)
+mkdir -p "$TMP/pro"
+n=0
+for form in "${PRO_BAD[@]}"; do
+  n=$((n + 1)); printf '%s\n' "$form" >"$TMP/pro/bad-$n.sh"
+  [[ -n $(pro_install_hits "$TMP/pro/bad-$n.sh") ]] || die "Pro install form not caught: $form"
+done
+for line in "${PRO_OK[@]}"; do
+  n=$((n + 1)); printf '%s\n' "$line" >"$TMP/pro/ok-$n.sh"
+  [[ -z $(pro_install_hits "$TMP/pro/ok-$n.sh") ]] || die "purge/query line wrongly caught as a Pro install: $line"
+done
 pass "no Ubuntu Pro enablement in owned packaging/image paths"
 
 # --- round-2: versioned forbidden packages must fail closed (pattern match) -----------------

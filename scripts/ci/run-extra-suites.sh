@@ -25,12 +25,57 @@ elif [[ -n ${VIRTUAL_ENV:-} && -x ${VIRTUAL_ENV}/bin/python ]]; then
   PY="${VIRTUAL_ENV}/bin/python"
 fi
 
-# True when captured output shows skip of a *required* leg/step (not ordinary optional pytest skips).
+# Pytest skips a required leg may report without failing. One element per skip:
+#   "<path as pytest -rs prints it>|<exact skip reason>"
+# Matched on the file and the whole reason text (not the line number). Each entry needs a
+# comment saying why that skip hides no check. Any other skip fails the leg (SKIP=FAIL).
+# Empty on purpose: every skip site in these legs guards a check that then does not run (a missing
+# tool, image or input, or a live proof without AMASTAN_REQUIRE_LIVE=1), so none is harmless.
+ALLOWED_PYTEST_SKIPS=()
+
+# True when captured output shows a skip in a required leg: harness soft-omit ("SKIP: …"),
+# empty collection, or a pytest skip ("N skipped" in the summary, "SKIPPED [N] path:line: reason"
+# from -rs) that ALLOWED_PYTEST_SKIPS does not name exactly. Skips counted in the summary but not
+# explained by allowlisted -rs lines also count, so a leg run without -rs cannot hide one.
 _output_shows_skip() {
   local out="$1"
-  # Required-leg only: harness soft-omit ("SKIP: …"), empty collection.
-  # Do NOT match ordinary pytest summaries like "1 passed, 1 skipped" (rc=0 optional skips).
-  grep -qiE 'SKIP: |no tests ran|collected 0 items' "$out"
+  if grep -qiE 'SKIP: |no tests ran|collected 0 items' "$out"; then
+    return 0
+  fi
+  EXTRA_SUITES_ALLOWED_SKIPS="$(printf '%s\n' ${ALLOWED_PYTEST_SKIPS[@]+"${ALLOWED_PYTEST_SKIPS[@]}"})" \
+    awk '
+      BEGIN {
+        n = split(ENVIRON["EXTRA_SUITES_ALLOWED_SKIPS"], list, "\n")
+        for (i = 1; i <= n; i++) if (list[i] != "") ok[list[i]] = 1
+        total = 0; allowed = 0; bad = 0
+      }
+      /^SKIPPED \[[0-9]+\] [^ :]+:[0-9]+: / {
+        rest = $0
+        sub(/^SKIPPED \[/, "", rest)
+        cnt = rest; sub(/\].*$/, "", cnt)
+        sub(/^[0-9]+\] /, "", rest)
+        path = rest; sub(/:[0-9]+: .*$/, "", path)
+        reason = rest; sub(/^[^ :]+:[0-9]+: /, "", reason)
+        if ((path "|" reason) in ok) { allowed += cnt }
+        else { print "pytest skip not on the allowlist: " $0; bad = 1 }
+        next
+      }
+      tolower($0) ~ /^skipped/ { print "skip line not understood: " $0; bad = 1; next }
+      {
+        line = tolower($0)
+        while (match(line, /[0-9]+ skipped/)) {
+          total += substr(line, RSTART, RLENGTH - 8)
+          line = substr(line, RSTART + RLENGTH)
+        }
+      }
+      END {
+        if (total != allowed) {
+          print "pytest reported " total " skipped; allowlisted -rs lines explain " allowed
+          bad = 1
+        }
+        exit (bad ? 0 : 1)
+      }
+    ' "$out" >&2
 }
 
 run_required_part() {
@@ -64,6 +109,9 @@ run_required_part() {
 
 # --- Self-test fixture (scripts/ci/test-run-extra-suites.sh); not used in real suite runs. ---
 if [[ "${AMASTAN_EXTRA_SUITES_SELFTEST:-}" == "1" ]]; then
+  # Self-test only: one allowlisted skip, to prove an exact entry passes and nothing else does.
+  ALLOWED_PYTEST_SKIPS+=("tests/selftest/test_fixture.py|selftest: allowlisted reason")
+  allowed_line='SKIPPED [1] tests/selftest/test_fixture.py:7: selftest: allowlisted reason'
   case "${AMASTAN_EXTRA_SUITES_SELFTEST_CASE:-}" in
     fail)
       run_required_part "selftest fail" bash -c 'echo FAIL: injected; exit 1'
@@ -73,18 +121,43 @@ if [[ "${AMASTAN_EXTRA_SUITES_SELFTEST:-}" == "1" ]]; then
       ;;
     empty)
       # Empty collection of a required leg (pytest collected nothing).
-      run_required_part "selftest empty" bash -c 'echo "collected 0 items"; echo "no tests ran in 0.01s"; exit 0'
+      run_required_part "selftest empty" bash -c 'echo "collected 0 items"; exit 0'
+      ;;
+    no_tests_ran)
+      run_required_part "selftest no tests ran" bash -c 'echo "no tests ran in 0.01s"; exit 0'
       ;;
     pytest_mixed_skip)
-      # Ordinary optional pytest skip inside an otherwise-passing required leg (must NOT fail).
+      # Pytest skip inside an otherwise-passing required leg, no -rs line: must fail.
       run_required_part "selftest pytest mixed skip" bash -c \
         'echo "test_a PASSED"; echo "test_b SKIPPED"; echo "1 passed, 1 skipped in 0.12s"; exit 0'
+      ;;
+    pytest_unlisted_skip)
+      # -rs line for a skip that is not on the allowlist: must fail.
+      run_required_part "selftest pytest unlisted skip" bash -c \
+        'echo "SKIPPED [1] tests/scripts/test_fixture.py:12: docker CLI required for compose config"
+         echo "1 passed, 1 skipped in 0.12s"; exit 0'
+      ;;
+    pytest_allowlisted_skip)
+      # Exactly the allowlisted file and reason: passes.
+      run_required_part "selftest pytest allowlisted skip" bash -c \
+        'echo "$1"; echo "1 passed, 1 skipped in 0.12s"; exit 0' _ "$allowed_line"
+      ;;
+    pytest_allowlisted_reason_other_file)
+      # Allowlisted reason from another file: must fail.
+      run_required_part "selftest pytest allowlisted reason other file" bash -c \
+        'echo "SKIPPED [1] tests/selftest/test_other.py:7: selftest: allowlisted reason"
+         echo "1 passed, 1 skipped in 0.12s"; exit 0'
+      ;;
+    pytest_allowlisted_plus_unexplained)
+      # One allowlisted -rs line, but the summary counts two skips: must fail.
+      run_required_part "selftest pytest allowlisted plus unexplained" bash -c \
+        'echo "$1"; echo "1 passed, 2 skipped in 0.12s"; exit 0' _ "$allowed_line"
       ;;
     pass)
       run_required_part "selftest pass" bash -c 'echo OK: injected; exit 0'
       ;;
     *)
-      echo "FAIL: set AMASTAN_EXTRA_SUITES_SELFTEST_CASE=fail|skip|empty|pytest_mixed_skip|pass" >&2
+      echo "FAIL: set AMASTAN_EXTRA_SUITES_SELFTEST_CASE=fail|skip|empty|no_tests_ran|pytest_mixed_skip|pytest_unlisted_skip|pytest_allowlisted_skip|pytest_allowlisted_reason_other_file|pytest_allowlisted_plus_unexplained|pass" >&2
       exit 2
       ;;
   esac
@@ -103,7 +176,7 @@ fi
 # test_goblin_compose_locks.py needs the merged compose config and appliance env its wrapper renders
 # (GOBLIN_COMPOSE_LOCKS_JSON / GOBLIN_APPLIANCE_ENV): run it through the wrapper, never bare (it errors).
 run_required_part "tests/scripts (pytest)" \
-  env PYTHONDONTWRITEBYTECODE=1 "$PY" -m pytest tests/scripts -q -p no:cacheprovider -o addopts= --tb=line \
+  env PYTHONDONTWRITEBYTECODE=1 "$PY" -m pytest tests/scripts -q -rs -p no:cacheprovider -o addopts= --tb=line \
   --ignore=tests/scripts/test_goblin_compose_locks.py
 
 run_required_part "goblin compose locks" bash scripts/goblin/test-compose-locks.sh
@@ -115,7 +188,7 @@ if [[ ! -f "${REGRESSION_SELFTEST}" ]]; then
 else
   run_required_part "regression self-test" \
     env PYTHONDONTWRITEBYTECODE=1 "$PY" -m pytest \
-    "${REGRESSION_SELFTEST}" -q -p no:cacheprovider -o addopts= --tb=line
+    "${REGRESSION_SELFTEST}" -q -rs -p no:cacheprovider -o addopts= --tb=line
 fi
 
 AI_GUARD_HARNESS="tests/productization/vm/test_ai_guard_image_selftest.sh"
