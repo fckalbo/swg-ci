@@ -32,7 +32,6 @@ type Deps struct {
 	StackRestart     func() error
 	Now              func() time.Time
 	After            func(d time.Duration) <-chan time.Time
-	VerifyScript     string // path to verify-release-signature.sh; empty → look beside repo or PATH helper
 }
 
 // DefaultDeps returns production wiring for every SharedPreCheck probe.
@@ -41,7 +40,7 @@ func DefaultDeps() Deps {
 	return Deps{
 		FreeBytes: freeBytesStatfs,
 		CosignVerify: func(keyPath, artifactPath, sigPath string) error {
-			return cosignVerifyBlob(keyPath, artifactPath, sigPath, "")
+			return cosignVerifyBlob(BinCosign, keyPath, artifactPath, sigPath)
 		},
 		EdgeReady:        localhostEdgeReady,
 		LatestBackupAt:   probeLatestBackupAt,
@@ -227,20 +226,21 @@ func freeBytesStatfs(mount string) (uint64, error) {
 	return st.Bavail * uint64(st.Bsize), nil
 }
 
-func cosignVerifyBlob(keyPath, artifactPath, sigPath, script string) error {
-	if script == "" {
-		script = findVerifyScript()
+// cosignVerifyBlob checks an offline key-based signature with the cosign binary at bin.
+//
+// bin is an absolute path (production: BinCosign, the SHA-256 pinned cosign the image installs).
+// The verifier is never looked up on PATH or relative to the working directory: amastan-priv runs as
+// root with the caller's working directory, so a verify script found there would let whoever controls
+// that directory decide the signature check (and run as root). A missing cosign refuses the bundle.
+func cosignVerifyBlob(bin, keyPath, artifactPath, sigPath string) error {
+	if !filepath.IsAbs(bin) {
+		return fmt.Errorf("update: cosign path must be absolute (got %q); refusing", bin)
 	}
-	if script != "" {
-		cmd := exec.Command(script, "--key", keyPath, "--artifact", artifactPath, "--signature", sigPath) //nolint:gosec
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			return fmt.Errorf("update: cosign verify failed: %w: %s", err, strings.TrimSpace(string(out)))
-		}
-		return nil
+	if st, err := os.Stat(bin); err != nil || !st.Mode().IsRegular() {
+		return fmt.Errorf("update: cosign missing at %s (the image installs the pinned cosign); refusing", bin)
 	}
-	// Fallback: cosign on PATH (still offline key-based).
-	cmd := exec.Command("cosign", "verify-blob", "--key", keyPath, "--signature", sigPath, "--insecure-ignore-tlog=true", artifactPath) //nolint:gosec
+	cmd := exec.Command(bin, "verify-blob", "--key", keyPath, "--signature", sigPath, "--insecure-ignore-tlog=true", artifactPath) //nolint:gosec // fixed absolute path; arguments are paths, not shell
+	cmd.Env = cosignEnv()
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("update: cosign verify failed: %w: %s", err, strings.TrimSpace(string(out)))
@@ -248,24 +248,13 @@ func cosignVerifyBlob(keyPath, artifactPath, sigPath, script string) error {
 	return nil
 }
 
-func findVerifyScript() string {
-	candidates := []string{
-		"scripts/release/verify-release-signature.sh",
+// cosignEnv is the whole environment cosign gets: no inherited COSIGN_* / SIGSTORE_* / TUF_* settings.
+func cosignEnv() []string {
+	home := os.Getenv("HOME")
+	if home == "" || !filepath.IsAbs(home) {
+		home = "/"
 	}
-	if wd, err := os.Getwd(); err == nil {
-		for _, c := range candidates {
-			p := filepath.Join(wd, c)
-			if st, err := os.Stat(p); err == nil && !st.IsDir() {
-				return p
-			}
-			// walk up a few levels from appliance-cli/
-			p = filepath.Join(wd, "..", "..", c)
-			if st, err := os.Stat(p); err == nil && !st.IsDir() {
-				return filepath.Clean(p)
-			}
-		}
-	}
-	return ""
+	return []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LANG=C.UTF-8", "HOME=" + home}
 }
 
 func installedEdition() (string, error) {

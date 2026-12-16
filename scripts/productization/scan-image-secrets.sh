@@ -47,6 +47,7 @@ if [[ $PRINT_ONLY -eq 1 ]]; then
 Checks (under ROOT):
   - 192.168.122.* anywhere under /opt/amastan (except this script under opt/amastan when shipped)
   - vendor / breakglass private keys; JWT private keys; .env (not .env.example)
+  - any private key under /etc/amastan/release (signed-update key is public only)
   - ADMIN_DEV_PASSWORD=<non-empty> assignments (bare name in source is allowed)
   - user swg or build users
   - SWG_LAB_SELF_LICENSE; /etc/amastan/lab-appliance
@@ -126,6 +127,15 @@ for rel in \
   opt/amastan/config/license/vendor_breakglass_ed25519.pem; do
   [[ ! -e $(p "$rel") ]] || fail "breakglass private key present at /$rel"
 done
+
+# Signed offline updates (W4-U): the image carries the release PUBLIC key only.
+if [[ -d $(p etc/amastan/release) ]]; then
+  while IFS= read -r -d '' f; do
+    if grep -q 'PRIVATE KEY' "$f" 2>/dev/null; then
+      fail "private key under /etc/amastan/release (/${f#"$ROOT_STRIP"/})"
+    fi
+  done < <(find "$(p etc/amastan/release)" -xdev -type f -print0 2>/dev/null)
+fi
 
 while IFS= read -r -d '' ak; do
   rel=${ak#"$ROOT_STRIP"/}
