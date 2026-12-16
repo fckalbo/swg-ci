@@ -206,6 +206,12 @@ build {
     destination = "/var/lib/amastan-build/lib-provision.sh"
   }
 
+  # Docker engine pins for 00-install-docker.sh (runs before /opt/amastan is staged).
+  provisioner "file" {
+    source      = "packaging/image/docker-engine-versions.env"
+    destination = "/var/lib/amastan-build/docker-engine-versions.env"
+  }
+
   provisioner "file" {
     source      = "${var.amastan_payload_dir}/"
     destination = "/var/lib/amastan-build/amastan-payload"
