@@ -19,6 +19,10 @@ const (
 	PinnedCosignPub   = "/etc/amastan/release/cosign.pub"
 	UpdateRootLogical = "/var/lib/amastan/update"
 	TasksDirLogical   = "/var/lib/amastan/tasks"
+	// BinCosign is the SHA-256 pinned cosign the image installs (packaging/image/cosign-versions.env,
+	// packaging/image/scripts/00c-install-cosign.sh). A fixed path: amastan-priv scrubs PATH to
+	// /usr/sbin:/usr/bin:/sbin:/bin and must never pick its verifier from PATH or the working directory.
+	BinCosign = "/usr/local/bin/cosign"
 )
 
 // Root is /var/lib/amastan/update under the live root (or AMASTAN_UPDATE_ROOT when test-gated).

@@ -46,6 +46,11 @@ make_clean_tree
 expect_pass "clean tree"
 
 make_clean_tree
+mkdir -p "$tmpdir/etc/amastan/release"
+cp "$REPO_ROOT/tests/fixtures/supply-chain/cosign-stub.pub" "$tmpdir/etc/amastan/release/cosign.pub"
+expect_pass "release public key under /etc/amastan/release"
+
+make_clean_tree
 mkdir -p "$tmpdir/opt/amastan/sidecar/app"
 printf 'x = os.getenv("ADMIN_DEV_PASSWORD")\n' >"$tmpdir/opt/amastan/sidecar/app/config.py"
 expect_pass "admin dev password name only in source"
@@ -101,6 +106,11 @@ run_case() {
     authorized_keys)
       mkdir -p "$tmpdir/root/.ssh"
       touch "$tmpdir/root/.ssh/authorized_keys"
+      ;;
+    release_private_key)
+      mkdir -p "$tmpdir/etc/amastan/release"
+      printf -- '-----BEGIN ENCRYPTED SIGSTORE PRIVATE KEY-----\nx\n-----END ENCRYPTED SIGSTORE PRIVATE KEY-----\n' \
+        >"$tmpdir/etc/amastan/release/cosign.key"
       ;;
     breakglass_pem)
       mkdir -p "$tmpdir/etc/amastan/breakglass"
@@ -164,6 +174,7 @@ run_case machine_id "machine-id"
 run_case cloud_init "cloud-init"
 run_case authorized_keys "authorized_keys"
 run_case breakglass_pem "private key"
+run_case release_private_key "private key under /etc/amastan/release"
 run_case bad_crypttab "crypttab"
 run_case ssh_unmasked "not masked for breakglass"
 run_case luks_key_mode "mode 0600"

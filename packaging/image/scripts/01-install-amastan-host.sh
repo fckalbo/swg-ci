@@ -138,7 +138,28 @@ PROOF_BUILD=0
 if [[ -s /var/lib/amastan-build/amastan-payload/proof-build ]]; then
   PROOF_BUILD=1
   install -m 0644 /var/lib/amastan-build/amastan-payload/proof-build /etc/amastan/proof-build
-  printf '\nAMASTAN PROOF BUILD - known boot-menu password - not for customers\n\n' >> /etc/issue
+  printf '\nAMASTAN PROOF BUILD - known boot-menu password, test update key - not for customers\n\n' >> /etc/issue
+fi
+
+# Signed offline updates (W4-U) trust only this key (appliance-cli update.PinnedCosignPub), verified with
+# the pinned cosign 00c-install-cosign.sh installed. build-qcow2.sh stages the founder's release public key
+# (customer images, config/release/cosign.pub) or the QA test key (--proof-build --release-pub).
+RELEASE_PUB_SRC=/var/lib/amastan-build/amastan-payload/release-cosign.pub
+RELEASE_PUB_DEST=/etc/amastan/release/cosign.pub
+rm -f "$RELEASE_PUB_DEST"
+if [[ -s $RELEASE_PUB_SRC ]]; then
+  if grep -q 'PRIVATE KEY' "$RELEASE_PUB_SRC"; then
+    die "release key in the payload holds a PRIVATE key"
+  fi
+  grep -q -- '-----BEGIN PUBLIC KEY-----' "$RELEASE_PUB_SRC" || die "release key in the payload is not a PEM public key"
+  [[ -x /usr/local/bin/cosign ]] || die "/usr/local/bin/cosign missing (00c-install-cosign.sh must run first)"
+  install -d -m 0755 -o root -g root /etc/amastan/release
+  install -m 0644 -o root -g root "$RELEASE_PUB_SRC" "$RELEASE_PUB_DEST"
+  echo "01-install-amastan-host: release public key installed $(sha256sum <"$RELEASE_PUB_DEST" | cut -c1-16)"
+elif [[ "${DEV_FLAG}" == "true" || "${DEV_FLAG}" == "1" ]]; then
+  echo "01-install-amastan-host: WARNING: no release public key (development build): signed updates cannot verify"
+else
+  die "release public key missing from the payload (build-qcow2.sh: config/release/cosign.pub, or --proof-build --release-pub)"
 fi
 
 RUNTIME_ENV=/etc/amastan/runtime.env

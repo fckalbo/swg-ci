@@ -241,6 +241,7 @@ build {
       "packaging/image/scripts/00-install-docker.sh",
       "packaging/image/scripts/02-stage-appliance-tag.sh",
       "packaging/image/scripts/00b-install-runsc.sh",
+      "packaging/image/scripts/00c-install-cosign.sh",
       "packaging/image/scripts/015-build-amastan-cli.sh",
       "packaging/image/scripts/01-install-amastan-host.sh",
       "packaging/image/scripts/05-platform-support.sh",

@@ -268,6 +268,8 @@ scripts/release/lib-docker-image-bundle.sh
 packaging/image/docker-engine-versions.env
 packaging/image/runsc-versions.env
 packaging/image/scripts/00b-install-runsc.sh
+packaging/image/cosign-versions.env
+packaging/image/scripts/00c-install-cosign.sh
 packaging/image/docs/docker-image-bundles.md
 scripts/release/lib-export-image-bundle.py
 scripts/release/write-release-env-from-manifest.sh
