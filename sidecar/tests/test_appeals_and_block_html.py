@@ -589,7 +589,8 @@ def test_build_block_page_escapes(monkeypatch: pytest.MonkeyPatch, jwt_key_paths
         "",
     )
     # The page has exactly one script of its own (remote-browser button); user input never appears raw.
-    assert h.count("<script") >= 1
+    assert h.count("<script") == 1
+    assert h.count("<script>") == 1 and h.count("</script>") == 1
     assert "alert" not in h
     assert '"><script>' not in h and "t<script>" not in h and "user&" not in h.replace("user&amp;", "")
     assert "https://gw.example.com/appeal" in h

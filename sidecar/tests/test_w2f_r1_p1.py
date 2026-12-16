@@ -172,8 +172,12 @@ def test_p1_4_enrolment_stores_encrypted_secret(env) -> None:
     users.docs["mgr"].pop("totp_secret", None)
     with TestClient(app_main.app) as client:
         r = client.post("/api/auth/login", json={"username": "mgr", "password": PASSWORD})
-        if r.status_code != 401 or r.json().get("detail") != "totp_enrollment_required":
-            pytest.skip("enrolment path not reachable until P0-2 fixed")
+        # Product behaviour, not environment: a login with no TOTP secret must get the
+        # enrolment challenge, or P1-4 (secret stored encrypted at enrolment) is unproven.
+        assert r.status_code == 401 and r.json().get("detail") == "totp_enrollment_required", (
+            "P1-4 precondition: login with no TOTP secret must return 401 totp_enrollment_required, "
+            f"got {r.status_code} {r.json().get('detail')!r}"
+        )
         token = r.json()["enrollment_token"]
         enroll = client.post("/api/auth/totp/enroll", json={"enrollment_token": token})
         if enroll.status_code != 200:

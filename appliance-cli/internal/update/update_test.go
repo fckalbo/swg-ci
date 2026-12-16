@@ -81,8 +81,14 @@ type fixtureKeys struct {
 
 func genKeys(t *testing.T, dir string) fixtureKeys {
 	t.Helper()
+	// The signature tests are the proof that update refuses unsigned or
+	// tampered bundles: without cosign they cannot run, so fail unless the
+	// caller opted out on purpose with AMASTAN_ALLOW_NO_COSIGN=1.
 	if _, err := exec.LookPath("cosign"); err != nil {
-		t.Skip("cosign not on PATH")
+		if os.Getenv("AMASTAN_ALLOW_NO_COSIGN") == "1" {
+			t.Skip("cosign not on PATH; skipped because AMASTAN_ALLOW_NO_COSIGN=1")
+		}
+		t.Fatalf("cosign not on PATH: install cosign, or set AMASTAN_ALLOW_NO_COSIGN=1 to skip the update signature tests on purpose")
 	}
 	prefix := filepath.Join(dir, "stub")
 	cmd := exec.Command("cosign", "generate-key-pair", "--output-key-prefix", prefix)

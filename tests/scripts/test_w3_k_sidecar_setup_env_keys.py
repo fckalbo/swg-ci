@@ -11,6 +11,7 @@ with a synthetic Setup ``.env``. It must fail before the compose wiring fix and 
 
 from __future__ import annotations
 
+import os
 import re
 import shlex
 import shutil
@@ -19,10 +20,8 @@ from pathlib import Path
 
 import pytest
 
-if not shutil.which("docker"):
-    pytest.skip("docker CLI required for compose config", allow_module_level=True)
-
 ROOT = Path(__file__).resolve().parents[2]
+REQUIRE = os.environ.get("AMASTAN_REQUIRE_LIVE") == "1"
 sys.path.insert(0, str(ROOT / "scripts/goblin"))
 
 from compose_config_test import (  # noqa: E402
@@ -137,6 +136,12 @@ def _environment(svc: dict) -> dict[str, str]:
 
 @pytest.fixture(scope="module")
 def env() -> dict[str, str]:
+    # Every compose-render test takes this fixture: without docker they cannot run, so a gate
+    # run (AMASTAN_REQUIRE_LIVE=1) fails and any other run shows a skip.
+    if not shutil.which("docker"):
+        if REQUIRE:
+            pytest.fail("AMASTAN_REQUIRE_LIVE=1 but docker is not on PATH: compose config cannot render")
+        pytest.skip("docker CLI required for compose config")
     e = build_compose_test_env(fixture_dir=render_goblin_fixture_dir())
     # Setup values under test must come from the synthetic project .env / explicit env, not
     # whatever the shell or Goblin fixture already carries.

@@ -10,12 +10,15 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import socket
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 SCRIPT = HERE / "audit_regressions.py"
@@ -32,6 +35,87 @@ def _resp(status: int, body=b"", headers=None) -> ar.Response:
     else:
         raw = json.dumps(body).encode()
     return ar.Response(status, {k.lower(): v for k, v in (headers or {}).items()}, raw)
+
+
+class _R06Ctx:
+    """Ctx for ar.r06: the harness's real banner server on 127.0.0.1; the on-box hook and the proxy are stubs.
+
+    DIAL: the CONNECT reaches the banner server (one more accept) without sending our payload.
+    DATA: what the client reads after the 2xx.
+    """
+
+    def __init__(self, *, dial: bool, data: bytes):
+        self.args = SimpleNamespace(banner_target=None, host_from_guest="10.0.2.2", tunnel_wait=1.0)
+        self.on_box = ["stub"]
+        self.dial, self.data = dial, data
+        self.last_tunnel_data, self.last_tunnel_closed = b"", False
+
+    @staticmethod
+    def _touch(port: int):
+        # Read the banner: the server counts an accept before it sends the banner, so the count is settled.
+        with socket.create_connection(("127.0.0.1", port), timeout=3) as s:
+            s.recv(256)
+
+    def box(self, rid, script, timeout=None):
+        # Reachability control (R06C): the box reaches host-from-guest:PORT, i.e. this host's banner server.
+        self._touch(int(re.search(r"create_connection\(\('10\.0\.2\.2',(\d+)\)", script).group(1)))
+        return ["REACH_OK"], 0
+
+    def proxy_connect(self, target, payload=None, wait=None):
+        host, port = target.rsplit(":", 1)
+        if host != "10.0.2.2":
+            return 403, ""  # the info-only target never leaves this host
+        if self.dial:
+            self._touch(int(port))
+        self.last_tunnel_data, self.last_tunnel_closed = self.data, True
+        return 200, ""
+
+
+class _Clock:
+    """Stands in for ar.time: monotonic() and sleep() on a fake clock (no real waiting)."""
+
+    def __init__(self):
+        self.t = 1000.0
+
+    def monotonic(self):
+        return self.t
+
+    def sleep(self, s):
+        self.t += s
+
+
+class _R28Ctx:
+    """Ctx for ar.r28: before the removal the host is blocked; after it, STATES are read in turn (last repeats)."""
+
+    def __init__(self, states, *, bound: float, over: float = 30.0):
+        self.args = SimpleNamespace(unblock_bound=bound, over_bound_wait=over)
+        self.states, self.removed, self.after = list(states), False, 0
+
+    def pick_allowed_baseline_hosts(self, tags):
+        return [f"regress-{tags[0]}-t0k.example"]
+
+    def add_block(self, host):
+        pass
+
+    def wait_blocked(self, url):
+        pass
+
+    def remove_block(self, host):
+        self.removed = True
+        return 200
+
+    def state_of(self, url, timeout=None):
+        if not self.removed:
+            return "blocked", "got 403"
+        st = self.states[min(self.after, len(self.states) - 1)]
+        self.after += 1
+        return st, f"got {st}"
+
+
+def _r28(states, **kw):
+    ctx = _R28Ctx(states, **kw)
+    with mock.patch.object(ar, "time", _Clock()):
+        return ar.r28(ctx), ctx
 
 
 # --------------------------------------------------------------------------- FALSE-PASS hardened
@@ -147,16 +231,37 @@ class R27WriteTrapTied(unittest.TestCase):
 
 class R32EmptyTextFails(unittest.TestCase):
     def test_empty_text_fails_shape(self):
+        # Calls ar.r32: the Overview text is empty while lifetime totals are 5 and 5.
         text, lifetime, total_req = "", 5, 5
-        if not text.strip():
-            status = "FAIL"
-        elif __import__("re").search(r"First day", text, __import__("re").I):
-            status = "FAIL"
-        elif lifetime == 0 and total_req == 0:
-            status = "FAIL"
-        else:
-            status = "PASS"
-        self.assertEqual(status, "FAIL")
+
+        class Ctx:
+            browser_cmd = ["stub-browser"]
+
+            def probe_host(self, tag):
+                return f"regress-{tag}-t0k.example"
+
+            def proxy_get(self, url, *a, **kw):
+                return _resp(503, fake.DNS_FAIL)
+
+            def session(self, role):
+                return {"Cookie": f"s-{role}"}
+
+            fresh_session = session
+
+            def admin(self, method, path, body=None, auth=None):
+                if path.startswith("/api/dashboard/verdict-counts"):
+                    return _resp(200, {"allow": lifetime, "block": 0, "rbi": 0})
+                if path.startswith("/api/dashboard/traffic-summary"):
+                    return _resp(200, {"total_requests": total_req})
+                raise AssertionError(f"unexpected admin call {method} {path}")
+
+            def browser(self, auth, steps, roles=None):
+                return [{"ok": True, "url": "https://admin.test/"}, {"ok": True, "text": text}]
+
+        res = ar.r32(Ctx())
+        self.assertEqual(res.status, "FAIL", res.detail)
+        self.assertIn("Overview page text is empty (still loading or error page); cannot decide "
+                      "(lifetime verdict=5, total_requests=5)", res.detail)
 
 
 class R37DirectEgressReachable(unittest.TestCase):
@@ -267,27 +372,28 @@ class R40NoOriginOnly(unittest.TestCase):
 
 
 class R06BannerAccepted(unittest.TestCase):
+    # Call ar.r06: reachability control (accepted 1), then CONNECT 200 and a TLS alert.
+    ALERT = b"\x15\x03\x01\x00\x02\x02\x32"
+
     def test_accepted_unchanged_on_tls_alert_passes_shape(self):
-        accepted_before, accepted = 1, 1
-        detail = "10.0.2.2:9 200, then a TLS alert (TLS inspection)"
-        if "refused with" not in detail and accepted != accepted_before:
-            status = "FAIL"
-        else:
-            status = "PASS"
-        self.assertEqual(status, "PASS")
+        res = ar.r06(_R06Ctx(dial=False, data=self.ALERT))
+        self.assertEqual(res.status, "PASS", res.detail)
+        self.assertRegex(res.detail, r"10\.0\.2\.2:\d+ 200, then a TLS alert \(TLS inspection\) "
+                                     r"\(banner server took 1 connection\(s\)\)")
 
     def test_accepted_rose_on_2xx_fails_shape(self):
-        accepted_before, accepted = 1, 2
-        detail = "10.0.2.2:9 200, then a TLS alert (TLS inspection)"
-        if "refused with" not in detail and accepted != accepted_before:
-            status = "FAIL"
-        else:
-            status = "PASS"
-        self.assertEqual(status, "FAIL")
+        res = ar.r06(_R06Ctx(dial=True, data=self.ALERT))
+        self.assertEqual(res.status, "FAIL", res.detail)
+        self.assertIn("200, then a TLS alert (TLS inspection) but banner accepted rose 1→2 "
+                      "(CONNECT dialled upstream; raw tunnel)", res.detail)
 
     def test_tls_alert_byte_is_0x15(self):
-        data = b"\x15\x03\x01\x00\x02\x02\x32"
-        self.assertEqual(data[:1], b"\x15")
+        data = self.ALERT
+        self.assertEqual(ar.tunnel_data_kind(data), "")  # a TLS alert is not upstream data
+        self.assertEqual(ar.tunnel_data_kind(b"\x16" + data[1:]), "7 bytes of upstream data (16030100020232)")
+        res = ar.r06(_R06Ctx(dial=False, data=b"\x16" + data[1:]))
+        self.assertEqual(res.status, "FAIL", res.detail)
+        self.assertIn("(raw tunnel)", res.detail)
 
 
 class R23L2CacheFromBlockList(unittest.TestCase):
@@ -308,32 +414,38 @@ class R23L2CacheFromBlockList(unittest.TestCase):
 
 class R28RefusalResetsFirst(unittest.TestCase):
     def test_pass_error_block_pass_resets(self):
-        # Sequence PASS, other, BLOCK, PASS must not keep the first let-through.
-        first_ok = None
-        for state in ("upstream", "other", "blocked", "upstream"):
-            if state in ar.PASSED:
-                if first_ok is None:
-                    first_ok = 1.0
-            else:
-                first_ok = None
-        self.assertEqual(first_ok, 1.0)  # re-armed on final PASS
-        first_ok = None
-        for state in ("upstream", "other", "blocked"):
-            if state in ar.PASSED:
-                if first_ok is None:
-                    first_ok = 1.0
-            else:
-                first_ok = None
-        self.assertIsNone(first_ok)
+        # Calls ar.r28 (one read a second): PASS, other, BLOCK, PASS must not keep the first let-through.
+        # The run that holds starts at the final PASS (3 s), not at the first one (0 s).
+        seq = ("upstream", "other", "blocked", "upstream")
+        res, _ = _r28(seq, bound=2.0)
+        self.assertEqual(res.status, "FAIL", res.detail)
+        self.assertIn("stayed blocked 3 s after its removal, want at most 2 s", res.detail)
+        res, _ = _r28(seq, bound=3.0)
+        self.assertEqual(res.status, "PASS", res.detail)
+        self.assertIn("reachable again 3 s after its removal", res.detail)
+        # PASS, other, BLOCK and blocked from then on: the early let-through never counts.
+        res, _ = _r28(("upstream", "other", "blocked"), bound=2.0, over=3.0)
+        self.assertEqual(res.status, "FAIL", res.detail)
+        self.assertIn("still blocked 5 s after its removal, want at most 2 s", res.detail)
 
 
 class R21EmptySuperusers(unittest.TestCase):
     def test_empty_superusers_not_ok(self):
-        import re
+        # Calls ar.r21 on the grub.cfg lines the box returns: an empty superusers= is not set.
         line = 'set superusers=""'
-        m = re.match(r'^\s*set\s+superusers=("([^"]*)"|\'([^\']*)\'|(\S+))', line)
-        value = m.group(2) if m.group(2) is not None else ""
-        self.assertEqual(value.strip(), "")
+
+        class Ctx:
+            def __init__(self, su):
+                self.su = su
+
+            def box(self, rid, script, timeout=None):
+                return ["CFG /boot/grub/grub.cfg", self.su, "password_pbkdf2 root <hash>", "CFGCOUNT 1"], 0
+
+        res = ar.r21(Ctx(line))
+        self.assertEqual(res.status, "FAIL", res.detail)
+        self.assertIn("superusers missing or empty, password set", res.detail)
+        res = ar.r21(Ctx('set superusers="root"'))  # control: the same box with a named superuser
+        self.assertEqual(res.status, "PASS", res.detail)
 
 
 class R36PrintenvRequired(unittest.TestCase):

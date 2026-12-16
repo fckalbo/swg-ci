@@ -41,6 +41,8 @@ TITLE = "A block or allow change has not reached the proxy yet"
 UID = "admin-1"
 # mail/client.py:45 — send() → /v1/send timeout; lease TTL must exceed this bound.
 LONGEST_SINGLE_SEND_BOUND_SECONDS = 90
+# Dead-holder takeover bound stated in dispatch.py and the W3-N25c r3 release note (150 s).
+DEAD_HOLDER_TAKEOVER_BOUND_SECONDS = 150
 
 
 def _bson_type_name(val: Any, *, missing: bool) -> str:
@@ -514,6 +516,9 @@ async def test_lease_expiry_allows_takeover_without_duplicate_send(
     longest = getattr(dispatch, "LONGEST_SINGLE_SEND_SECONDS", LONGEST_SINGLE_SEND_BOUND_SECONDS)
     assert ttl > longest
     assert lease["expires_at"] <= NOW + timedelta(seconds=ttl)
+    # Upper bound too: the stated dead-holder takeover bound is 150 s (W3-N25c r3), not "any TTL".
+    assert ttl == DEAD_HOLDER_TAKEOVER_BOUND_SECONDS
+    assert lease["expires_at"] == NOW + timedelta(seconds=DEAD_HOLDER_TAKEOVER_BOUND_SECONDS)
 
     # Dead holder: lease expires on Mongo $$NOW; B takes over. Occurrence already marked → no second send.
     sends.clear()

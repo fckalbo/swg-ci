@@ -201,6 +201,19 @@ func TestServiceSecretsTableMatchesStackPrepareBash(t *testing.T) {
 	if len(got) != len(ServiceSecretFiles) {
 		t.Fatalf("%d per-service files, want %d", len(got), len(ServiceSecretFiles))
 	}
+	// Pinned outside both writers: dropping a service from the Go table and the bash together
+	// must still fail here (the DeepEqual above only proves the two agree).
+	wantNames := []string{
+		"cert-rotator.env", "sidecar.env", "mongodb.env", "keycloak.env", "keycloak-db.env",
+		"dlp-engine.env", "dlp-worker.env", "saas-posture-worker.env", "mail-engine.env",
+	}
+	var gotNames []string
+	for _, w := range got {
+		gotNames = append(gotNames, w.Name)
+	}
+	if !reflect.DeepEqual(gotNames, wantNames) {
+		t.Fatalf("per-service files %v, want %v", gotNames, wantNames)
+	}
 
 	// Modes. The temporary file is created 0600 and exclusively:
 	// never `open(tmp, "w")`, which creates it with the umask's mode until a chmod follows.

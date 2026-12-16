@@ -1,9 +1,9 @@
 """Wasm RBI preparing path: F-342 local HTML; F-343 no Goblin / AI-SWG branding.
 
 The committed ``config/my_wasm_filter.wasm`` is rebuilt by the CTO with the pinned
-toolchain. Until that rebuild, the binary may still contain pre-F-342
-``scan_path=rbi_isolation`` / branding strings — source must not reintroduce them,
-and the binary must never regain ``goblin_isolation``.
+toolchain. The shipped binary must carry the F-342 / F-343 source strings (positive tie
+between source and binary) and none of the pre-F-342 ``scan_path=rbi_isolation`` or
+old branding strings; it must never regain ``goblin_isolation``.
 """
 
 from __future__ import annotations
@@ -33,3 +33,14 @@ def test_wasm_binary_contains_rbi_isolation_scan_path() -> None:
     blob = WASM.read_bytes()
     assert FORBIDDEN not in blob
     assert FORBIDDEN not in src.encode("utf-8")
+    # The shipped binary is built from this source: each literal is in the source and in the blob.
+    for needle in (
+        "RBI preparing page local reply",  # F-342 local Preparing reply (lib.rs)
+        "<h1>Isolated secure session required</h1>",  # F-343 CONNECT fallback (block_page.rs)
+        "Direct CONNECT tunnels are not opened for unmanaged or policy-flagged destinations.",
+    ):
+        assert needle in src, needle
+        assert needle.encode("utf-8") in blob, f"rebuild config/my_wasm_filter.wasm: {needle!r} missing"
+    # Nor does the binary still carry the pre-F-342 redirect or the old branding.
+    for stale in (b"scan_path=rbi_isolation", b"Goblin RBI", b"Amastan AI-SWG"):
+        assert stale not in blob, stale
