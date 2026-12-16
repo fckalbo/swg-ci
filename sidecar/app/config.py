@@ -772,11 +772,18 @@ BACKUP_DIRECTORY = (os.getenv("BACKUP_DIRECTORY") or "/var/lib/swg-backups").str
 
 # Appliance / host network (VNA mode): read-only host NIC via privileged host agent socket.
 SWG_APPLIANCE_MODE = os.getenv("SWG_APPLIANCE_MODE", "0").lower() in ("1", "true", "yes")
-# The appliance image has no host agent: Setup (amastan setup, on the console) owns the
-# network and starts the stack only after applying it. compose/community/appliance-services.yml
-# sets 0. With the default 1 and the setup gate on, an unreachable agent meant
-# "setup required" and every website got 503 (rc13).
+# Two separate questions (one flag answered both until proof33, and switched the agent off):
+# SWG_HOST_AGENT_PRESENT: is there a host agent on SWG_HOST_AGENT_SOCKET? Disk usage, Use new
+#   disk space and the health row are gated on it. Built images run the R1 agent
+#   (amastan-agent.service, /run/amastan-agent); 0 only where no agent is installed.
+# SWG_HOST_AGENT_NETWORK: does that agent own the network (FACTORY -> CONFIGURED, /v1/network/*)?
+#   Lab: the Python host-agent does (1). Built images: Setup on the console owns the network and
+#   starts the stack only after applying it; the R1 agent has no network API
+#   (compose/community/appliance-services.yml sets 0). With 0 the setup gate never asks the
+#   agent, so a missing or down agent can never read as "setup required" and refuse every
+#   website (rc13).
 SWG_HOST_AGENT_PRESENT = os.getenv("SWG_HOST_AGENT_PRESENT", "1").lower() in ("1", "true", "yes")
+SWG_HOST_AGENT_NETWORK = os.getenv("SWG_HOST_AGENT_NETWORK", "1").lower() in ("1", "true", "yes")
 SWG_HOST_AGENT_SOCKET = os.getenv("SWG_HOST_AGENT_SOCKET", "/run/ai-swg/host-agent.sock")
 # Shared secret for privileged host-agent UDS (empty = auth disabled for local dev).
 SWG_HOST_AGENT_TOKEN = (os.getenv("SWG_HOST_AGENT_TOKEN") or "").strip()

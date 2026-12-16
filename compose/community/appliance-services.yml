@@ -48,10 +48,13 @@ services:
       # (vendor_ed25519.pub is export-ignored): verify tokens against the keyring.
       - SWG_LICENSE_KEYRING_DIR=/config/license/keyring
       - SWG_LICENSE_PUBLIC_KEY_PATH=/config/license/keyring/amastan-2026-1.pub
-      # No host agent on the image: Setup owns the network and the stack starts only
-      # after Setup applied it. Without this the setup gate saw an unreachable agent
-      # as "setup required" and refused every website (rc13: all browsing 503).
-      - SWG_HOST_AGENT_PRESENT=0
+      # Setup owns the network and the stack starts only after Setup applied it; the R1
+      # agent has no network API. NETWORK=0: the setup gate never reads network state
+      # from the agent, so a missing or down agent is never "setup required" (rc13: all
+      # browsing 503). PRESENT=1: the agent below serves disk usage and Use new disk
+      # space (proof33: PRESENT=0 here made /api/dashboard/disk-usage 503).
+      - SWG_HOST_AGENT_PRESENT=1
+      - SWG_HOST_AGENT_NETWORK=0
       # HTTPS inspection through the TLS bump (sidecar/app/tls_inspect.py).
       - SWG_TLS_INSPECTION=${SWG_TLS_INSPECTION:-1}
       - SWG_TLS_INSPECT_BYPASS=${SWG_TLS_INSPECT_BYPASS:-}
@@ -68,8 +71,9 @@ services:
       - SWG_CERT_ROTATOR_URL=http://cert-rotator:9099
       - SWG_CERTS_DIR=/certs
       - SWG_APPLIANCE_SETUP_GATE=0
-      # R1 host agent (amastan-agent.service): Admin UI name and vendor support
-      # access status for Settings > Remote access. Only sidecar-a gets the
+      # R1 host agent (amastan-agent.service): Admin UI name, vendor support access
+      # status for Settings > Remote access, disk usage and Use new disk space
+      # (System > Health). Only sidecar-a gets the
       # socket; the agent has no network or HTTP-mode actions.
       - SWG_HOST_AGENT_SOCKET=/run/amastan-agent/agent.sock
       - SWG_HOST_AGENT_TOKEN_FILE=/run/amastan-agent/token

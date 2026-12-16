@@ -82,8 +82,9 @@ async def fetch_host_interface() -> HostInterfaceStatusResponse:
 
 
 async def fetch_network_status() -> NetworkStatusResponse:
-    if not config.SWG_HOST_AGENT_PRESENT:
-        # Appliance image: Setup configured the network before the stack started.
+    if not (config.SWG_HOST_AGENT_PRESENT and config.SWG_HOST_AGENT_NETWORK):
+        # Setup configured the network before the stack started and no agent owns it (the
+        # appliance's R1 agent has no network API). agent_reachable=False: no network agent.
         return NetworkStatusResponse(state="CONFIGURED", setup_required=False, agent_reachable=False)
     try:
         payload = await _agent_request("GET", "/v1/network/status")

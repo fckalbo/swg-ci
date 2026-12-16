@@ -22,8 +22,9 @@ async def is_setup_required() -> bool:
     global _cache_setup_required, _cache_at
     if not config.SWG_APPLIANCE_MODE:
         return False
-    if not config.SWG_HOST_AGENT_PRESENT:
-        # Appliance image: the stack runs only after Setup applied the network.
+    if not (config.SWG_HOST_AGENT_PRESENT and config.SWG_HOST_AGENT_NETWORK):
+        # Setup owns the network (appliance image): the stack runs only after Setup applied
+        # it, so there is no agent network state to wait for (rc13).
         return False
     now = time.monotonic()
     if _cache_setup_required is not None and (now - _cache_at) < _CACHE_TTL_SEC:
