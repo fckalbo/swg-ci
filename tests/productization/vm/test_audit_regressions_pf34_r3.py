@@ -14,6 +14,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import audit_regressions as ar  # noqa: E402
+from test_audit_regressions_pf34 import _R06Ctx, _r28  # noqa: E402  (stub Ctx for ar.r06 / ar.r28)
 
 
 class R37DnsBlockedButIpOpen(unittest.TestCase):
@@ -150,39 +151,32 @@ class R18TrailingUnconditionalAccept(unittest.TestCase):
 class R28TwoLuckyReads(unittest.TestCase):
     def test_negative_two_lucky_reads_do_not_pass(self):
         # r2 dual-confirm: two quick PASSes suffice. r3 needs BLOCK_HOLD_S consecutive.
-        first_ok = None
-        # Two lucky reads 0.1s apart must not complete a 5s hold.
-        for t in (0.0, 0.1):
-            if first_ok is None:
-                first_ok = t
-            held = t - first_ok >= ar.BLOCK_HOLD_S
-            self.assertFalse(held)
-        # After a refusal, the run restarts.
-        first_ok = None
-        self.assertIsNone(first_ok)
+        # Calls ar.r28: two lucky reads, then a refusal and blocked from then on, must not PASS.
+        res, _ = _r28(("upstream", "upstream", "blocked"), bound=10.0, over=0.0)
+        self.assertEqual(res.status, "FAIL", res.detail)
+        self.assertIn("still blocked 10 s after its removal", res.detail)
 
     def test_positive_five_second_hold(self):
-        first_ok = 10.0
-        now = 10.0 + ar.BLOCK_HOLD_S
-        self.assertGreaterEqual(now - first_ok, ar.BLOCK_HOLD_S)
+        # Calls ar.r28 (one read a second): let through from the first read holds once reads span BLOCK_HOLD_S.
+        res, ctx = _r28(("upstream",), bound=60.0)
+        self.assertEqual(res.status, "PASS", res.detail)
+        self.assertIn("reachable again 0 s after its removal", res.detail)
+        self.assertEqual(ctx.after, int(ar.BLOCK_HOLD_S) + 1)
 
 
 class R06RawDialWithBanner(unittest.TestCase):
+    ALERT = b"\x15\x03\x01\x00\x02\x02\x32"
+
     def test_negative_raw_dial_accepted_rose_with_tls_alert_shape(self):
-        # r2: 0x15 + accepted≥1 (from fake dial) → PASS. r3: accepted rose → FAIL.
-        accepted_before, accepted_after = 1, 2
-        detail = "10.0.2.2:9 200, then a TLS alert (TLS inspection)"
-        if "refused with" not in detail and accepted_after != accepted_before:
-            status = "FAIL"
-        else:
-            status = "PASS"
-        self.assertEqual(status, "FAIL")
+        # r2: 0x15 + accepted≥1 (from fake dial) → PASS. r3: accepted rose → FAIL. Calls ar.r06.
+        res = ar.r06(_R06Ctx(dial=True, data=self.ALERT))
+        self.assertEqual(res.status, "FAIL", res.detail)
+        self.assertIn("but banner accepted rose 1→2 (CONNECT dialled upstream; raw tunnel)", res.detail)
 
     def test_positive_tls_alert_accepted_unchanged(self):
-        data = b"\x15\x03\x01\x00\x02\x02\x32"
-        accepted_before, accepted_after = 1, 1
-        self.assertEqual(data[:1], b"\x15")
-        self.assertEqual(accepted_before, accepted_after)
+        res = ar.r06(_R06Ctx(dial=False, data=self.ALERT))
+        self.assertEqual(res.status, "PASS", res.detail)
+        self.assertIn("then a TLS alert (TLS inspection) (banner server took 1 connection(s))", res.detail)
 
     def test_script_no_longer_fails_zero_accepted_on_2xx(self):
         src = Path(ar.__file__).read_text(encoding="utf-8")

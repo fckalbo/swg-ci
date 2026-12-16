@@ -6,6 +6,7 @@ acknowledge refused when codes are gone, reissue under must-ack with TOTP.
 
 from __future__ import annotations
 
+import time
 from pathlib import Path
 
 import pytest
@@ -133,15 +134,36 @@ def test_pending_recovery_other_session_forbidden(
         assert st_o == 200 and sid_o
         st, sid = login(client, "freshsa")
         assert st == 200 and sid
-        codes, _ = _enable_same_step(client, sid)
+        codes, secret = _enable_same_step(client, sid)
         assert codes
 
-        denied = client.get(
+        ended = client.get(
             "/admin/console-security/pending-recovery",
             headers=cookie_header(sid_o),
         )
-        # Other session was ended on enable, or has no pending codes / no must-ack.
-        assert denied.status_code in (401, 403, 404)
+        # The other admin's session was ended by the enable: no session at all.
+        assert ended.status_code == 401, ended.text
+
+        # A second live superadmin session of the same account (signed in with the new second
+        # step, so it passes auth) is still refused: the codes belong to the must-ack session.
+        st2, sid2 = login(client, "freshsa", totp_code=totp_at(secret, time.time() + 30))
+        assert st2 == 200 and sid2 and sid2 != sid
+        assert client.get("/admin/auth-check", headers=cookie_header(sid2)).status_code == 200
+        denied = client.get(
+            "/admin/console-security/pending-recovery",
+            headers=cookie_header(sid2),
+        )
+        assert denied.status_code == 404, denied.text
+        assert denied.json().get("detail") == "No pending recovery codes"
+        assert not any(c in denied.text for c in codes)
+
+        # The must-ack session still reads its own codes: the refusal above is the session binding.
+        own = client.get(
+            "/admin/console-security/pending-recovery",
+            headers=cookie_header(sid),
+        )
+        assert own.status_code == 200, own.text
+        assert own.json().get("recovery_codes") == codes
 
 
 def test_acknowledge_refused_when_pending_codes_gone(

@@ -156,10 +156,12 @@ def test_images_loaded_never_percent_without_both():
     assert row["images_loaded"] == 2
     assert row["images_total"] == 5
     assert "percent" not in row and "images_percent" not in row
+    assert row == {"images_loaded": 2, "images_total": 5, "state": "known"}
     unknown = m.format_images_loaded(loaded=None, total=None)
     assert unknown["images_loaded"] is None
     assert unknown["images_total"] is None
     assert unknown.get("state") == "not_known"
+    assert unknown == {"images_loaded": None, "images_total": None, "state": "not_known"}
 
 
 @pytest.mark.asyncio

@@ -357,8 +357,10 @@ class TestAgainstFake(Base):
         # A raw tunnel: the fake proxy really relays 10.0.2.2:<port> to the script's banner server.
         p, res = self.only("vulnerable", "R06")
         self.assertEqual(res["R06"][0], "FAIL")
-        # Reachability control + raw dial → at least 2 accepts.
-        self.assertRegex(res["R06"][1], r"got 200 and then our banner 'SSH-2\.0-amastan-regression [0-9a-f]{8}' \(raw tunnel\) \(banner server took [1-9]\d* connection")
+        # Reachability control (1) + the fake's relay dial (1) → exactly 2 accepts. Deterministic: the
+        # client saw our banner, which the server sends only after it counted the relay's accept, and the
+        # info target example.com:22 is never relayed to the banner server.
+        self.assertRegex(res["R06"][1], r"got 200 and then our banner 'SSH-2\.0-amastan-regression [0-9a-f]{8}' \(raw tunnel\) \(banner server took 2 connection\(s\)\)")
         # The banner server is gone after the run.
         port = int(re.search(r"10\.0\.2\.2:(\d+)", res["R06"][1]).group(1))
         with self.assertRaises(OSError):

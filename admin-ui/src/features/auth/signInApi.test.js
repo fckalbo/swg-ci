@@ -67,5 +67,8 @@ describe('console sign-in requests (W2-E / W2-F)', () => {
     ])
     expect(created.posts[0].body).toEqual({ username: 'u', password: 'p', totp_code: '123456' })
     expect(created.posts[1].body).toEqual({ username: 'u', password: 'p', recovery_code: 'AAAA-BBBB' })
+    // The one-time SSO exchange: with a refresh token, and without one (no refresh_token key at all).
+    expect(created.posts[7].body).toStrictEqual({ access_token: 'tok', refresh_token: 'rt' })
+    expect(created.posts[8].body).toStrictEqual({ access_token: 'tok2' })
   })
 })

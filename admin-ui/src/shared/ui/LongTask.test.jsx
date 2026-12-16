@@ -19,6 +19,22 @@ function measureBits(markup) {
 
 const html = (node) => renderToStaticMarkup(node)
 
+/** Mount for real and return every rendered word plus each aria-valuetext (§7.2: the whole card, not one line). */
+async function renderedWords(node) {
+  const host = document.createElement('div')
+  document.body.appendChild(host)
+  const root = createRoot(host)
+  await act(async () => {
+    root.render(node)
+  })
+  const text = host.textContent || ''
+  const valuetexts = [...host.querySelectorAll('[aria-valuetext]')].map((el) => el.getAttribute('aria-valuetext'))
+  await act(async () => {
+    root.unmount()
+  })
+  return { text, valuetexts }
+}
+
 const baseTask = {
   id: 't-8f2a1c',
   kind: 'backup.restore',
@@ -45,7 +61,7 @@ const baseTask = {
 }
 
 describe('LongTask measure honesty (§7.2)', () => {
-  it('shows no % without measure.total', () => {
+  it('shows no % without measure.total', async () => {
     expect(progressPercent({ unit: 'lines', done: 620, total: null }, 'running')).toBeNull()
     const text = formatMeasureText({ unit: 'pcs', done: 31, total: null }, 'running', (k, p) => `${k}:${JSON.stringify(p || {})}`)
     expect(text).not.toMatch(/%/)
@@ -53,9 +69,15 @@ describe('LongTask measure honesty (§7.2)', () => {
       <LongTask task={{ ...baseTask, measure: { unit: 'pcs', done: 31, total: null } }} size="card" />,
     )
     expect(measureBits(markup)).not.toMatch(/%/)
+    const shown = await renderedWords(
+      <LongTask task={{ ...baseTask, measure: { unit: 'pcs', done: 31, total: null } }} size="card" />,
+    )
+    expect(shown.text).toContain('31 PCs so far')
+    expect(shown.text).not.toMatch(/%/)
+    expect(shown.valuetexts.join('\n')).not.toMatch(/%/)
   })
 
-  it('never shows 100 unless state is done', () => {
+  it('never shows 100 unless state is done', async () => {
     expect(progressPercent({ unit: 'bytes', done: 120, total: 120 }, 'running')).toBe(99)
     expect(progressPercent({ unit: 'bytes', done: 120, total: 120 }, 'waiting')).toBe(99)
     expect(progressPercent({ unit: 'bytes', done: 120, total: 120 }, 'done')).toBe(100)
@@ -70,6 +92,21 @@ describe('LongTask measure honesty (§7.2)', () => {
       />,
     )
     expect(measureBits(markup)).not.toMatch(/\b100\s*%|100%/)
+    const shown = await renderedWords(
+      <LongTask
+        task={{
+          ...baseTask,
+          state: 'running',
+          measure: { unit: 'bytes', done: 120, total: 120 },
+        }}
+        size="card"
+      />,
+    )
+    // Intl percent spacing follows the host locale (99% or 99 %): match either, nothing else.
+    expect(shown.text).toMatch(/120 of 120 bytes · 99\s?%/)
+    expect(shown.text).not.toMatch(/\b100\s*%/)
+    expect(shown.valuetexts).toHaveLength(1)
+    expect(shown.valuetexts[0]).toMatch(/^120 of 120 bytes · 99\s?%$/)
   })
 
   it('live region fires on state change and not on tick', async () => {

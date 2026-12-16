@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import shlex
 import shutil
@@ -26,6 +27,7 @@ from envoy_compose_guard import validate_envoy_service_volumes  # noqa: E402
 
 HTTPS_OVERLAY = "compose/admin-ui-https.yml"
 HAS_DOCKER = bool(shutil.which("docker"))
+REQUIRE = os.environ.get("AMASTAN_REQUIRE_LIVE") == "1"
 
 
 def _lab_ha_argv() -> list[str]:
@@ -53,6 +55,8 @@ def _cases(env: dict[str, str]):
 @pytest.fixture(scope="module")
 def env() -> dict[str, str]:
     if not HAS_DOCKER:
+        if REQUIRE:
+            pytest.fail("AMASTAN_REQUIRE_LIVE=1 but docker is not on PATH: the F-059 compose render cannot run")
         pytest.skip("docker CLI required for compose config", allow_module_level=True)
     e = build_compose_test_env(fixture_dir=render_goblin_fixture_dir())
     e.pop("ADMIN_UI_SCHEME", None)

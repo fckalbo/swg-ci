@@ -15,8 +15,14 @@ command -v docker >/dev/null 2>&1 || {
     # Today's bug: silent local-dev fallback. This self-test fails until the fix lands.
     die "check-compose-image-pins.sh still falls back to echo local-dev (F-182)"
   fi
-  printf '%s: OK (no docker; script no longer has local-dev fallback)\n' "$ME"
-  exit 0
+  # The behavioural proofs below (refuse a tree without .git and without a tag; pass with
+  # AMASTAN_PRODUCT_IMAGE_TAG) need docker. Gate run: FAIL. Otherwise a visible SKIP that never
+  # looks green (exit 2, like test_release_path_pristine.sh and verify-image-digests.sh).
+  if [[ ${AMASTAN_REQUIRE_LIVE:-} == 1 ]]; then
+    die "AMASTAN_REQUIRE_LIVE=1 but docker is missing: the no-.git refusal and product-tag proofs did not run"
+  fi
+  printf '%s: SKIP: docker is missing; the no-.git refusal and product-tag proofs did not run (exit 2)\n' "$ME"
+  exit 2
 }
 
 REF=$(git -C "$REPO_ROOT" rev-parse --verify -q HEAD) || die "needs a git checkout"

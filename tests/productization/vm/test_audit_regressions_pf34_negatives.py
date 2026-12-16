@@ -11,6 +11,7 @@ import re
 import sys
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
@@ -292,6 +293,234 @@ class FakeOnlyRoutesMustNotBeCalled(unittest.TestCase):
         src = Path(fake.__file__).read_text(encoding="utf-8")
         self.assertIn("Method Not Allowed", src)
         self.assertIn("no GET /admin/users/{u}", src)
+
+
+# ---- pf34 hardened FAIL branches (fe578385) that no test asserted: each check gets the evidence that
+# must fail, and the FAIL must name the reason.
+
+
+class R09RolesReadBackNotSuperadminFails(unittest.TestCase):
+    class Ctx:
+        def __init__(self, roles):
+            self.roles = roles
+            self.calls = []
+
+        def session(self, role):
+            return {"Cookie": f"s-{role}"}
+
+        def super_session(self):
+            return {"Cookie": "s-superadmin"}
+
+        def account(self, role):
+            return "regress-superadmin2", "unused"
+
+        def admin(self, method, path, body=None, auth=None):
+            self.calls.append(f"{method} {path}")
+            if method == "GET" and path.startswith("/admin/users?"):
+                return _resp(200, {"users": [{"username": "regress-superadmin2", "roles": self.roles}]})
+            return _resp(403, {"detail": "forbidden"})
+
+    def test_target_read_back_without_superadmin_cannot_decide(self):
+        ctx = self.Ctx(["admin"])
+        res = ar.r09(ctx)
+        self.assertEqual(res.status, "FAIL", res.detail)
+        self.assertIn("regress-superadmin2 roles read back as ['admin'], want superadmin; cannot decide", res.detail)
+        # Decided before any reset: a 403 for a non-superadmin target proves nothing.
+        self.assertFalse([c for c in ctx.calls if c.startswith("PUT ")], ctx.calls)
+
+
+class R12NonJsonListFails(unittest.TestCase):
+    class Ctx:
+        def __init__(self, bad_role, bad_list, bad_resp):
+            self.bad = (bad_role, bad_list, bad_resp)
+
+        def super_session(self):
+            return {"Cookie": "s-superadmin"}
+
+        def session(self, role):
+            return {"Cookie": f"s-{role}"}
+
+        def admin(self, method, path, body=None, auth=None):
+            role, lst, resp = self.bad
+            if auth == {"Cookie": f"s-{role}"} and path.startswith(f"/admin/{lst}?"):
+                return resp
+            return _resp(200, {"items": [], "total": 0})
+
+    def test_html_shell_200_fails(self):
+        shell = _resp(200, "<!doctype html><html><div id=root></div></html>", {"Content-Type": "text/html"})
+        res = ar.r12(self.Ctx("auditor", "whitelist", shell))
+        self.assertEqual(res.status, "FAIL", res.detail)
+        self.assertIn("auditor /admin/whitelist page_size=", res.detail)
+        self.assertIn("body is not a JSON object", res.detail)
+        self.assertTrue(res.detail.endswith(", want 200 JSON list"), res.detail)
+        self.assertNotIn("superadmin", res.detail)
+        self.assertNotIn("blocklist", res.detail)
+
+    def test_json_object_without_list_fields_fails(self):
+        res = ar.r12(self.Ctx("superadmin", "blocklist", _resp(200, {"detail": "ok"})))
+        self.assertEqual(res.status, "FAIL", res.detail)
+        self.assertIn("superadmin /admin/blocklist page_size=", res.detail)
+        self.assertIn("JSON object has no list/total fields", res.detail)
+        self.assertTrue(res.detail.endswith(", want 200 JSON list"), res.detail)
+
+
+class R14CannotProvePresenceFails(unittest.TestCase):
+    class Ctx:
+        def __init__(self, on_box, prometheus_url="", box_out=None):
+            self.on_box = on_box
+            self.args = SimpleNamespace(prometheus_url=prometheus_url)
+            self.box_out = box_out or []
+            self.rids = []
+
+        def box(self, rid, script, timeout=None):
+            self.rids.append(rid)
+            return list(self.box_out), 0
+
+        def admin(self, method, path, body=None, auth=None):
+            # A gated Grafana: 401 for the API, 302 to /login for a browser.
+            if path == "/grafana/api/search":
+                return _resp(401, {"detail": "not signed in"})
+            return _resp(302, "", {"Location": "/login"})
+
+    def test_docker_ps_failed_on_box(self):
+        ctx = self.Ctx(["stub"], box_out=["Cannot connect to the Docker daemon", "DOCKER_RC=1"])
+        res = ar.r14(ctx)
+        self.assertEqual(res.status, "FAIL", res.detail)
+        self.assertIn("docker ps failed on the box (cannot tell whether Grafana/Prometheus run)", res.detail)
+        # A failed docker ps is not "not deployed", and nothing is probed on its strength.
+        self.assertNotIn("not deployed", res.detail)
+        self.assertEqual(ctx.rids, ["R14G"])
+
+    def test_prometheus_url_without_on_box(self):
+        ctx = self.Ctx(None, prometheus_url="http://127.0.0.1:9")
+        res = ar.r14(ctx)
+        self.assertEqual(res.status, "FAIL", res.detail)
+        self.assertIn("Prometheus probed via --prometheus-url without --on-box "
+                      "(cannot prove Prometheus presence via docker ps); cannot decide", res.detail)
+        self.assertNotIn("Grafana", res.detail)  # the Grafana half was refused correctly
+
+
+def _r19_lines(where: str, ready: int, admin: int, post: int, rc: int = 0) -> list[str]:
+    lines = [f"P {where} GET /ready {ready:03d} rc={rc}"]
+    lines += [f"P {where} GET {p} {admin:03d} rc={rc}" for p in ar.R19_ADMIN_PATHS]
+    lines.append(f"P {where} POST {ar.R19_POST_PATH} {post:03d} rc={rc}")
+    return lines
+
+
+class R19NoInsideAnswerFails(unittest.TestCase):
+    class Ctx:
+        def __init__(self, out):
+            self.out = out
+            self.args = SimpleNamespace(box_timeout=60)
+
+        def box_env(self, key):
+            return f"${key}"
+
+        def box(self, rid, script, timeout=None):
+            return list(self.out), 0
+
+    def test_no_p_lines_fails(self):
+        res = ar.r19(self.Ctx(["E swg-project-envoy-a-1"]))
+        self.assertEqual(res.status, "FAIL", res.detail)
+        self.assertIn("1 Envoy container(s) but the probe script returned no P lines; cannot decide", res.detail)
+
+    def test_silent_everywhere_fails(self):
+        out = (["E swg-project-envoy-a-1"] + _r19_lines("inside:swg-project-envoy-a-1", 0, 0, 0, rc=7)
+               + _r19_lines("host-loopback", 0, 0, 0, rc=7))
+        res = ar.r19(self.Ctx(out))
+        self.assertEqual(res.status, "FAIL", res.detail)
+        self.assertIn("1 Envoy container(s) but :9901 answered nowhere inside them (2 silent address(es)); "
+                      "cannot decide", res.detail)
+
+    def test_read_only_on_host_loopback_but_silent_inside_fails(self):
+        out = (["E swg-project-envoy-a-1"] + _r19_lines("inside:swg-project-envoy-a-1", 0, 0, 0, rc=7)
+               + _r19_lines("host-loopback", 200, 404, 405))
+        res = ar.r19(self.Ctx(out))
+        self.assertEqual(res.status, "FAIL", res.detail)
+        self.assertIn(":9901 answered nowhere inside them (1 silent address(es)); cannot decide", res.detail)
+
+
+class R30DuringOutageUnusableFails(unittest.TestCase):
+    class Ctx:
+        def __init__(self, during):
+            self.on_box = ["stub"]
+            self.args = SimpleNamespace(redis_bound=60.0, redis_outage=0.0, over_bound_wait=0.0, box_timeout=60.0)
+            self.timeout = 5.0
+            self.token = "t0k"
+            self.sessions = {}
+            self.redis_stopped = []
+            self.redis_touched = False
+            self.asked_hosts = set()
+            self.during = during
+            self.reads = []
+
+        def probe_host(self, tag):
+            return f"regress-{tag}-{self.token}.{ar.PROBE_TLD}"
+
+        def pick_allowed_baseline_hosts(self, tags):
+            return [self.probe_host(tags[0])]
+
+        def box(self, rid, script, timeout=None):
+            return {"R30L": ["IDS 0123abcd"], "R30S": ["STOPPED rc=0"],
+                    "R30T": ["STARTED rc=0", "READY 0"]}[rid], 0
+
+        def state_of(self, url, timeout=None):
+            self.reads.append(url)
+            if len(self.reads) == 1:
+                return self.during  # the one read taken while Redis is stopped
+            return "no_origin", "got 503"  # after: both sites let through at once
+
+    def test_no_answer_during_outage_fails(self):
+        ctx = self.Ctx(("error", "timed out"))
+        res = ar.r30(ctx)
+        self.assertEqual(res.status, "FAIL", res.detail)
+        self.assertIn("during-outage answer was not usable (timed out); cannot decide", res.detail)
+        self.assertEqual(ctx.redis_stopped, [])  # Redis was started again
+
+    def test_other_answer_during_outage_fails(self):
+        res = ar.r30(self.Ctx(("other", "got 502")))
+        self.assertEqual(res.status, "FAIL", res.detail)
+        self.assertIn("during-outage answer was not usable (got 502); cannot decide", res.detail)
+
+    def test_control_refused_during_outage_passes(self):
+        res = ar.r30(self.Ctx(("degraded", "got 503")))
+        self.assertEqual(res.status, "PASS", res.detail)
+
+
+class R31NoLayoutFails(unittest.TestCase):
+    HEALTHY = {"components": [{"id": "haproxy", "status": "healthy"}, {"id": "envoy_a", "status": "healthy"}]}
+
+    class Ctx:
+        def __init__(self, edition, effective, on_box=None, box_out=None):
+            self.browser_cmd = None
+            self.on_box = on_box
+            self.box_out = box_out or []
+            self.answers = {"/api/dashboard/system-health": _resp(200, R31NoLayoutFails.HEALTHY),
+                            "/admin/edition": edition, "/admin/effective-config": effective}
+
+        def session(self, role):
+            return {"Cookie": f"s-{role}"}
+
+        def admin(self, method, path, body=None, auth=None):
+            return self.answers[path]
+
+        def box(self, rid, script, timeout=None):
+            return list(self.box_out), 0
+
+    def test_no_layout_anywhere_fails(self):
+        res = ar.r31(self.Ctx(_resp(200, {"edition": "lite"}), _resp(200, {})))
+        self.assertEqual(res.status, "FAIL", res.detail)
+        self.assertIn("reported no layout; cannot treat empty layout as single-box; cannot decide", res.detail)
+
+    def test_no_layout_and_docker_ps_failed_fails(self):
+        res = ar.r31(self.Ctx(_resp(500, "error"), _resp(404, {"detail": "Not Found"}),
+                              on_box=["stub"], box_out=["DOCKER_RC=1"]))
+        self.assertEqual(res.status, "FAIL", res.detail)
+        self.assertIn("reported no layout; cannot treat empty layout as single-box; cannot decide", res.detail)
+
+    def test_control_lite_layout_passes(self):
+        res = ar.r31(self.Ctx(_resp(200, {"layout": "lite"}), _resp(200, {})))
+        self.assertEqual(res.status, "PASS", res.detail)
 
 
 class RequireLiveReadsEnv(unittest.TestCase):

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html as htmllib
 import re
 from unittest.mock import AsyncMock
 
@@ -110,7 +111,11 @@ def test_block_page_has_csp_meta(monkeypatch: pytest.MonkeyPatch, jwt_key_paths)
     html = classifier_mod.build_block_page_html("https://blocked.example/", "t1", "u1", "")
     assert 'http-equiv="Content-Security-Policy"' in html
     assert "form-action" in html
-    assert "frame-ancestors" in html and "none" in html
+    # The directive itself, read from the meta tag's (HTML-escaped) content attribute.
+    metas = re.findall(r'<meta http-equiv="Content-Security-Policy" content="([^"]*)"', html)
+    assert len(metas) == 1, metas
+    directives = [d.strip() for d in htmllib.unescape(metas[0]).split(";")]
+    assert "frame-ancestors 'none'" in directives, directives
 
 
 @pytest.mark.parametrize(

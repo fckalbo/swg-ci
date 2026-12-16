@@ -43,6 +43,11 @@ vi.mock('@tanstack/react-query', async (importOriginal) => {
   }
 })
 
+/** Action controls: every button except the timeline source tabs (role="tab", navigation only). */
+function actionButtons(container) {
+  return [...container.querySelectorAll('button:not([role="tab"])')].map((b) => b.textContent || '')
+}
+
 function renderPage() {
   const container = document.createElement('div')
   document.body.appendChild(container)
@@ -76,6 +81,8 @@ describe('CaseDetailPage soc_analyst write controls', () => {
     expect(buttons.some((t) => /take|investigat/i.test(t))).toBe(true)
     expect(buttons.some((t) => /false/i.test(t))).toBe(true)
     expect(buttons.some((t) => /export/i.test(t))).toBe(false)
+    expect(container.textContent || '').not.toMatch(/Export/i)
+    expect(actionButtons(container)).toEqual(['Take this case', 'Mark false alarm'])
     cleanup()
   })
 
@@ -84,6 +91,9 @@ describe('CaseDetailPage soc_analyst write controls', () => {
     const { container, cleanup } = renderPage()
     const buttons = [...container.querySelectorAll('button')].map((b) => b.textContent || '')
     expect(buttons.some((t) => /take|export|false/i.test(t))).toBe(false)
+    expect(container.textContent || '').not.toMatch(/Export/i)
+    // No action control at all; only the timeline source tabs remain.
+    expect(actionButtons(container)).toEqual([])
     cleanup()
   })
 })

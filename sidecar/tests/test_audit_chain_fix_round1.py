@@ -118,9 +118,8 @@ async def test_signing_stopped_after_key_had_been_used(signing_key: str, monkeyp
     rep = await audit_chain.verify_chain_report(coll, meta_coll=meta)
     assert rep["ok"] is False
     assert rep["status"] in ("key_missing", "tampered")
-    assert any(i.get("reason") == "signing_stopped_at" for i in rep["issues"]) or any(
-        "signing stopped" in m.lower() for m in rep.get("messages", [])
-    )
+    assert {"seq": 3, "reason": "signing_stopped_at"} in rep["issues"], rep["issues"]
+    assert any("signing stopped at row 3" in m.lower() for m in rep.get("messages", []))
 
 
 # --- P2: signed head + checkpoint rollback attack ---
