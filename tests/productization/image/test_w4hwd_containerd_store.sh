@@ -15,8 +15,16 @@ die() { printf '%s: FAIL: %s\n' "$ME" "$*" >&2; exit 1; }
 grep -q '^CONTAINERD_ROOT=/var/lib/docker/containerd-store$' "$DOCKER_SH" || die "CONTAINERD_ROOT must be /var/lib/docker/containerd-store"
 # shellcheck disable=SC2016  # literal source text
 grep -qF '"root = \"$CONTAINERD_ROOT\""' "$DOCKER_SH" || die "config.toml must set root = \$CONTAINERD_ROOT"
-grep -qF '>/etc/containerd/config.toml' "$DOCKER_SH" || die "00-install-docker.sh must write /etc/containerd/config.toml"
-grep -qF "'disabled_plugins = [\"cri\"]'" "$DOCKER_SH" || die "config.toml must keep the package default disabled_plugins = [\"cri\"]"
+grep -q '^CFG=/etc/containerd/config.toml$' "$DOCKER_SH" || die "00-install-docker.sh must edit /etc/containerd/config.toml"
+grep -qF '[[ -f $CFG ]] || die' "$DOCKER_SH" || die "the build must refuse a containerd.io without its packaged config"
+# Keep the package's own config (format and plugin names match the installed containerd; 2.x refuses the
+# 1.x short name "cri" in a version-2 file, which broke the first W4-exit build). Only `root` is set.
+grep -qF "grep -vE '^[[:space:]]*root[[:space:]]*=' \"\$CFG\"" "$DOCKER_SH" || die "the package config must be kept, minus any old root line"
+if grep -nE "^[[:space:]]*'?(version|disabled_plugins)[[:space:]]*=" "$DOCKER_SH"; then
+  die "00-install-docker.sh must not write its own containerd version / disabled_plugins (package config decides)"
+fi
+# containerd 2.x dumps root = '...' (single quotes), 1.x root = "...".
+grep -qF "gsub(/[\"\\047]/, \"\", \$2)" "$DOCKER_SH" || die "the root check must strip single and double quotes"
 # shellcheck disable=SC2016
 grep -qF '"RequiresMountsFor=$CONTAINERD_ROOT"' "$DOCKER_SH" || die "containerd must require the Docker volume mount"
 grep -qF 'mountpoint -q /var/lib/docker || die' "$DOCKER_SH" || die "the build must refuse a layout without the Docker volume"
@@ -29,7 +37,7 @@ grep -qF 'rm -rf /var/lib/containerd' "$DOCKER_SH" || die "the empty default sto
 python3 - "$DOCKER_SH" <<'PY' || die "containerd store must be configured before daemon.json and the Docker restart"
 import sys
 s = open(sys.argv[1]).read()
-order = ["amastan_apt_get install -y -qq \"${pkgs[@]}\"", ">/etc/containerd/config.toml",
+order = ["amastan_apt_get install -y -qq \"${pkgs[@]}\"", "install -m 0644 \"$cfg_tmp\" \"$CFG\"",
          "systemctl restart containerd.service", "rm -rf /var/lib/containerd",
          "/etc/docker/daemon.json", "systemctl restart docker.service"]
 pos = [s.find(x) for x in order]
@@ -57,5 +65,35 @@ done
 PRE="$IMG/scripts/03-preload-images.sh"
 grep -q '^  STORE=/var/lib/docker/containerd-store$' "$PRE" || die "03-preload-images.sh must measure the store on the Docker volume"
 grep -qF '(( docker_free_b >= store_b + 2 * GIB ))' "$PRE" || die "03-preload-images.sh must gate the Docker volume"
+
+# 5. The Docker engine is pinned and the pin is enforced (until W4 exit the versions file was looked up where
+#    it never was, so every build silently took the newest engine).
+PKR="$IMG/packer.pkr.hcl"
+VERS="$IMG/docker-engine-versions.env"
+grep -q 'destination = "/var/lib/amastan-build/docker-engine-versions.env"' "$PKR" || \
+  die "packer must upload docker-engine-versions.env into build staging"
+python3 - "$PKR" <<'PY' || die "the versions file must be uploaded before 00-install-docker.sh runs"
+import sys
+s = open(sys.argv[1]).read()
+up = s.find('destination = "/var/lib/amastan-build/docker-engine-versions.env"')
+run = s.find('"packaging/image/scripts/00-install-docker.sh"')
+assert 0 <= up < run, (up, run)
+PY
+grep -q '^VERSIONS_FILE=/var/lib/amastan-build/docker-engine-versions.env$' "$DOCKER_SH" || die "00-install-docker.sh must read the staged pins"
+grep -qF '[[ -f $VERSIONS_FILE ]] || die' "$DOCKER_SH" || die "a build without pins must fail, not install the newest engine"
+python3 - "$DOCKER_SH" "$VERS" <<'PY' || die "every Docker engine package must be installed pinned, and each pin must be set"
+import re, sys
+sh, vers = open(sys.argv[1]).read(), open(sys.argv[2]).read()
+block = re.search(r"^pkgs=\(\n(.*?)^\)", sh, re.S | re.M).group(1)
+names = re.findall(r'"([a-z0-9.-]+)=\$\{(AMASTAN_[A-Z_]+):\?', block)
+want = {"docker-ce", "docker-ce-cli", "docker-ce-rootless-extras", "containerd.io", "docker-compose-plugin", "docker-buildx-plugin"}
+assert {n for n, _ in names} == want, names
+bare = [l.strip() for l in block.splitlines() if l.strip() and "=" not in l and l.strip() != "zstd"]
+assert not bare, bare
+for _, var in names:
+    m = re.search(rf"^{var}=(\S+)$", vers, re.M)
+    assert m and m.group(1), var
+PY
+grep -qF "dpkg-query -W -f='\${Version}'" "$DOCKER_SH" || die "installed versions must be checked against the pins"
 
 echo "$ME: OK"
