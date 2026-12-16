@@ -85,20 +85,39 @@ trap 'rm -f "$SBOM_INPUT"' EXIT
 python3 - "$EXPORT_MANIFEST" "$SBOM_INPUT" "$RELEASE_VERSION" "$GIT_REF" "$BUNDLE" <<'PY'
 import hashlib, json, os, sys, pathlib
 export_manifest, out_path, release_version, git_ref, bundle = sys.argv[1:6]
+
+def sha256_file(p: pathlib.Path) -> str:
+    h = hashlib.sha256()
+    with open(p, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+# The updater checks every image as the SHA-256 of its bundle file (manifest.go VerifyMemberDigests) and
+# docker-loads it. export-images.sh (bundle_format 2, lib-export-image-bundle.py) writes rows
+# {"image": ref, "bundle": "<stem>.tar.zst", "digest": "sha256:<registry digest>" | "tag:<tag>" | null}:
+# the export digest is not a file hash, so each image's digest here is the hash of the copied file.
 images = []
 export = {}
 if os.path.isfile(export_manifest):
     export = json.load(open(export_manifest, encoding="utf-8"))
     for img in export.get("images") or []:
-        images.append({"name": img["name"], "digest": img["digest"]})
+        name = str(img.get("image") or img.get("name") or "").strip()
+        blob = os.path.basename(str(img.get("bundle") or "").strip())
+        if not name or not blob:
+            raise SystemExit(f"build-update-bundle: export manifest row needs image and bundle: {img}")
+        rel = f"images/{blob}"
+        path = pathlib.Path(bundle) / rel
+        if not path.is_file():
+            raise SystemExit(f"build-update-bundle: export manifest names {blob}, missing from the export")
+        images.append({"name": name, "digest": "sha256:" + sha256_file(path), "bundle": rel})
 if not images:
     # Digest each tarball as sha256 of file contents (fixture / incomplete export).
     img_dir = pathlib.Path(bundle) / "images"
     for p in sorted(img_dir.glob("*")):
         if not p.is_file():
             continue
-        h = hashlib.sha256(p.read_bytes()).hexdigest()
-        images.append({"name": f"amastan/{p.stem}", "digest": f"sha256:{h}", "bundle": f"images/{p.name}"})
+        images.append({"name": f"amastan/{p.stem}", "digest": "sha256:" + sha256_file(p), "bundle": f"images/{p.name}"})
 doc = {"release_tag": release_version, "git_ref": git_ref, "images": [
     {"name": i["name"], "digest": i["digest"]} for i in images
 ]}
@@ -106,7 +125,7 @@ wasm = pathlib.Path(bundle) / "wasm" / "my_wasm_filter.wasm"
 if wasm.is_file():
     doc.setdefault("inputs", []).append({
         "name": "config/my_wasm_filter.wasm",
-        "digest": "sha256:" + hashlib.sha256(wasm.read_bytes()).hexdigest(),
+        "digest": "sha256:" + sha256_file(wasm),
     })
 json.dump(doc, open(out_path, "w", encoding="utf-8"), indent=2)
 # Stash image list for manifest builder
@@ -143,7 +162,11 @@ images = json.load(open(images_path, encoding="utf-8"))
 root = pathlib.Path(bundle)
 
 def sha256(p: pathlib.Path) -> str:
-    return hashlib.sha256(p.read_bytes()).hexdigest()
+    h = hashlib.sha256()
+    with open(p, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
 
 members = {}
 size = 0

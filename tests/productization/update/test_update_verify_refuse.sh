@@ -21,21 +21,22 @@ export COSIGN_PASSWORD=w4u-shell-test
 cosign generate-key-pair --output-key-prefix "$tmpdir/box" >/dev/null
 cosign generate-key-pair --output-key-prefix "$tmpdir/stub" >/dev/null
 
-# Minimal export tree for the bundle builder.
-mkdir -p "$tmpdir/export/images" "$tmpdir/export/wasm"
-printf 'image-bytes-v1\n' >"$tmpdir/export/images/sidecar.tar.zst"
+# Minimal export tree in the format export-images.sh writes (bundle_format 2, lib-export-image-bundle.py):
+# tarballs at the export root, rows {"image", "bundle": "<file>", "digest": "tag:..." | registry digest}.
+# (This fixture used invented fields before, so a real export crashed the builder unnoticed.)
+mkdir -p "$tmpdir/export/wasm"
+printf 'image-bytes-v1\n' >"$tmpdir/export/amastan_sidecar_abc.tar.zst"
 printf 'wasm\n' >"$tmpdir/export/wasm/my_wasm_filter.wasm"
 python3 - "$tmpdir/export/manifest.json" <<'PY'
-import hashlib, json, pathlib, sys
-p = pathlib.Path(sys.argv[1])
-blob = (p.parent / "images/sidecar.tar.zst").read_bytes()
-dig = "sha256:" + hashlib.sha256(blob).hexdigest()
+import json, sys
 json.dump({
-  "release_tag": "1.1.0",
   "git_ref": "abc",
+  "layout": "community-standard-lite",
   "bundle_format": 2,
-  "images": [{"name": "amastan/sidecar", "digest": dig, "bundle": "images/sidecar.tar.zst"}],
-}, open(p, "w", encoding="utf-8"), indent=2)
+  "image_count": 1,
+  "images": [{"image": "amastan/sidecar:abc", "bundle": "amastan_sidecar_abc.tar.zst", "digest": "tag:abc",
+              "size_bytes": 15, "services": ["sidecar-a"], "source": "compose"}],
+}, open(sys.argv[1], "w", encoding="utf-8"), indent=2)
 PY
 
 bundle=$("$BUILD" --export-dir "$tmpdir/export" --out "$tmpdir/out" \
@@ -43,6 +44,13 @@ bundle=$("$BUILD" --export-dir "$tmpdir/export" --out "$tmpdir/out" \
 [[ -d $bundle ]] || die "bundle missing"
 [[ -f $bundle/manifest.json && -f $bundle/manifest.json.sig ]] || die "manifest/sig missing"
 [[ -f $bundle/RELEASE.pub ]] || die "RELEASE.pub missing (informational)"
+python3 - "$bundle" <<'PY' || die "bundle manifest does not map the export image to its file hash"
+import hashlib, json, pathlib, sys
+b = pathlib.Path(sys.argv[1])
+m = json.load(open(b / "manifest.json"))
+want = "sha256:" + hashlib.sha256((b / "images/amastan_sidecar_abc.tar.zst").read_bytes()).hexdigest()
+assert m["images"] == [{"name": "amastan/sidecar:abc", "digest": want, "bundle": "images/amastan_sidecar_abc.tar.zst"}], m["images"]
+PY
 
 # Verify OK against the box key.
 "$VERIFY" --key "$tmpdir/box.pub" --artifact "$bundle/manifest.json" --signature "$bundle/manifest.json.sig" \
