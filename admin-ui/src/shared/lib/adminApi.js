@@ -212,6 +212,44 @@ export async function postLdapLoginSmoke(payload) {
   return data
 }
 
+/** W5-SSO: IdP Kerberos / Windows-login status (superadmin; metadata only). */
+export async function getKerberosStatus() {
+  const { data } = await api.get('/admin/identity/kerberos')
+  return data
+}
+
+/**
+ * Upload IdP keytab (multipart). Never logs file bytes.
+ * @param {{ file: File, spn: string }} args
+ */
+export async function postKerberosKeytab({ file, spn }) {
+  const body = new FormData()
+  body.append('keytab', file)
+  body.append('spn', spn)
+  const { data } = await api.post('/admin/identity/kerberos/keytab', body)
+  return data
+}
+
+/** @param {{ spn: string, kerberos_realm: string }} payload */
+export async function postKerberosConfigure(payload) {
+  const { data } = await api.post('/admin/identity/kerberos/configure', payload)
+  return data
+}
+
+/**
+ * Sole writer of Kerberos last_probe.ok — requires Negotiate token (or body.negotiate).
+ * @param {{ negotiate?: string }} [payload]
+ */
+export async function postKerberosSpnegoProbe(payload = {}) {
+  const { data } = await api.post('/admin/identity/kerberos/spnego-probe', payload)
+  return data
+}
+
+export async function deleteKerberosKeytab() {
+  const { data } = await api.delete('/admin/identity/kerberos/keytab')
+  return data
+}
+
 /** @param {{ search?: string, first?: number, max?: number }} [params] */
 export async function getDirectoryUsers(params = {}) {
   const { search = '', first = 0, max = 50 } = params

@@ -53,7 +53,13 @@ _NAME_CATEGORY: dict[str, str] = {
         ("licence.grace", "licence.expiring", "licence.seats_full", "licence.seats_high"), "licence"
     ),
     **dict.fromkeys(
-        ("identity.ldap_unreachable", "identity.sync_failed", "identity.directory_drift"), "identity"
+        (
+            "identity.ldap_unreachable",
+            "identity.kerberos_unhealthy",
+            "identity.sync_failed",
+            "identity.directory_drift",
+        ),
+        "identity",
     ),
     "endpoint.unreachable": "devices",
     "mail.sync_failed": "security",

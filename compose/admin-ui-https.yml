@@ -20,6 +20,8 @@ services:
       - ADMIN_UI_SCHEME=https
       - SWG_ADMIN_FQDN=${SWG_ADMIN_FQDN:-}
       - OIDC_ISSUER_URL=https://${SWG_ADMIN_FQDN:-${SWG_MGMT_IP:?SWG_MGMT_IP is required for ADMIN_UI_SCHEME=https}}:8443/realms/ai-swg
+      # Same origin keycloak-init registers on the admin-ui client: the W5-SSO SPNEGO probe's redirect_uri.
+      - ADMIN_UI_ORIGIN=https://${SWG_ADMIN_FQDN:-${SWG_MGMT_IP:?SWG_MGMT_IP is required for ADMIN_UI_SCHEME=https}}:8443
       - ADMIN_SESSION_COOKIE_SECURE=true
 
   sidecar-b:
@@ -27,6 +29,8 @@ services:
       - ADMIN_UI_SCHEME=https
       - SWG_ADMIN_FQDN=${SWG_ADMIN_FQDN:-}
       - OIDC_ISSUER_URL=https://${SWG_ADMIN_FQDN:-${SWG_MGMT_IP:?SWG_MGMT_IP is required for ADMIN_UI_SCHEME=https}}:8443/realms/ai-swg
+      # Same origin keycloak-init registers on the admin-ui client: the W5-SSO SPNEGO probe's redirect_uri.
+      - ADMIN_UI_ORIGIN=https://${SWG_ADMIN_FQDN:-${SWG_MGMT_IP:?SWG_MGMT_IP is required for ADMIN_UI_SCHEME=https}}:8443
       - ADMIN_SESSION_COOKIE_SECURE=true
 
   grafana_ha:

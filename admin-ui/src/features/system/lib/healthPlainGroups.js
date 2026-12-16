@@ -26,7 +26,7 @@ export const PLAIN_HEALTH_GROUPS = [
   },
   {
     id: 'console',
-    componentIds: ['mongodb', 'redis', 'keycloak', 'loki', 'prometheus', 'alertmanager', 'grafana'],
+    componentIds: ['mongodb', 'redis', 'keycloak', 'kerberos', 'loki', 'prometheus', 'alertmanager', 'grafana'],
   },
   {
     id: 'extras',

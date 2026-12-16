@@ -11,6 +11,7 @@ import { State } from '@/components/ksar/State.jsx'
 import { useToast } from '@/components/ksar/ToastProvider.jsx'
 import ConnectionPanel from './ConnectionPanel.jsx'
 import ConnectionStatusAside from './ConnectionStatusAside.jsx'
+import WindowsLoginPanel from './WindowsLoginPanel.jsx'
 import ImportPanel from './ImportPanel.jsx'
 import PeoplePanel from './PeoplePanel.jsx'
 import ComputersPanel from './ComputersPanel.jsx'
@@ -99,7 +100,10 @@ export default function DirectoryPage() {
     >
       {activeTab === 'connection' ? (
         <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(16rem,22rem)]">
-          <ConnectionPanel />
+          <div className="grid gap-6">
+            <ConnectionPanel />
+            <WindowsLoginPanel />
+          </div>
           <ConnectionStatusAside />
         </div>
       ) : null}

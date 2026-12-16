@@ -262,7 +262,8 @@
       "keycloakOff": "Inicio de sesión único (SSO) — desactivado, no se usa",
       "proxy": "Proxy (Envoy)",
       "notInEdition": "{{label}} — no está en esta edición",
-      "haproxy": "HAProxy"
+      "haproxy": "HAProxy",
+      "kerberos": "Inicio de sesión de Windows"
     },
     "settingsWarningsTitle": "La configuración del appliance necesita atención",
     "unknownReason": "Motivo: {{reason}}",

@@ -18,7 +18,7 @@ export const OVERVIEW_PANEL_SERVER = {
   systemHealth: {
     route: 'GET /api/dashboard/system-health',
     gate: 'get_admin_identity',
-    cite: 'sidecar/app/metrics_api.py:2006',
+    cite: 'sidecar/app/metrics_api.py:2094',
     admitsSoc: true,
   },
   healthDetails: {

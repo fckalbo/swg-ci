@@ -137,6 +137,13 @@ prep_dirs() {
   # P4: secrets/ lists filenames; keep the directory owner-only (writers also use 0700).
   chmod 700 "$ROOT/secrets" 2>/dev/null || log "WARNING: could not set $ROOT/secrets to mode 0700; check its owner (CTO Wave 3 self-audit)"
   install -d -m 700 "$ROOT/config/generated"
+  # W5-SSO: IdP keytab dir (2750, owner sidecar, group G). Keycloak mounts :ro with group_add G.
+  local kdir="${SWG_KERBEROS_DIR:-/var/lib/amastan/kerberos}"
+  local kgid="${SWG_KERBEROS_GID:-10006}"
+  local side_uid=${SIDECAR_UID:-10005}
+  install -d -m 2750 "$kdir" 2>/dev/null || mkdir -p "$kdir" 2>/dev/null || true
+  chown "$side_uid:$kgid" "$kdir" 2>/dev/null || true
+  chmod 2750 "$kdir" 2>/dev/null || true
   prep_fix_nonroot_ownership
 }
 

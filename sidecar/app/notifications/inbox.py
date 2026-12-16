@@ -94,6 +94,10 @@ GUIDANCE: dict[str, tuple[str, str]] = {
     "cert.leaf_expiring": ("TLS certificate expiring soon", "Plan a renewal: System › Certificates."),
     "cert.leaf_unreadable": ("TLS inspection certificate missing or unreadable", "HTTPS inspection cannot renew it. Open System › Certificates (issue a new gateway certificate) and check the cert-rotator logs."),
     "identity.ldap_unreachable": ("Directory (AD / LDAP) unreachable", "Group-based access uses the last good copy. Check the bind account and network."),
+    "identity.kerberos_unhealthy": (
+        "Windows login (Kerberos) not working",
+        "Upload the IdP keytab, configure SPNEGO, and complete a Negotiate probe. Password sign-in still works when SSO is on.",
+    ),
     "identity.sync_failed": ("Directory sync failed", "Access rules may be out of date. Check Identity › Directory."),
     "identity.directory_drift": ("Directory changed since last sync", "Review the change and run a sync (Identity › Directory)."),
     "identity.sync_held": ("Directory sync held for review", "An automatic sync would remove many users at once (wrong OU or broken bind account?). Check, then press Sync now to apply."),

@@ -1702,6 +1702,94 @@ async def _keycloak_health_row(client: httpx.AsyncClient, url: str) -> dict[str,
     return row
 
 
+async def _kerberos_windows_login_health_row() -> dict[str, Any]:
+    """Windows-login / Kerberos sub-check (W5-SSO). Never green without spnego_probe success.
+
+    Keycloak HTTP healthy alone must not imply Windows login ready (design §2.4 bans).
+    Operator has not enabled Windows login yet → ``not_configured`` (not unhealthy).
+    """
+    row: dict[str, Any] = {"name": "Windows login (Kerberos)", "id": "kerberos"}
+    if not config.SWG_SSO_ENABLED:
+        row.update(
+            status="not_configured",
+            latency_ms=0.0,
+            detail="single sign-on is off",
+            honesty=(
+                "Single sign-on is off, so Windows login (Kerberos) is not available. "
+                "Not a problem: local appliance sign-in remains."
+            ),
+        )
+        _record_system_health_metrics("kerberos", "not_configured", 0.0)
+        return row
+    try:
+        from .admin_keycloak_kerberos import (
+            _read_kerberos_config_meta,
+            _read_kerberos_last_probe,
+            windows_login_status,
+        )
+        from .identity.kerberos_keytab import read_keytab_meta
+
+        meta = read_keytab_meta()
+        try:
+            last_probe = await _read_kerberos_last_probe()
+        except Exception:
+            last_probe = None
+        try:
+            config_meta = await _read_kerberos_config_meta()
+        except Exception:
+            config_meta = None
+        enabled = bool(meta.present) or bool(config_meta and config_meta.get("configured"))
+        if not enabled:
+            row.update(
+                status="not_configured",
+                latency_ms=0.0,
+                detail="windows_login_not_enabled",
+                windows_login_status="not_working",
+                honesty=(
+                    "Windows login is optional. Upload an IdP keytab and complete a Negotiate "
+                    "probe before it shows as working. Web rules still apply to everyone."
+                ),
+            )
+            _record_system_health_metrics("kerberos", "not_configured", 0.0)
+            return row
+        status_name = windows_login_status(
+            sso_enabled=True,
+            keytab_present=bool(meta.present),
+            config_present=bool(config_meta and config_meta.get("configured")),
+            last_probe=last_probe,
+        )
+        if status_name == "working":
+            st = "healthy"
+            detail = "spnego_probe ok"
+        else:
+            st = "unhealthy"
+            if not meta.present:
+                detail = "keytab_missing"
+            elif not (config_meta and config_meta.get("configured")):
+                detail = "kerberos_config_missing"
+            else:
+                detail = "spnego_not_verified"
+        row.update(
+            status=st,
+            latency_ms=0.0,
+            detail=detail,
+            windows_login_status=status_name,
+            honesty=(
+                "Windows login is ready only after a real Negotiate probe succeeds. "
+                "Keycloak healthy or LDAP password login alone is not enough. "
+                "Web rules still apply to everyone."
+            ),
+        )
+        _record_system_health_metrics("kerberos", st, 0.0)
+        return row
+    except Exception:
+        logger.warning("Kerberos system-health row failed", exc_info=True)
+        # Fail closed to not_configured when we cannot read state (do not paint Keycloak as down).
+        row.update(status="not_configured", latency_ms=0.0, detail="probe_error")
+        _record_system_health_metrics("kerberos", "not_configured", 0.0)
+        return row
+
+
 def _cert_rotator_health_url() -> str:
     """Compose-network cert-rotator ``/healthz`` (not host loopback ``:9099``)."""
     raw = (
@@ -2221,6 +2309,9 @@ async def dashboard_system_health(principal: Identity = Depends(get_admin_identi
                 continue
             if cid == "keycloak":
                 components.append(await _keycloak_health_row(client, url))
+                # W5-SSO round 2: kerberos row only when SSO is on (SSO off = programme surface).
+                if config.SWG_SSO_ENABLED:
+                    components.append(await _kerberos_windows_login_health_row())
                 continue
             st, ms = await _system_health_probe_http(client, url, ok_if_status_lt=ok_lt)
             detail = None

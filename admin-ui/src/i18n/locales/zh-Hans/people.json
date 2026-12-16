@@ -21,7 +21,46 @@
       "notVisibleTitle": "Not visible to your role",
       "notVisibleBody": "Directory sync status is not available for your role. Ask an admin if you need the last sync time."
     },
-    "teamRulesNotEnforced": "已保存待用。这些组操作尚未应用于此设备上的网页浏览。"
+    "teamRulesNotEnforced": "已保存待用。这些组操作尚未应用于此设备上的网页浏览。",
+    "windowsLogin": {
+      "title": "Windows 登录（Kerberos）",
+      "lead": "上传身份提供商的 keytab，以便员工使用 Windows 登录进入控制台。Web 允许/阻止列表仍适用于所有人。",
+      "loading": "正在加载 Windows 登录…",
+      "superadminOnlyTitle": "仅限超级管理员",
+      "superadminOnlyBody": "上传 Kerberos keytab 仅限设备超级管理员。",
+      "ssoOffTitle": "公司 SSO 已关闭",
+      "ssoOffBody": "在上传 keytab 或测试 Windows 登录之前，请打开 SWG_SSO_ENABLED 并重新启动堆栈。",
+      "status": {
+        "sso_off": "SSO 关闭 — Windows 登录不可用",
+        "not_working": "未正常工作 — Negotiate 未验证",
+        "working": "正常工作 — Negotiate 探测成功"
+      },
+      "everyoneWeb": "Web 规则仍适用于所有人。网关上的按用户 Web 身份尚未启用。",
+      "keytabMeta": "Keytab sha256 {{sha}}… · 模式 {{mode}} · SPN {{spn}}",
+      "spn": "服务主体（HTTP/<Keycloak 浏览器主机>@REALM）",
+      "spnPlaceholder": "HTTP/idp.corp.example@CORP.EXAMPLE",
+      "keytabFile": "IdP keytab 文件",
+      "needFile": "请先选择 keytab 文件。",
+      "needSpn": "请先输入 HTTP 服务主体。",
+      "upload": "上传 keytab",
+      "uploading": "正在上传…",
+      "uploadOk": "已存储 IdP keytab。",
+      "remove": "移除 keytab",
+      "deleteOk": "已移除 IdP keytab。",
+      "realm": "Kerberos 领域",
+      "configure": "在 Keycloak 中配置 SPNEGO",
+      "configuring": "正在配置…",
+      "configureOk": "已配置 Kerberos/SPNEGO（密码回退仍然可用）。",
+      "negotiate": "Negotiate 令牌（可选 — 来自已加入域的浏览器）",
+      "negotiatePlaceholder": "Base64 SPNEGO 令牌",
+      "test": "测试 Windows 登录",
+      "probing": "正在测试…",
+      "probeOkTitle": "Negotiate 成功",
+      "probeOk": "SPNEGO 探测成功。Windows 登录正常工作。",
+      "probeFailedTitle": "未验证",
+      "probeFailed": "需要 Negotiate。在真实票据成功之前，Windows 登录仍不可用。",
+      "honesty": "不能替代 MFA。不会更改 Web 允许/阻止列表。仅当内部应用已单独启用时，公司应用才会继承 Keycloak 登录。"
+    }
   },
   "endpoints": {
     "title": "Pilot endpoints",

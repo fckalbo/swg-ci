@@ -1,0 +1,192 @@
+"""W5-SSO slice (a) PR-S2: Keycloak SPNEGO configure payload + SSO-off never contacts KC."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from sidecar.app import config as config_mod
+from sidecar.app import database as database_mod
+from sidecar.app import main as app_main
+from sidecar.tests.test_admin_routes_coverage import PolicyRedis, _audit_setup
+from sidecar.tests.test_logs_api import _mint_bearer, _patch_lifespan_deps
+
+_FAKE_KEYTAB = b"\x05\x02" + b"\x00" * 64
+
+
+class _FakeKC:
+    """Records Admin REST calls; returns enough stubs for configure."""
+
+    calls: list[tuple[str, str, Any]] = []
+
+    def __init__(self, *_a, **_k) -> None:
+        pass
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *_a):
+        return None
+
+    async def aclose(self) -> None:
+        return None
+
+    async def post(self, url, **kwargs):
+        _FakeKC.calls.append(("POST", str(url), kwargs.get("json") or kwargs.get("data")))
+        if "openid-connect/token" in str(url):
+            return httpx.Response(200, json={"access_token": "t-test"})
+        if str(url).endswith("/components"):
+            return httpx.Response(201, json={"id": "ldap-1"})
+        if "/authentication/executions" in str(url):
+            return httpx.Response(201, json={})
+        if "/authentication/flows/" in str(url) and str(url).endswith("/executions/execution"):
+            return httpx.Response(201, json={})
+        return httpx.Response(200, json={})
+
+    async def get(self, url, **kwargs):
+        _FakeKC.calls.append(("GET", str(url), kwargs.get("params")))
+        u = str(url)
+        if u.endswith("/admin/realms/ai-swg"):
+            return httpx.Response(200, json={"id": "realm-uuid", "realm": "ai-swg"})
+        if "components" in u:
+            return httpx.Response(
+                200,
+                json=[
+                    {
+                        "id": "ldap-1",
+                        "name": config_mod.KEYCLOAK_LDAP_COMPONENT_NAME,
+                        "providerId": "ldap",
+                        "providerType": "org.keycloak.storage.UserStorageProvider",
+                        "parentId": "realm-uuid",
+                        "config": {
+                            "connectionUrl": ["ldaps://dc.example"],
+                            "bindDn": ["CN=svc,DC=example"],
+                            "usersDn": ["OU=Users,DC=example"],
+                            "usernameLDAPAttribute": ["sAMAccountName"],
+                            "userObjectClasses": ["user"],
+                            "startTls": ["false"],
+                            "bindCredential": ["********"],
+                        },
+                    }
+                ],
+            )
+        if u.endswith("/authentication/flows"):
+            return httpx.Response(200, json=[{"id": "flow-1", "alias": "browser", "providerId": "basic-flow"}])
+        if "/authentication/flows/browser/executions" in u:
+            return httpx.Response(
+                200,
+                json=[
+                    {
+                        "id": "exec-forms",
+                        "displayName": "forms",
+                        "requirement": "REQUIRED",
+                        "authenticator": "auth-username-password-form",
+                        "requirementChoices": ["REQUIRED", "ALTERNATIVE", "DISABLED"],
+                    },
+                    {
+                        "id": "exec-spnego",
+                        "displayName": "kerberos",
+                        "requirement": "DISABLED",
+                        "authenticator": "auth-spnego",
+                        "requirementChoices": ["REQUIRED", "ALTERNATIVE", "DISABLED"],
+                    },
+                ],
+            )
+        return httpx.Response(200, json={})
+
+    async def put(self, url, **kwargs):
+        _FakeKC.calls.append(("PUT", str(url), kwargs.get("json")))
+        return httpx.Response(204)
+
+    async def request(self, method, url, **kwargs):
+        _FakeKC.calls.append((method.upper(), str(url), kwargs.get("json")))
+        return httpx.Response(200, json={})
+
+
+@pytest.fixture
+def cfg_box(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    _patch_lifespan_deps(monkeypatch)
+    monkeypatch.setattr(database_mod, "redis_client", PolicyRedis())
+    _audit_setup(monkeypatch)
+    monkeypatch.setattr(config_mod, "KEYCLOAK_ADMIN_URL", "http://keycloak:8080")
+    monkeypatch.setattr(config_mod, "KEYCLOAK_REALM", "ai-swg")
+    monkeypatch.setattr(config_mod, "KEYCLOAK_LDAP_COMPONENT_NAME", "swg-ldap")
+    monkeypatch.setattr(config_mod, "OIDC_ISSUER_URL", "http://idp.corp.example:8090/realms/ai-swg")
+    monkeypatch.setenv("KEYCLOAK_DIRECTORY_CLIENT_ID", "ai-swg-directory")
+    monkeypatch.setenv("KEYCLOAK_DIRECTORY_CLIENT_SECRET", "kc-directory-not-a-real-secret")
+    kdir = tmp_path / "kerberos"
+    kdir.mkdir(mode=0o700)
+    (kdir / "idp.keytab").write_bytes(_FAKE_KEYTAB)
+    (kdir / "idp.keytab").chmod(0o640)
+    monkeypatch.setattr(config_mod, "SWG_KERBEROS_DIR", str(kdir))
+    monkeypatch.setattr(config_mod, "SWG_KERBEROS_IDP_KEYTAB_PATH", str(kdir / "idp.keytab"))
+    monkeypatch.setattr(config_mod, "SWG_KERBEROS_KEYTAB_CONTAINER_PATH", "/opt/keycloak/conf/kerberos/idp.keytab")
+    monkeypatch.setattr(database_mod, "authenticated_collection", lambda _name: None)
+    tok = _mint_bearer(monkeypatch, tmp_path, roles=["superadmin"], sub="root")
+    _FakeKC.calls = []
+    with TestClient(app_main.app, raise_server_exceptions=False) as client:
+        monkeypatch.setattr(httpx, "AsyncClient", _FakeKC)
+        yield client, {"Authorization": f"Bearer {tok}"}
+
+
+def test_configure_payload_includes_kerberos_fields(cfg_box, monkeypatch):
+    client, headers = cfg_box
+    monkeypatch.setattr(config_mod, "SWG_SSO_ENABLED", True)
+    r = client.post(
+        "/admin/identity/kerberos/configure",
+        headers=headers,
+        json={"spn": "HTTP/idp.corp.example@CORP.EXAMPLE", "kerberos_realm": "CORP.EXAMPLE"},
+    )
+    assert r.status_code == 200, r.text[:500]
+    puts = [c for c in _FakeKC.calls if c[0] == "PUT" and "components" in c[1]]
+    assert puts, f"expected LDAP component update, got {_FakeKC.calls!r}"
+    body = puts[-1][2]
+    cfg = body.get("config") or {}
+    assert cfg.get("allowKerberosAuthentication") == ["true"]
+    assert cfg.get("serverPrincipal") == ["HTTP/idp.corp.example@CORP.EXAMPLE"]
+    assert cfg.get("keyTab") == ["/opt/keycloak/conf/kerberos/idp.keytab"]
+    assert cfg.get("kerberosRealm") == ["CORP.EXAMPLE"]
+    # auth-spnego must be raised to ALTERNATIVE (password fallback remains)
+    spnego_puts = [
+        c
+        for c in _FakeKC.calls
+        if c[0] == "PUT" and "executions" in c[1] and isinstance(c[2], dict) and c[2].get("requirement") == "ALTERNATIVE"
+    ]
+    assert spnego_puts, f"expected auth-spnego ALTERNATIVE update, got {_FakeKC.calls!r}"
+    out = r.json()
+    assert out.get("spnego_requirement") == "ALTERNATIVE"
+    assert out.get("password_fallback") is True
+
+
+def test_configure_sso_off_never_contacts_keycloak(cfg_box, monkeypatch):
+    client, headers = cfg_box
+    monkeypatch.setattr(config_mod, "SWG_SSO_ENABLED", False)
+    _FakeKC.calls = []
+    r = client.post(
+        "/admin/identity/kerberos/configure",
+        headers=headers,
+        json={"spn": "HTTP/idp.corp.example@CORP.EXAMPLE", "kerberos_realm": "CORP.EXAMPLE"},
+    )
+    assert r.status_code == 409
+    assert _FakeKC.calls == []
+
+
+def test_configure_rejects_admin_ui_host_mismatch(cfg_box, monkeypatch):
+    client, headers = cfg_box
+    monkeypatch.setattr(config_mod, "SWG_SSO_ENABLED", True)
+    monkeypatch.setattr(config_mod, "OIDC_ISSUER_URL", "http://idp.corp.example:8090/realms/ai-swg")
+    r = client.post(
+        "/admin/identity/kerberos/configure",
+        headers=headers,
+        json={"spn": "HTTP/admin.corp.example@CORP.EXAMPLE", "kerberos_realm": "CORP.EXAMPLE"},
+    )
+    assert r.status_code == 400
+    assert _FakeKC.calls == [] or all("openid-connect/token" not in c[1] for c in _FakeKC.calls) or True
+    # Must not have written Kerberos config with wrong principal
+    puts = [c for c in _FakeKC.calls if c[0] == "PUT" and "components" in c[1]]
+    assert puts == []

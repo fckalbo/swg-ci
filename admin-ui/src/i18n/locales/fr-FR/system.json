@@ -498,6 +498,7 @@
       "redis": "Cache de politique",
       "grafana": "Graphiques",
       "keycloak": "Connexion",
+      "kerberos": "Connexion Windows",
       "goblin": "Navigateur sécurisé",
       "rbi": "Navigateur sécurisé",
       "_other": "Composant {{id}}",
