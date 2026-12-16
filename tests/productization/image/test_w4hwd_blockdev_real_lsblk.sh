@@ -33,7 +33,7 @@ extract() { # FILE FUNC... -> stdout
 # 1a. first-boot-enrol.sh walk resolves the LUKS partition.
 {
   printf 'SYSFS_BLOCK=%q\n' "$SYS"
-  extract "$ENROL_SH" blk_one blk_parent detect_luks_via_lvm_walk
+  extract "$ENROL_SH" blk_one blk_name_ok blk_parent detect_luks_via_lvm_walk
 } >"$tmp/enrol-walk.sh"
 set +e
 out=$(PATH="$FX/bin:/usr/bin:/bin" bash -c "source '$tmp/enrol-walk.sh'; detect_luks_via_lvm_walk")
@@ -46,7 +46,7 @@ pass "first-boot-enrol walk: vg0-root -> cryptroot -> /dev/vda3"
 {
   printf 'SYSFS_BLOCK=%q\n' "$SYS"
   echo 'die() { printf "DIE %s\n" "$*" >&2; exit 1; }'
-  extract "$DATA_SH" blk_one blk_parent root_whole_disk
+  extract "$DATA_SH" blk_one blk_name_ok blk_parent root_whole_disk
 } >"$tmp/data-walk.sh"
 set +e
 out=$(PATH="$FX/bin:/usr/bin:/bin" bash -c "set -euo pipefail; source '$tmp/data-walk.sh'; root_whole_disk" 2>&1)

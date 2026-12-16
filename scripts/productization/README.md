@@ -42,5 +42,6 @@ From repo root:
 ```bash
 ./tests/productization/test_install_host_branding.sh
 ./tests/productization/test_amastan_ssh_gate.sh
+./tests/productization/test_amastan_ssh_gate_cwd_clean.sh
 ./tests/productization/test_ssh_gate_verb_sync.sh
 ```

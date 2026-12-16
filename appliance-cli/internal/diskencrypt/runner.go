@@ -27,15 +27,18 @@ func (r *Runner) prefixed(rel string) string {
 	return filepath.Join(r.Root, strings.TrimPrefix(rel, "/"))
 }
 
-// DefaultScriptPath locates first-boot-enrol.sh from the repo layout (production default).
+// EnrolScriptPath is where the image installs first-boot-enrol.sh: 02-stage-appliance-tag.sh extracts the
+// tree to /opt/amastan and install_disk_encryption_tree (packaging/host/disk-encryption.files) installs it
+// 0755; amastan-luks-reencrypt-resume.service runs the same path.
+const EnrolScriptPath = "/opt/amastan/scripts/productization/disk-encryption/first-boot-enrol.sh"
+
+// DefaultScriptPath returns the installed enrol script (production default).
+//
+// It is never looked up relative to the working directory: Setup and amastan-priv run as root and keep
+// the caller's working directory, so a scripts/productization/disk-encryption/first-boot-enrol.sh planted
+// there would run as root. Test runs use the gated AMASTAN_DISK_ENROL_SCRIPT (ResolveScriptPath).
 func DefaultScriptPath() string {
-	if cwd, err := os.Getwd(); err == nil {
-		candidate := filepath.Join(cwd, "scripts", "productization", "disk-encryption", "first-boot-enrol.sh")
-		if _, err := os.Stat(candidate); err == nil {
-			return candidate
-		}
-	}
-	return "/opt/amastan/scripts/productization/disk-encryption/first-boot-enrol.sh"
+	return EnrolScriptPath
 }
 
 func (r *Runner) runScript(args ...string) error {

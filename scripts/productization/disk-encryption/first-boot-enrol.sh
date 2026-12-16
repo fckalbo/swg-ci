@@ -149,12 +149,19 @@ blk_one() {
   printf '%s' "$out"
 }
 
+# A kernel block name safe to use as /dev/<name>: [A-Za-z0-9._:-]+, not "." or "..". Byte-wise (C locale),
+# so no locale range lets a space, slash, shell/glob character, newline or non-ASCII letter through.
+blk_name_ok() {
+  local LC_ALL=C
+  [[ $1 =~ ^[A-Za-z0-9._:-]+$ && $1 != . && $1 != .. ]]
+}
+
 # Kernel name of the device $1 sits on, from sysfs: lsblk 2.39 prints no PKNAME for a device-mapper node
 # named alone. dm (LVM, crypt): its single slaves/ entry; partition: its disk. Fails closed otherwise.
 blk_parent() {
-  local kn sys slaves n
+  local kn sys slaves n disk
   kn=$(blk_one KNAME "$1") || return 1
-  [[ -n $kn && $kn != . && $kn != .. && $kn != */* ]] || return 1
+  blk_name_ok "$kn" || return 1
   sys=$SYSFS_BLOCK/$kn
   [[ -e $sys ]] || return 1
   if [[ -d $sys/slaves ]]; then
@@ -162,12 +169,15 @@ blk_parent() {
     if [[ -n $slaves ]]; then
       n=$(printf '%s\n' "$slaves" | grep -c . || true)
       [[ $n -eq 1 ]] || return 1
+      blk_name_ok "$slaves" || return 1
       printf '%s' "$slaves"
       return 0
     fi
   fi
   if [[ -e $sys/partition ]]; then
-    basename "$(dirname "$(readlink -f "$sys")")"
+    disk=$(basename "$(dirname "$(readlink -f "$sys")")") || return 1
+    blk_name_ok "$disk" || return 1
+    printf '%s' "$disk"
     return 0
   fi
   return 1

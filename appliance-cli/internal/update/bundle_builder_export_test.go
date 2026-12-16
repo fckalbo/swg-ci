@@ -102,3 +102,92 @@ func TestBundleBuilderOnRealExportFormatVerifies(t *testing.T) {
 		t.Fatalf("a missing export file must stop the builder: err=%v out=%s", err, out)
 	}
 }
+
+func runBundleBuilder(t *testing.T, export string, extraArgs ...string) (string, []byte, error) {
+	t.Helper()
+	repo := filepath.Clean(filepath.Join("..", "..", ".."))
+	out := t.TempDir()
+	args := append([]string{"--export-dir", export, "--out", out, "--edition", "lite", "--release-version", "1.1.0",
+		"--git-ref", "abc123"}, extraArgs...)
+	cmd := exec.Command(filepath.Join(repo, "scripts/release/build-update-bundle.sh"), args...)
+	cmd.Env = append(os.Environ(), "COSIGN_PASSWORD=w4u-test-only")
+	combined, err := cmd.CombinedOutput()
+	lines := strings.Split(strings.TrimSpace(string(combined)), "\n")
+	return lines[len(lines)-1], combined, err
+}
+
+// An export directory can hold tarballs the export manifest does not list (an earlier export, a stray
+// file). The builder copied the whole directory and hashed every file into members, so an unlisted
+// tarball was signed into the bundle. Only listed files may be copied and signed, in both export layouts.
+func TestBundleBuilderSignsOnlyListedImages(t *testing.T) {
+	keys := genKeys(t, t.TempDir())
+	for _, layout := range []string{"flat", "images-dir"} {
+		t.Run(layout, func(t *testing.T) {
+			export := t.TempDir()
+			imgDir := export
+			if layout == "images-dir" {
+				imgDir = filepath.Join(export, "images")
+			}
+			writeFile(t, filepath.Join(imgDir, "amastan_sidecar_abc123.tar.zst"), "image-bytes-sidecar")
+			writeFile(t, filepath.Join(imgDir, "stray_unlisted.tar.zst"), "not-in-the-export-manifest")
+			writeFile(t, filepath.Join(imgDir, "notes.txt"), "not an image either")
+			raw, _ := json.Marshal(map[string]any{"bundle_format": 2, "images": []map[string]any{
+				{"image": "amastan/sidecar:abc123", "bundle": "amastan_sidecar_abc123.tar.zst", "digest": "tag:abc123"},
+			}})
+			writeFile(t, filepath.Join(export, "manifest.json"), string(raw))
+
+			bundle, out, err := runBundleBuilder(t, export, "--key", keys.key)
+			if err != nil {
+				t.Fatalf("build: %v: %s", err, out)
+			}
+			for _, f := range []string{"stray_unlisted.tar.zst", "notes.txt"} {
+				if _, err := os.Stat(filepath.Join(bundle, "images", f)); err == nil {
+					t.Errorf("unlisted %s copied into the bundle", f)
+				}
+			}
+			var man update.Manifest
+			body, err := os.ReadFile(filepath.Join(bundle, "manifest.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := json.Unmarshal(body, &man); err != nil {
+				t.Fatal(err)
+			}
+			var imageMembers []string
+			for rel := range man.Members {
+				if strings.HasPrefix(rel, "images/") {
+					imageMembers = append(imageMembers, rel)
+				}
+			}
+			if len(imageMembers) != 1 || imageMembers[0] != "images/amastan_sidecar_abc123.tar.zst" {
+				t.Fatalf("signed image members = %v, want only images/amastan_sidecar_abc123.tar.zst", imageMembers)
+			}
+			if len(man.Images) != 1 {
+				t.Fatalf("manifest images = %+v", man.Images)
+			}
+		})
+	}
+}
+
+// An export manifest that lists no images is a broken export: the builder must refuse it, not fall back to
+// signing whatever tarballs sit in the directory.
+func TestBundleBuilderRefusesExportManifestWithoutImages(t *testing.T) {
+	for name, body := range map[string]string{
+		"empty list":   `{"bundle_format": 2, "images": []}`,
+		"null list":    `{"bundle_format": 2, "images": null}`,
+		"missing list": `{"bundle_format": 2}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			export := t.TempDir()
+			writeFile(t, filepath.Join(export, "amastan_sidecar_abc123.tar.zst"), "image-bytes-sidecar")
+			writeFile(t, filepath.Join(export, "manifest.json"), body)
+			bundle, out, err := runBundleBuilder(t, export)
+			if err == nil {
+				t.Fatalf("export manifest %s: builder succeeded (%s): %s", body, bundle, out)
+			}
+			if !strings.Contains(string(out), "lists no images") {
+				t.Fatalf("refusal must say the manifest lists no images: %s", out)
+			}
+		})
+	}
+}
