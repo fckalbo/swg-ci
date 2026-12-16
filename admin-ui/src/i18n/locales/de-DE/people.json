@@ -21,7 +21,46 @@
       "notVisibleTitle": "Not visible to your role",
       "notVisibleBody": "Directory sync status is not available for your role. Ask an admin if you need the last sync time."
     },
-    "teamRulesNotEnforced": "Für später gespeichert. Diese Gruppenaktionen werden auf diesem Gerät noch nicht auf das Web angewandt."
+    "teamRulesNotEnforced": "Für später gespeichert. Diese Gruppenaktionen werden auf diesem Gerät noch nicht auf das Web angewandt.",
+    "windowsLogin": {
+      "title": "Windows-Anmeldung (Kerberos)",
+      "lead": "Laden Sie den Keytab des Identitätsanbieters hoch, damit sich Mitarbeiter mit ihrer Windows-Anmeldung an der Konsole anmelden können. Web-Zulassungs- und Sperrlisten gelten weiterhin für alle.",
+      "loading": "Windows-Anmeldung wird geladen…",
+      "superadminOnlyTitle": "Nur Superadmin",
+      "superadminOnlyBody": "Das Hochladen des Kerberos-Keytabs ist auf den Appliance-Superadmin beschränkt.",
+      "ssoOffTitle": "Unternehmens-SSO ist aus",
+      "ssoOffBody": "Schalten Sie SWG_SSO_ENABLED ein und starten Sie den Stack neu, bevor Sie einen Keytab hochladen oder die Windows-Anmeldung testen.",
+      "status": {
+        "sso_off": "SSO aus — Windows-Anmeldung nicht verfügbar",
+        "not_working": "Funktioniert nicht — Negotiate nicht geprüft",
+        "working": "Funktioniert — Negotiate-Prüfung erfolgreich"
+      },
+      "everyoneWeb": "Web-Regeln gelten weiterhin für alle. Die webbasierte Benutzeridentität am Gateway ist noch nicht aktiv.",
+      "keytabMeta": "Keytab sha256 {{sha}}… · Modus {{mode}} · SPN {{spn}}",
+      "spn": "Dienstprinzipal (HTTP/<Keycloak-Browserhost>@REALM)",
+      "spnPlaceholder": "HTTP/idp.corp.example@CORP.EXAMPLE",
+      "keytabFile": "IdP-Keytab-Datei",
+      "needFile": "Wählen Sie zuerst eine Keytab-Datei.",
+      "needSpn": "Geben Sie zuerst den HTTP-Dienstprinzipal ein.",
+      "upload": "Keytab hochladen",
+      "uploading": "Wird hochgeladen…",
+      "uploadOk": "IdP-Keytab gespeichert.",
+      "remove": "Keytab entfernen",
+      "deleteOk": "IdP-Keytab entfernt.",
+      "realm": "Kerberos-Realm",
+      "configure": "SPNEGO in Keycloak konfigurieren",
+      "configuring": "Wird konfiguriert…",
+      "configureOk": "Kerberos/SPNEGO konfiguriert (Passwort-Fallback bleibt).",
+      "negotiate": "Negotiate-Token (optional — von einem domänenverbundenen Browser)",
+      "negotiatePlaceholder": "Base64-SPNEGO-Token",
+      "test": "Windows-Anmeldung testen",
+      "probing": "Wird getestet…",
+      "probeOkTitle": "Negotiate erfolgreich",
+      "probeOk": "SPNEGO-Prüfung erfolgreich. Windows-Anmeldung funktioniert.",
+      "probeFailedTitle": "Nicht geprüft",
+      "probeFailed": "Negotiate erforderlich. Windows-Anmeldung bleibt außer Betrieb, bis ein echtes Ticket erfolgreich ist.",
+      "honesty": "Ersetzt keine MFA. Ändert keine Web-Zulassungs-/Sperrlisten. Unternehmens-Apps erben die Keycloak-Anmeldung nur, wenn interne Apps bereits separat aktiviert sind."
+    }
   },
   "endpoints": {
     "title": "Pilotendpunkte",

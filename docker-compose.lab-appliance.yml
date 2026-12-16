@@ -85,6 +85,8 @@ services:
       - OIDC_ISSUER_URL=http://${SWG_MGMT_IP:-192.168.122.78}:8090/realms/ai-swg
       - OIDC_JWKS_URL=http://keycloak:8080/realms/ai-swg/protocol/openid-connect/certs
       - OIDC_CLIENT_ID=admin-ui
+      - SWG_KERBEROS_GID=${SWG_KERBEROS_GID:-10006}
+      - ADMIN_UI_ORIGIN=${ADMIN_UI_SCHEME:-https}://${SWG_MGMT_IP:-192.168.122.78}:8443
       - EDGE_POLICY_SNAPSHOT_SECONDS=${EDGE_POLICY_SNAPSHOT_SECONDS:-600}
       - ENVOY_HTTPS_LISTENER_NAME=https_listener
       - SWG_CERTS_DIR=/certs
@@ -192,6 +194,8 @@ services:
       - ./certs/public:/certs:ro
       - /run/ai-swg:/run/ai-swg
       - /var/lib/amastan/selftest:/var/lib/amastan/selftest:ro
+      # W5-SSO (a): shared IdP keytab dir (both control writers; Keycloak reads the file :ro).
+      - /var/lib/amastan/kerberos:/var/lib/amastan/kerberos
       - ./data/browser-packages:/var/lib/swg/browser-packages
       - ./data/blocky:/data/blocky
       - ./data/intel:/data/intel
@@ -263,6 +267,8 @@ services:
       - OIDC_ISSUER_URL=http://${SWG_MGMT_IP:-192.168.122.78}:8090/realms/ai-swg
       - OIDC_JWKS_URL=http://keycloak:8080/realms/ai-swg/protocol/openid-connect/certs
       - OIDC_CLIENT_ID=admin-ui
+      - SWG_KERBEROS_GID=${SWG_KERBEROS_GID:-10006}
+      - ADMIN_UI_ORIGIN=${ADMIN_UI_SCHEME:-https}://${SWG_MGMT_IP:-192.168.122.78}:8443
       - SWG_MGMT_IP=${SWG_MGMT_IP:-192.168.122.78}
       - SWG_DATA_IP=${SWG_DATA_IP:-192.168.122.79}
       # Same as sidecar-a: the Windows bundle ships this CA (/certs/ca.crt, W1-E / F-022).
@@ -354,6 +360,8 @@ services:
       - .:/swg-repo:ro
       - /run/ai-swg:/run/ai-swg
       - /var/lib/amastan/selftest:/var/lib/amastan/selftest:ro
+      # W5-SSO (a): shared IdP keytab dir (both control writers).
+      - /var/lib/amastan/kerberos:/var/lib/amastan/kerberos
       - ./data/browser-packages:/var/lib/swg/browser-packages
       - ./data/blocky:/data/blocky
       - ./data/intel:/data/intel
@@ -884,6 +892,11 @@ services:
     environment:
       - KC_HOSTNAME=http://${SWG_MGMT_IP:-192.168.122.78}:8090
       - KC_HOSTNAME_ADMIN=http://${SWG_MGMT_IP:-192.168.122.78}:8090
+    volumes:
+      # W5-SSO (a): IdP keytab dir read-only (S2). File idp.keytab is 0640 group G on the host.
+      - /var/lib/amastan/kerberos:/opt/keycloak/conf/kerberos:ro
+    group_add:
+      - "${SWG_KERBEROS_GID:-10006}"
 
   keycloak-init:
     profiles: !override ["appliance", "sso"]

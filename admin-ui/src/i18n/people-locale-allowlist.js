@@ -13,6 +13,8 @@ export const PEOPLE_LOCALE_KEY_ALLOWLIST = new Set([
   'identity.ldap.dcHostPlaceholder',
   'identity.ldap.userClass',
   'identity.ldap.usernameAttr',
+  'identity.windowsLogin.spnPlaceholder',
+  'identity.windowsLogin.keytabMeta',
   'adminUsers.deleteConfirm',
   'adminUsers.deleteDialogDescription',
 ])

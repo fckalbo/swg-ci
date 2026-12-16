@@ -264,7 +264,8 @@
       "keycloakOff": "シングルサインオン — オフ（未使用）",
       "proxy": "プロキシ（Envoy）",
       "notInEdition": "{{label}} — このエディションにはありません",
-      "haproxy": "HAProxy"
+      "haproxy": "HAProxy",
+      "kerberos": "Windows ログイン"
     },
     "settingsWarningsTitle": "アプライアンス設定に注意が必要です",
     "unknownReason": "理由: {{reason}}",

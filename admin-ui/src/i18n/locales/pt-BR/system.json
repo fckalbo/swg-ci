@@ -262,7 +262,8 @@
       "keycloakOff": "Login único (SSO) — desligado, não está em uso",
       "proxy": "Proxy (Envoy)",
       "notInEdition": "{{label}} — não está nesta edição",
-      "haproxy": "HAProxy"
+      "haproxy": "HAProxy",
+      "kerberos": "Login do Windows"
     },
     "settingsWarningsTitle": "As definições do appliance precisam de atenção",
     "unknownReason": "Motivo: {{reason}}",

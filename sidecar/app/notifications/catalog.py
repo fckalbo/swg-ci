@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
+from typing import Any
 
 from .types import Domain, Severity
 
@@ -14,7 +16,8 @@ class CatalogEntry:
     summary_template: str
 
 
-EVENT_CATALOG: dict[str, CatalogEntry] = {
+# programme/r1.1.0 @ ea79bd13 surface (SSO off). Kerberos is SSO-gated below.
+_EVENT_CATALOG_CORE: dict[str, CatalogEntry] = {
     "cert.leaf_expiring": CatalogEntry(
         domain=Domain.CERTIFICATES,
         default_severity=Severity.WARNING,
@@ -94,10 +97,61 @@ EVENT_CATALOG: dict[str, CatalogEntry] = {
     ),
 }
 
+_EVENT_CATALOG_SSO: dict[str, CatalogEntry] = {
+    "identity.kerberos_unhealthy": CatalogEntry(
+        domain=Domain.IDENTITY,
+        default_severity=Severity.WARNING,
+        summary_template="Windows login (Kerberos) not working: {detail}",
+    ),
+}
+
+
+def build_event_catalog(*, sso_enabled: bool | None = None) -> dict[str, CatalogEntry]:
+    """Active catalog. SSO off matches programme/r1.1.0 @ ea79bd13; SSO on adds Kerberos."""
+    if sso_enabled is None:
+        from .. import config
+
+        sso_enabled = bool(config.SWG_SSO_ENABLED)
+    out = dict(_EVENT_CATALOG_CORE)
+    if sso_enabled:
+        out.update(_EVENT_CATALOG_SSO)
+    return out
+
+
+class _EventCatalogView(Mapping[str, CatalogEntry]):
+    """Mapping view so ``EVENT_CATALOG`` stays SSO-aware without a static stale dict."""
+
+    def __getitem__(self, key: str) -> CatalogEntry:
+        return build_event_catalog()[key]
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(build_event_catalog())
+
+    def __len__(self) -> int:
+        return len(build_event_catalog())
+
+    def keys(self):  # type: ignore[override]
+        return build_event_catalog().keys()
+
+    def items(self):  # type: ignore[override]
+        return build_event_catalog().items()
+
+    def values(self):  # type: ignore[override]
+        return build_event_catalog().values()
+
+    def get(self, key: str, default: Any = None) -> Any:  # type: ignore[override]
+        return build_event_catalog().get(key, default)
+
+    def __contains__(self, key: object) -> bool:
+        return key in build_event_catalog()
+
+
+EVENT_CATALOG: Mapping[str, CatalogEntry] = _EventCatalogView()
+
 
 def get_entry(event_id: str) -> CatalogEntry:
     try:
-        return EVENT_CATALOG[event_id]
+        return build_event_catalog()[event_id]
     except KeyError as exc:
         raise KeyError(f"unknown notification event_id: {event_id}") from exc
 

@@ -34,7 +34,7 @@ function SettingsLegacyRedirect() {
 
 export const systemRoutes = (
   <>
-    {/* system-health admits any console session (metrics_api.py:2006). */}
+    {/* system-health admits any console session (metrics_api.py:2094). */}
     <Route path="/health" element={<HealthPage />} />
     {/* Same role gate as Tasks API: sidecar/app/tasks/routes.py require_role("auditor"). */}
     <Route element={<RequireRole need="auditor" pageName="Tasks" />}>
