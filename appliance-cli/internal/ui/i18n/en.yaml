@@ -165,7 +165,6 @@ field.storage.disk: "Data disk"
 field.storage.none_row: "No data disk"
 field.storage.none_value: "(none — data on system disk)"
 field.storage.disk_nav: "Up/Down move  n=none"
-field.storage.retention_cap: "Keep within"
 
 nametime.title: Name and time
 nametime.subtitle: Hostname, Admin UI name (optional), time zone, NTP. Clock is not changed yet.
@@ -199,9 +198,7 @@ certs.usb_hint: Save ca.crt to USB when you apply.
 storage.title: Storage and backup
 storage.subtitle: Data disk, log retention, backup target. Nothing is formatted yet.
 storage.disk: "Data disk   %s"
-storage.retention: "Retention   %d days"
-storage.retention_cap: "keep within %d%% of the disk"
-storage.retention_cap_off: "days only (no disk % cap)"
+storage.retention_by_age: "Old data is removed by age, not by disk size."
 storage.backup: "Backup      %s  %s"
 storage.keep: "Keep %d     %s"
 storage.enc_busy: Working… disk encryption in progress (measured bytes when available).

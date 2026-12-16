@@ -16,6 +16,7 @@ import (
 
 	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/agent"
 	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/breakglass"
+	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/diskencrypt"
 	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/diskusage"
 	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/plan"
 	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/priv"
@@ -38,6 +39,15 @@ func main() {
 	// System › Health disk card: the host's own volumes (the sidecar only sees its container).
 	disk := &diskusage.Collector{MaxAge: 5 * time.Minute}
 	go disk.Refresh()
+	// System › Health node facts: read-only host probes (disk encryption, clock, images, version).
+	facts := &agent.HostNodeFacts{
+		RootDevice:     diskencrypt.RootSourceDevice,
+		Timedatectl:    agent.RunTimedatectl,
+		ManifestPath:   agent.DefaultImagesManifest,
+		ImagePresent:   agent.DockerImagePresent,
+		ReleaseEnvPath: agent.DefaultReleaseEnv,
+		MaxAge:         30 * time.Second,
+	}
 	srv := agent.New(agent.Config{
 		Token:        token,
 		RuntimeEnv:   breakglass.RuntimeMgmtEnvFile,
@@ -55,6 +65,7 @@ func main() {
 		},
 		DiskUsage: disk.Report,
 		GrowRoot:  growRoot,
+		NodeFacts: facts.Collect,
 		Logf:      log.Printf,
 	})
 	ln, err := agent.Listen(*socket)

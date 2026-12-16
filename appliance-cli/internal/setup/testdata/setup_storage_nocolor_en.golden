@@ -6,12 +6,12 @@
 │ ✓ Agreement          │   No data disk                                        │
 │ ✓ Licence            │ ▸                     /dev/sdb  200 GiB  VDISK▏       │
 │ ✓ Network            │ Up/Down move  n=none                                  │
-│ ✓ Name & time        │ ▸ Keep within         days only (no disk % cap)▏      │
+│ ✓ Name & time        │                                                       │
 │ ✓ Accounts           │                                                       │
 │ ✓ Certificates       │                                                       │
 │ ● Storage & backup   │                                                       │
 │ ○ Directory      opt │                                                       │
-│ ○ Alerts         opt │ Retention   90 days                                   │
+│ ○ Alerts         opt │ Old data is removed by age, not by disk size.         │
 │ ○ Traffic & policy   │ Press e to run disk encryption enrolment and show th… │
 │ ○ Review & apply     │                                                       │
 │ ○ Self-test          │ confirm disk recovery code (press e on this step)     │

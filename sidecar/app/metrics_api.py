@@ -1758,6 +1758,26 @@ async def _kerberos_windows_login_health_row() -> dict[str, Any]:
             config_present=bool(config_meta and config_meta.get("configured")),
             last_probe=last_probe,
         )
+        if meta.present and meta.custody_ok is not True:
+            # Wrong mode or group, or readable by everyone: the key is exposed. Never OK, even
+            # when the last Negotiate probe worked.
+            reason = meta.custody_detail or "custody_not_checked"
+            row.update(
+                status="unhealthy",
+                latency_ms=0.0,
+                detail=f"keytab_custody_fault: {reason}",
+                windows_login_status=status_name,
+                custody_ok=False,
+                custody_detail=reason,
+                honesty=(
+                    "The Windows login key file (keytab) is not stored safely: it must be mode 0640, "
+                    "owned by the Kerberos group and never readable by everyone. Upload the keytab "
+                    "again in Windows login settings to restore its permissions. "
+                    "Web rules still apply to everyone."
+                ),
+            )
+            _record_system_health_metrics("kerberos", "unhealthy", 0.0)
+            return row
         if status_name == "working":
             st = "healthy"
             detail = "spnego_probe ok"
