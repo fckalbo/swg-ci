@@ -74,9 +74,21 @@ def test_compose_keycloak_group_add_matches_sidecar_gid():
     base = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
     lab = (ROOT / "docker-compose.lab-appliance.yml").read_text(encoding="utf-8")
 
+    # The lab file is an overlay on docker-compose.yml: Keycloak gets G from the base entry. Compose
+    # concatenates group_add lists across files, so repeating G in the overlay made the merged config
+    # invalid ("group_add items at 0 and 1 are equal", fckalbo CI compose locks). Exactly one G after merge.
+    lab_kc = _service_block(lab, "keycloak")
+    assert not [ln for ln in lab_kc.splitlines() if ln.strip().startswith("group_add:")], (
+        "lab keycloak overlay must not repeat the base group_add"
+    )
+    base_kc = _service_block(base, "keycloak")
+    merged_g = [
+        ln for ln in (base_kc + "\n" + lab_kc).splitlines() if "SWG_KERBEROS_GID" in ln and ln.strip().startswith("-")
+    ]
+    assert len(merged_g) == 1, merged_g
+
     for label, text, svc in (
         ("base keycloak", base, "keycloak"),
-        ("lab keycloak", lab, "keycloak"),
         ("base sidecar", base, "sidecar"),
         ("base sidecar-a", base, "sidecar-a"),
         ("base sidecar-b", base, "sidecar-b"),
