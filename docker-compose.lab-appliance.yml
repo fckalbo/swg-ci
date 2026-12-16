@@ -895,8 +895,8 @@ services:
     volumes:
       # W5-SSO (a): IdP keytab dir read-only (S2). File idp.keytab is 0640 group G on the host.
       - /var/lib/amastan/kerberos:/opt/keycloak/conf/kerberos:ro
-    group_add:
-      - "${SWG_KERBEROS_GID:-10006}"
+    # group_add for the keytab group comes from docker-compose.yml (this file is an overlay):
+    # repeating it here made the merged list invalid ("group_add items at 0 and 1 are equal").
 
   keycloak-init:
     profiles: !override ["appliance", "sso"]
