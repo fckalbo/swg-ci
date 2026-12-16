@@ -189,10 +189,19 @@ func buildBundle(t *testing.T, root, edition, version string, keys fixtureKeys, 
 func baseDeps(t *testing.T) update.Deps {
 	t.Helper()
 	now := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
+	dockerRoot := t.TempDir()
 	return update.Deps{
 		FreeBytes: func(string) (uint64, error) {
 			return 100 * 1024 * 1024 * 1024, nil
 		},
+		// The update root and the Docker data root are separate volumes (Wave 4b layout).
+		FilesystemID: func(path string) (uint64, error) {
+			if path == dockerRoot {
+				return 2, nil
+			}
+			return 1, nil
+		},
+		DockerRoot: func() (string, error) { return dockerRoot, nil },
 		CosignVerify: func(key, artifact, sig string) error {
 			cmd := exec.Command("cosign", "verify-blob", "--key", key, "--signature", sig, "--insecure-ignore-tlog=true", artifact)
 			out, err := cmd.CombinedOutput()
@@ -715,7 +724,8 @@ func TestSharedPreCheckFailClosedAndDefaultDepsWired(t *testing.T) {
 		t.Fatalf("nil HA probe: %v", err)
 	}
 	d := update.DefaultDeps()
-	if d.LatestBackupAt == nil || d.CAOK == nil || d.LicenceOK == nil || d.HAPeerOK == nil || d.EdgeReady == nil {
+	if d.LatestBackupAt == nil || d.CAOK == nil || d.LicenceOK == nil || d.HAPeerOK == nil || d.EdgeReady == nil ||
+		d.FreeBytes == nil || d.FilesystemID == nil || d.DockerRoot == nil {
 		t.Fatal("DefaultDeps must wire every SharedPreCheck probe")
 	}
 }

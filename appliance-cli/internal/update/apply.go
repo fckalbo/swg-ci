@@ -335,10 +335,66 @@ func installConfigAndWasm(stageDir string, m *Manifest) error {
 	return nil
 }
 
+// writeReleaseEnvAtomic sets AMASTAN_PRODUCT_IMAGE_TAG and AMASTAN_RELEASE_VERSION in release.env and
+// keeps every other line (GOBLIN_CONTROL_IMAGE, GOBLIN_RUNNER_IMAGE, GOBLIN_VENDORED_COMMIT, comments)
+// as it is. A missing or unreadable release.env refuses: writing only the two keys would drop the
+// Goblin image pins the stack start merges from this file.
 func writeReleaseEnvAtomic(m *Manifest) error {
+	if m == nil {
+		return fmt.Errorf("update: release.env: manifest missing")
+	}
+	tag := strings.TrimSpace(m.GitRef)
+	ver := strings.TrimSpace(m.ReleaseVersion)
+	if tag == "" || ver == "" || strings.ContainsAny(tag+ver, "\r\n\t =#") {
+		return fmt.Errorf("update: release.env: unusable git_ref %q or release_version %q", m.GitRef, m.ReleaseVersion)
+	}
 	path := stackenv.ReleaseEnvPath()
-	body := fmt.Sprintf("AMASTAN_PRODUCT_IMAGE_TAG=%s\nAMASTAN_RELEASE_VERSION=%s\n", m.GitRef, m.ReleaseVersion)
+	raw, err := readUntrustedFile(path, maxReleaseEnvBytes)
+	if err != nil {
+		return fmt.Errorf("update: read %s before rewrite (its other keys must be kept): %w", path, err)
+	}
+	body := mergeReleaseEnv(string(raw), [][2]string{
+		{"AMASTAN_PRODUCT_IMAGE_TAG", tag},
+		{"AMASTAN_RELEASE_VERSION", ver},
+	})
 	return atomicWrite(path, []byte(body), 0o644)
+}
+
+// mergeReleaseEnv replaces the first KEY=... line of each key in set (dropping later duplicates),
+// appends keys that were absent, and keeps every other line unchanged.
+func mergeReleaseEnv(old string, set [][2]string) string {
+	want := make(map[string]string, len(set))
+	for _, kv := range set {
+		want[kv[0]] = kv[1]
+	}
+	done := map[string]bool{}
+	lines := strings.Split(old, "\n")
+	if n := len(lines); n > 0 && lines[n-1] == "" {
+		lines = lines[:n-1]
+	}
+	out := make([]string, 0, len(lines)+len(set))
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if trimmed != "" && !strings.HasPrefix(trimmed, "#") {
+			if k, _, ok := strings.Cut(trimmed, "="); ok {
+				k = strings.TrimSpace(k)
+				if v, replace := want[k]; replace {
+					if !done[k] {
+						out = append(out, k+"="+v)
+						done[k] = true
+					}
+					continue
+				}
+			}
+		}
+		out = append(out, line)
+	}
+	for _, kv := range set {
+		if !done[kv[0]] {
+			out = append(out, kv[0]+"="+kv[1])
+		}
+	}
+	return strings.Join(out, "\n") + "\n"
 }
 
 // samePath reports whether two paths name the same filesystem location.
