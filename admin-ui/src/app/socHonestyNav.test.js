@@ -139,7 +139,7 @@ const SOC_NAV_SERVER = [
     path: '/health',
     route: 'GET /api/dashboard/system-health',
     gate: 'get_admin_identity',
-    cite: 'sidecar/app/metrics_api.py:2094',
+    cite: 'sidecar/app/metrics_api.py:2114',
   },
 ]
 
@@ -227,7 +227,7 @@ describe('soc_analyst UI honesty (W4-R R3)', () => {
     expect(panels.license).toBe(false) // licensing/routes.py:51 auditor
     expect(panels.inbox).toBe(false) // notifications/routes.py:36 auditor
     expect(panels.latestBlocks).toBe(true) // metrics_api.py:675 soc_reader
-    expect(panels.systemHealth).toBe(true) // metrics_api.py:2094 get_admin_identity
+    expect(panels.systemHealth).toBe(true) // metrics_api.py:2114 get_admin_identity
   })
 
   it('labels a soc session as SOC analyst, not auditor', () => {

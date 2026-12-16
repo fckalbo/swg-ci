@@ -49,7 +49,9 @@ type Config struct {
 	DiskUsage func() diskusage.Report
 	// GrowRoot runs amastan-priv grow-root ("Use new disk space").
 	GrowRoot func() error
-	Logf     func(format string, args ...any)
+	// NodeFacts reads Health's node facts (disk encryption, clock, images, version; HostNodeFacts).
+	NodeFacts func() NodeFacts
+	Logf      func(format string, args ...any)
 }
 
 // Server serves the agent API.
@@ -90,6 +92,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/ssh/bundle", s.sshBundle)
 	mux.HandleFunc("POST /v1/ssh/password", s.sshPassword)
 	mux.HandleFunc("GET /v1/disk/usage", s.diskUsage)
+	mux.HandleFunc("GET /v1/node-facts", s.nodeFacts)
 	mux.HandleFunc("POST /v1/priv/grow-root", s.growRoot)
 	return s.guard(mux)
 }

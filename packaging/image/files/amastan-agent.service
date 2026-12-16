@@ -1,5 +1,5 @@
 [Unit]
-Description=Amastan host agent (Admin UI name, support access status, disk usage and Use new disk space)
+Description=Amastan host agent (Admin UI name, support access status, disk usage, node facts and Use new disk space)
 Documentation=file:///opt/amastan/docs/manuals/ADMIN-MANUAL.md
 # The socket must exist before compose bind-mounts /run/amastan-agent into sidecar-a.
 After=local-fs.target

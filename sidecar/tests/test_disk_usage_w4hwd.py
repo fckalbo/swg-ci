@@ -58,7 +58,9 @@ async def test_card_is_the_host_agent_report(monkeypatch):
     assert calls == [("GET", "/v1/disk/usage")]
     for k, v in AGENT_REPORT.items():
         assert out[k] == v, k
-    assert out["retention_disk_percent"] == 50
+    # No disk-percent cap exists (nothing enforces one): the card must not report it, even when
+    # a leftover RETENTION_DISK_PERCENT is in the environment.
+    assert "retention_disk_percent" not in out
     assert out["grow_volume"] == "vg0/docker"
 
 

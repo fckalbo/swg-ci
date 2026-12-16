@@ -18,7 +18,7 @@ export const SHELL_SURFACE_SERVER = {
   health: {
     route: 'GET /api/dashboard/system-health',
     gate: 'get_admin_identity',
-    cite: 'sidecar/app/metrics_api.py:2094',
+    cite: 'sidecar/app/metrics_api.py:2114',
     admitsSoc: true,
   },
   alerts: {

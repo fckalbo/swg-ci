@@ -53,12 +53,5 @@ func TestDataDiskMinMatchesSharedConstant(t *testing.T) {
 	}
 }
 
-func TestRetentionKeepWithinDiskPercentAllowed(t *testing.T) {
-	// W4-HW-d P3: retention "keep within X% of the disk" must be a real option.
-	if _, ok := allowedRetentionCap[20]; !ok {
-		t.Fatal("allowedRetentionCap must include 20 (keep within 20% of the disk)")
-	}
-	if _, ok := allowedRetentionCap[10]; !ok {
-		t.Fatal("allowedRetentionCap must include 10")
-	}
-}
+// The "keep within X% of the disk" option was removed: nothing on the appliance enforced it.
+// See w4hwd_r3_test.go (TestStorage*DiskPercent*) for the tests that replace this one.

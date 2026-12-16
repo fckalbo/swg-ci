@@ -83,7 +83,7 @@ type CertsDraft struct {
 type StorageDraft struct {
 	DataDisk            string
 	RetentionDays       int
-	RetentionCapPercent int    // W4-HW-d: keep logs/activity within X% of the disk (0 = days-only)
+	RetentionCapPercent int    // answers.yaml retention_disk_percent: refused by validation (no disk-size cap exists)
 	BackupType          string // local | nfs | smb | s3
 	BackupPath          string
 	Schedule            string

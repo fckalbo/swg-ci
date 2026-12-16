@@ -122,7 +122,7 @@ func renderStorage(t ui.Theme, cat *ui.Catalog, d Draft, vs ViewState) string {
 	if row < 13 {
 		row = 13
 	}
-	g.PutString(row, contentX, cat.Tf("storage.retention", d.Storage.RetentionDays), t.Muted, t.Background, false)
+	g.PutString(row, contentX, clipLine(cat.T("storage.retention_by_age"), contentWidth), t.Muted, t.Background, false)
 	row++
 	if vs.DiskEncDone || d.Storage.DiskEncAck {
 		g.PutString(row, contentX, cat.T("storage.enc_done"), t.Green, t.Background, false)
