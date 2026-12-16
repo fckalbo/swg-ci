@@ -2,7 +2,6 @@ package update
 
 import (
 	"fmt"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -10,7 +9,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/diskencrypt"
 	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/edition"
 	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/priv"
 	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/stackenv"
@@ -54,168 +52,6 @@ func DefaultDeps() Deps {
 		Now:              time.Now,
 		After:            time.After,
 	}
-}
-
-func localhostEdgeReady() (bool, error) {
-	// Operator edge_ready fact: local Envoy /ready plus process /health (loopback only).
-	client := &http.Client{Timeout: 2 * time.Second}
-	healthOK := false
-	resp, err := client.Get("http://127.0.0.1:8010/health")
-	if err == nil {
-		_ = resp.Body.Close()
-		healthOK = resp.StatusCode == 200
-	}
-	envoyOK := httpOK(client, envoyAReadyURL())
-	if !healthOK || !envoyOK {
-		return false, nil
-	}
-	return true, nil
-}
-
-func envoyAReadyURL() string {
-	base := strings.TrimSpace(os.Getenv("DASHBOARD_ENVOY_A_ADMIN"))
-	if base == "" {
-		// Host-side published admin (compose DNS unavailable outside the network).
-		base = "http://127.0.0.1:9901"
-	}
-	return strings.TrimRight(base, "/") + "/ready"
-}
-
-func envoyBReadyURL() string {
-	base := strings.TrimSpace(os.Getenv("DASHBOARD_ENVOY_B_ADMIN"))
-	if base == "" {
-		base = "http://127.0.0.1:9902"
-	}
-	return strings.TrimRight(base, "/") + "/ready"
-}
-
-func httpOK(client *http.Client, url string) bool {
-	resp, err := client.Get(url)
-	if err != nil {
-		return false
-	}
-	defer resp.Body.Close()
-	return resp.StatusCode >= 200 && resp.StatusCode < 400
-}
-
-func probeLatestBackupAt() (time.Time, bool, error) {
-	dir := strings.TrimSpace(os.Getenv("BACKUP_DIRECTORY"))
-	if dir == "" {
-		dir = "/var/lib/swg-backups"
-	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return time.Time{}, false, fmt.Errorf("backup directory unreadable: %w", err)
-	}
-	var newest time.Time
-	found := false
-	for _, e := range entries {
-		if e.IsDir() {
-			continue
-		}
-		name := e.Name()
-		if !strings.Contains(name, "backup") && !strings.HasSuffix(name, ".json.gz") && !strings.HasSuffix(name, ".json") {
-			continue
-		}
-		info, err := e.Info()
-		if err != nil {
-			return time.Time{}, false, err
-		}
-		mt := info.ModTime()
-		if !found || mt.After(newest) {
-			newest = mt
-			found = true
-		}
-	}
-	if !found {
-		return time.Time{}, false, nil
-	}
-	return newest, true, nil
-}
-
-func probeCAOK() (bool, string) {
-	certs := strings.TrimSpace(os.Getenv("SWG_CERTS_DIR"))
-	candidates := []string{}
-	if certs != "" {
-		candidates = append(candidates, filepath.Join(certs, "ca.crt"))
-	}
-	candidates = append(candidates,
-		priv.PathInRoot("/certs/ca.crt"),
-		"/certs/ca.crt",
-	)
-	var last string
-	for _, p := range candidates {
-		st, err := os.Stat(p)
-		if err != nil {
-			last = err.Error()
-			continue
-		}
-		if st.IsDir() || st.Size() == 0 {
-			last = "ca.crt empty or directory"
-			continue
-		}
-		return true, ""
-	}
-	if last == "" {
-		last = "CA path not configured"
-	}
-	return false, last
-}
-
-func probeLicenceOK() (bool, string) {
-	// Fail closed without a readable active token (Redis entitlement is re-checked by sidecar).
-	path := strings.TrimSpace(os.Getenv("SWG_LICENSE_ACTIVE_PATH"))
-	if path == "" {
-		path = "/data/license/active.token"
-	}
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return false, fmt.Sprintf("licence unreadable: %v", err)
-	}
-	if len(strings.TrimSpace(string(raw))) == 0 {
-		return false, "licence token empty"
-	}
-	return true, "token_present"
-}
-
-func probeHAPeerOK() (bool, string) {
-	layout := strings.ToLower(strings.TrimSpace(os.Getenv("SWG_LAYOUT")))
-	if layout == "" {
-		layout = strings.ToLower(strings.TrimSpace(readRuntimeEnvKey("SWG_LAYOUT")))
-	}
-	if layout == "" {
-		return false, "SWG_LAYOUT unreadable"
-	}
-	if layout == "lite" || layout == "standard" {
-		return true, "n/a"
-	}
-	client := &http.Client{Timeout: 2 * time.Second}
-	if !httpOK(client, envoyBReadyURL()) {
-		return false, "envoy-b /ready not green"
-	}
-	return true, "envoy-b ready"
-}
-
-func readRuntimeEnvKey(key string) string {
-	path := stackenv.RuntimeEnvPath()
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return ""
-	}
-	for _, line := range strings.Split(string(raw), "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		k, v, ok := strings.Cut(line, "=")
-		if !ok {
-			continue
-		}
-		if strings.TrimSpace(k) == key {
-			return strings.Trim(strings.TrimSpace(v), `"'`)
-		}
-	}
-	return ""
 }
 
 func freeBytesStatfs(mount string) (uint64, error) {
@@ -305,11 +141,9 @@ func RequireInstalledVersion(deps Deps) (string, error) {
 }
 
 func dockerLoadTar(imageTar string) error {
-	docker := "docker"
-	if p, ok := diskencrypt.ResolveTestEnv("AMASTAN_DOCKER_BIN"); ok && strings.TrimSpace(p) != "" {
-		docker = strings.TrimSpace(p)
-	}
-	cmd := exec.Command(docker, "load", "-i", imageTar) //nolint:gosec
+	cmd := exec.Command(dockerBin(), "load", "-i", imageTar) //nolint:gosec // fixed absolute path (test seam: AMASTAN_DOCKER_BIN)
+	cmd.Env = priv.CleanExecEnv()
+	cmd.Dir = "/"
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("docker load: %w: %s", err, strings.TrimSpace(string(out)))
