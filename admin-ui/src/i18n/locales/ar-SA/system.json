@@ -410,6 +410,21 @@
     "dataDiskMissing": "قرص البيانات مفقود",
     "dataDiskJournalsNote": "تبقى سجلات النظام على قرص الجذر.",
     "diskBytes": "بايت",
+    "diskUsageUnknown": "تعذّر قياس أي قرص على هذا الجهاز.",
+    "diskAlertVolume": "على {{mount}}",
+    "diskVolumeLine": "{{name}} ({{mount}}): {{percent}}٪ مستخدم، {{used}} غيغابايت من {{total}} غيغابايت",
+    "diskVolume": {
+      "root": "النظام",
+      "var": "بيانات التطبيقات",
+      "var_log": "سجلات النظام",
+      "var_log_audit": "سجلات التدقيق",
+      "docker": "الحاويات",
+      "data": "قرص البيانات",
+      "other": "أخرى"
+    },
+    "diskCategoriesPending": "جارٍ قياس ما يشغل المساحة…",
+    "diskGrowInProgress": "جارٍ إضافة المساحة الحرة إلى وحدة التخزين…",
+    "diskGrowLastFailed": "فشل آخر توسيع: {{detail}}",
     "diskCategory": {
       "logs": "السجلات",
       "activity": "النشاط",

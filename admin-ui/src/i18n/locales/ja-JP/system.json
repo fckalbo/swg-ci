@@ -311,6 +311,21 @@
     "dataDiskMissing": "データディスクがありません",
     "dataDiskJournalsNote": "システムジャーナルはルートディスクに残ります。",
     "diskBytes": "バイト",
+    "diskUsageUnknown": "このアプライアンスのディスクを測定できませんでした。",
+    "diskAlertVolume": "（{{mount}}）",
+    "diskVolumeLine": "{{name}}（{{mount}}）: {{percent}}% 使用中、{{total}} GB 中 {{used}} GB",
+    "diskVolume": {
+      "root": "システム",
+      "var": "アプリケーションデータ",
+      "var_log": "システムログ",
+      "var_log_audit": "監査ログ",
+      "docker": "コンテナー",
+      "data": "データディスク",
+      "other": "その他"
+    },
+    "diskCategoriesPending": "使用状況を測定しています…",
+    "diskGrowInProgress": "空き領域をボリュームに追加しています…",
+    "diskGrowLastFailed": "前回の拡張に失敗しました: {{detail}}",
     "diskCategory": {
       "logs": "ログ",
       "activity": "アクティビティ",

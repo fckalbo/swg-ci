@@ -53,6 +53,31 @@ if [[ -n ${AMASTAN_DOCKER_CE_VERSION:-} ]]; then
 fi
 amastan_apt_get install -y -qq "${pkgs[@]}"
 
+# W4 exit: the containerd image store lives on the Docker volume, the one that grows with the disk
+# (grow-root / grow-later extend vg0/docker), never on the fixed /var. Docker 29 keeps every product
+# image in containerd (containerd-snapshotter below), so both image sets of an update live here.
+CONTAINERD_ROOT=/var/lib/docker/containerd-store
+mountpoint -q /var/lib/docker || die "/var/lib/docker is not its own volume (W4-HW-d layout expected)"
+install -d -m 0711 "$CONTAINERD_ROOT"
+install -d -m 0755 /etc/containerd
+printf '%s\n' \
+  '# Amastan appliance (W4 exit): containerd store on the Docker volume, which grows with the disk.' \
+  'version = 2' \
+  "root = \"$CONTAINERD_ROOT\"" \
+  'disabled_plugins = ["cri"]' >/etc/containerd/config.toml
+install -d -m 0755 /etc/systemd/system/containerd.service.d
+printf '%s\n' \
+  '[Unit]' \
+  '# The image store is on the Docker volume: never start containerd on the bare mount point.' \
+  "RequiresMountsFor=$CONTAINERD_ROOT" >/etc/systemd/system/containerd.service.d/amastan-store.conf
+systemctl daemon-reload
+systemctl restart containerd.service
+got_root=$(containerd config dump 2>/dev/null | awk -F' = ' '$1 == "root" {gsub(/"/, "", $2); print $2; exit}')
+[[ $got_root == "$CONTAINERD_ROOT" ]] || die "containerd root is '${got_root}', not $CONTAINERD_ROOT"
+# The package's first start made an empty store at the default path; remove it so none is left on /var.
+rm -rf /var/lib/containerd
+[[ ! -e /var/lib/containerd ]] || die "/var/lib/containerd still present"
+
 install -d -m 0755 /etc/docker
 cat >/etc/docker/daemon.json <<'EOF'
 {
@@ -70,5 +95,7 @@ if docker info -f '{{index .DriverStatus 0 1}}' 2>/dev/null | grep -q containerd
 else
   echo "00-install-docker: WARN: containerd image store not active after daemon.json" >&2
 fi
+[[ ! -e /var/lib/containerd ]] || die "Docker recreated /var/lib/containerd: the image store must stay on the Docker volume"
+echo "00-install-docker: containerd store $CONTAINERD_ROOT on $(df --output=source "$CONTAINERD_ROOT" | tail -1)"
 
 echo "00-install-docker: OK"

@@ -81,11 +81,16 @@ mkdir -p "$scan_root$STAGE"
 out=$(bash "$SCANNER" "$scan_root" 2>&1) && die "scan-image-secrets must refuse a leftover $STAGE"
 printf '%s\n' "$out" | grep -q 'build staging' || die "scan failure must name the build staging dir: $out"
 
-# Layout gate: the containerd image store sits on the fixed /var volume (disk growth extends only the Docker
-# volume), so after preload /var must hold a second image set (W4-U keep-previous) and / keeps 2G.
+# Layout gate (W4 exit): the containerd image store sits on the Docker volume, which grows with the disk, so
+# after preload that volume must hold a second image set (W4-U keep-previous); / and /var keep 2G each.
+# (Before W4 exit the store was on the fixed /var: 0.7G spare on a Community build.)
 PRE="$SCRIPTS/03-preload-images.sh"
-grep -q 'du -sxB1 /var/lib/containerd' "$PRE" || die "03-preload-images.sh must measure the containerd store"
-grep -qF '(( var_free_b >= store_b + 2 * GIB ))' "$PRE" || die "03-preload-images.sh must gate /var free >= store + 2G"
+# shellcheck disable=SC2016  # literal source text
+grep -qF 'store_b=$(du -sxB1 "$STORE"' "$PRE" || die "03-preload-images.sh must measure the containerd store"
+grep -q '^  STORE=/var/lib/docker/containerd-store$' "$PRE" || die "03-preload-images.sh must measure the store on the Docker volume"
+grep -qF '(( docker_free_b >= store_b + 2 * GIB ))' "$PRE" || die "03-preload-images.sh must gate Docker volume free >= store + 2G"
+grep -qF '(( var_free_b >= 2 * GIB ))' "$PRE" || die "03-preload-images.sh must gate /var free >= 2G"
 grep -qF '(( root_free_b >= 2 * GIB ))' "$PRE" || die "03-preload-images.sh must gate / free >= 2G"
+grep -qF '[[ ! -e /var/lib/containerd ]] || die' "$PRE" || die "03-preload-images.sh must refuse a store left on /var"
 
 printf 'test_packer_provision_uploads: OK\n'

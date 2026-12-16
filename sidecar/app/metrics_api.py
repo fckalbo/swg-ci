@@ -2051,19 +2051,32 @@ async def _append_optional_sensor_components(
 
 @router.get("/disk-usage")
 async def dashboard_disk_usage(principal: Identity = Depends(require_role("auditor"))):
-    """W4-HW-d: what fills the disk (logs, activity, evidence, backups, images) + 80/90 alerts."""
-    _ = principal
-    from .disk_usage import collect_disk_usage
+    """W4-HW-d: the appliance's volumes and what fills them, with 80/90 alerts.
 
-    return collect_disk_usage()
+    Measured on the host by amastan-agent; 503 (never a container figure) when it cannot answer.
+    """
+    _ = principal
+    from .disk_usage import DiskUsageUnavailable, fetch_disk_usage
+
+    try:
+        return await fetch_disk_usage()
+    except DiskUsageUnavailable as exc:
+        raise HTTPException(status_code=503, detail=f"disk usage not measured: {exc}") from exc
 
 
 @router.post("/disk-grow")
 async def dashboard_disk_grow(principal: Identity = Depends(require_role("superadmin"))):
-    """W4-HW-d Health action: Use new disk space (amastan-priv grow-root via host-agent). Superadmin only."""
+    """W4-HW-d Health action: Use new disk space (amastan-priv grow-root via host-agent). Superadmin only.
+
+    The agent starts the grow in the background (202); its result shows in GET /disk-usage ``grow``.
+    """
     _ = principal
     try:
-        data = await host_agent_request("POST", "/v1/priv/grow-root", timeout=120.0)
+        data = await host_agent_request("POST", "/v1/priv/grow-root", timeout=20.0)
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code == 409:
+            raise HTTPException(status_code=409, detail="a grow is already running") from exc
+        raise HTTPException(status_code=503, detail=f"grow-root unavailable: {exc}") from exc
     except Exception as exc:  # noqa: BLE001 — surface host-agent absence honestly
         raise HTTPException(status_code=503, detail=f"grow-root unavailable: {exc}") from exc
     return data if isinstance(data, dict) else {"ok": True, "result": data}

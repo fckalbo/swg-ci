@@ -309,6 +309,21 @@
     "dataDiskMissing": "falta el disco de datos",
     "dataDiskJournalsNote": "Los diarios del sistema permanecen en el disco raíz.",
     "diskBytes": "bytes",
+    "diskUsageUnknown": "No se pudo medir ningún disco en este equipo.",
+    "diskAlertVolume": "en {{mount}}",
+    "diskVolumeLine": "{{name}} ({{mount}}): {{percent}} % usado, {{used}} GB de {{total}} GB",
+    "diskVolume": {
+      "root": "Sistema",
+      "var": "Datos de aplicaciones",
+      "var_log": "Registros del sistema",
+      "var_log_audit": "Registros de auditoría",
+      "docker": "Contenedores",
+      "data": "Disco de datos",
+      "other": "Otro"
+    },
+    "diskCategoriesPending": "Midiendo qué ocupa el espacio…",
+    "diskGrowInProgress": "Añadiendo el espacio libre al volumen…",
+    "diskGrowLastFailed": "Error en la última ampliación: {{detail}}",
     "diskCategory": {
       "logs": "Registros",
       "activity": "Actividad",

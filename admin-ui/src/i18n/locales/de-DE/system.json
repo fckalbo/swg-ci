@@ -309,6 +309,21 @@
     "dataDiskMissing": "Datenträger fehlt",
     "dataDiskJournalsNote": "Systemjournale bleiben auf der Systemfestplatte.",
     "diskBytes": "Bytes",
+    "diskUsageUnknown": "Auf dieser Appliance konnte kein Datenträger gemessen werden.",
+    "diskAlertVolume": "auf {{mount}}",
+    "diskVolumeLine": "{{name}} ({{mount}}): {{percent}} % belegt, {{used}} GB von {{total}} GB",
+    "diskVolume": {
+      "root": "System",
+      "var": "Anwendungsdaten",
+      "var_log": "Systemprotokolle",
+      "var_log_audit": "Audit-Protokolle",
+      "docker": "Container",
+      "data": "Datenlaufwerk",
+      "other": "Sonstige"
+    },
+    "diskCategoriesPending": "Belegung wird gemessen…",
+    "diskGrowInProgress": "Freier Speicher wird dem Volume hinzugefügt…",
+    "diskGrowLastFailed": "Letzte Vergrößerung fehlgeschlagen: {{detail}}",
     "diskCategory": {
       "logs": "Protokolle",
       "activity": "Aktivität",

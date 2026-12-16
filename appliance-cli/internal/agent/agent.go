@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/breakglass"
+	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/diskusage"
 )
 
 // TokenHeader is the header sidecar/app/host_agent_client.py sends.
@@ -44,7 +45,11 @@ type Config struct {
 	// SSHInstall installs a vendor-signed bundle (breakglass.InstallBundleData).
 	SSHInstall  func(bundle, sig []byte) error
 	ApplianceID func() string
-	Logf        func(format string, args ...any)
+	// DiskUsage measures the appliance's volumes for System › Health (diskusage.Collector).
+	DiskUsage func() diskusage.Report
+	// GrowRoot runs amastan-priv grow-root ("Use new disk space").
+	GrowRoot func() error
+	Logf     func(format string, args ...any)
 }
 
 // Server serves the agent API.
@@ -56,6 +61,9 @@ type Server struct {
 	nameTarget  string
 	nameErr     string
 	nameDoneAt  string
+	growRunning bool
+	growErr     string
+	growDoneAt  string
 	mutations   []time.Time
 }
 
@@ -81,6 +89,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /v1/ssh/mode", s.sshMode)
 	mux.HandleFunc("POST /v1/ssh/bundle", s.sshBundle)
 	mux.HandleFunc("POST /v1/ssh/password", s.sshPassword)
+	mux.HandleFunc("GET /v1/disk/usage", s.diskUsage)
+	mux.HandleFunc("POST /v1/priv/grow-root", s.growRoot)
 	return s.guard(mux)
 }
 

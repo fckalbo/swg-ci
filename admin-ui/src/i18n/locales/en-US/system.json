@@ -525,6 +525,21 @@
     "dataDiskMissing": "data disk missing",
     "dataDiskJournalsNote": "System journals stay on the root disk.",
     "diskBytes": "bytes",
+    "diskUsageUnknown": "No disk could be measured on this appliance.",
+    "diskAlertVolume": "on {{mount}}",
+    "diskVolumeLine": "{{name}} ({{mount}}): {{percent}}% used, {{used}} GB of {{total}} GB",
+    "diskVolume": {
+      "root": "System",
+      "var": "Application data",
+      "var_log": "System logs",
+      "var_log_audit": "Audit logs",
+      "docker": "Containers",
+      "data": "Data disk",
+      "other": "Other"
+    },
+    "diskCategoriesPending": "Measuring what uses the space…",
+    "diskGrowInProgress": "Adding free space to the volume…",
+    "diskGrowLastFailed": "Last grow failed: {{detail}}",
     "diskCategory": {
       "logs": "Logs",
       "activity": "Activity",

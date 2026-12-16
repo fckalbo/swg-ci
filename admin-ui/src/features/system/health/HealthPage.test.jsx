@@ -59,3 +59,29 @@ describe('HealthPage incomplete audit-trail acknowledgement', () => {
     }
   })
 })
+
+describe('HealthPage disk card (W4 exit: host volumes)', () => {
+  it('renders the host report through diskUsageView, with volumes, pending walk and grow state', () => {
+    expect(pageSrc).toMatch(/diskUsageView\(usageQ\.data\)/)
+    expect(pageSrc).toMatch(/data-testid="disk-volumes"/)
+    expect(pageSrc).toMatch(/healthPage\.diskUsageUnknown/)
+    expect(pageSrc).toMatch(/healthPage\.diskCategoriesPending/)
+    expect(pageSrc).toMatch(/healthPage\.diskGrowLastFailed/)
+    expect(pageSrc).not.toMatch(/used_percent \?\? 0/)
+  })
+
+  it('has the disk volume copy in all eight locales', () => {
+    const names = ['root', 'var', 'var_log', 'var_log_audit', 'docker', 'data', 'other']
+    for (const loc of LOCALES) {
+      const hp = JSON.parse(readFileSync(join(localesDir, loc, 'system.json'), 'utf8')).healthPage || {}
+      for (const k of ['diskUsageUnknown', 'diskAlertVolume', 'diskCategoriesPending', 'diskGrowInProgress', 'diskGrowLastFailed']) {
+        expect(hp[k], `${loc} ${k}`).toBeTruthy()
+      }
+      for (const n of names) expect(hp.diskVolume?.[n], `${loc} diskVolume.${n}`).toBeTruthy()
+      for (const ph of ['{{name}}', '{{mount}}', '{{percent}}', '{{used}}', '{{total}}']) {
+        expect(hp.diskVolumeLine, `${loc} diskVolumeLine`).toContain(ph)
+      }
+      expect(hp.diskGrowLastFailed, loc).toContain('{{detail}}')
+    }
+  })
+})

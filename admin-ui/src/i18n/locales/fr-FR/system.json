@@ -551,6 +551,21 @@
     "dataDiskMissing": "disque de données manquant",
     "dataDiskJournalsNote": "Les journaux système restent sur le disque racine.",
     "diskBytes": "octets",
+    "diskUsageUnknown": "Aucun disque n’a pu être mesuré sur cet appareil.",
+    "diskAlertVolume": "sur {{mount}}",
+    "diskVolumeLine": "{{name}} ({{mount}}) : {{percent}} % utilisé, {{used}} Go sur {{total}} Go",
+    "diskVolume": {
+      "root": "Système",
+      "var": "Données des applications",
+      "var_log": "Journaux système",
+      "var_log_audit": "Journaux d’audit",
+      "docker": "Conteneurs",
+      "data": "Disque de données",
+      "other": "Autre"
+    },
+    "diskCategoriesPending": "Mesure de l’espace utilisé en cours…",
+    "diskGrowInProgress": "Ajout de l’espace libre au volume…",
+    "diskGrowLastFailed": "Échec du dernier agrandissement : {{detail}}",
     "diskCategory": {
       "logs": "Journaux",
       "activity": "Activité",

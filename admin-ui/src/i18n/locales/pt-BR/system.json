@@ -309,6 +309,21 @@
     "dataDiskMissing": "disco de dados ausente",
     "dataDiskJournalsNote": "Os journals do sistema permanecem no disco raiz.",
     "diskBytes": "bytes",
+    "diskUsageUnknown": "Nenhum disco pôde ser medido neste appliance.",
+    "diskAlertVolume": "em {{mount}}",
+    "diskVolumeLine": "{{name}} ({{mount}}): {{percent}}% usado, {{used}} GB de {{total}} GB",
+    "diskVolume": {
+      "root": "Sistema",
+      "var": "Dados de aplicativos",
+      "var_log": "Logs do sistema",
+      "var_log_audit": "Logs de auditoria",
+      "docker": "Contêineres",
+      "data": "Disco de dados",
+      "other": "Outro"
+    },
+    "diskCategoriesPending": "Medindo o que ocupa o espaço…",
+    "diskGrowInProgress": "Adicionando o espaço livre ao volume…",
+    "diskGrowLastFailed": "Falha na última expansão: {{detail}}",
     "diskCategory": {
       "logs": "Logs",
       "activity": "Atividade",
