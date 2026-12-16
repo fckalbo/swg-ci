@@ -9,7 +9,7 @@
 /** @type {Record<string, ApiFixture>} */
 export const API_RESPONSE_FIXTURES = {
   'noc.gateways': {
-    responseCite: 'sidecar/app/metrics_api.py:2518',
+    responseCite: 'sidecar/app/metrics_api.py:2538',
     keys: [
       'checked_at',
       'edge_ready',
@@ -69,7 +69,7 @@ export const API_RESPONSE_FIXTURES = {
     },
   },
   'noc.errors': {
-    responseCite: 'sidecar/app/metrics_api.py:2722',
+    responseCite: 'sidecar/app/metrics_api.py:2742',
     keys: [
       'swg_unhandled_errors_total',
       'swg_redis_errors_total',
@@ -86,7 +86,7 @@ export const API_RESPONSE_FIXTURES = {
     },
   },
   'noc.latency': {
-    responseCite: 'sidecar/app/metrics_api.py:2518',
+    responseCite: 'sidecar/app/metrics_api.py:2538',
     keys: [
       'checked_at',
       'edge_ready',
@@ -368,7 +368,7 @@ export const API_RESPONSE_FIXTURES = {
     },
   },
   'systems.services': {
-    responseCite: 'sidecar/app/metrics_api.py:2518',
+    responseCite: 'sidecar/app/metrics_api.py:2538',
     keys: [
       'checked_at',
       'edge_ready',
