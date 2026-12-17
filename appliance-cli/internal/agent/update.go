@@ -121,7 +121,12 @@ func checkHeader(hdr *tar.Header) error {
 		}
 	}
 	switch hdr.Typeflag {
-	case tar.TypeReg, tar.TypeDir:
+	case tar.TypeReg:
+		return nil
+	case tar.TypeDir:
+		if hdr.Size != 0 {
+			return refuseUpload("directory member %q carries %d bytes of data", hdr.Name, hdr.Size)
+		}
 		return nil
 	default:
 		return refuseUpload("member %q is not a regular file or directory (links and devices are refused)", hdr.Name)
@@ -277,11 +282,44 @@ func realDir(p string, mode os.FileMode) error {
 	return nil
 }
 
+// realDirChain checks every component of the absolute path p, from "/" down,
+// with Lstat: each must be a real directory, never a symlink (the sidecar's
+// _confine_update_path rule). With create, a missing component is made (0755)
+// below verified parents; without it, a missing component is an error.
+func realDirChain(p string, create bool) error {
+	p = filepath.Clean(p)
+	if !filepath.IsAbs(p) {
+		return fmt.Errorf("%s is not an absolute path", p)
+	}
+	cur := "/"
+	for _, part := range strings.Split(strings.TrimPrefix(p, "/"), "/") {
+		if part == "" {
+			continue
+		}
+		cur = filepath.Join(cur, part)
+		fi, err := os.Lstat(cur)
+		if errors.Is(err, os.ErrNotExist) && create {
+			if err := realDir(cur, 0o755); err != nil {
+				return err
+			}
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if fi.Mode()&os.ModeSymlink != 0 || !fi.IsDir() {
+			return fmt.Errorf("%s is not a real directory", cur)
+		}
+	}
+	return nil
+}
+
 // prepareUploadSlot keeps one update file at a time: it removes earlier
 // upload slots and makes a new empty <root>/upload/<id> (0700).
 func (s *Server) prepareUploadSlot() (dir, id string, err error) {
 	root := filepath.Clean(s.cfg.UpdateRoot)
-	if err := os.MkdirAll(filepath.Dir(root), 0o755); err != nil {
+	// No symlink anywhere above the update root either (grok up-review P2).
+	if err := realDirChain(filepath.Dir(root), true); err != nil {
 		return "", "", err
 	}
 	if err := realDir(root, 0o750); err != nil {
@@ -324,11 +362,8 @@ func (s *Server) uploadSlot(id string) (dir, logical string, err error) {
 	}
 	root := filepath.Clean(s.cfg.UpdateRoot)
 	up := filepath.Join(root, updateUploadDir)
-	for _, p := range []string{root, up} {
-		fi, err := os.Lstat(p)
-		if err != nil || fi.Mode()&os.ModeSymlink != 0 || !fi.IsDir() {
-			return "", "", fmt.Errorf("no uploaded update file")
-		}
+	if err := realDirChain(up, false); err != nil {
+		return "", "", fmt.Errorf("no uploaded update file")
 	}
 	dir = filepath.Join(up, id)
 	fi, err := os.Lstat(dir)

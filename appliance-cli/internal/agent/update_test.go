@@ -330,6 +330,80 @@ func TestUpdateUploadRefusesSymlinkedUploadDir(t *testing.T) {
 	}
 }
 
+// grok up-review P2: a symlink above the update root redirects every slot; refuse it.
+func TestUpdateUploadRefusesSymlinkedParentOfRoot(t *testing.T) {
+	f := newUpdFixture(t)
+	outside := t.TempDir()
+	amastan := filepath.Dir(f.root) // .../var/lib/amastan
+	if err := os.MkdirAll(filepath.Dir(amastan), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, amastan); err != nil {
+		t.Fatal(err)
+	}
+	body := buildTar(t, goodEntries())
+	if code, out := f.upload(t, body, int64(len(body))); code != http.StatusServiceUnavailable {
+		t.Fatalf("symlinked parent of the update root: %d %v", code, out)
+	}
+	if ents, _ := os.ReadDir(outside); len(ents) != 0 {
+		t.Fatalf("wrote through the parent symlink: %v", ents)
+	}
+}
+
+func TestUpdateSlotRefusesAParentSwappedForASymlink(t *testing.T) {
+	f := newUpdFixture(t)
+	body := buildTar(t, goodEntries())
+	code, out := f.upload(t, body, int64(len(body)))
+	if code != http.StatusCreated {
+		t.Fatalf("upload: %d %v", code, out)
+	}
+	id := out["upload_id"].(string)
+	amastan := filepath.Dir(f.root)
+	if err := os.Rename(amastan, amastan+".real"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(amastan+".real", amastan); err != nil {
+		t.Fatal(err)
+	}
+	if code, v := f.do(t, http.MethodPost, "/v1/update/verify", `{"upload_id":"`+id+`"}`); code != http.StatusNotFound || len(f.verified) != 0 {
+		t.Fatalf("verify through a swapped parent: %d %v %v", code, v, f.verified)
+	}
+}
+
+// grok up-review P4: a directory member with data is refused (the sidecar refuses it too).
+func TestUpdateUploadRefusesDirectoryMemberWithData(t *testing.T) {
+	var buf bytes.Buffer
+	tw := tar.NewWriter(&buf)
+	for _, e := range goodEntries() {
+		hdr := &tar.Header{Name: e.name, Typeflag: tar.TypeReg, Mode: 0o644, Size: int64(len(e.body)), Format: tar.FormatUSTAR}
+		if e.typ == tar.TypeDir {
+			hdr = &tar.Header{Name: e.name, Typeflag: tar.TypeDir, Mode: 0o755, Format: tar.FormatUSTAR}
+		}
+		if err := tw.WriteHeader(hdr); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tw.Write([]byte(e.body)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Go's writer records the size but writes no data for a directory; GNU tar would read 512 bytes.
+	if err := tw.WriteHeader(&tar.Header{Name: "data/", Typeflag: tar.TypeDir, Mode: 0o755, Size: 512, Format: tar.FormatUSTAR}); err != nil {
+		t.Fatal(err)
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	f := newUpdFixture(t)
+	body := buf.Bytes()
+	code, out := f.upload(t, body, int64(len(body)))
+	if detail, _ := out["detail"].(string); code != http.StatusBadRequest || !strings.Contains(detail, "directory member") {
+		t.Fatalf("directory member with data: %d %v", code, out)
+	}
+	if slots := f.uploadSlots(t); len(slots) != 0 {
+		t.Fatalf("refused upload left %v behind", slots)
+	}
+}
+
 func TestUpdateVerifyApplyRollback(t *testing.T) {
 	f := newUpdFixture(t)
 	body := buildTar(t, goodEntries())

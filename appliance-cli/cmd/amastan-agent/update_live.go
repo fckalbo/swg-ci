@@ -67,6 +67,7 @@ func runAmastanUpdateJSON(sub, logical string) (map[string]any, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, binAmastan, "update", sub, filepath.Clean(logical), "--json") //nolint:gosec // fixed binary, validated path
+	cmd.Env = priv.CleanExecEnv()
 	var stdout, stderr strings.Builder
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {
@@ -92,7 +93,9 @@ func startUpdateUnit(verb string, args ...string) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, binSystemdRun, argv...).CombinedOutput() //nolint:gosec // fixed binary, allowlisted verb
+	cmd := exec.CommandContext(ctx, binSystemdRun, argv...) //nolint:gosec // fixed binary, allowlisted verb
+	cmd.Env = priv.CleanExecEnv()
+	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return lastLineError(string(out), err)
 	}
