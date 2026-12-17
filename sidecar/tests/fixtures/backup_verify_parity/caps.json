@@ -1,5 +1,5 @@
 {
   "max_compressed_bytes": 33554432,
   "max_decompressed_bytes": 134217728,
-  "max_entries": 500000
+  "max_entries": 2000000
 }

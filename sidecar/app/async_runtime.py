@@ -116,6 +116,14 @@ def write_gzip_json_backup(path: "Path", payload: dict) -> int:
     Raises:
         Propagates I/O or JSON errors.
     """
+    return write_gzip_json_backup_sized(path, payload)[0]
+
+
+def write_gzip_json_backup_sized(path: "Path", payload: dict) -> tuple[int, int]:
+    """Like ``write_gzip_json_backup``; returns ``(compressed bytes, inflated JSON bytes)``.
+
+    The inflated size is what a verify or restore of this file decompresses.
+    """
     import gzip
     import json
     from pathlib import Path
@@ -124,7 +132,7 @@ def write_gzip_json_backup(path: "Path", payload: dict) -> int:
     raw = json.dumps(payload, default=str).encode("utf-8")
     compressed = gzip.compress(raw, compresslevel=6)
     p.write_bytes(compressed)
-    return len(compressed)
+    return len(compressed), len(raw)
 
 
 def read_gzip_json_backup(path: "Path") -> dict:

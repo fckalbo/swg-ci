@@ -317,9 +317,9 @@ async def test_backup_round_trip_keeps_the_ai_policy(monkeypatch, stores, tmp_pa
 
     def fake_write(path, payload):
         captured.update(payload)
-        return 1
+        return 1, 1  # (compressed bytes, inflated bytes)
 
-    monkeypatch.setattr(backup_mod, "write_gzip_json_backup", fake_write)
+    monkeypatch.setattr(backup_mod, "write_gzip_json_backup_sized", fake_write)
     monkeypatch.setattr(database, "backups_meta_collection", MagicMock(insert_one=AsyncMock()))
     sa = auth_mod.Identity(tenant_id="global", user_id="sa", claims={}, roles=["superadmin"])
     await backup_mod.create_backup(principal=sa)
