@@ -31,15 +31,16 @@ func liveUpdateStage(bundlePath string) error {
 		return err
 	}
 	// Stage verb is verify-only: no staging bytes and no apply lock. Apply owns
-	// PhaseStaging under the lock. Record verified so boot recovery will not
-	// treat this as an in-flight apply (PhaseVerified ∉ ApplyPhases).
-	st := &update.State{
-		Phase:          update.PhaseVerified,
-		BundleID:       vr.ManifestSHA256,
-		ReleaseVersion: vr.Manifest.ReleaseVersion,
-		ManifestSHA256: vr.ManifestSHA256,
+	// PhaseStaging under the lock. Record verified (PhaseVerified ∉ ApplyPhases), except over an
+	// unfinished update or rollback: its state (and the rollback point it keeps pending) stays.
+	wrote, err := update.RecordVerified(vr)
+	if err != nil {
+		return err
 	}
-	return update.SaveState(st)
+	if !wrote {
+		fmt.Println("update: verified; an earlier update or rollback is not finished, so its state is kept (roll back or run update-boot-recover first)")
+	}
+	return nil
 }
 
 func liveUpdateApply(bundlePath, startedBy string) error {

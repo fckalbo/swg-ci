@@ -108,17 +108,25 @@ func TestStatusPreviousVersionComesFromTheKeptSlot(t *testing.T) {
 	}
 }
 
-// The rollback Long task names the version it restores: its title and, when it fails, the
-// rollback offer in error.next. Before, the title fell back to state.json's last applied version
-// (the version being left) and the offer had no previous_version at all ("Roll back to .").
+// The rollback Long task names the version it restores: its title and, when its restore fails,
+// the rollback offer in error.next. Before, the title fell back to state.json's last applied
+// version (the version being left) and the offer had no previous_version at all ("Roll back to .").
+// W4-U rollback slots: once the slot's bytes are back (here the restart then fails) its version is
+// the installed one, so the task no longer offers a rollback to it (that would do nothing).
 func TestRollbackTaskNamesTheRestoredVersion(t *testing.T) {
 	root := testRoot(t)
+	leaving := "AMASTAN_PRODUCT_IMAGE_TAG=new\nAMASTAN_RELEASE_VERSION=1.1.0\n"
+	writeFile(t, filepath.Join(root, "etc/amastan/release.env"), leaving)
 	writeFile(t, filepath.Join(update.PreviousDir(), "release.env"), "AMASTAN_PRODUCT_IMAGE_TAG=old\nAMASTAN_RELEASE_VERSION=1.0.0\n")
 	if err := update.SaveState(&update.State{Phase: update.PhaseDone, LastAppliedVersion: "1.1.0"}); err != nil {
 		t.Fatal(err)
 	}
 	deps := baseDeps(t)
 	deps.StackRestart = func() error { return errors.New("restart failed") }
+
+	// The restore itself fails (a kept copy does not match its digest): nothing is back, the
+	// task offers the rollback to 1.0.0 again.
+	corruptSlot(t, update.PreviousDir())
 	task, err := update.Rollback(update.RollbackOptions{StartedBy: "cli", Deps: deps, Reason: "manual"})
 	if err == nil || task == nil || task.State != "failed" {
 		t.Fatalf("rollback: task=%+v err=%v", task, err)
@@ -134,10 +142,36 @@ func TestRollbackTaskNamesTheRestoredVersion(t *testing.T) {
 	if key, params := i18nOf(t, errObj["next"]); key != "update.rollbackOffer" || params["previous_version"] != "1.0.0" {
 		t.Fatalf("next %s %v, want update.rollbackOffer previous_version=1.0.0", key, params)
 	}
+	if body := readText(t, filepath.Join(root, "etc/amastan/release.env")); body != leaving {
+		t.Fatalf("release.env changed by a failed restore: %s", body)
+	}
+
+	// Restored, then the restart fails: 1.0.0 is installed now, no rollback offer to it.
+	if err := os.RemoveAll(filepath.Join(update.PreviousDir(), "point.json")); err != nil {
+		t.Fatal(err)
+	}
+	task, err = update.Rollback(update.RollbackOptions{StartedBy: "cli", Deps: deps, Reason: "manual"})
+	if err == nil || task == nil || task.State != "failed" {
+		t.Fatalf("rollback: task=%+v err=%v", task, err)
+	}
+	if task.Error.Next.Key != "update.refuseHealth" {
+		t.Fatalf("next %+v after a restore whose restart failed, want update.refuseHealth (no rollback to the installed version)", task.Error.Next)
+	}
+	if key, params := i18nOf(t, map[string]any{"key": task.Title.Key, "params": task.Title.Params}); key != "task.title.rollback" || params["previous_version"] != "1.0.0" {
+		t.Fatalf("title %s %v", key, params)
+	}
 	body, _ := os.ReadFile(filepath.Join(root, "etc/amastan/release.env"))
 	if !strings.Contains(string(body), "AMASTAN_RELEASE_VERSION=1.0.0") {
 		t.Fatalf("restored release.env: %s", body)
 	}
+}
+
+// corruptSlot adds to a slot a point.json whose one kept copy does not match its digest, so a
+// restore from it fails before anything is written.
+func corruptSlot(t *testing.T, slot string) {
+	t.Helper()
+	writeFile(t, filepath.Join(slot, "files", "0"), "abc")
+	writeFile(t, filepath.Join(slot, "point.json"), `{"format":1,"created_at":"x","files":[{"path":"config/my_wasm_filter.wasm","existed":true,"saved":"0","mode":420,"uid":0,"gid":0,"size":3,"sha256":"`+strings.Repeat("0", 64)+`"}],"created_dirs":[]}`)
 }
 
 // A slot that records no readable version: the task says "unknown" with its own keys instead of
@@ -145,13 +179,14 @@ func TestRollbackTaskNamesTheRestoredVersion(t *testing.T) {
 func TestRollbackTaskSaysUnknownWhenTheSlotHasNoVersion(t *testing.T) {
 	testRoot(t)
 	writeFile(t, filepath.Join(update.PreviousDir(), "release.env"), "AMASTAN_PRODUCT_IMAGE_TAG=not-a-version\n")
+	corruptSlot(t, update.PreviousDir())
 	if err := update.SaveState(&update.State{Phase: update.PhaseDone, LastAppliedVersion: "1.1.0", PreviousVersion: "1.0.0"}); err != nil {
 		t.Fatal(err)
 	}
 	deps := baseDeps(t)
 	deps.StackRestart = func() error { return errors.New("restart failed") }
 	if _, err := update.Rollback(update.RollbackOptions{StartedBy: "cli", Deps: deps, Reason: "manual"}); err == nil {
-		t.Fatal("rollback must fail at the restart")
+		t.Fatal("rollback must fail at the restore")
 	}
 	recs := readTasks(t, "rollback")
 	if len(recs) != 1 {
@@ -166,8 +201,10 @@ func TestRollbackTaskSaysUnknownWhenTheSlotHasNoVersion(t *testing.T) {
 	}
 }
 
-// An update whose health never turns green offers the rollback to the version it replaced (the
-// slot snapshotPrevious kept), not "Roll back to .".
+// An update whose health never turns green names the version it replaced (the run's rollback
+// point), never "Roll back to .": while the automatic rollback runs, the task offers the rollback
+// to 1.0.0; once it brought 1.0.0 back, the task says so (update.autoRolledBack 1.0.0) instead of
+// offering a rollback to the version now running.
 func TestHealthTimeoutOfferNamesThePreviousVersion(t *testing.T) {
 	root := testRoot(t)
 	keys := genKeys(t, t.TempDir())
@@ -183,17 +220,29 @@ func TestHealthTimeoutOfferNamesThePreviousVersion(t *testing.T) {
 		return start
 	}
 	restarts := 0
-	deps.StackRestart = func() error { restarts++; return nil }
+	var during map[string]any
+	deps.StackRestart = func() error {
+		restarts++
+		if restarts == 2 { // the automatic rollback's restart
+			if recs := readTasks(t, "update"); len(recs) == 1 {
+				during, _ = recs[0]["error"].(map[string]any)
+			}
+		}
+		return nil
+	}
 	deps.EdgeReady = func() (bool, error) { return restarts != 1, nil }
 	if _, err := update.Apply(update.ApplyOptions{BundleDir: bundle, StartedBy: "cli", Deps: deps}); err == nil {
 		t.Fatal("expected the health timeout")
+	}
+	if key, params := i18nOf(t, during["next"]); key != "update.rollbackOffer" || params["previous_version"] != "1.0.0" {
+		t.Fatalf("next while rolling back %s %v, want update.rollbackOffer previous_version=1.0.0", key, params)
 	}
 	recs := readTasks(t, "update")
 	if len(recs) != 1 {
 		t.Fatalf("update records: %v", recs)
 	}
 	errObj, _ := recs[0]["error"].(map[string]any)
-	if key, params := i18nOf(t, errObj["next"]); key != "update.rollbackOffer" || params["previous_version"] != "1.0.0" {
-		t.Fatalf("next %s %v, want update.rollbackOffer previous_version=1.0.0", key, params)
+	if key, params := i18nOf(t, errObj["next"]); key != "update.autoRolledBack" || params["previous_version"] != "1.0.0" {
+		t.Fatalf("next %s %v, want update.autoRolledBack previous_version=1.0.0", key, params)
 	}
 }

@@ -55,8 +55,9 @@ func StatePath() string { return filepath.Join(Root(), "state.json") }
 // LockPath prevents concurrent update/rollback.
 func LockPath() string { return filepath.Join(Root(), "lock") }
 
-// PreviousDir holds the one previous successful slot.
-func PreviousDir() string { return filepath.Join(Root(), "previous") }
+// PreviousDir holds the one kept rollback slot (rollbackpoint.go). Only a successful apply makes
+// it (by renaming its rollback point into place); EnsureLayout does not create it.
+func PreviousDir() string { return filepath.Join(Root(), previousName) }
 
 // StagingDir holds verified staging trees (members only; mode 0700, root-owned in prod).
 func StagingDir() string { return filepath.Join(Root(), "staging") }
@@ -66,9 +67,10 @@ func StagingDir() string { return filepath.Join(Root(), "staging") }
 // IncomingDir never happens before signature + member digest verification.
 func IncomingDir() string { return filepath.Join(Root(), "incoming") }
 
-// EnsureLayout creates the update directory tree. Staging is 0700 (CTO r4).
+// EnsureLayout creates the update directory tree. Staging is 0700 (CTO r4). previous/ is not made
+// here: it exists only as a kept slot (a rename of a complete rollback point).
 func EnsureLayout() error {
-	for _, d := range []string{Root(), PreviousDir(), IncomingDir()} {
+	for _, d := range []string{Root(), IncomingDir()} {
 		if err := os.MkdirAll(d, 0o750); err != nil {
 			return err
 		}

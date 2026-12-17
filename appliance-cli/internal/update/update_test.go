@@ -520,10 +520,13 @@ func TestAutoRollbackOnHealthTimeout(t *testing.T) {
 	}
 }
 
-// 8b. Power-loss: state left in apply phase → BootRecover starts rollback.
+// 8b. Power-loss: state left in apply phase → BootRecover starts rollback. W4-U rollback slots:
+// the cut run's own rollback point is what it restores (previous/ keeps the version before it).
 func TestBootRecoverFromApplyPhase(t *testing.T) {
 	root := testRoot(t)
 	writeFile(t, filepath.Join(update.PreviousDir(), "release.env"),
+		"AMASTAN_PRODUCT_IMAGE_TAG=older\nAMASTAN_RELEASE_VERSION=0.9.0\n")
+	writeFile(t, filepath.Join(update.RollbackPointDir(), "release.env"),
 		"AMASTAN_PRODUCT_IMAGE_TAG=old\nAMASTAN_RELEASE_VERSION=1.0.0\n")
 	st := &update.State{Phase: update.PhaseLoadingImages, ReleaseVersion: "1.1.0"}
 	if err := update.SaveState(st); err != nil {
@@ -538,8 +541,8 @@ func TestBootRecoverFromApplyPhase(t *testing.T) {
 		t.Fatalf("task=%v", task)
 	}
 	body, _ := os.ReadFile(filepath.Join(root, "etc/amastan/release.env"))
-	if !strings.Contains(string(body), "AMASTAN_RELEASE_VERSION=1.0.0") {
-		t.Fatalf("not restored: %s", body)
+	if !strings.Contains(string(body), "AMASTAN_RELEASE_VERSION=1.0.0") || !strings.Contains(string(body), "AMASTAN_PRODUCT_IMAGE_TAG=old") {
+		t.Fatalf("not restored from the rollback point: %s", body)
 	}
 }
 

@@ -52,6 +52,23 @@ export function isSingleNode(layout) {
   return !layout || layout === 'standard' || layout === 'lite'
 }
 
+/** Two release versions name the same release (a leading "r" is not part of the number). */
+export function sameRelease(a, b) {
+  const norm = (v) => String(v || '').trim().replace(/^[rR]/, '')
+  return Boolean(norm(a)) && norm(a) === norm(b)
+}
+
+/**
+ * Whether rolling back would change anything: the host says so (rollback_available, W4-U rollback
+ * slots); an older host is judged by the versions (a kept version equal to the installed one offers
+ * nothing; an unknown one might still differ, so it is offered).
+ */
+export function rollbackOffered(status, kept, previous) {
+  if (!kept) return false
+  if (typeof status?.rollback_available === 'boolean') return status.rollback_available
+  return !sameRelease(previous, status?.installed_release_version)
+}
+
 /** The page polls while something runs on the host, so the Long task stays current. */
 export function isRunning(status) {
   if (!status) return false
@@ -158,6 +175,8 @@ export default function UpdatesPage() {
   // A host that does not report previous_kept: a named previous version means a kept slot.
   const previous = status.previous_version || ''
   const kept = status.previous_kept ?? Boolean(previous)
+  // Never "Roll back to <the version running now>": that rollback would do nothing.
+  const offerRollback = rollbackOffered(status, kept, previous)
   const rollbackOfferLabel = previous
     ? t('update.rollbackOffer', { previous_version: previous })
     : t('update.rollbackOfferUnknown')
@@ -201,12 +220,14 @@ export default function UpdatesPage() {
         <p className="mt-1 text-sm" data-testid="update-phase">
           {t('update.phaseLabel', { phase: t(PHASE_KEYS[phase] || 'update.phase.unknown') })}
         </p>
-        <p className="mt-1 text-sm text-ink-slate">
-          {kept
-            ? previous
-              ? t('update.previousKept', { version: previous })
-              : t('update.previousKeptUnknown')
-            : t('update.noPrevious')}
+        <p className="mt-1 text-sm text-ink-slate" data-testid="update-previous">
+          {!kept
+            ? t('update.noPrevious')
+            : !previous
+              ? t('update.previousKeptUnknown')
+              : offerRollback
+                ? t('update.previousKept', { version: previous })
+                : t('update.previousIsCurrent', { version: previous })}
         </p>
       </section>
 
@@ -332,7 +353,7 @@ export default function UpdatesPage() {
             </section>
           ) : null}
 
-          {kept ? (
+          {offerRollback ? (
             <section className="rounded-lg border border-seam bg-panel p-4" aria-labelledby="update-rollback">
               <h2 id="update-rollback" className="text-[15px] font-semibold">
                 {t('update.rollbackTitle')}

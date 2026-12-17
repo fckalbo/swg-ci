@@ -77,9 +77,12 @@ func TestApplyRemovesItsCopiesAndKeepsPrevious(t *testing.T) {
 }
 
 // A failed update (here: docker load) removes its copies too; the box is unchanged and a retry
-// starts from a new upload.
+// starts from a new upload. The kept slot is untouched (W4-U rollback slots: a failed update
+// never replaces previous/; its own rollback point goes).
 func TestFailedApplyRemovesItsCopies(t *testing.T) {
 	root := testRoot(t)
+	const kept = "AMASTAN_PRODUCT_IMAGE_TAG=r0.9.0-k\nAMASTAN_RELEASE_VERSION=0.9.0\n"
+	writeFile(t, filepath.Join(update.PreviousDir(), "release.env"), kept)
 	bundle := uploadedBundle(t, root)
 	deps := baseDeps(t)
 	deps.DockerLoad = func(string) error { return errors.New("docker load: no space left on device") }
@@ -92,6 +95,10 @@ func TestFailedApplyRemovesItsCopies(t *testing.T) {
 		t.Fatalf("staging left behind: %v", got)
 	}
 	mustExist(t, filepath.Join(update.PreviousDir(), "release.env"))
+	if b, err := os.ReadFile(filepath.Join(update.PreviousDir(), "release.env")); err != nil || string(b) != kept {
+		t.Fatalf("previous/ changed by a failed update: %q %v", b, err)
+	}
+	mustBeGone(t, update.RollbackPointDir())
 }
 
 // Refused by a pre-check before anything ran (here: no recent backup): the uploaded file stays so
@@ -166,10 +173,12 @@ func TestApplySweepsStagingLeftByAnInterruptedRun(t *testing.T) {
 	mustExist(t, filepath.Join(outside, "keep.txt"))
 }
 
-// Boot recovery / a manual rollback ends with no staging copy left, and keeps previous/.
+// Boot recovery / a manual rollback ends with no staging copy left, and keeps previous/. (W4-U
+// rollback slots: the cut run left its rollback point, which is what boot recovery restores.)
 func TestRollbackSweepsStagingAndKeepsPrevious(t *testing.T) {
 	testRoot(t)
 	writeFile(t, filepath.Join(update.PreviousDir(), "release.env"), "AMASTAN_PRODUCT_IMAGE_TAG=old\nAMASTAN_RELEASE_VERSION=1.0.0\n")
+	writeFile(t, filepath.Join(update.RollbackPointDir(), "release.env"), "AMASTAN_PRODUCT_IMAGE_TAG=abc123\nAMASTAN_RELEASE_VERSION=1.0.0\n")
 	stale := filepath.Join(update.StagingDir(), "abcdef012345")
 	writeFile(t, filepath.Join(stale, "manifest.json"), "{}")
 	if err := update.SaveState(&update.State{Phase: update.PhaseLoadingImages, ReleaseVersion: "1.1.0"}); err != nil {
@@ -181,4 +190,5 @@ func TestRollbackSweepsStagingAndKeepsPrevious(t *testing.T) {
 	}
 	mustBeGone(t, stale)
 	mustExist(t, filepath.Join(update.PreviousDir(), "release.env"))
+	mustBeGone(t, update.RollbackPointDir())
 }

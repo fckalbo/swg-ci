@@ -2,22 +2,31 @@ package update
 
 import (
 	"errors"
-	"fmt"
-	"io"
 	"os"
 	"strings"
 )
 
-// previousReleaseEnvRel is the release.env snapshotPrevious keeps: the one file Rollback restores.
-const previousReleaseEnvRel = "previous/release.env"
-
-// PreviousRelease reports the slot Rollback would restore. kept is true when
-// <update root>/previous/release.env is a regular file (reached without following a symlink).
-// version is the release version that file records (AMASTAN_RELEASE_VERSION, or a tag of the
-// release version shape), or "" when it records none that parses: callers then show the version
-// as unknown, never a guess (not the state's last applied version, which is the one being left).
+// PreviousRelease reports the slot a manual rollback restores in the current state
+// (rollbackSourceFor: a pending rollback point, else previous/). kept is true when that slot's
+// release.env is a regular file (reached without following a symlink). version is the release
+// version it records (AMASTAN_RELEASE_VERSION, or a tag of the release version shape), or "" when
+// it records none that parses: callers then show the version as unknown, never a guess (not the
+// state's last applied version, which is the one being left).
 func PreviousRelease() (version string, kept bool, err error) {
-	body, err := readPreviousReleaseEnv()
+	st, err := LoadState()
+	if err != nil {
+		return "", false, err
+	}
+	src, err := rollbackSourceFor(st)
+	if err != nil {
+		return "", false, err
+	}
+	return slotRelease(src)
+}
+
+// slotRelease reads the release version the slot's release.env records.
+func slotRelease(slot string) (version string, kept bool, err error) {
+	body, err := readSlotReleaseEnv(slot)
 	if errors.Is(err, os.ErrNotExist) {
 		return "", false, nil
 	}
@@ -25,22 +34,6 @@ func PreviousRelease() (version string, kept bool, err error) {
 		return "", false, err
 	}
 	return releaseVersionInEnv(body), true, nil
-}
-
-func readPreviousReleaseEnv() ([]byte, error) {
-	f, err := openUntrustedUnder(Root(), previousReleaseEnvRel)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	raw, err := io.ReadAll(io.LimitReader(f, maxReleaseEnvBytes+1))
-	if err != nil {
-		return nil, err
-	}
-	if int64(len(raw)) > maxReleaseEnvBytes {
-		return nil, fmt.Errorf("update: %s is larger than %d bytes", previousReleaseEnvRel, maxReleaseEnvBytes)
-	}
-	return raw, nil
 }
 
 // releaseVersionInEnv parses release.env lines (KEY=VALUE, # comments) and returns the release

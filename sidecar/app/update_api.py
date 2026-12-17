@@ -458,6 +458,12 @@ async def update_status(principal: Identity = Depends(require_role("superadmin")
         # it records (None = unknown). previous_kept None: the host did not say (down or older).
         "previous_version": st.get("previous_version") or None,
         "previous_kept": host.get("previous_kept") if host is not None else None,
+        # Host: rolling back would change something (false when the kept slot records the version
+        # running now). None: the host did not say (down or older; the page then compares versions).
+        "rollback_available": host.get("rollback_available") if host is not None else None,
+        # The last update confirmed healthy (kept while a newer one runs, fails or rolls back).
+        "last_applied_version": st.get("last_applied_version") or None,
+        "last_applied_sha256": st.get("last_applied_sha256") or None,
         "task_id": st.get("task_id"),
         # Same redaction as the Tasks API (host_import): the record's error.detail is free text.
         "task": _redacted_task((host or {}).get("task")),
