@@ -68,10 +68,13 @@ func IncomingDir() string { return filepath.Join(Root(), "incoming") }
 
 // EnsureLayout creates the update directory tree. Staging is 0700 (CTO r4).
 func EnsureLayout() error {
-	for _, d := range []string{Root(), PreviousDir(), IncomingDir(), TasksDir()} {
+	for _, d := range []string{Root(), PreviousDir(), IncomingDir()} {
 		if err := os.MkdirAll(d, 0o750); err != nil {
 			return err
 		}
+	}
+	if err := prepareTasksDir(); err != nil {
+		return err
 	}
 	if err := os.MkdirAll(StagingDir(), 0o700); err != nil {
 		return err

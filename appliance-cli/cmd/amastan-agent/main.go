@@ -76,6 +76,8 @@ func main() {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
+	// System › Updates: remove update files nobody installed within a day (now, then hourly).
+	go srv.RunUpdateSlotSweeper(ctx, time.Hour)
 	log.Printf("amastan-agent: listening on %s", *socket)
 	if err := agent.Serve(ctx, ln, srv.Handler()); err != nil {
 		log.Fatalf("amastan-agent: %v", err)

@@ -94,3 +94,35 @@ def test_lab_ha_keeps_the_network_host_agent(env) -> None:
         got = _environment(cfg["services"][name])
         assert _flag(got, "SWG_HOST_AGENT_PRESENT", "1"), f"lab-ha/{name}"
         assert _flag(got, "SWG_HOST_AGENT_NETWORK", "1"), f"lab-ha/{name}"
+
+
+def _source_const(path: str, pattern: str) -> str:
+    m = re.search(pattern, (ROOT / path).read_text(encoding="utf-8"), re.M)
+    assert m, f"{pattern!r} not found in {path}"
+    return m.group(1)
+
+
+@pytest.mark.parametrize("pack", ["lite", "community"])
+def test_appliance_sidecar_a_reads_host_tasks_read_only(env, pack: str) -> None:
+    """W4-U r3 follow-up 1: update / rollback Long tasks reach the Tasks place.
+
+    amastan-priv (root, via the host agent) writes the update and rollback task records to
+    /var/lib/amastan/tasks; the sidecar's Tasks store imports that directory read-only. Without the
+    mount the Tasks place never saw an update. Writer, reader and mount must name the same path.
+    """
+    host_dir = _source_const("appliance-cli/internal/update/paths.go", r'^\s*TasksDirLogical\s*=\s*"([^"]+)"')
+    reader_dir = _source_const("sidecar/app/tasks/host_import.py", r'^DEFAULT_HOST_TASKS_DIR = Path\("([^"]+)"\)')
+    assert host_dir == reader_dir == "/var/lib/amastan/tasks"
+    cfg = merged_pack_config(pack, env)
+    svc = cfg["services"]["sidecar-a"]
+    mounts = [v for v in svc.get("volumes", []) if v.get("target") == reader_dir]
+    assert len(mounts) == 1, f"{pack}/sidecar-a: no mount at {reader_dir}: {svc.get('volumes')}"
+    m = mounts[0]
+    assert m.get("type") == "bind" and m.get("source") == host_dir, m
+    assert m.get("read_only") is True, f"{pack}/sidecar-a: {reader_dir} must be read-only: {m}"
+    # The tasks directory goes to sidecar-a only (the Admin UI's API sidecar), never writable.
+    for name, other in cfg["services"].items():
+        if name == "sidecar-a":
+            continue
+        for v in other.get("volumes", []) or []:
+            assert v.get("source") != host_dir, f"{pack}/{name} must not mount {host_dir}"

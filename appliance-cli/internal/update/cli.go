@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/diskencrypt"
+	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/priv"
 )
 
 // RunCLI implements `amastan update status|verify|apply|rollback|precheck`.
@@ -39,7 +40,14 @@ func RunCLI(args []string, stdout, stderr io.Writer) int {
 			_ = enc.Encode(st)
 			return 0
 		}
-		fmt.Fprintf(stdout, "phase=%s installed=%s previous=%s\n", st.Phase, st.InstalledVersion, st.PreviousVersion)
+		prev := st.PreviousVersion
+		switch {
+		case !st.PreviousKept:
+			prev = "none"
+		case prev == "":
+			prev = "unknown"
+		}
+		fmt.Fprintf(stdout, "phase=%s installed=%s previous=%s\n", st.Phase, st.InstalledVersion, prev)
 		return 0
 	case "verify":
 		if len(pos) != 1 {
@@ -123,6 +131,13 @@ func runApplyViaPriv(bundlePath string, stdout, stderr io.Writer, jsonOut bool) 
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
+	// Verify, copy and amastan-priv apply read the bundle: hold the intent across all three.
+	releaseIntent, err := HoldIntent()
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	defer releaseIntent()
 	deps := DefaultDeps()
 	installed, err := RequireInstalledVersion(deps)
 	if err != nil {
@@ -155,7 +170,7 @@ func runApplyViaPriv(bundlePath string, stdout, stderr io.Writer, jsonOut bool) 
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
-	code, out := invokePriv("update-apply", logical)
+	code, out := invokePriv(priv.VerbUpdateApply, logical, priv.UpdateStartedByArg(priv.UpdateStartedByCLI))
 	if jsonOut {
 		_ = json.NewEncoder(stdout).Encode(map[string]any{"exit": code, "output": strings.TrimSpace(out)})
 	} else if strings.TrimSpace(out) != "" {
@@ -186,7 +201,7 @@ func logicalUpdatePath(abs string) (string, error) {
 }
 
 func runRollbackViaPriv(stdout, stderr io.Writer, jsonOut bool) int {
-	code, out := invokePriv("update-rollback")
+	code, out := invokePriv(priv.VerbUpdateRollback, priv.UpdateStartedByArg(priv.UpdateStartedByCLI))
 	if jsonOut {
 		_ = json.NewEncoder(stdout).Encode(map[string]any{"exit": code, "output": strings.TrimSpace(out)})
 	} else if strings.TrimSpace(out) != "" {
@@ -220,10 +235,13 @@ type StatusJSON struct {
 	Phase              string `json:"phase"`
 	ReleaseVersion     string `json:"release_version,omitempty"`
 	LastAppliedVersion string `json:"last_applied_version,omitempty"`
-	PreviousVersion    string `json:"previous_version,omitempty"`
-	TaskID             string `json:"task_id,omitempty"`
-	InstalledVersion   string `json:"installed_version,omitempty"`
-	PinnedKey          string `json:"pinned_key"`
+	// PreviousKept: a previous slot (previous/release.env) is kept, so rollback can run.
+	// PreviousVersion: the version that slot records; "" when it records none (shown as unknown).
+	PreviousKept     bool   `json:"previous_kept"`
+	PreviousVersion  string `json:"previous_version,omitempty"`
+	TaskID           string `json:"task_id,omitempty"`
+	InstalledVersion string `json:"installed_version,omitempty"`
+	PinnedKey        string `json:"pinned_key"`
 }
 
 // ReadStatus builds a status document for CLI/API.
@@ -232,11 +250,18 @@ func ReadStatus() (*StatusJSON, error) {
 	if err != nil {
 		return nil, err
 	}
+	// The rollback target is what Rollback restores (previous/release.env), not state.json's
+	// previous_version: a later apply that failed before health resets the state and the slot.
+	prevVersion, kept, err := PreviousRelease()
+	if err != nil {
+		return nil, err
+	}
 	out := &StatusJSON{
 		Phase:              st.Phase,
 		ReleaseVersion:     st.ReleaseVersion,
 		LastAppliedVersion: st.LastAppliedVersion,
-		PreviousVersion:    st.PreviousVersion,
+		PreviousKept:       kept,
+		PreviousVersion:    prevVersion,
 		TaskID:             st.TaskID,
 		PinnedKey:          PinnedCosignPub,
 	}

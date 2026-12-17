@@ -109,6 +109,9 @@ export default function UpdatesPage() {
     mutationFn: (uploadId) => applyUpdateFile(uploadId),
     onSuccess: () => {
       setApplyOpen(false)
+      // The host removes the update file when the install ends: from now on follow its report.
+      setUploaded(null)
+      setVerified(null)
       toast(t('update.applyStarted'))
       qc.invalidateQueries({ queryKey: ['update', 'status'] })
     },
@@ -151,7 +154,13 @@ export default function UpdatesPage() {
   const verifiedHere = Boolean(verified && verified.upload_id === currentId)
   const version = status.installed_release_version || t('update.versionUnknown')
   const phase = status.phase || 'idle'
+  // The kept slot rollback restores (host previous/release.env); its version may be unknown.
+  // A host that does not report previous_kept: a named previous version means a kept slot.
   const previous = status.previous_version || ''
+  const kept = status.previous_kept ?? Boolean(previous)
+  const rollbackOfferLabel = previous
+    ? t('update.rollbackOffer', { previous_version: previous })
+    : t('update.rollbackOfferUnknown')
 
   function onPicked(event) {
     const file = event.target.files?.[0]
@@ -193,7 +202,11 @@ export default function UpdatesPage() {
           {t('update.phaseLabel', { phase: t(PHASE_KEYS[phase] || 'update.phase.unknown') })}
         </p>
         <p className="mt-1 text-sm text-ink-slate">
-          {previous ? t('update.previousKept', { version: previous }) : t('update.noPrevious')}
+          {kept
+            ? previous
+              ? t('update.previousKept', { version: previous })
+              : t('update.previousKeptUnknown')
+            : t('update.noPrevious')}
         </p>
       </section>
 
@@ -319,7 +332,7 @@ export default function UpdatesPage() {
             </section>
           ) : null}
 
-          {previous ? (
+          {kept ? (
             <section className="rounded-lg border border-seam bg-panel p-4" aria-labelledby="update-rollback">
               <h2 id="update-rollback" className="text-[15px] font-semibold">
                 {t('update.rollbackTitle')}
@@ -336,7 +349,7 @@ export default function UpdatesPage() {
                   }}
                 >
                   <RotateCcwIcon className="size-3.5" aria-hidden />
-                  {t('update.rollbackOffer', { previous_version: previous })}
+                  {rollbackOfferLabel}
                 </Button>
               </div>
             </section>
@@ -379,7 +392,9 @@ export default function UpdatesPage() {
       <Dialog
         open={rollbackOpen}
         onClose={() => setRollbackOpen(false)}
-        title={t('update.rollbackDialogTitle', { version: previous })}
+        title={
+          previous ? t('update.rollbackDialogTitle', { version: previous }) : t('update.rollbackDialogTitleUnknown')
+        }
         description={t('update.rollbackDialogDescription')}
         confirmLabel={rollbackMut.isPending ? t('update.starting') : t('update.rollbackConfirm')}
         confirmText="rollback"

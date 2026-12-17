@@ -101,6 +101,12 @@ func installedReleaseVersion() (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return releaseVersionFromEnv(vars)
+}
+
+// releaseVersionFromEnv is the release version a release.env records: AMASTAN_RELEASE_VERSION, or
+// the image tag when the tag itself has the release version shape.
+func releaseVersionFromEnv(vars map[string]string) (string, error) {
 	if v := strings.TrimSpace(vars["AMASTAN_RELEASE_VERSION"]); v != "" {
 		return v, nil
 	}

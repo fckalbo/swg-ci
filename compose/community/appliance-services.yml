@@ -79,6 +79,10 @@ services:
       - SWG_HOST_AGENT_TOKEN_FILE=/run/amastan-agent/token
     volumes:
       - /run/amastan-agent:/run/amastan-agent:ro
+      # W4-TASKS Tasks place: the host's Long task records (update / rollback, written by
+      # amastan-priv as root), read-only. Records are root:10005 0640 in a 0750 directory
+      # (appliance-cli/internal/update/task.go SidecarGID): this service's group reads them.
+      - /var/lib/amastan/tasks:/var/lib/amastan/tasks:ro
       - ./config/license/keyring:/config/license/keyring:ro
       # Same target as the base mount, so this replaces the missing vendor_ed25519.pub
       # source (Docker would otherwise create an empty directory there).

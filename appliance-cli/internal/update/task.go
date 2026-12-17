@@ -4,11 +4,21 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/safefs"
+	"golang.org/x/sys/unix"
 )
+
+// SidecarGID is the sidecar containers' group (docker-compose.yml sidecar-a `user: "10005:10005"`,
+// sidecar/Dockerfile USER 10005). Host task records are root:SidecarGID 0640 in a root:SidecarGID
+// 0750 directory, so sidecar-a reads them through its read-only /var/lib/amastan/tasks mount
+// (compose/community/appliance-services.yml; W4-TASKS Tasks place) and no other host user can.
+const SidecarGID = 10005
 
 // Task is the D-3 / UX §4.6 host task record.
 type Task struct {
@@ -89,15 +99,20 @@ func NewUpdateTask(startedBy string, imageTotal int64, sizeBytes int64) *Task {
 	}
 }
 
-// NewRollbackTask builds the §5.2 rollback Long task skeleton.
+// NewRollbackTask builds the §5.2 rollback Long task skeleton. previousVersion is the version the
+// kept slot records; "" (unreadable) titles the task task.title.rollbackUnknown instead of naming none.
 func NewRollbackTask(startedBy string, imageTotal int64, previousVersion string) *Task {
 	now := time.Now().UTC().Format(time.RFC3339)
 	id := "t-" + randomID(6)
 	totalImg := imageTotal
+	title := I18n{Key: "task.title.rollback", Params: map[string]any{"previous_version": previousVersion}}
+	if previousVersion == "" {
+		title = I18n{Key: "task.title.rollbackUnknown", Params: map[string]any{}}
+	}
 	return &Task{
 		ID:        id,
 		Kind:      "rollback",
-		Title:     I18n{Key: "task.title.rollback", Params: map[string]any{"previous_version": previousVersion}},
+		Title:     title,
 		StartedBy: startedBy,
 		StartedAt: now,
 		UpdatedAt: now,
@@ -121,21 +136,114 @@ func randomID(n int) string {
 	return hex.EncodeToString(b)[:n]
 }
 
-// WriteTask atomically writes /var/lib/amastan/tasks/<id>.json (0640).
+// WriteTask atomically writes /var/lib/amastan/tasks/<id>.json (0640, group SidecarGID). The
+// directory is opened once (openTasksDir) and the record written and renamed through that fd:
+// no step goes by path, so a swapped directory or link cannot redirect it.
 func WriteTask(t *Task) error {
 	if t == nil || t.ID == "" {
 		return fmt.Errorf("update: empty task")
 	}
-	if err := os.MkdirAll(TasksDir(), 0o750); err != nil {
+	dfd, err := openTasksDir()
+	if err != nil {
 		return err
 	}
+	defer unix.Close(dfd)
 	t.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
 	raw, err := json.MarshalIndent(t, "", "  ")
 	if err != nil {
 		return err
 	}
-	path := filepath.Join(TasksDir(), t.ID+".json")
-	return atomicWrite(path, raw, 0o640)
+	return writeFileAt(dfd, t.ID+".json", raw, 0o640, SidecarGID)
+}
+
+// prepareTasksDir makes TasksDir ready (openTasksDir) and closes it.
+func prepareTasksDir() error {
+	fd, err := openTasksDir()
+	if err != nil {
+		return err
+	}
+	return unix.Close(fd)
+}
+
+// openTasksDir opens TasksDir as a real directory, made when missing: its parent is reached with
+// no symlink in any component (safefs.OpenDirCreate) and the directory itself with
+// openat(O_DIRECTORY|O_NOFOLLOW), so a link is refused. On the open fd it sets mode 0750 and, when
+// run as root (amastan-priv), root:SidecarGID (Docker makes a missing bind-mount source root:root
+// 0755; the first record fixes that). The caller closes the fd.
+func openTasksDir() (int, error) {
+	dir := TasksDir()
+	pfd, err := safefs.OpenDirCreate(filepath.Dir(dir), 0o755)
+	if err != nil {
+		return -1, fmt.Errorf("update: tasks dir parent %s: %w", filepath.Dir(dir), err)
+	}
+	defer unix.Close(pfd)
+	name := filepath.Base(dir)
+	if err := unix.Mkdirat(pfd, name, 0o750); err != nil && !errors.Is(err, unix.EEXIST) {
+		return -1, err
+	}
+	fd, err := unix.Openat(pfd, name, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return -1, fmt.Errorf("update: %s is not a real directory: %w", dir, err)
+	}
+	if err := unix.Fchmod(fd, 0o750); err != nil {
+		_ = unix.Close(fd)
+		return -1, err
+	}
+	if os.Geteuid() == 0 {
+		if err := unix.Fchown(fd, 0, SidecarGID); err != nil {
+			_ = unix.Close(fd)
+			return -1, err
+		}
+	}
+	return fd, nil
+}
+
+// writeFileAt writes name in the directory dfd atomically, all through dfd: a new temp file
+// (openat O_CREAT|O_EXCL|O_NOFOLLOW), mode (and root:gid as root, gid >= 0) set on its fd, fsync,
+// then renameat over name. A failed write leaves no temp file.
+func writeFileAt(dfd int, name string, raw []byte, mode uint32, gid int) (err error) {
+	if !safefs.ValidName(name) {
+		return fmt.Errorf("update: bad file name %q", name)
+	}
+	tmp := "." + name + "." + randomID(12) + ".tmp"
+	fd, err := unix.Openat(dfd, tmp, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0o600)
+	if err != nil {
+		return err
+	}
+	f := os.NewFile(uintptr(fd), tmp)
+	renamed := false
+	defer func() {
+		if !renamed {
+			_ = unix.Unlinkat(dfd, tmp, 0)
+		}
+	}()
+	if _, err := f.Write(raw); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := unix.Fchmod(fd, mode); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if gid >= 0 && os.Geteuid() == 0 {
+		if err := unix.Fchown(fd, 0, gid); err != nil {
+			_ = f.Close()
+			return err
+		}
+	}
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	if err := unix.Renameat(dfd, tmp, dfd, name); err != nil {
+		return err
+	}
+	renamed = true
+	_ = unix.Fsync(dfd)
+	return nil
 }
 
 // SetStep marks step index current and prior done; adjusts leave for update steps 3–4 (0-based 2–3).
@@ -180,6 +288,18 @@ func (t *Task) Fail(detail string, nextKey string) {
 		Next:    &I18n{Key: nextKey, Params: map[string]any{}},
 		LogPath: "/var/log/amastan/priv.log",
 	}
+}
+
+// FailOfferRollback marks the task failed and offers the rollback to the kept previous version:
+// update.rollbackOffer {previous_version}, or update.rollbackOfferUnknown when the slot records no
+// readable version (the offer never names an empty or guessed version).
+func (t *Task) FailOfferRollback(detail, previousVersion string) {
+	t.Fail(detail, "update.rollbackOffer")
+	if previousVersion == "" {
+		t.Error.Next = &I18n{Key: "update.rollbackOfferUnknown", Params: map[string]any{}}
+		return
+	}
+	t.Error.Next.Params["previous_version"] = previousVersion
 }
 
 // Done marks the task complete (only then may UI show 100%).

@@ -42,7 +42,7 @@ func liveUpdateStage(bundlePath string) error {
 	return update.SaveState(st)
 }
 
-func liveUpdateApply(bundlePath string) error {
+func liveUpdateApply(bundlePath, startedBy string) error {
 	if _, err := update.ConfineUpdatePath(bundlePath); err != nil {
 		return err
 	}
@@ -51,17 +51,17 @@ func liveUpdateApply(bundlePath string) error {
 	// Console and CLI share DefaultDeps + SharedPreCheck (fail closed). No probe may be nil.
 	_, err := update.Apply(update.ApplyOptions{
 		BundleDir: bundlePath,
-		StartedBy: "console",
+		StartedBy: startedBy,
 		Deps:      deps,
 	})
 	return err
 }
 
-func liveUpdateRollback() error {
+func liveUpdateRollback(startedBy string) error {
 	deps := update.DefaultDeps()
 	deps.StackRestart = func() error { return liveStackRestart() }
 	_, err := update.Rollback(update.RollbackOptions{
-		StartedBy: "console",
+		StartedBy: startedBy,
 		Deps:      deps,
 		Reason:    "manual",
 	})
@@ -86,9 +86,22 @@ func runUpdateVerb(verb string, args []string) error {
 	case priv.VerbUpdateStage:
 		return liveUpdateStage(args[0])
 	case priv.VerbUpdateApply:
-		return liveUpdateApply(args[0])
+		// Who started it (task record started_by): a fixed value the caller names, checked by
+		// priv.Parse; none is a direct run at the console.
+		if len(args) < 1 {
+			return fmt.Errorf("update-apply needs a path")
+		}
+		who, err := priv.ParseUpdateStartedBy(args[1:])
+		if err != nil {
+			return err
+		}
+		return liveUpdateApply(args[0], who)
 	case priv.VerbUpdateRollback:
-		return liveUpdateRollback()
+		who, err := priv.ParseUpdateStartedBy(args)
+		if err != nil {
+			return err
+		}
+		return liveUpdateRollback(who)
 	case priv.VerbUpdateBootRecover:
 		return liveUpdateBootRecover()
 	default:

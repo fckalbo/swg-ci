@@ -46,6 +46,14 @@ func Apply(opts ApplyOptions) (*Task, error) {
 	}
 	opts.SkipAgentApply = true // round 2 lock
 
+	// From the first step to the end, before the update lock: amastan-agent never removes the
+	// upload/incoming slot this run reads (cleanup.go HoldIntent).
+	releaseIntent, err := HoldIntent()
+	if err != nil {
+		return earlyRefuseTask(opts.StartedBy, err)
+	}
+	defer releaseIntent()
+
 	installed, err := RequireInstalledVersion(deps)
 	if err != nil {
 		return earlyRefuseTask(opts.StartedBy, err)
@@ -74,6 +82,11 @@ func Apply(opts ApplyOptions) (*Task, error) {
 		return nil, err
 	}
 	defer func() { _ = ReleaseLock() }()
+	// Under the lock (cleanup.go): staging copies an interrupted run left go now; the upload or
+	// incoming slot this run reads goes when it ends, whatever the result (deferred, so it runs
+	// before the lock is released).
+	sweepStaging(opts.BundleDir)
+	defer removeBundleSlot(opts.BundleDir)
 
 	task := NewUpdateTask(opts.StartedBy, int64(len(vr.Manifest.Images)), vr.Manifest.SizeBytes)
 	_ = WriteTask(task)
@@ -95,6 +108,9 @@ func Apply(opts ApplyOptions) (*Task, error) {
 
 	stageID := vr.ManifestSHA256[:min(12, len(vr.ManifestSHA256))]
 	stageDir := filepath.Join(StagingDir(), stageID)
+	// The staging copy is only needed until images and config are installed; rollback restores
+	// previous/, never staging/.
+	defer removeStagingCopy(stageID)
 	if err := refuseSymlinks(StagingDir()); err != nil {
 		return failApply(task, st, err)
 	}
@@ -191,7 +207,9 @@ func Apply(opts ApplyOptions) (*Task, error) {
 		}
 	}
 	if !healthy {
-		task.Fail("health not green within wait window; starting automatic rollback", "update.rollbackOffer")
+		// Offer the version snapshotPrevious kept (the slot the automatic rollback restores).
+		prevVersion, _, _ := PreviousRelease()
+		task.FailOfferRollback("health not green within wait window; starting automatic rollback", prevVersion)
 		_ = WriteTask(task)
 		_, rbErr := Rollback(RollbackOptions{StartedBy: "auto", Deps: deps, Reason: "health_timeout", HoldLock: true})
 		if rbErr != nil {

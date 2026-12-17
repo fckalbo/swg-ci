@@ -454,7 +454,10 @@ async def update_status(principal: Identity = Depends(require_role("superadmin")
         "phase": st.get("phase") or "idle",
         "installed_image_tag": version,
         "installed_release_version": release_version,
-        "previous_version": st.get("previous_version"),
+        # The slot rollback restores (host: previous/release.env): previous_kept, and the version
+        # it records (None = unknown). previous_kept None: the host did not say (down or older).
+        "previous_version": st.get("previous_version") or None,
+        "previous_kept": host.get("previous_kept") if host is not None else None,
         "task_id": st.get("task_id"),
         # Same redaction as the Tasks API (host_import): the record's error.detail is free text.
         "task": _redacted_task((host or {}).get("task")),

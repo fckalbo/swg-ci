@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/safefs"
 )
 
 type tarEntry struct {
@@ -82,6 +84,7 @@ type updFixture struct {
 	prechecks []string
 	applied   []string
 	rollbacks int
+	startedBy []string
 	precheck  error
 	status    map[string]any
 }
@@ -89,11 +92,12 @@ type updFixture struct {
 func newUpdFixture(t *testing.T) *updFixture {
 	t.Helper()
 	f := &updFixture{root: filepath.Join(t.TempDir(), "var", "lib", "amastan", "update"), free: 1 << 40,
-		status: map[string]any{"phase": "idle", "previous_version": "r1.1.0"}}
+		status: map[string]any{"phase": "idle", "previous_kept": true, "previous_version": "r1.1.0"}}
 	f.srv = New(Config{
 		Token:              testToken,
 		Now:                func() time.Time { return testNow },
 		UpdateRoot:         f.root,
+		UpdateIntentLock:   filepath.Join(t.TempDir(), "run", "amastan", "update-intent.lock"),
 		UpdateReserveBytes: 1024,
 		UpdateFreeBytes:    func(string) (uint64, error) { return f.free, nil },
 		UpdateBusy:         func() (bool, error) { return f.busy, nil },
@@ -102,9 +106,17 @@ func newUpdFixture(t *testing.T) *updFixture {
 			return map[string]any{"release_version": "r1.1.1"}, nil
 		},
 		UpdatePrecheck: func(p string) error { f.prechecks = append(f.prechecks, p); return f.precheck },
-		UpdateApply:    func(p string) error { f.applied = append(f.applied, p); return nil },
-		UpdateRollback: func() error { f.rollbacks++; return nil },
-		UpdateStatus:   func() (map[string]any, error) { return f.status, nil },
+		UpdateApply: func(p, who string) error {
+			f.applied = append(f.applied, p)
+			f.startedBy = append(f.startedBy, who)
+			return nil
+		},
+		UpdateRollback: func(who string) error {
+			f.rollbacks++
+			f.startedBy = append(f.startedBy, who)
+			return nil
+		},
+		UpdateStatus: func() (map[string]any, error) { return f.status, nil },
 	})
 	f.h = f.srv.Handler()
 	return f
@@ -436,11 +448,11 @@ func TestUpdateVerifyApplyRollback(t *testing.T) {
 	if code, _ := f.do(t, http.MethodPost, "/v1/update/rollback", `{"confirm":false}`); code != http.StatusBadRequest || f.rollbacks != 0 {
 		t.Fatalf("rollback without confirm: %d", code)
 	}
-	f.status = map[string]any{"phase": "idle"}
+	f.status = map[string]any{"phase": "idle", "previous_kept": false}
 	if code, _ := f.do(t, http.MethodPost, "/v1/update/rollback", `{"confirm":true}`); code != http.StatusConflict || f.rollbacks != 0 {
 		t.Fatalf("rollback without previous: %d", code)
 	}
-	f.status = map[string]any{"phase": "done", "previous_version": "r1.1.0"}
+	f.status = map[string]any{"phase": "done", "previous_kept": true, "previous_version": "r1.1.0"}
 	f.busy = true
 	if code, _ := f.do(t, http.MethodPost, "/v1/update/rollback", `{"confirm":true}`); code != http.StatusConflict || f.rollbacks != 0 {
 		t.Fatalf("rollback while busy: %d", code)
@@ -511,6 +523,263 @@ func TestCleanMemberName(t *testing.T) {
 	for _, bad := range []string{"", ".", "/x", "a/../b", "..", "a//b", "a/./b", "a\x00b", `a\b`, "a b", "a:b", strings.Repeat("a", 300)} {
 		if _, _, err := CleanMemberName(bad, false); !errors.Is(err, ErrUploadRefused) {
 			t.Fatalf("%q must be refused, got %v", bad, err)
+		}
+	}
+}
+
+// W4-U r3 follow-up 2: an update or rollback started from System › Updates records started_by
+// "admin-ui". The agent route fixes the value; the sidecar cannot send one (unknown body fields
+// are refused before anything starts).
+func TestUpdateStartedByIsFixedByTheAgentRoute(t *testing.T) {
+	f := newUpdFixture(t)
+	body := buildTar(t, goodEntries())
+	_, out := f.upload(t, body, int64(len(body)))
+	id := out["upload_id"].(string)
+
+	if code, _ := f.do(t, http.MethodPost, "/v1/update/apply", `{"upload_id":"`+id+`","started_by":"console"}`); code != http.StatusBadRequest {
+		t.Fatalf("apply with a started_by field: %d, want 400", code)
+	}
+	if code, _ := f.do(t, http.MethodPost, "/v1/update/rollback", `{"confirm":true,"started_by":"sara.l"}`); code != http.StatusBadRequest {
+		t.Fatalf("rollback with a started_by field: %d, want 400", code)
+	}
+	if len(f.applied) != 0 || f.rollbacks != 0 {
+		t.Fatalf("a refused body started something: applied=%v rollbacks=%d", f.applied, f.rollbacks)
+	}
+	if code, _ := f.do(t, http.MethodPost, "/v1/update/apply", `{"upload_id":"`+id+`"}`); code != http.StatusAccepted {
+		t.Fatalf("apply: %d", code)
+	}
+	if code, _ := f.do(t, http.MethodPost, "/v1/update/rollback", `{"confirm":true}`); code != http.StatusAccepted {
+		t.Fatalf("rollback: %d", code)
+	}
+	if len(f.startedBy) != 2 || f.startedBy[0] != "admin-ui" || f.startedBy[1] != "admin-ui" {
+		t.Fatalf("started_by passed to the host: %v, want [admin-ui admin-ui]", f.startedBy)
+	}
+}
+
+// W4-U r3 follow-up 3: rollback follows the kept slot, not a non-empty version string. A slot whose
+// version cannot be read can still be rolled back (the page shows the version as unknown); a
+// version without a kept slot cannot.
+func TestUpdateRollbackFollowsTheKeptSlot(t *testing.T) {
+	f := newUpdFixture(t)
+	f.status = map[string]any{"phase": "done", "previous_kept": true}
+	if code, out := f.do(t, http.MethodPost, "/v1/update/rollback", `{"confirm":true}`); code != http.StatusAccepted || f.rollbacks != 1 {
+		t.Fatalf("kept slot, unknown version: %d %v", code, out)
+	}
+	f.status = map[string]any{"phase": "done", "previous_kept": false, "previous_version": "r1.1.0"}
+	if code, _ := f.do(t, http.MethodPost, "/v1/update/rollback", `{"confirm":true}`); code != http.StatusConflict || f.rollbacks != 1 {
+		t.Fatalf("no kept slot: %d", code)
+	}
+}
+
+// W4-U r3 follow-up 4: one update file at a time, and the earlier one is removed before free
+// space is measured, so its bytes count as free (it used to be measured first: a second upload of
+// a large file was refused for space the replaced file was about to give back).
+func TestUpdateUploadFreesTheEarlierFileBeforeMeasuring(t *testing.T) {
+	f := newUpdFixture(t)
+	body := buildTar(t, goodEntries())
+	code, first := f.upload(t, body, int64(len(body)))
+	if code != http.StatusCreated {
+		t.Fatalf("first upload: %d %v", code, first)
+	}
+	firstDir := filepath.Join(f.root, "upload", first["upload_id"].(string))
+	need := uint64(len(body)) + 1024 // file + the fixture's reserve
+	f.srv.cfg.UpdateFreeBytes = func(string) (uint64, error) {
+		if _, err := os.Lstat(firstDir); err == nil {
+			return need - 1, nil // the earlier file still holds the space
+		}
+		return need, nil
+	}
+	code, second := f.upload(t, body, int64(len(body)))
+	if code != http.StatusCreated {
+		t.Fatalf("second upload: %d %v (earlier file still counted as used)", code, second)
+	}
+	if slots := f.uploadSlots(t); len(slots) != 1 || slots[0] != second["upload_id"] {
+		t.Fatalf("slots: %v", slots)
+	}
+}
+
+func backdate(t *testing.T, p string, at time.Time) {
+	t.Helper()
+	if err := os.Chtimes(p, at, at); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Abandoned update files (upload/<id>) and CLI copies (incoming/<name>) older than a day are
+// removed when no update runs; fresh ones, previous/ (rollback), staging/, state.json, other
+// names and links stay, and nothing is followed.
+func TestSweepUpdateSlotsRemovesOnlyAbandonedSlots(t *testing.T) {
+	f := newUpdFixture(t)
+	old := testNow.Add(-UpdateSlotMaxAge - time.Hour)
+	fresh := testNow.Add(-time.Hour)
+	outside := t.TempDir()
+	if err := os.WriteFile(filepath.Join(outside, "keep.txt"), []byte("keep"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	mk := func(rel string, at time.Time) string {
+		p := filepath.Join(f.root, rel)
+		if err := os.MkdirAll(p, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(p, "manifest.json"), []byte("{}"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		backdate(t, p, at)
+		return p
+	}
+	oldUpload := mk("upload/"+strings.Repeat("a", 32), old)
+	freshUpload := mk("upload/"+strings.Repeat("b", 32), fresh)
+	notAnID := mk("upload/not-an-upload", old)
+	oldCopy := mk("incoming/bundle-r1.1.1", old)
+	freshCopy := mk("incoming/bundle-r1.1.2", fresh)
+	previous := mk("previous", old)
+	staging := mk("staging/0123456789ab", old)
+	link := filepath.Join(f.root, "upload", strings.Repeat("c", 32))
+	if err := os.Symlink(outside, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(f.root, "state.json"), []byte(`{"phase":"done"}`), 0o640); err != nil {
+		t.Fatal(err)
+	}
+
+	f.busy = true
+	if n, err := f.srv.SweepUpdateSlots(); err != nil || n != 0 {
+		t.Fatalf("sweep while an update runs: n=%d err=%v", n, err)
+	}
+	if _, err := os.Lstat(oldUpload); err != nil {
+		t.Fatalf("swept while busy: %v", err)
+	}
+	f.busy = false
+	n, err := f.srv.SweepUpdateSlots()
+	if err != nil || n != 2 {
+		t.Fatalf("sweep: n=%d err=%v", n, err)
+	}
+	for _, p := range []string{oldUpload, oldCopy} {
+		if _, err := os.Lstat(p); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("%s must be removed: %v", p, err)
+		}
+	}
+	for _, p := range []string{freshUpload, notAnID, freshCopy, previous, staging, link,
+		filepath.Join(f.root, "state.json"), filepath.Join(outside, "keep.txt")} {
+		if _, err := os.Lstat(p); err != nil {
+			t.Fatalf("%s must stay: %v", p, err)
+		}
+	}
+}
+
+// grok review P2: an update holds the intent lock shared from its first step (update.HoldIntent),
+// before it takes the update lock. While it does, neither the sweep nor a new upload removes an
+// update file; once it ends they do.
+func TestUpdateSlotsWaitForAnUpdateHoldingTheIntent(t *testing.T) {
+	f := newUpdFixture(t)
+	body := buildTar(t, goodEntries())
+	_, out := f.upload(t, body, int64(len(body)))
+	slot := filepath.Join(f.root, "upload", out["upload_id"].(string))
+	backdate(t, slot, testNow.Add(-UpdateSlotMaxAge-time.Hour))
+
+	l, err := safefs.OpenLock(f.srv.cfg.UpdateIntentLock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Shared(time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := f.srv.SweepUpdateSlots(); err != nil || n != 0 {
+		t.Fatalf("sweep during an update: n=%d err=%v", n, err)
+	}
+	if code, out := f.upload(t, body, int64(len(body))); code != http.StatusConflict {
+		t.Fatalf("upload during an update: %d %v, want 409", code, out)
+	}
+	if _, err := os.Lstat(slot); err != nil {
+		t.Fatalf("the update's slot was removed: %v", err)
+	}
+	_ = l.Close()
+	if n, err := f.srv.SweepUpdateSlots(); err != nil || n != 1 {
+		t.Fatalf("sweep after the update: n=%d err=%v", n, err)
+	}
+}
+
+// The intent lock that cannot be opened (its directory is a link) refuses: nothing is removed.
+func TestUpdateSlotRemovalFailsClosedWithoutTheIntentLock(t *testing.T) {
+	f := newUpdFixture(t)
+	body := buildTar(t, goodEntries())
+	_, out := f.upload(t, body, int64(len(body)))
+	slot := filepath.Join(f.root, "upload", out["upload_id"].(string))
+	backdate(t, slot, testNow.Add(-UpdateSlotMaxAge-time.Hour))
+	runDir := filepath.Dir(f.srv.cfg.UpdateIntentLock)
+	if err := os.RemoveAll(runDir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(t.TempDir(), runDir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.srv.SweepUpdateSlots(); err == nil {
+		t.Fatal("sweep without a usable intent lock must report an error")
+	}
+	if code, _ := f.upload(t, body, int64(len(body))); code != http.StatusServiceUnavailable {
+		t.Fatalf("upload without a usable intent lock: %d, want 503", code)
+	}
+	if _, err := os.Lstat(slot); err != nil {
+		t.Fatalf("removed without the intent lock: %v", err)
+	}
+}
+
+// grok review P4: one slot that cannot be removed (here nested deeper than safefs allows) is
+// reported, and every other abandoned slot is still removed.
+func TestSweepGoesOnPastASlotItCannotRemove(t *testing.T) {
+	f := newUpdFixture(t)
+	old := testNow.Add(-UpdateSlotMaxAge - time.Hour)
+	var good []string
+	for _, c := range []string{"a", "b", "d", "e", "f"} {
+		p := filepath.Join(f.root, "upload", strings.Repeat(c, 32))
+		if err := os.MkdirAll(p, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		backdate(t, p, old)
+		good = append(good, p)
+	}
+	// The bad slot is an upload, so it comes before every incoming/ copy.
+	bad := filepath.Join(f.root, "upload", strings.Repeat("c", 32))
+	deep := bad
+	for i := 0; i < 40; i++ {
+		deep = filepath.Join(deep, "d")
+	}
+	if err := os.MkdirAll(deep, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	backdate(t, bad, old)
+	for _, c := range []string{"x1", "x2", "x3"} {
+		p := filepath.Join(f.root, "incoming", c)
+		if err := os.MkdirAll(p, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		backdate(t, p, old)
+		good = append(good, p)
+	}
+	n, err := f.srv.SweepUpdateSlots()
+	if err == nil {
+		t.Fatal("the slot that could not be removed must be reported")
+	}
+	if n != len(good) {
+		t.Fatalf("removed %d of %d removable slots (err=%v)", n, len(good), err)
+	}
+	for _, p := range good {
+		if _, err := os.Lstat(p); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("%s must be removed: %v", p, err)
+		}
+	}
+}
+
+// grok review P4: incoming/<name> never matches "." or ".." (or another name safefs refuses).
+func TestIncomingNamePatternNeverMatchesADotName(t *testing.T) {
+	for _, bad := range []string{".", "..", ".bundle", "...", "a/b", ""} {
+		if incomingNameRe.MatchString(bad) {
+			t.Fatalf("incomingNameRe matches %q", bad)
+		}
+	}
+	for _, good := range []string{"bundle", "amastan-update-lite-r1.1.1", "a..b", "_x"} {
+		if !incomingNameRe.MatchString(good) || !safefs.ValidName(good) {
+			t.Fatalf("incomingNameRe refuses %q", good)
 		}
 	}
 }

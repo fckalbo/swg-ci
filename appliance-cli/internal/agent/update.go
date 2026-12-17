@@ -10,6 +10,7 @@ package agent
 
 import (
 	"archive/tar"
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -24,6 +25,10 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/priv"
+	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/safefs"
+	"golang.org/x/sys/unix"
 )
 
 const (
@@ -43,17 +48,31 @@ const (
 
 	updateUploadPath = "/v1/update/upload"
 
+	// updateIncomingDir: `amastan update apply PATH` copies a bundle from outside the
+	// update root to incoming/<name> (update.StageBundleAfterVerify).
+	updateIncomingDir = "incoming"
+	// UpdateSlotMaxAge: an update file or CLI copy nobody installed within a day is
+	// removed (SweepUpdateSlots); a new upload replaces the earlier file at once.
+	UpdateSlotMaxAge = 24 * time.Hour
+
 	updateUploadDeadline = 2 * time.Hour
 	updateVerifyDeadline = 30 * time.Minute
 )
 
 var (
-	uploadIDRe        = regexp.MustCompile(`^[a-f0-9]{32}$`)
+	uploadIDRe = regexp.MustCompile(`^[a-f0-9]{32}$`)
+	// No leading dot: never "." or "..", every match is a safefs.ValidName.
+	incomingNameRe    = regexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9._-]{0,254}$`)
 	memberComponentRe = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
 	// PAX keys GNU tar and Python write for plain files; anything else (links,
 	// xattrs, sparse maps, vendor keys) is refused.
 	allowedPAXKeys = map[string]bool{"path": true, "size": true, "mtime": true, "atime": true, "ctime": true}
 )
+
+// UpdateStartedBy is the started_by every update and rollback started through this agent records
+// (System › Updates in the Admin UI): fixed by the route, never taken from the request body
+// (decodeBody refuses unknown fields). Same value as priv.UpdateStartedByAdminUI.
+const UpdateStartedBy = priv.UpdateStartedByAdminUI
 
 // ErrUploadRefused marks an update file the checks refused (HTTP 400).
 var ErrUploadRefused = errors.New("update file refused")
@@ -314,8 +333,8 @@ func realDirChain(p string, create bool) error {
 	return nil
 }
 
-// prepareUploadSlot keeps one update file at a time: it removes earlier
-// upload slots and makes a new empty <root>/upload/<id> (0700).
+// prepareUploadSlot makes a new empty <root>/upload/<id> (0700). Earlier update
+// files are gone already (removeUploadSlots, before free space is measured).
 func (s *Server) prepareUploadSlot() (dir, id string, err error) {
 	root := filepath.Clean(s.cfg.UpdateRoot)
 	// No symlink anywhere above the update root either (grok up-review P2).
@@ -332,17 +351,6 @@ func (s *Server) prepareUploadSlot() (dir, id string, err error) {
 	if err := os.Chmod(up, 0o700); err != nil {
 		return "", "", err
 	}
-	entries, err := os.ReadDir(up)
-	if err != nil {
-		return "", "", err
-	}
-	for _, e := range entries {
-		if uploadIDRe.MatchString(e.Name()) {
-			if err := os.RemoveAll(filepath.Join(up, e.Name())); err != nil {
-				return "", "", err
-			}
-		}
-	}
 	buf := make([]byte, 16)
 	if _, err := rand.Read(buf); err != nil {
 		return "", "", err
@@ -353,6 +361,160 @@ func (s *Server) prepareUploadSlot() (dir, id string, err error) {
 		return "", "", err
 	}
 	return dir, id, nil
+}
+
+// removeUploadSlots keeps one update file at a time: every earlier upload/<id>
+// goes (only real directories named like an upload id; nothing is followed).
+// Callers hold the update op.
+func (s *Server) removeUploadSlots() error {
+	release, err := s.holdIntentExclusive()
+	if err != nil {
+		return err
+	}
+	defer release()
+	_, err = sweepSlotDir(filepath.Join(filepath.Clean(s.cfg.UpdateRoot), updateUploadDir), uploadIDRe,
+		func(time.Time) bool { return true })
+	s.mu.Lock()
+	s.lastUpload = nil
+	s.mu.Unlock()
+	return err
+}
+
+// errUpdateReading: an update holds the intent lock (it may be reading its update file).
+var errUpdateReading = errors.New("an update on this appliance is reading its update file")
+
+// intentLockPath is Config.UpdateIntentLock, else priv.UpdateIntentLock under the live root.
+func (s *Server) intentLockPath() string {
+	if s.cfg.UpdateIntentLock != "" {
+		return filepath.Clean(s.cfg.UpdateIntentLock)
+	}
+	return priv.PathInRoot(priv.UpdateIntentLock)
+}
+
+// holdIntentExclusive takes the update intent lock exclusively without waiting, for as long as
+// update files are removed. An update holds it shared from its first step (update.HoldIntent), so
+// a slot it reads is never removed, also before it holds the update lock. Held:
+// errUpdateReading; cannot be opened or taken: that error (callers refuse, never remove).
+func (s *Server) holdIntentExclusive() (release func(), err error) {
+	l, err := safefs.OpenLock(s.intentLockPath())
+	if err != nil {
+		return nil, err
+	}
+	ok, err := l.TryExclusive()
+	if err != nil || !ok {
+		_ = l.Close()
+		if err == nil {
+			err = errUpdateReading
+		}
+		return nil, err
+	}
+	return func() { _ = l.Close() }, nil
+}
+
+// SweepUpdateSlots removes update files (upload/<id>) and `amastan update` copies
+// (incoming/<name>) nobody installed within UpdateSlotMaxAge; an install removes its
+// own slot when it ends (update.Apply). It does nothing while an update action runs
+// here or an update/rollback runs on the host, or when that cannot be told. It never
+// touches previous/ (the slot rollback restores), state.json or staging/.
+func (s *Server) SweepUpdateSlots() (int, error) {
+	if s.cfg.UpdateRoot == "" || s.cfg.UpdateBusy == nil {
+		return 0, nil
+	}
+	s.mu.Lock()
+	if s.updateOp {
+		s.mu.Unlock()
+		return 0, nil
+	}
+	s.updateOp = true
+	s.mu.Unlock()
+	defer s.endUpdateOp()
+	if busy, err := s.cfg.UpdateBusy(); err != nil || busy {
+		return 0, err
+	}
+	release, err := s.holdIntentExclusive()
+	if errors.Is(err, errUpdateReading) {
+		return 0, nil // an update (maybe before its update lock) reads a slot: next time
+	}
+	if err != nil {
+		return 0, err
+	}
+	defer release()
+	cutoff := s.cfg.Now().Add(-UpdateSlotMaxAge)
+	due := func(mtime time.Time) bool { return mtime.Before(cutoff) }
+	root := filepath.Clean(s.cfg.UpdateRoot)
+	n, uerr := sweepSlotDir(filepath.Join(root, updateUploadDir), uploadIDRe, due)
+	m, ierr := sweepSlotDir(filepath.Join(root, updateIncomingDir), incomingNameRe, due)
+	n += m
+	err = errors.Join(uerr, ierr)
+	s.mu.Lock()
+	if s.lastUpload != nil {
+		if _, _, serr := s.uploadSlot(s.lastUpload.UploadID); serr != nil {
+			s.lastUpload = nil
+		}
+	}
+	s.mu.Unlock()
+	return n, err
+}
+
+// RunUpdateSlotSweeper runs SweepUpdateSlots now and then every interval until ctx ends.
+func (s *Server) RunUpdateSlotSweeper(ctx context.Context, every time.Duration) {
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		if n, err := s.SweepUpdateSlots(); err != nil {
+			s.cfg.Logf("update cleanup: %v", err)
+		} else if n > 0 {
+			s.cfg.Logf("update cleanup: removed %d update file(s) not installed within %s", n, UpdateSlotMaxAge)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+// sweepSlotDir removes the real directories directly in parent whose name matches re
+// and whose mtime due() accepts; it returns how many it removed. parent is opened and
+// every entry removed without following a symlink (internal/safefs); links, files and
+// other names are left alone. A missing parent removes nothing.
+func sweepSlotDir(parent string, re *regexp.Regexp, due func(mtime time.Time) bool) (int, error) {
+	fd, err := safefs.OpenDir(parent)
+	if errors.Is(err, os.ErrNotExist) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, fmt.Errorf("%s: %w", parent, err)
+	}
+	dir := os.NewFile(uintptr(fd), parent)
+	defer dir.Close()
+	names, err := dir.Readdirnames(-1)
+	if err != nil {
+		return 0, err
+	}
+	removed := 0
+	var errs []error
+	for _, name := range names {
+		// Never "." or ".." (Readdirnames drops them; checked anyway), never a name
+		// safefs would refuse: such an entry is skipped, it never stops the sweep.
+		if name == "." || name == ".." || !safefs.ValidName(name) || !re.MatchString(name) {
+			continue
+		}
+		var st unix.Stat_t
+		if err := unix.Fstatat(fd, name, &st, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+			continue
+		}
+		if st.Mode&unix.S_IFMT != unix.S_IFDIR || !due(time.Unix(st.Mtim.Sec, st.Mtim.Nsec)) {
+			continue
+		}
+		// One slot that cannot be removed is reported and the others still go.
+		if err := safefs.RemoveDirBeneath(parent, name); err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		removed++
+	}
+	return removed, errors.Join(errs...)
 }
 
 // uploadSlot resolves an upload id to its host directory and logical path.
@@ -434,6 +596,17 @@ func (s *Server) updateUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	defer s.endUpdateOp()
 
+	// One update file at a time: the earlier one goes first, so its bytes count as free.
+	// Never while an update reads it (intent lock, also before its update lock).
+	if err := s.removeUploadSlots(); err != nil {
+		s.cfg.Logf("update upload: earlier file: %v", err)
+		if errors.Is(err, errUpdateReading) {
+			writeDetail(w, http.StatusConflict, "an update or rollback is running on the appliance")
+			return
+		}
+		writeDetail(w, http.StatusServiceUnavailable, "cannot prepare the update folder")
+		return
+	}
 	free, err := s.cfg.UpdateFreeBytes(filepath.Dir(filepath.Clean(s.cfg.UpdateRoot)))
 	if err != nil {
 		writeDetail(w, http.StatusServiceUnavailable, "cannot measure free disk space")
@@ -463,7 +636,9 @@ func (s *Server) updateUpload(w http.ResponseWriter, r *http.Request) {
 		err = refuseUpload("upload cut off: %d of %d bytes arrived", body.n, r.ContentLength)
 	}
 	if err != nil {
-		_ = os.RemoveAll(dir)
+		if rerr := safefs.RemoveDirBeneath(filepath.Dir(dir), id); rerr != nil {
+			s.cfg.Logf("update upload: remove refused file: %v", rerr)
+		}
 		s.cfg.Logf("update upload refused: %v", err)
 		if errors.Is(err, ErrUploadRefused) {
 			writeDetail(w, http.StatusBadRequest, err.Error())
@@ -570,7 +745,7 @@ func (s *Server) updateApply(w http.ResponseWriter, r *http.Request) {
 		writeDetail(w, http.StatusConflict, err.Error())
 		return
 	}
-	if err := s.cfg.UpdateApply(logical); err != nil {
+	if err := s.cfg.UpdateApply(logical, UpdateStartedBy); err != nil {
 		s.cfg.Logf("update apply did not start %s: %v", logical, err)
 		writeDetail(w, http.StatusConflict, err.Error())
 		return
@@ -604,11 +779,12 @@ func (s *Server) updateRollback(w http.ResponseWriter, r *http.Request) {
 		writeDetail(w, http.StatusServiceUnavailable, "update status unavailable")
 		return
 	}
-	if prev, _ := st["previous_version"].(string); strings.TrimSpace(prev) == "" {
+	// A kept slot is what rollback restores; its version may be unknown (the page says so).
+	if kept, _ := st["previous_kept"].(bool); !kept {
 		writeDetail(w, http.StatusConflict, "no previous version is kept on this appliance; nothing to roll back to")
 		return
 	}
-	if err := s.cfg.UpdateRollback(); err != nil {
+	if err := s.cfg.UpdateRollback(UpdateStartedBy); err != nil {
 		s.cfg.Logf("update rollback did not start: %v", err)
 		writeDetail(w, http.StatusConflict, err.Error())
 		return

@@ -64,6 +64,41 @@ const (
 // updatePathRe confines privileged update args under /var/lib/amastan/update/ (no ..).
 var updatePathRe = regexp.MustCompile(`^/var/lib/amastan/update/[a-zA-Z0-9._/-]+$`)
 
+// Who started an update or a rollback: the started_by of its Long task record. update-apply and
+// update-rollback take it as an optional last argument from this fixed set, never free text: the
+// host agent passes admin-ui (System › Updates), `amastan update` passes cli, and a direct run of
+// amastan-priv (console / root shell) records console.
+const (
+	UpdateStartedByConsole = "console"
+	UpdateStartedByCLI     = "cli"
+	UpdateStartedByAdminUI = "admin-ui"
+	updateStartedByFlag    = "--started-by="
+)
+
+var updateStartedBy = map[string]bool{
+	UpdateStartedByConsole: true,
+	UpdateStartedByCLI:     true,
+	UpdateStartedByAdminUI: true,
+}
+
+// UpdateStartedByArg is the update-apply / update-rollback argument naming who started it.
+func UpdateStartedByArg(who string) string { return updateStartedByFlag + who }
+
+// ParseUpdateStartedBy reads the optional started-by argument that follows an update verb's
+// fixed arguments: none means console; anything but one known value is refused.
+func ParseUpdateStartedBy(rest []string) (string, error) {
+	switch len(rest) {
+	case 0:
+		return UpdateStartedByConsole, nil
+	case 1:
+		who, ok := strings.CutPrefix(rest[0], updateStartedByFlag)
+		if ok && updateStartedBy[who] {
+			return who, nil
+		}
+	}
+	return "", fmt.Errorf("priv: started-by must be one of --started-by=console|cli|admin-ui")
+}
+
 var stagingPathRe = regexp.MustCompile(`^(/run/amastan/[a-zA-Z0-9._/-]+|/tmp/amastan-test/[a-zA-Z0-9._/-]+)$`)
 
 // validStagingPath: under /run/amastan or /tmp/amastan-test and already clean, so ".." (or
@@ -240,11 +275,22 @@ func Parse(verb string, args []string) error {
 		if err := datadisk.ValidateShape(args[0]); err != nil {
 			return fmt.Errorf("priv: data-disk-enrol: %w", err)
 		}
-	case VerbUpdateStage, VerbUpdateApply:
+	case VerbUpdateStage:
 		if len(args) != 1 || !validUpdatePath(args[0]) {
 			return fmt.Errorf("priv: %s needs one path under /var/lib/amastan/update/", verb)
 		}
-	case VerbUpdateRollback, VerbUpdateBootRecover:
+	case VerbUpdateApply:
+		if len(args) < 1 || len(args) > 2 || !validUpdatePath(args[0]) {
+			return fmt.Errorf("priv: %s needs one path under /var/lib/amastan/update/ [--started-by=cli|admin-ui]", verb)
+		}
+		if _, err := ParseUpdateStartedBy(args[1:]); err != nil {
+			return err
+		}
+	case VerbUpdateRollback:
+		if _, err := ParseUpdateStartedBy(args); err != nil {
+			return fmt.Errorf("priv: %s takes no arguments but [--started-by=cli|admin-ui]", verb)
+		}
+	case VerbUpdateBootRecover:
 		if len(args) != 0 {
 			return fmt.Errorf("priv: %s takes no arguments", verb)
 		}

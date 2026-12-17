@@ -573,7 +573,8 @@
       "diskEncrypt": "Encrypt the disk",
       "imagesLoad": "Load images",
       "update": "Installer une mise à jour",
-      "rollback": "Revenir à {{previous_version}}"
+      "rollback": "Revenir à {{previous_version}}",
+      "rollbackUnknown": "Revenir à la version conservée (numéro de version inconnu)"
     },
     "now": {
       "writingBackup": "Writing the backup file",

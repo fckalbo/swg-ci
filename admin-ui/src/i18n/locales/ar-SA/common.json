@@ -560,7 +560,8 @@
       "diskEncrypt": "Encrypt the disk",
       "imagesLoad": "Load images",
       "update": "تثبيت تحديث",
-      "rollback": "التراجع إلى {{previous_version}}"
+      "rollback": "التراجع إلى {{previous_version}}",
+      "rollbackUnknown": "التراجع إلى الإصدار المحفوظ (رقم الإصدار غير معروف)"
     },
     "now": {
       "writingBackup": "Writing the backup file",

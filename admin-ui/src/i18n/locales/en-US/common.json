@@ -611,7 +611,8 @@
       "diskEncrypt": "Encrypt the disk",
       "imagesLoad": "Load images",
       "update": "Install an update",
-      "rollback": "Roll back to {{previous_version}}"
+      "rollback": "Roll back to {{previous_version}}",
+      "rollbackUnknown": "Roll back to the kept version (version number unknown)"
     },
     "now": {
       "writingBackup": "Writing the backup file",

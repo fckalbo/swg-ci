@@ -59,6 +59,13 @@ func SnapshotDir() string {
 	return filepath.Join(LiveRoot(), "var/lib/amastan/apply-snapshot")
 }
 
+// UpdateIntentLock is the flock(2) file an update holds shared from its first step to its end
+// (update.Apply, `amastan update apply`) and amastan-agent takes exclusively, without waiting,
+// while it removes update files: an update reading its upload/incoming slot before it holds the
+// update lock never loses it. In /run (tmpfs), so a refused update still writes nothing under
+// /var/lib/amastan/update.
+const UpdateIntentLock = "/run/amastan/update-intent.lock"
+
 // PathInRoot joins path under LiveRoot.
 func PathInRoot(p string) string {
 	if LiveRoot() == "/" {

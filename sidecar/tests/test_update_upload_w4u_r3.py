@@ -393,3 +393,25 @@ def test_status_reads_host_agent(monkeypatch: pytest.MonkeyPatch, tmp_path, agen
     body = client.get("/api/update/status", headers=hdr).json()
     assert body["host_available"] is False
     assert body["task"] is None and body["upload"] is None
+
+
+def test_status_reports_the_kept_rollback_slot(monkeypatch: pytest.MonkeyPatch, tmp_path, agent: _FakeAgent) -> None:
+    """W4-U r3 follow-up 3: rollback offer = the host's kept slot; its version may be unknown."""
+    _wire(monkeypatch, tmp_path)
+    client = TestClient(app_main.app)
+    token = _mint_bearer(monkeypatch, tmp_path, roles=["superadmin"])
+    hdr = {"Authorization": f"Bearer {token}"}
+    agent.status_doc = {"phase": "done", "installed_version": "r1.1.0", "previous_kept": True, "previous_version": "r1.0.9"}
+    body = client.get("/api/update/status", headers=hdr).json()
+    assert body["previous_kept"] is True and body["previous_version"] == "r1.0.9"
+    # Kept slot whose release.env records no version: kept, version unknown (never invented).
+    agent.status_doc = {"phase": "done", "installed_version": "r1.1.0", "previous_kept": True}
+    body = client.get("/api/update/status", headers=hdr).json()
+    assert body["previous_kept"] is True and body["previous_version"] is None
+    agent.status_doc = {"phase": "idle", "installed_version": "r1.1.0", "previous_kept": False, "previous_version": ""}
+    body = client.get("/api/update/status", headers=hdr).json()
+    assert body["previous_kept"] is False and body["previous_version"] is None
+    # Host down: the slot cannot be checked (the page offers no rollback without the host).
+    agent.status_doc = None
+    body = client.get("/api/update/status", headers=hdr).json()
+    assert body["host_available"] is False and body["previous_kept"] is None
