@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import gzip
 import json
+import logging
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -131,11 +132,26 @@ def test_count_is_policy_entries_plus_audit_rows_only() -> None:
 def test_default_entry_cap_covers_the_appliance_feeds_with_headroom(monkeypatch: pytest.MonkeyPatch) -> None:
     feeds = config_mod.WHITELIST_TRANCO_MAX_DOMAINS + config_mod.DOMAIN_BLOCKLIST_FEED_MAX_DOMAINS
     cap = backup_api.default_backup_max_entries()
+    assert cap == 2_000_000
     assert cap >= feeds + backup_api.BACKUP_AUDIT_EXPORT_LIMIT + backup_api.BACKUP_ENTRY_HEADROOM
+    assert cap >= backup_api.backup_entries_needed()
     assert cap >= PROOF33_WHITELIST + PROOF33_BLOCKLIST + AUDIT_ROWS
-    # An operator who raises a feed limit raises the cap with it.
-    monkeypatch.setattr(config_mod, "WHITELIST_TRANCO_MAX_DOMAINS", 3_000_000)
-    assert backup_api.default_backup_max_entries() == 3_000_000 + 200_000 + 2_000 + 500_000
+    # A raised feed limit does not raise the cap: it would raise what an upload may make the
+    # sidecar parse and Redis store (grok bk-review P2). Only BACKUP_UPLOAD_MAX_ENTRIES moves it.
+    monkeypatch.setattr(config_mod, "WHITELIST_TRANCO_MAX_DOMAINS", 10_000_000)
+    assert backup_api.default_backup_max_entries() == 2_000_000
+    assert backup_api.backup_entries_needed() == 10_000_000 + 200_000 + 2_000 + 500_000
+
+
+def test_feed_limits_above_the_cap_are_warned_not_followed(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    assert backup_api.warn_if_feeds_exceed_entry_cap() is False  # product defaults fit
+    monkeypatch.setattr(config_mod, "WHITELIST_TRANCO_MAX_DOMAINS", 10_000_000)
+    with caplog.at_level(logging.WARNING, logger=backup_api.logger.name):
+        assert backup_api.warn_if_feeds_exceed_entry_cap() is True
+    assert "above the backup entry cap 2000000" in caplog.text
+    assert backup_api.BACKUP_UPLOAD_MAX_ENTRIES == 2_000_000
 
 
 def test_hostile_upload_above_the_entry_cap_is_refused_and_nothing_written(tmp_path: Path) -> None:
@@ -184,3 +200,90 @@ async def test_box_above_the_cap_is_told_at_create_and_gets_no_file(rds, trail, 
     assert "Backup not written" in str(exc.value.detail)
     assert list(tmp_path.iterdir()) == []
     assert meta.docs == []
+
+
+@pytest.mark.asyncio
+async def test_box_whose_backup_inflates_past_the_cap_gets_no_file(rds, trail, tmp_path, monkeypatch) -> None:  # noqa: F811
+    # Create keeps only what verify/restore would accept: the inflated cap too (grok bk-review P3).
+    monkeypatch.setattr(config_mod, "BACKUP_DIRECTORY", str(tmp_path))
+    meta = _Meta()
+    monkeypatch.setattr(database_mod, "backups_meta_collection", meta)
+    monkeypatch.setattr(backup_api, "BACKUP_UPLOAD_MAX_DECOMPRESSED_BYTES", 200)  # LIVE fixture inflates past this
+    with pytest.raises(HTTPException) as exc:
+        await backup_api.create_backup(request=_request(), principal=SUPER)
+    assert exc.value.status_code == 413
+    assert "once inflated" in str(exc.value.detail)
+    assert list(tmp_path.iterdir()) == []
+    assert meta.docs == []
+
+
+def _upload_policies(names: list[str]) -> dict:
+    return {
+        "tenant_id": "global",
+        "whitelist": names,
+        "blocklist": [],
+        "overrides": {},
+        "active_wildcards": [],
+        "active_wildcard_bases": [],
+        "wildcard_meta": {},
+    }
+
+
+def _snapshot(rds) -> dict:  # noqa: F811
+    return {k: (set(v) if isinstance(v, set) else dict(v) if isinstance(v, dict) else v) for k, v in rds.data.items()}
+
+
+@pytest.mark.asyncio
+async def test_restore_without_redis_room_is_refused_before_staging(rds) -> None:  # noqa: F811
+    # Staging keeps both copies until the swap; past maxmemory, volatile-lru evicts TTL keys
+    # (caches, sessions, counters). Refuse first, write nothing (grok bk-review P2).
+    rds.maxmemory = 64 * 1024 * 1024
+    rds.used_memory = 40 * 1024 * 1024
+    before = _snapshot(rds)
+    policies = _upload_policies([f"h{i}.example" for i in range(200_000)])  # ~11 MiB staged, 8 MiB free
+    with pytest.raises(backup_api.RestoreRefused, match="no room to stage") as exc:
+        await backup_api._restore_redis_policies(policies, principal=SUPER)
+    assert "SWG_REDIS_MAXMEMORY" in str(exc.value)
+    assert rds.written == []
+    assert _snapshot(rds) == before
+
+
+@pytest.mark.asyncio
+async def test_restore_route_says_nothing_changed_when_redis_is_full(rds, trail, tmp_path, monkeypatch) -> None:  # noqa: F811
+    monkeypatch.setattr(config_mod, "BACKUP_DIRECTORY", str(tmp_path))
+    monkeypatch.setattr(database_mod, "backups_meta_collection", _Meta())
+    created = await backup_api.create_backup(request=_request(), principal=SUPER)
+    rds.maxmemory = 17 * 1024 * 1024  # 16 MiB reserve + 1 MiB used: no room at all
+    rds.used_memory = 1024 * 1024
+    before = _snapshot(rds)
+    with pytest.raises(HTTPException) as exc:
+        await backup_api.restore_backup(
+            body=backup_api.RestoreBody(filename=created["filename"], confirm=True),
+            request=_request(),
+            principal=SUPER,
+        )
+    assert exc.value.status_code == 400
+    assert "Restore refused, nothing was changed: Redis has no room" in str(exc.value.detail)
+    assert _snapshot(rds) == before
+
+
+@pytest.mark.asyncio
+async def test_restore_refuses_when_redis_memory_cannot_be_read(rds) -> None:  # noqa: F811
+    before = _snapshot(rds)
+    rds.fail_info = True
+    with pytest.raises(backup_api.RestoreRefused, match="memory could not be read"):
+        await backup_api._restore_redis_policies(_upload_policies(["a.example"]), principal=SUPER)
+    rds.fail_info = False
+    rds.maxmemory = 0  # no maxmemory and no total_system_memory reported
+    with pytest.raises(backup_api.RestoreRefused, match="no memory limit"):
+        await backup_api._restore_redis_policies(_upload_policies(["a.example"]), principal=SUPER)
+    assert rds.written == []
+    assert _snapshot(rds) == before
+
+
+def test_staging_estimate_is_above_the_measured_redis_cost() -> None:
+    # Measured on redis:8-alpine (2026-12-16, names of mean 16 chars): 35 bytes per member at
+    # 1,000,003 members, 43 at 90,767. The estimate for 16-char names covers the worse of the two.
+    names = [f"{i:012d}.com" for i in range(100_000)]  # 16 chars each
+    est = backup_api._staging_bytes(backup_api._validated_policy_values(_upload_policies(names)))
+    assert est >= 100_000 * 43

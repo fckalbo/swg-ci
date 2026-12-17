@@ -113,6 +113,29 @@ class RestoreRedis:
         self.written: list[str] = []
         self.published: list[tuple[str, str]] = []
         self.deleted: list[str] = []
+        # INFO memory: Lite REDIS_MAXMEMORY default; used_memory modeled from the data unless set.
+        self.maxmemory = 192 * 1024 * 1024
+        self.used_memory: int | None = None
+        self.fail_info = False
+
+    def _modeled_used_memory(self) -> int:
+        # Costs measured on the pinned redis:8-alpine image (2026-12-16): set member length + ~20,
+        # hash field key + value + ~35; 1 MiB for an empty server.
+        used = 1024 * 1024
+        for v in self.data.values():
+            if isinstance(v, set):
+                used += sum(len(m) + 20 for m in v)
+            elif isinstance(v, dict):
+                used += sum(len(k) + len(str(x)) + 35 for k, x in v.items())
+            else:
+                used += 64
+        return used
+
+    async def info(self, section: str | None = None) -> dict[str, Any]:
+        if self.fail_info:
+            raise RedisConnectionError("Redis went away")
+        used = self.used_memory if self.used_memory is not None else self._modeled_used_memory()
+        return {"used_memory": used, "maxmemory": self.maxmemory}
 
     def _touch(self, key: str) -> None:
         self.version[key] = self.version.get(key, 0) + 1

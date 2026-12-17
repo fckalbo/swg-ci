@@ -33,7 +33,7 @@ from redis.exceptions import TimeoutError as RedisTimeoutError
 
 from . import blocklist_local, config, database, whitelist_local
 from .admin_audit_chain import guarded_admin_change
-from .async_runtime import run_blocking, write_gzip_json_backup
+from .async_runtime import run_blocking, write_gzip_json_backup_sized
 from .ai_pack import policy_store
 from .ai_pack.policy_model import StoredPolicy
 from .auth import Identity, get_tenant_key
@@ -57,24 +57,51 @@ BACKUP_UPLOAD_MAX_DECOMPRESSED_BYTES = int(
 # Tranco allow list (WHITELIST_TRANCO_MAX_DOMAINS, default 1,000,000; proof33 counted 1,000,003)
 # plus the domain block feed (DOMAIN_BLOCKLIST_FEED_MAX_DOMAINS, default 200,000; proof33 90,767),
 # so every backup it made was refused by its own verify/restore (413).
-# Default: max(2,000,000, allow feed + block feed + audit rows per backup + 500,000 headroom).
-# At default feeds that is 2,000,000 (proof33 box: 1,092,770 = 55% of the cap).
-# The byte caps (32 MiB compressed, 128 MiB inflated, checked before JSON parse) still bound
-# parse memory; the entry cap bounds the Redis write volume of a restore.
+# The default is a fixed 2,000,000. The default feeds + audit rows per backup + 500,000 headroom
+# (1,702,000) fit under it; the proof33 box (1,092,770) uses 55%. Feed settings never raise it:
+# a raised feed limit must not silently raise what an upload may make the sidecar parse and Redis
+# store. Only an explicit BACKUP_UPLOAD_MAX_ENTRIES moves it. A box configured to hold more is
+# warned at start and told at create time (413, no file).
+# The byte caps (32 MiB compressed, 128 MiB inflated, checked before JSON parse) bound parse
+# memory; the entry cap bounds the Redis write volume of a restore, and a restore checks that
+# Redis has room before it stages anything (_assert_redis_room_for_staging).
 BACKUP_AUDIT_EXPORT_LIMIT = 2000
 BACKUP_ENTRY_HEADROOM = 500_000
-BACKUP_ENTRY_FLOOR = 2_000_000
+BACKUP_ENTRY_DEFAULT = 2_000_000
+
+
+def backup_entries_needed() -> int:
+    """Entries a backup of this box can reach at its configured feed limits, plus headroom."""
+    feeds = int(config.WHITELIST_TRANCO_MAX_DOMAINS) + int(config.DOMAIN_BLOCKLIST_FEED_MAX_DOMAINS)
+    return feeds + BACKUP_AUDIT_EXPORT_LIMIT + BACKUP_ENTRY_HEADROOM
 
 
 def default_backup_max_entries() -> int:
-    """Entry cap that every backup this appliance can make by itself fits under."""
-    feeds = int(config.WHITELIST_TRANCO_MAX_DOMAINS) + int(config.DOMAIN_BLOCKLIST_FEED_MAX_DOMAINS)
-    return max(BACKUP_ENTRY_FLOOR, feeds + BACKUP_AUDIT_EXPORT_LIMIT + BACKUP_ENTRY_HEADROOM)
+    """The entry cap when BACKUP_UPLOAD_MAX_ENTRIES is unset. Fixed: feed settings never raise it."""
+    return BACKUP_ENTRY_DEFAULT
 
 
 BACKUP_UPLOAD_MAX_ENTRIES = int(
     (os.getenv("BACKUP_UPLOAD_MAX_ENTRIES") or "").strip() or str(default_backup_max_entries())
 )
+
+
+def warn_if_feeds_exceed_entry_cap() -> bool:
+    """Log once at start when the feed limits let this box outgrow its own backup cap."""
+    need = backup_entries_needed()
+    if need <= BACKUP_UPLOAD_MAX_ENTRIES:
+        return False
+    logger.warning(
+        "backup: feed limits allow %d entries (with headroom), above the backup entry cap %d; "
+        "backups of a full box will be refused. Set BACKUP_UPLOAD_MAX_ENTRIES on purpose or lower "
+        "WHITELIST_TRANCO_MAX_DOMAINS / DOMAIN_BLOCKLIST_FEED_MAX_DOMAINS.",
+        need,
+        BACKUP_UPLOAD_MAX_ENTRIES,
+    )
+    return True
+
+
+warn_if_feeds_exceed_entry_cap()
 
 # Inbox key when EXEC returns a command error after some MULTI ops may have applied (F-187).
 _RESTORE_SWAP_INCOMPLETE_INBOX = "backup.restore_swap_incomplete"
@@ -385,6 +412,14 @@ _POLICY_KEYS: tuple[tuple[str, str, str], ...] = (
 )
 _RESTORE_STAGING_TTL_SECONDS = 900  # a crashed restore leaves no staging key behind for long
 _RESTORE_CHUNK = 5000
+# A restore stages every list next to the live one, so Redis holds both until the swap. Measured
+# on the pinned redis:8-alpine image (2026-12-16): a set member costs its length + 19..27 bytes, a
+# hash field key + value + ~35 bytes. The estimate adds margin to both. The reserve covers the
+# dict rehash while a set grows and the box's own writes during the restore. Without room, Redis
+# (maxmemory-policy volatile-lru) would evict keys that carry a TTL: caches, sessions, counters.
+_STAGE_SET_MEMBER_OVERHEAD = 48
+_STAGE_HASH_FIELD_OVERHEAD = 80
+_STAGE_RESERVE_MIN_BYTES = 16 * 1024 * 1024
 
 
 class RestoreRefused(Exception):
@@ -489,6 +524,48 @@ def _check_counts(counts: dict[str, int], expected: dict[str, Any], *, what: str
             raise RestoreRefused(f"'{field}' has {counts[field]} entries, {what} says {want}")
 
 
+def _staging_bytes(values: dict[str, Any]) -> int:
+    """Upper estimate of the Redis memory the staged copies of ``values`` take."""
+    total = 0
+    for field, _suffix, kind in _POLICY_KEYS:
+        v = values[field]
+        if kind == "set":
+            total += sum(len(m.encode("utf-8")) + _STAGE_SET_MEMBER_OVERHEAD for m in v)
+        else:
+            total += sum(
+                len(k.encode("utf-8")) + len(str(x).encode("utf-8")) + _STAGE_HASH_FIELD_OVERHEAD
+                for k, x in v.items()
+            )
+    return total
+
+
+async def _assert_redis_room_for_staging(r: Any, values: dict[str, Any]) -> None:
+    """Refuse before staging anything when Redis cannot hold the staged copies next to the live lists.
+
+    The limit is Redis ``maxmemory`` (every product layout sets it); with no maxmemory, the
+    system memory Redis reports. A limit that cannot be read refuses the restore.
+    """
+    need = _staging_bytes(values)
+    try:
+        info = await r.info("memory")
+        used = int(info["used_memory"])
+        limit = int(info.get("maxmemory") or 0) or int(info.get("total_system_memory") or 0)
+    except (RedisConnectionError, RedisTimeoutError, ResponseError, KeyError, TypeError, ValueError) as exc:
+        raise RestoreRefused(f"Redis memory could not be read ({type(exc).__name__})") from exc
+    if limit <= 0:
+        raise RestoreRefused("Redis reports no memory limit; room for the restore cannot be checked")
+    reserve = max(_STAGE_RESERVE_MIN_BYTES, limit // 20)
+    free = limit - used - reserve
+    if need > free:
+        mib = 1024 * 1024
+        raise RestoreRefused(
+            f"Redis has no room to stage this backup next to the live lists: it needs about "
+            f"{need // mib} MiB and {max(free, 0) // mib} MiB is free ({used // mib} of {limit // mib} MiB "
+            f"used, {reserve // mib} MiB kept spare). Raise SWG_REDIS_MAXMEMORY and the Redis memory "
+            "limit, or trim the lists, then retry."
+        )
+
+
 async def _restore_redis_policies(
     blob: dict[str, Any],
     *,
@@ -514,6 +591,7 @@ async def _restore_redis_policies(
         _check_counts(counts, expected_counts, what="the backup manifest")
 
     r = database.redis_client
+    await _assert_redis_room_for_staging(r, values)
     token = secrets.token_hex(8)
     live = {field: get_tenant_key(suffix, tenant_id=tenant_id) for field, suffix, _kind in _POLICY_KEYS}
     staged = {field: f"{key}:restore:{token}" for field, key in live.items()}
@@ -678,7 +756,7 @@ async def create_backup(
                 ),
             )
         attach_backup_integrity(payload)
-        size_bytes = await run_blocking(write_gzip_json_backup, path, payload)
+        size_bytes, inflated_bytes = await run_blocking(write_gzip_json_backup_sized, path, payload)
         if size_bytes > BACKUP_UPLOAD_MAX_COMPRESSED_BYTES:
             await run_blocking(path.unlink, missing_ok=True)
             raise HTTPException(
@@ -686,6 +764,16 @@ async def create_backup(
                 detail=(
                     f"Backup not kept: {size_bytes} compressed bytes, above the backup size cap "
                     f"({BACKUP_UPLOAD_MAX_COMPRESSED_BYTES}). Raise BACKUP_UPLOAD_MAX_COMPRESSED_BYTES."
+                ),
+            )
+        if inflated_bytes > BACKUP_UPLOAD_MAX_DECOMPRESSED_BYTES:
+            await run_blocking(path.unlink, missing_ok=True)
+            raise HTTPException(
+                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                detail=(
+                    f"Backup not kept: {inflated_bytes} bytes once inflated, above the backup inflated size "
+                    f"cap ({BACKUP_UPLOAD_MAX_DECOMPRESSED_BYTES}) that verify and restore enforce. "
+                    "Raise BACKUP_UPLOAD_MAX_DECOMPRESSED_BYTES."
                 ),
             )
         meta = {
