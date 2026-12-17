@@ -1,9 +1,8 @@
 """proof33 Lite run 5 / diag16-17: sidecar start-up faults seen on a built appliance.
 
-1. gunicorn_conf.py meant to load the SentenceTransformer once in the master (FA-074, shared by the
-   forked workers), but called the coroutine init_sentence_model() without running it: a
-   "coroutine ... was never awaited" warning at every start, and every worker loaded its own copy
-   (sidecar-a at 1.3 GiB of 1.5 GiB idle with 2 workers).
+1. gunicorn_conf.py meant to load the SentenceTransformer once in the master (FA-074), but called the
+   coroutine init_sentence_model() without running it: a "coroutine ... was never awaited" warning at
+   every start and no model. The broken call is removed (running it would load torch before fork).
 2. gunicorn 26 opened a control socket at /.gunicorn/gunicorn.ctl; uid 10005 cannot create it
    ("Control server error: [Errno 13] Permission denied" at every start). The sidecar does not use it.
 3. Every request without a JSON body logged a full traceback ("Failed to parse request JSON for
@@ -56,19 +55,15 @@ def _load_gunicorn_conf(monkeypatch: pytest.MonkeyPatch, *, eager: str) -> tuple
     return ns, ml, caught
 
 
-def test_master_preloads_the_sentence_model_once(monkeypatch: pytest.MonkeyPatch) -> None:
-    ns, ml, caught = _load_gunicorn_conf(monkeypatch, eager="true")
-    assert ns["preload_app"] is True
-    assert ml.__dict__["_test_calls"] == ["all-MiniLM-L6-v2"]
-    assert ml._sentence_model is not None
-    never_awaited = [w for w in caught if "never awaited" in str(w.message)]
-    assert never_awaited == []
-
-
-def test_preload_skipped_when_not_eager(monkeypatch: pytest.MonkeyPatch) -> None:
-    _ns, ml, _caught = _load_gunicorn_conf(monkeypatch, eager="false")
-    assert ml.__dict__["_test_calls"] == []
-    assert ml._sentence_model is None
+def test_master_loads_no_model_and_leaves_no_coroutine(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The old line built a coroutine it never ran (a warning at every start, no model). Running it in the
+    # master would leave threads alive across fork (grok fx34-review P2): the master loads nothing.
+    for eager in ("true", "false"):
+        ns, ml, caught = _load_gunicorn_conf(monkeypatch, eager=eager)
+        assert ns["preload_app"] is True
+        assert ml.__dict__["_test_calls"] == []
+        assert ml._sentence_model is None
+        assert [w for w in caught if "never awaited" in str(w.message)] == []
 
 
 def test_gunicorn_control_socket_is_disabled(monkeypatch: pytest.MonkeyPatch) -> None:
