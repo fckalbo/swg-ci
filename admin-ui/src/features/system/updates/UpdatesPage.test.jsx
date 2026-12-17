@@ -5,7 +5,7 @@ import { createRoot } from 'react-dom/client'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import i18n from '@/i18n/index.js'
-import UpdatesPage, { isRunning, isSingleNode } from './UpdatesPage.jsx'
+import UpdatesPage, { isRunning, isSingleNode, rollbackOffered, sameRelease } from './UpdatesPage.jsx'
 import { ToastProvider } from '@/components/ksar/ToastProvider.jsx'
 import { api } from '@/shared/lib/api.js'
 
@@ -399,12 +399,104 @@ describe('UpdatesPage', () => {
       'update.previousKeptUnknown',
       'update.rollbackOfferUnknown',
       'update.rollbackDialogTitleUnknown',
+      'update.previousIsCurrent',
+      'update.autoRolledBack',
+      'update.autoRolledBackUnknown',
     ]
     for (const lng of ['en-US', 'fr-FR', 'ar-SA', 'de-DE', 'es-ES', 'ja-JP', 'pt-BR', 'zh-Hans']) {
       for (const k of keys) {
         expect(i18n.exists(k, { lng, fallbackLng: false }), `${lng} ${k}`).toBe(true)
       }
     }
+  })
+
+  it('offers no rollback to the version running now (W4-U rollback slots)', async () => {
+    // After a rollback, previous/ records the installed version: the host says nothing to roll back.
+    vi.spyOn(api, 'get').mockResolvedValue({
+      data: baseStatus({
+        phase: 'done',
+        installed_release_version: 'r1.0.9',
+        previous_kept: true,
+        previous_version: 'r1.0.9',
+        rollback_available: false,
+      }),
+    })
+    const post = vi.spyOn(api, 'post')
+    const { container, cleanup } = renderPage()
+    await settle()
+    expect(container.querySelector('[data-testid="update-previous"]').textContent).toBe(
+      'Kept for rollback: version r1.0.9, which is the version running now, so there is nothing to roll back to.',
+    )
+    expect(container.querySelector('#update-rollback')).toBeNull()
+    expect(buttonByText('Roll back to')).toBeUndefined()
+    expect(post).not.toHaveBeenCalled()
+    cleanup()
+  })
+
+  it('an older host without rollback_available: same version offers nothing, another one is offered', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue({
+      data: baseStatus({ phase: 'done', installed_release_version: 'r1.1.0', previous_kept: true, previous_version: '1.1.0' }),
+    })
+    let page = renderPage()
+    await settle()
+    expect(page.container.querySelector('#update-rollback')).toBeNull()
+    page.cleanup()
+    vi.restoreAllMocks()
+    vi.spyOn(api, 'get').mockResolvedValue({
+      data: baseStatus({ phase: 'done', installed_release_version: 'r1.1.0', previous_kept: true, previous_version: 'r1.0.9' }),
+    })
+    page = renderPage()
+    await settle()
+    expect(buttonByText('Roll back to r1.0.9')).toBeTruthy()
+    page.cleanup()
+  })
+
+  it('says the automatic rollback already brought the old version back', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue({
+      data: baseStatus({
+        phase: 'failed',
+        previous_kept: true,
+        previous_version: 'r1.0.9',
+        rollback_available: true,
+        task: {
+          id: 't4',
+          kind: 'update',
+          title: { key: 'task.title.update', params: {} },
+          started_by: 'admin-ui',
+          started_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+          ended_at: new Date().toISOString(),
+          state: 'failed',
+          now: { key: 'task.now.updateHealth', params: {} },
+          steps: [{ name: { key: 'task.step.updateHealth', params: {} }, state: 'failed' }],
+          measure: null,
+          leave: ['page_ok'],
+          cancellable: false,
+          error: {
+            detail: 'health not green within wait window; rolled back automatically',
+            next: { key: 'update.autoRolledBack', params: { previous_version: 'r1.1.0' } },
+            log_path: 'x',
+          },
+        },
+      }),
+    })
+    const { container, cleanup } = renderPage()
+    await settle()
+    expect(container.textContent).toContain('already went back to version r1.1.0 by itself; there is nothing to roll back')
+    expect(container.textContent).not.toContain('Roll back to r1.1.0')
+    expect(buttonByText('Roll back to r1.0.9')).toBeTruthy()
+    cleanup()
+  })
+
+  it('helpers: rollback offered only when it would change something', () => {
+    expect(sameRelease('r1.0.9', '1.0.9')).toBe(true)
+    expect(sameRelease('', '')).toBe(false)
+    expect(rollbackOffered(baseStatus({ rollback_available: false }), true, 'r1.0.9')).toBe(false)
+    expect(rollbackOffered(baseStatus({ rollback_available: true }), true, 'r1.1.0')).toBe(true)
+    expect(rollbackOffered(baseStatus({ rollback_available: true }), false, 'r1.0.9')).toBe(false)
+    expect(rollbackOffered(baseStatus(), true, 'r1.1.0')).toBe(false)
+    expect(rollbackOffered(baseStatus(), true, 'r1.0.9')).toBe(true)
+    expect(rollbackOffered(baseStatus(), true, '')).toBe(true)
   })
 
   it('helpers: running and single-node', () => {

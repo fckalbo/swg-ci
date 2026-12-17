@@ -415,7 +415,8 @@ func (s *Server) holdIntentExclusive() (release func(), err error) {
 // (incoming/<name>) nobody installed within UpdateSlotMaxAge; an install removes its
 // own slot when it ends (update.Apply). It does nothing while an update action runs
 // here or an update/rollback runs on the host, or when that cannot be told. It never
-// touches previous/ (the slot rollback restores), state.json or staging/.
+// touches the rollback slots (previous/, rollback-point/ and their transients: what a
+// rollback restores), state.json or staging/.
 func (s *Server) SweepUpdateSlots() (int, error) {
 	if s.cfg.UpdateRoot == "" || s.cfg.UpdateBusy == nil {
 		return 0, nil
@@ -784,6 +785,11 @@ func (s *Server) updateRollback(w http.ResponseWriter, r *http.Request) {
 		writeDetail(w, http.StatusConflict, "no previous version is kept on this appliance; nothing to roll back to")
 		return
 	}
+	// A kept slot that records the version running now (e.g. after a rollback): nothing to do.
+	if prev, same := rollbackWouldDoNothing(st); same {
+		writeDetail(w, http.StatusConflict, fmt.Sprintf("version %s is kept for rollback and is the version running now; there is nothing to roll back to", prev))
+		return
+	}
 	if err := s.cfg.UpdateRollback(UpdateStartedBy); err != nil {
 		s.cfg.Logf("update rollback did not start: %v", err)
 		writeDetail(w, http.StatusConflict, err.Error())
@@ -791,6 +797,19 @@ func (s *Server) updateRollback(w http.ResponseWriter, r *http.Request) {
 	}
 	s.cfg.Logf("update rollback started from the Admin UI")
 	writeJSON(w, http.StatusAccepted, map[string]any{"accepted": true})
+}
+
+// rollbackWouldDoNothing reads the host status (update.ReadStatus): rollback_available false means
+// the kept slot records the installed version. A status without that field (an older host) is
+// judged by the two versions when both are known; an unknown version never counts as the same.
+func rollbackWouldDoNothing(st map[string]any) (string, bool) {
+	prev, _ := st["previous_version"].(string)
+	if avail, ok := st["rollback_available"].(bool); ok {
+		return prev, !avail
+	}
+	installed, _ := st["installed_version"].(string)
+	norm := func(v string) string { return strings.TrimLeft(strings.TrimSpace(v), "rR") }
+	return prev, prev != "" && installed != "" && norm(prev) == norm(installed)
 }
 
 func (s *Server) updateStatus(w http.ResponseWriter, _ *http.Request) {

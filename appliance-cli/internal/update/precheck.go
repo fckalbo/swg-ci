@@ -3,6 +3,7 @@ package update
 import (
 	"fmt"
 	"os"
+	"strings"
 	"time"
 )
 
@@ -107,7 +108,8 @@ func PreCheck(m *Manifest, deps Deps) error {
 	return nil
 }
 
-// AcquireLock creates the lock file exclusively.
+// AcquireLock creates the lock file exclusively. It records the holder's pid and this boot's id
+// (BootID), so boot recovery can tell a lock whose holder died with an earlier boot.
 func AcquireLock() error {
 	if err := EnsureLayout(); err != nil {
 		return err
@@ -116,8 +118,47 @@ func AcquireLock() error {
 	if err != nil {
 		return &RefuseError{Key: "update.refuseHealth", Msg: "update: another update/rollback holds the lock"}
 	}
-	_, _ = f.WriteString(fmt.Sprintf("pid=%d\n", os.Getpid()))
+	_, _ = f.WriteString(fmt.Sprintf("pid=%d\nboot_id=%s\n", os.Getpid(), BootID()))
 	return f.Close()
+}
+
+// bootIDPath is the kernel's random id of the running boot.
+const bootIDPath = "/proc/sys/kernel/random/boot_id"
+
+// BootID is the running boot's id ("" when it cannot be read).
+func BootID() string {
+	raw, err := readUntrustedFile(bootIDPath, 128)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(raw))
+}
+
+// clearLockFromAnEarlierBoot removes the update lock when it records a boot other than this one:
+// its holder died with that boot (power loss), so boot recovery could never run. A lock that
+// records no boot id (written before ids were), or this boot's, or that cannot be read as a
+// regular file, stays (fail closed: recovery is then refused as before).
+func clearLockFromAnEarlierBoot() {
+	raw, err := readCappedUnder(Root(), "lock", 4096)
+	if err != nil {
+		return
+	}
+	held := ""
+	for _, line := range strings.Split(string(raw), "\n") {
+		if v, ok := strings.CutPrefix(strings.TrimSpace(line), "boot_id="); ok {
+			held = strings.TrimSpace(v)
+		}
+	}
+	now := BootID()
+	if held == "" || now == "" || held == now {
+		return
+	}
+	// os.Remove unlinks the entry itself (a link swapped in meanwhile is removed, never followed).
+	if err := os.Remove(LockPath()); err != nil && !os.IsNotExist(err) {
+		cleanupf("lock from an earlier boot (%s): %v", held, err)
+		return
+	}
+	cleanupf("removed the update lock left by an earlier boot (%s)", held)
 }
 
 // ReleaseLock removes the lock file.

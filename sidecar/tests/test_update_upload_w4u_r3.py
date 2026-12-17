@@ -415,3 +415,52 @@ def test_status_reports_the_kept_rollback_slot(monkeypatch: pytest.MonkeyPatch, 
     agent.status_doc = None
     body = client.get("/api/update/status", headers=hdr).json()
     assert body["host_available"] is False and body["previous_kept"] is None
+
+
+def test_status_passes_whether_a_rollback_would_change_anything(
+    monkeypatch: pytest.MonkeyPatch, tmp_path, agent: _FakeAgent
+) -> None:
+    """W4-U rollback slots: the host says rollback_available (false when the kept slot is the running version)."""
+    _wire(monkeypatch, tmp_path)
+    client = TestClient(app_main.app)
+    token = _mint_bearer(monkeypatch, tmp_path, roles=["superadmin"])
+    hdr = {"Authorization": f"Bearer {token}"}
+    agent.status_doc = {
+        "phase": "done",
+        "installed_version": "r1.0.9",
+        "previous_kept": True,
+        "previous_version": "r1.0.9",
+        "rollback_available": False,
+    }
+    body = client.get("/api/update/status", headers=hdr).json()
+    assert body["previous_kept"] is True and body["rollback_available"] is False
+    agent.status_doc = {**agent.status_doc, "previous_version": "r1.0.8", "rollback_available": True}
+    assert client.get("/api/update/status", headers=hdr).json()["rollback_available"] is True
+    # An older host that does not say: None (the page compares the versions itself).
+    agent.status_doc = {"phase": "done", "installed_version": "r1.1.0", "previous_kept": True, "previous_version": "r1.0.9"}
+    assert client.get("/api/update/status", headers=hdr).json()["rollback_available"] is None
+    agent.status_doc = None
+    assert client.get("/api/update/status", headers=hdr).json()["rollback_available"] is None
+
+
+def test_status_keeps_the_last_good_update_visible(
+    monkeypatch: pytest.MonkeyPatch, tmp_path, agent: _FakeAgent
+) -> None:
+    """W4-U rollback slots: last applied version and hash pass through while a newer update runs."""
+    _wire(monkeypatch, tmp_path)
+    client = TestClient(app_main.app)
+    token = _mint_bearer(monkeypatch, tmp_path, roles=["superadmin"])
+    hdr = {"Authorization": f"Bearer {token}"}
+    sha = "a" * 64
+    agent.status_doc = {
+        "phase": "loading_images",
+        "installed_version": "r1.1.0",
+        "release_version": "r1.2.0",
+        "last_applied_version": "r1.1.0",
+        "last_applied_sha256": sha,
+    }
+    body = client.get("/api/update/status", headers=hdr).json()
+    assert body["last_applied_version"] == "r1.1.0" and body["last_applied_sha256"] == sha
+    agent.status_doc = {"phase": "idle", "installed_version": "r1.0.0"}
+    body = client.get("/api/update/status", headers=hdr).json()
+    assert body["last_applied_version"] is None and body["last_applied_sha256"] is None

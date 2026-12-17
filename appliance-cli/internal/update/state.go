@@ -53,6 +53,18 @@ type State struct {
 	Error              string `json:"error,omitempty"`
 }
 
+// keepLastGood copies the last good update's identity (version, manifest SHA-256, the version it
+// replaced) from prior: an apply or a verify-only stage keeps them until a new update is confirmed
+// healthy (Apply's health_ok overwrites them).
+func (st *State) keepLastGood(prior *State) {
+	if prior == nil {
+		return
+	}
+	st.LastAppliedVersion = prior.LastAppliedVersion
+	st.LastAppliedSHA256 = prior.LastAppliedSHA256
+	st.PreviousVersion = prior.PreviousVersion
+}
+
 // LoadState reads state.json; missing file → idle.
 func LoadState() (*State, error) {
 	path := StatePath()
@@ -84,6 +96,27 @@ func SaveState(st *State) error {
 		return err
 	}
 	return atomicWrite(StatePath(), raw, 0o640)
+}
+
+// RecordVerified records a verify-only result (the console update-stage verb) as phase verified,
+// unless an update or rollback is unfinished (UnfinishedRun): that state is kept as it is, so boot
+// recovery and the rollback point it names are not lost. It reports whether it wrote the state.
+func RecordVerified(vr *VerifyResult) (bool, error) {
+	prior, err := LoadState()
+	if err != nil {
+		return false, err
+	}
+	if busy, err := UnfinishedRun(prior); err != nil || busy {
+		return false, err
+	}
+	st := &State{
+		Phase:          PhaseVerified,
+		BundleID:       vr.ManifestSHA256,
+		ReleaseVersion: vr.Manifest.ReleaseVersion,
+		ManifestSHA256: vr.ManifestSHA256,
+	}
+	st.keepLastGood(prior)
+	return true, SaveState(st)
 }
 
 func atomicWrite(path string, raw []byte, mode os.FileMode) error {

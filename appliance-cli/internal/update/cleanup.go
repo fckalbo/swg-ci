@@ -1,8 +1,9 @@
 package update
 
 // W4-U r3 follow-up 4: an update leaves no copies behind. The update root keeps state.json, the
-// lock and previous/ (the slot rollback restores); everything else the feature makes there is a
-// working copy:
+// lock and the rollback slots (rollbackpoint.go: previous/, and a run's rollback-point/ with its
+// rollback-point.tmp/ and previous.old/ transients, managed there and never by this file);
+// everything else the feature makes there is a working copy:
 //
 //   - upload/<32 hex>  the Admin UI's update file (amastan-agent writes it);
 //   - incoming/<name>  the copy `amastan update apply PATH` makes of a bundle outside the root;
@@ -12,8 +13,8 @@ package update
 // rolled back), the upload/incoming slot it ran from. A run refused before the lock (pre-check:
 // backup, health, licence, disk) keeps the uploaded file so the operator can fix the cause and
 // install again; amastan-agent removes upload and incoming slots nobody used for a day. Staging
-// left by an interrupted run is swept at the next Apply and at the end of a rollback. previous/
-// is never touched. Removal never follows a symlink (internal/safefs).
+// left by an interrupted run is swept at the next Apply and at the end of a rollback. The rollback
+// slots are never touched here. Removal never follows a symlink (internal/safefs).
 //
 // Apply and `amastan update apply` hold the intent lock (priv.UpdateIntentLock, in /run) shared
 // from their first step, before the update lock: amastan-agent removes upload/incoming slots only

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -781,5 +782,30 @@ func TestIncomingNamePatternNeverMatchesADotName(t *testing.T) {
 		if !incomingNameRe.MatchString(good) || !safefs.ValidName(good) {
 			t.Fatalf("incomingNameRe refuses %q", good)
 		}
+	}
+}
+
+// W4-U rollback slots: a kept slot that records the version running now (after a rollback from it,
+// or an old previous/ = installed) is refused with 409 and a clear reason; nothing starts. A kept
+// slot with an unknown version, or one the host says is available, still rolls back.
+func TestUpdateRollbackRefusesTheVersionRunningNow(t *testing.T) {
+	f := newUpdFixture(t)
+	f.status = map[string]any{"phase": "done", "previous_kept": true, "previous_version": "r1.1.0", "installed_version": "r1.1.0", "rollback_available": false}
+	code, out := f.do(t, http.MethodPost, "/v1/update/rollback", `{"confirm":true}`)
+	if code != http.StatusConflict || f.rollbacks != 0 || !strings.Contains(fmt.Sprint(out["detail"]), "r1.1.0 is kept for rollback and is the version running now") {
+		t.Fatalf("same version: %d %v rollbacks=%d", code, out, f.rollbacks)
+	}
+	// A host status without rollback_available: judged by the versions it reports.
+	f.status = map[string]any{"phase": "done", "previous_kept": true, "previous_version": "1.1.0", "installed_version": "r1.1.0"}
+	if code, _ := f.do(t, http.MethodPost, "/v1/update/rollback", `{"confirm":true}`); code != http.StatusConflict || f.rollbacks != 0 {
+		t.Fatalf("same version, older host: %d", code)
+	}
+	f.status = map[string]any{"phase": "done", "previous_kept": true, "installed_version": "r1.1.0"}
+	if code, _ := f.do(t, http.MethodPost, "/v1/update/rollback", `{"confirm":true}`); code != http.StatusAccepted || f.rollbacks != 1 {
+		t.Fatalf("unknown kept version: %d", code)
+	}
+	f.status = map[string]any{"phase": "failed", "previous_kept": true, "previous_version": "r1.1.0", "installed_version": "r1.1.0", "rollback_available": true}
+	if code, _ := f.do(t, http.MethodPost, "/v1/update/rollback", `{"confirm":true}`); code != http.StatusAccepted || f.rollbacks != 2 {
+		t.Fatalf("host says available (pending point): %d", code)
 	}
 }

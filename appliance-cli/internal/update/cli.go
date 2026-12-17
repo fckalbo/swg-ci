@@ -47,7 +47,11 @@ func RunCLI(args []string, stdout, stderr io.Writer) int {
 		case prev == "":
 			prev = "unknown"
 		}
-		fmt.Fprintf(stdout, "phase=%s installed=%s previous=%s\n", st.Phase, st.InstalledVersion, prev)
+		rb := "no"
+		if st.RollbackAvailable {
+			rb = "yes"
+		}
+		fmt.Fprintf(stdout, "phase=%s installed=%s previous=%s rollback=%s\n", st.Phase, st.InstalledVersion, prev, rb)
 		return 0
 	case "verify":
 		if len(pos) != 1 {
@@ -232,16 +236,25 @@ func invokePriv(verb string, args ...string) (int, string) {
 
 // StatusJSON is used by the sidecar status API shape.
 type StatusJSON struct {
-	Phase              string `json:"phase"`
-	ReleaseVersion     string `json:"release_version,omitempty"`
+	Phase          string `json:"phase"`
+	ReleaseVersion string `json:"release_version,omitempty"`
+	// LastAppliedVersion / LastAppliedSHA256: the last update confirmed healthy (kept while a newer
+	// one runs, fails or is rolled back; replaced only when a new one is healthy).
 	LastAppliedVersion string `json:"last_applied_version,omitempty"`
-	// PreviousKept: a previous slot (previous/release.env) is kept, so rollback can run.
-	// PreviousVersion: the version that slot records; "" when it records none (shown as unknown).
-	PreviousKept     bool   `json:"previous_kept"`
-	PreviousVersion  string `json:"previous_version,omitempty"`
-	TaskID           string `json:"task_id,omitempty"`
-	InstalledVersion string `json:"installed_version,omitempty"`
-	PinnedKey        string `json:"pinned_key"`
+	LastAppliedSHA256  string `json:"last_applied_sha256,omitempty"`
+	// PreviousKept: the slot a manual rollback restores is kept (rollbackpoint.go: a pending
+	// rollback point, else previous/). PreviousVersion: the version it records; "" when it records
+	// none (shown as unknown).
+	PreviousKept    bool   `json:"previous_kept"`
+	PreviousVersion string `json:"previous_version,omitempty"`
+	// RollbackAvailable: a rollback would change something, so it is offered and accepted: the
+	// slot is kept and is a pending rollback point, or an unfinished rollback, or records a version
+	// that is unknown or differs from the installed one. False when it records the version running
+	// now (e.g. after a rollback from it): rolling back to it would do nothing.
+	RollbackAvailable bool   `json:"rollback_available"`
+	TaskID            string `json:"task_id,omitempty"`
+	InstalledVersion  string `json:"installed_version,omitempty"`
+	PinnedKey         string `json:"pinned_key"`
 }
 
 // ReadStatus builds a status document for CLI/API.
@@ -250,9 +263,13 @@ func ReadStatus() (*StatusJSON, error) {
 	if err != nil {
 		return nil, err
 	}
-	// The rollback target is what Rollback restores (previous/release.env), not state.json's
-	// previous_version: a later apply that failed before health resets the state and the slot.
-	prevVersion, kept, err := PreviousRelease()
+	// The rollback target is what a manual Rollback restores (a pending rollback point, else
+	// previous/release.env), not state.json's previous_version.
+	src, err := rollbackSourceFor(st)
+	if err != nil {
+		return nil, err
+	}
+	prevVersion, kept, err := slotRelease(src)
 	if err != nil {
 		return nil, err
 	}
@@ -260,6 +277,7 @@ func ReadStatus() (*StatusJSON, error) {
 		Phase:              st.Phase,
 		ReleaseVersion:     st.ReleaseVersion,
 		LastAppliedVersion: st.LastAppliedVersion,
+		LastAppliedSHA256:  st.LastAppliedSHA256,
 		PreviousKept:       kept,
 		PreviousVersion:    prevVersion,
 		TaskID:             st.TaskID,
@@ -268,5 +286,18 @@ func ReadStatus() (*StatusJSON, error) {
 	if v, err := installedReleaseVersion(); err == nil {
 		out.InstalledVersion = v
 	}
+	out.RollbackAvailable = kept && !sameAsInstalled(st, src, prevVersion, out.InstalledVersion)
 	return out, nil
+}
+
+// sameAsInstalled: a rollback from slot (recording version) would do nothing, because previous/
+// records the release version installed now. A pending rollback point or an unfinished rollback
+// is never "the same" (its files may not all be back), nor is a version that is unknown on either
+// side (it might still differ).
+func sameAsInstalled(st *State, slot, version, installed string) bool {
+	if slot != previousName || (st != nil && st.Phase == PhaseRollingBack) || version == "" || installed == "" {
+		return false
+	}
+	cmp, err := CompareReleaseVersions(version, installed)
+	return err == nil && cmp == 0
 }

@@ -6,11 +6,12 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"time"
 
-	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/priv"
+	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/safefs"
 	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/stackenv"
 	"golang.org/x/sys/unix"
 )
@@ -28,14 +29,19 @@ type ApplyOptions struct {
 	SkipAgentApply bool
 }
 
-// Apply runs verify-before-write → pre-checks → snapshot previous → load →
-// stage config → reversible migrations → atomic release.env → restart → health wait.
-// On health timeout, starts rollback automatically.
+// Apply runs verify-before-write → pre-checks → rollback point → load → stage config →
+// reversible migrations → atomic release.env → restart → health wait. On health timeout, starts
+// rollback automatically.
 //
 // Ordering (CTO W4-U r3): signature + member digests + SBOM + version are read
 // from the bundle IN PLACE before any byte is copied under the update root;
 // size/free-space is checked before any copy; staging happens only after verify;
 // src==dst never deletes.
+//
+// Rollback slots (rollbackpoint.go): the run keeps its own rollback point (rollback-point/) before
+// anything live changes; its automatic rollback restores that point, and previous/ (what a manual
+// rollback restores) changes only when the run finishes healthy (the point is renamed into place).
+// A refused or failed run leaves previous/ as it was.
 func Apply(opts ApplyOptions) (*Task, error) {
 	deps := opts.Deps
 	if deps.Now == nil {
@@ -82,6 +88,15 @@ func Apply(opts ApplyOptions) (*Task, error) {
 		return nil, err
 	}
 	defer func() { _ = ReleaseLock() }()
+	// What an earlier run left decides whether this one may start (state.json untouched when it
+	// may not; the uploaded file stays for a retry).
+	prior, err := LoadState()
+	if err != nil {
+		return earlyRefuseTask(opts.StartedBy, fmt.Errorf("update: state unreadable: %w", err))
+	}
+	if t, err := refuseUnsettled(opts.StartedBy, prior); err != nil {
+		return t, err
+	}
 	// Under the lock (cleanup.go): staging copies an interrupted run left go now; the upload or
 	// incoming slot this run reads goes when it ends, whatever the result (deferred, so it runs
 	// before the lock is released).
@@ -92,6 +107,9 @@ func Apply(opts ApplyOptions) (*Task, error) {
 	_ = WriteTask(task)
 
 	st := &State{Phase: PhaseVerifying, TaskID: task.ID, BundleID: vr.ManifestSHA256, ReleaseVersion: vr.Manifest.ReleaseVersion, ManifestSHA256: vr.ManifestSHA256}
+	// The last good update stays recorded (status, and the replay gate VerifyBundle reads) until
+	// this one is confirmed healthy: a run that fails or is cut no longer erases it.
+	st.keepLastGood(prior)
 	_ = SaveState(st)
 
 	task.SetStep(1, "task.now.updateVerify", nil)
@@ -109,7 +127,7 @@ func Apply(opts ApplyOptions) (*Task, error) {
 	stageID := vr.ManifestSHA256[:min(12, len(vr.ManifestSHA256))]
 	stageDir := filepath.Join(StagingDir(), stageID)
 	// The staging copy is only needed until images and config are installed; rollback restores
-	// previous/, never staging/.
+	// the rollback point or previous/, never staging/.
 	defer removeStagingCopy(stageID)
 	if err := refuseSymlinks(StagingDir()); err != nil {
 		return failApply(task, st, err)
@@ -122,10 +140,33 @@ func Apply(opts ApplyOptions) (*Task, error) {
 		afterStageHook(stageDir)
 	}
 
+	// The phase is on disk before the point exists, so a cut from here on is recovered from it.
 	st.Phase = PhaseSnapshotting
-	_ = SaveState(st)
-	if err := snapshotPrevious(deps); err != nil {
+	if err := SaveState(st); err != nil {
 		return failApply(task, st, err)
+	}
+	pointVersion, err := takeRollbackPoint(vr.Manifest, task.ID, vr.ManifestSHA256)
+	if err != nil {
+		return failApply(task, st, fmt.Errorf("update: keep the rollback point: %w", err))
+	}
+	// Nothing live changed yet: the failure is recorded, then the point goes.
+	fail := func(err error) (*Task, error) {
+		t, e := failApply(task, st, err)
+		discardRollbackPoint()
+		return t, e
+	}
+	// Live files changed but the stack was not restarted: the point's bytes go back in place
+	// (no restart: the running services never loaded the new ones). If that fails the point stays
+	// pending for a manual rollback or update-boot-recover.
+	undo := func(cause error) (*Task, error) {
+		if _, rerr := restoreSlot(rollbackPointName); rerr != nil {
+			err := fmt.Errorf("%w; putting the rollback point back failed: %v", cause, rerr)
+			t, e := failApply(task, st, err)
+			task.FailOfferRollback(err.Error(), pointVersion)
+			_ = WriteTask(task)
+			return t, e
+		}
+		return fail(cause)
 	}
 
 	task.SetStep(2, "task.now.updateLoad", &Measure{Unit: "images", Done: 0, Total: &imgTotal})
@@ -136,16 +177,16 @@ func Apply(opts ApplyOptions) (*Task, error) {
 	// TOCTOU: re-verify ALL staged inputs (members/images/config/Wasm/SBOM/agent)
 	// before the first DockerLoad so a late mismatch never leaves images loaded.
 	if err := reverifyStagedOrWipe(stageDir, vr.Manifest); err != nil {
-		return failApply(task, st, err)
+		return fail(err)
 	}
 
 	for i, img := range vr.Manifest.Images {
 		tarPath := filepath.Join(stageDir, img.Bundle)
 		if deps.DockerLoad == nil {
-			return failApply(task, st, fmt.Errorf("update: docker load not configured"))
+			return fail(fmt.Errorf("update: docker load not configured"))
 		}
 		if err := deps.DockerLoad(tarPath); err != nil {
-			return failApply(task, st, err)
+			return fail(err)
 		}
 		done := int64(i + 1)
 		task.SetStep(2, "task.now.updateLoad", &Measure{Unit: "images", Done: done, Total: &imgTotal})
@@ -153,9 +194,11 @@ func Apply(opts ApplyOptions) (*Task, error) {
 	}
 
 	st.Phase = PhaseInstallingConfig
-	_ = SaveState(st)
+	if err := SaveState(st); err != nil {
+		return fail(err)
+	}
 	if err := installConfigAndWasm(stageDir, vr.Manifest); err != nil {
-		return failApply(task, st, err)
+		return undo(err)
 	}
 
 	st.Phase = PhaseMigrating
@@ -163,7 +206,7 @@ func Apply(opts ApplyOptions) (*Task, error) {
 	// Round 2: only reversible (already refused irreversible at verify).
 	for _, step := range vr.Manifest.Migrations {
 		if !step.Reversible {
-			return failApply(task, st, fmt.Errorf("update: refuse irreversible migration %q", step.Name))
+			return undo(fmt.Errorf("update: refuse irreversible migration %q", step.Name))
 		}
 		// Idempotent ensures are no-ops here; real runners land with later trains.
 	}
@@ -173,7 +216,7 @@ func Apply(opts ApplyOptions) (*Task, error) {
 	st.Phase = PhaseWritingRelease
 	_ = SaveState(st)
 	if err := writeReleaseEnvAtomic(vr.Manifest); err != nil {
-		return failApply(task, st, err)
+		return undo(err)
 	}
 
 	task.SetStep(3, "task.now.updateRestart", &Measure{Unit: "services", Done: 0, Total: nil})
@@ -182,8 +225,10 @@ func Apply(opts ApplyOptions) (*Task, error) {
 	_ = SaveState(st)
 	if deps.StackRestart != nil {
 		if err := deps.StackRestart(); err != nil {
-			_, _ = Rollback(RollbackOptions{StartedBy: "auto", Deps: deps, Reason: "restart_failed", HoldLock: true})
-			return failApply(task, st, err)
+			_, restored, rbErr := rollbackFrom(RollbackOptions{StartedBy: "auto", Deps: deps, Reason: "restart_failed", HoldLock: true}, rollbackPointName)
+			t, e := failApply(task, st, err)
+			nextAfterAutoRollback(task, err.Error(), pointVersion, restored, rbErr)
+			return t, e
 		}
 	}
 
@@ -207,11 +252,12 @@ func Apply(opts ApplyOptions) (*Task, error) {
 		}
 	}
 	if !healthy {
-		// Offer the version snapshotPrevious kept (the slot the automatic rollback restores).
-		prevVersion, _, _ := PreviousRelease()
-		task.FailOfferRollback("health not green within wait window; starting automatic rollback", prevVersion)
+		// Offer the version this run's rollback point keeps (what the automatic rollback restores)
+		// while it runs; once it ended, the task says what happened (nextAfterAutoRollback).
+		task.FailOfferRollback("health not green within wait window; starting automatic rollback", pointVersion)
 		_ = WriteTask(task)
-		_, rbErr := Rollback(RollbackOptions{StartedBy: "auto", Deps: deps, Reason: "health_timeout", HoldLock: true})
+		_, restored, rbErr := rollbackFrom(RollbackOptions{StartedBy: "auto", Deps: deps, Reason: "health_timeout", HoldLock: true}, rollbackPointName)
+		nextAfterAutoRollback(task, "health not green within wait window", pointVersion, restored, rbErr)
 		if rbErr != nil {
 			st.Phase = PhaseFailed
 			st.Error = rbErr.Error()
@@ -225,7 +271,8 @@ func Apply(opts ApplyOptions) (*Task, error) {
 	}
 
 	// Persist health_ok before PhaseDone so a crash after health success does not
-	// boot-recover-rollback a good update (P2).
+	// boot-recover-rollback a good update (P2). health_ok is also what lets a cut promotion of the
+	// rollback point be finished from disk (settleSlots).
 	st.Phase = PhaseHealthOK
 	st.LastAppliedVersion = vr.Manifest.ReleaseVersion
 	st.LastAppliedSHA256 = vr.ManifestSHA256
@@ -233,11 +280,74 @@ func Apply(opts ApplyOptions) (*Task, error) {
 	st.Error = ""
 	_ = SaveState(st)
 
+	if err := promoteRollbackPoint(); err != nil {
+		// The update is in and healthy; the point stays the rollback target (status names it) and
+		// the promotion is finished by the next locked update action or update-boot-recover.
+		st.Error = "keeping the rollback point as previous/ did not finish: " + err.Error()
+		_ = SaveState(st)
+		task.Done()
+		_ = WriteTask(task)
+		return task, nil
+	}
 	st.Phase = PhaseDone
 	_ = SaveState(st)
 	task.Done()
 	_ = WriteTask(task)
 	return task, nil
+}
+
+// nextAfterAutoRollback sets what the failed update's task tells the operator once its automatic
+// rollback ended. Only a point that is still pending (its bytes not back) is offered as a
+// rollback; once restored, its version is the installed one and a rollback to it would do
+// nothing: update.autoRolledBack[Unknown] when the rollback finished healthy, else
+// update.refuseHealth (the restart or health check of the rollback failed).
+func nextAfterAutoRollback(task *Task, detail, pointVersion string, restored bool, rbErr error) {
+	switch {
+	case !restored:
+		if rbErr != nil {
+			detail += "; automatic rollback: " + rbErr.Error()
+		}
+		task.FailOfferRollback(detail, pointVersion)
+	case rbErr != nil:
+		task.Fail(detail+"; automatic rollback: "+rbErr.Error(), "update.refuseHealth")
+	default:
+		task.Fail(detail+"; rolled back automatically", "update.autoRolledBack")
+		if pointVersion == "" {
+			task.Error.Next = &I18n{Key: "update.autoRolledBackUnknown", Params: map[string]any{}}
+		} else {
+			task.Error.Next.Params["previous_version"] = pointVersion
+		}
+	}
+	_ = WriteTask(task)
+}
+
+// refuseUnsettled tidies the rollback slots under the lock (settleSlots) and refuses a new apply
+// while an earlier run is not finished: a pending rollback point (restore it first: a manual
+// rollback or update-boot-recover), a cut rollback, or a run cut after a live change that left no
+// point. Only a task record is written; state.json and the uploaded file stay.
+func refuseUnsettled(startedBy string, st *State) (*Task, error) {
+	pending, err := settleSlots(st)
+	if err != nil {
+		return earlyRefuseTask(startedBy, fmt.Errorf("update: rollback slots: %w", err))
+	}
+	var refuse error
+	switch {
+	case pending:
+		version, _, _ := slotRelease(rollbackPointName)
+		err := fmt.Errorf("update: an earlier update left a rollback point that was not put back (phase %s); roll back first, nothing was changed", st.Phase)
+		task := NewUpdateTask(startedBy, 0, 0)
+		task.FailOfferRollback(err.Error(), version)
+		_ = WriteTask(task)
+		return task, err
+	case st.Phase == PhaseRollingBack:
+		refuse = fmt.Errorf("update: a rollback did not finish; run it again (update-boot-recover or amastan update rollback), nothing was changed")
+	case liveChangePhases[st.Phase]:
+		refuse = fmt.Errorf("update: an earlier update was cut in phase %s and left no rollback point; check the appliance at the console, nothing was changed", st.Phase)
+	}
+	if refuse != nil {
+		return earlyRefuseTask(startedBy, refuse)
+	}
+	return nil, nil
 }
 
 func refuseKey(err error) string {
@@ -265,90 +375,74 @@ func failApply(task *Task, st *State, err error) (*Task, error) {
 	return task, err
 }
 
-func snapshotPrevious(deps Deps) error {
-	prev := PreviousDir()
-	_ = os.RemoveAll(prev)
-	if err := os.MkdirAll(prev, 0o750); err != nil {
+// installConfigAndWasm installs the manifest's config_paths and Wasm under the install root
+// (installTargets). Every staged payload is opened first (a missing one refuses before the install
+// root is touched); each is then written to a temp file beside its target, and only when all are
+// ready are they renamed into place. Directories are opened, and made when missing, without
+// following a symlink (internal/safefs); a rename replaces a link at the target, never follows it.
+// The rollback point (taken before) restores what a later failure leaves.
+func installConfigAndWasm(stageDir string, m *Manifest) error {
+	targets, err := installTargets(m)
+	if err != nil || len(targets) == 0 {
 		return err
 	}
-	relPath := stackenv.ReleaseEnvPath()
-	if data, err := os.ReadFile(relPath); err == nil {
-		if err := atomicWrite(filepath.Join(prev, "release.env"), data, 0o640); err != nil {
-			return err
+	srcs := make([]*os.File, 0, len(targets))
+	defer func() {
+		for _, f := range srcs {
+			_ = f.Close()
 		}
-	}
-	// Digest list of running images is best-effort for unit tests.
-	_ = os.WriteFile(filepath.Join(prev, "images.txt"), []byte("# previous image digests\n"), 0o640)
-	return nil
-}
-
-func installConfigAndWasm(stageDir string, m *Manifest) error {
-	if len(m.ConfigPaths) == 0 && (m.Wasm == nil || strings.TrimSpace(m.Wasm.Path) == "") {
-		return nil
+	}()
+	for _, tg := range targets {
+		f, err := openUntrustedUnder(stageDir, tg.SrcRel)
+		if err != nil {
+			return fmt.Errorf("update: staged %s %s: %w", tg.Kind, tg.Name, err)
+		}
+		srcs = append(srcs, f)
 	}
 
-	destRoot := priv.PathInRoot("/opt/amastan")
+	destRoot := InstallRoot()
 	if err := os.MkdirAll(destRoot, 0o755); err != nil {
 		return err
 	}
-	// Stage every payload into a temp tree on the same filesystem first. A
-	// refusal here leaves live config untouched; only after the full tree is
-	// ready do we rename into place.
-	tmp, err := os.MkdirTemp(destRoot, ".update-cfg-*")
+	rootFd, err := safefs.OpenDir(destRoot)
 	if err != nil {
-		return err
+		return fmt.Errorf("update: install root %s: %w", InstallRootLogical, err)
 	}
-	defer func() { _ = os.RemoveAll(tmp) }()
-	if err := os.Chmod(tmp, 0o700); err != nil {
-		return err
-	}
+	defer unix.Close(rootFd)
 
-	type staged struct {
-		tmpPath  string
-		livePath string
-		label    string
+	type ready struct {
+		dirFd     int
+		tmp, leaf string
+		label     string
 	}
-	var items []staged
-
-	for _, rel := range m.ConfigPaths {
-		rel = filepath.Clean(rel)
-		if strings.HasPrefix(rel, "..") || filepath.IsAbs(rel) {
-			return fmt.Errorf("update: bad config path %q", rel)
+	var items []ready
+	renamed := 0
+	defer func() {
+		for i, it := range items {
+			if i >= renamed {
+				_ = unix.Unlinkat(it.dirFd, it.tmp, 0)
+			}
+			_ = unix.Close(it.dirFd)
 		}
-		srcRel := filepath.ToSlash(filepath.Join("config", rel))
-		tmpPath := filepath.Join(tmp, rel)
-		if err := copyMemberToPath(stageDir, srcRel, tmpPath); err != nil {
-			return fmt.Errorf("update: staged config %s: %w", rel, err)
+	}()
+	for i, tg := range targets {
+		label := tg.Kind + " " + tg.Name
+		dirFd, _, err := safefs.MkdirAllAt(rootFd, path.Dir(tg.Rel), installDirMode)
+		if err != nil {
+			return fmt.Errorf("update: %s: %w", label, err)
 		}
-		items = append(items, staged{
-			tmpPath:  tmpPath,
-			livePath: filepath.Join(destRoot, rel),
-			label:    "config " + rel,
-		})
+		tmp, err := safefs.CreateTempAt(dirFd, path.Base(tg.Rel), srcs[i], installFileMode)
+		if err != nil {
+			_ = unix.Close(dirFd)
+			return fmt.Errorf("update: %s: %w", label, err)
+		}
+		items = append(items, ready{dirFd: dirFd, tmp: tmp, leaf: path.Base(tg.Rel), label: label})
 	}
-	if m.Wasm != nil && strings.TrimSpace(m.Wasm.Path) != "" {
-		wasmRel := filepath.Clean(m.Wasm.Path)
-		if strings.HasPrefix(wasmRel, "..") || filepath.IsAbs(wasmRel) {
-			return fmt.Errorf("update: bad wasm path %q", m.Wasm.Path)
-		}
-		tmpPath := filepath.Join(tmp, "my_wasm_filter.wasm")
-		if err := copyMemberToPath(stageDir, wasmRel, tmpPath); err != nil {
-			return fmt.Errorf("update: staged wasm %s: %w", m.Wasm.Path, err)
-		}
-		items = append(items, staged{
-			tmpPath:  tmpPath,
-			livePath: priv.PathInRoot("/opt/amastan/config/my_wasm_filter.wasm"),
-			label:    "wasm " + m.Wasm.Path,
-		})
-	}
-
 	for _, it := range items {
-		if err := os.MkdirAll(filepath.Dir(it.livePath), 0o750); err != nil {
+		if err := unix.Renameat(it.dirFd, it.tmp, it.dirFd, it.leaf); err != nil {
 			return fmt.Errorf("update: %s: %w", it.label, err)
 		}
-		if err := os.Rename(it.tmpPath, it.livePath); err != nil {
-			return fmt.Errorf("update: %s: %w", it.label, err)
-		}
+		renamed++
 	}
 	return nil
 }
@@ -535,30 +629,6 @@ func reverifyStagedOrWipe(stageDir string, m *Manifest) error {
 		return wipe(err)
 	}
 	return nil
-}
-
-// copyMemberToPath copies rel under srcRoot into dst (created exclusively).
-// Source open refuses symlinks in every path component and non-regular files.
-func copyMemberToPath(srcRoot, rel, dst string) error {
-	in, err := openUntrustedUnder(srcRoot, rel)
-	if err != nil {
-		return err
-	}
-	defer in.Close()
-	if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
-		return err
-	}
-	outFd, err := unix.Open(dst, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0o640)
-	if err != nil {
-		return err
-	}
-	out := os.NewFile(uintptr(outFd), dst)
-	if _, err := io.Copy(out, in); err != nil {
-		_ = out.Close()
-		_ = os.Remove(dst)
-		return err
-	}
-	return out.Close()
 }
 
 func min(a, b int) int {
