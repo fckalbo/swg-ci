@@ -62,7 +62,7 @@ const (
 )
 
 // updatePathRe confines privileged update args under /var/lib/amastan/update/ (no ..).
-var updatePathRe = regexp.MustCompile(`^/var/lib/amastan/update/[a-zA-Z0-9._/-]+$`)
+var updatePathRe = regexp.MustCompile(`^/var/lib/amastan/update/[a-zA-Z0-9._+/-]+$`)
 
 // Who started an update or a rollback: the started_by of its Long task record. update-apply and
 // update-rollback take it as an optional last argument from this fixed set, never free text: the

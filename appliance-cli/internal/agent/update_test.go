@@ -778,7 +778,7 @@ func TestIncomingNamePatternNeverMatchesADotName(t *testing.T) {
 			t.Fatalf("incomingNameRe matches %q", bad)
 		}
 	}
-	for _, good := range []string{"bundle", "amastan-update-lite-r1.1.1", "a..b", "_x"} {
+	for _, good := range []string{"bundle", "amastan-update-lite-r1.1.1", "amastan-update-lite-r1.1.0+1.d", "a..b", "_x"} {
 		if !incomingNameRe.MatchString(good) || !safefs.ValidName(good) {
 			t.Fatalf("incomingNameRe refuses %q", good)
 		}

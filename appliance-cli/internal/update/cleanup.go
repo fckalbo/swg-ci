@@ -42,7 +42,7 @@ var (
 	// IncomingNameRe: the CLI copies a bundle to incoming/<base name of its folder>; the priv
 	// grammar allows only these characters under the update root. No leading dot: never "."
 	// or "..", every match is a safefs.ValidName.
-	IncomingNameRe = regexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9._-]{0,254}$`)
+	IncomingNameRe = regexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9._+-]{0,254}$`)
 )
 
 // intentWait bounds how long an update waits for amastan-agent to finish removing old update

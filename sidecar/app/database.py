@@ -11,6 +11,8 @@ import redis.asyncio as aioredis
 import motor.motor_asyncio
 import logging
 from pymongo.errors import DuplicateKeyError
+from redis.exceptions import ConnectionError as RedisConnectionError
+from redis.exceptions import TimeoutError as RedisTimeoutError
 from prometheus_client import Counter
 
 from . import config
@@ -195,19 +197,67 @@ def reset_shutdown_signal() -> None:
 
 
 # ---------- Connection lifecycle ----------
-async def init_redis():
-    """Create the global async Redis client and verify connectivity with PING.
+# How long the sidecar's start-up PING may take before it starts without Redis. The client's own
+# connect timeout is 5 s with retries; this bounds the whole answer so an unreachable host cannot hold
+# a booting worker near gunicorn's --timeout.
+REDIS_START_PING_TIMEOUT_SECONDS = 5.0
+# What "Redis does not answer" looks like: refused/unresolvable host, auth or loading errors (all
+# redis ConnectionError), timeouts. A ResponseError (wrong type, bad script) is a bug, not an outage.
+_PING_OUTAGE_ERRORS = (RedisConnectionError, RedisTimeoutError, OSError, asyncio.TimeoutError)
+
+
+async def redis_ping_problem(*, timeout: float = REDIS_START_PING_TIMEOUT_SECONDS) -> str | None:
+    """PING the shared client: ``None`` when Redis answered, else a short reason. Never raises on an outage."""
+    client = redis_client
+    if client is None:
+        return "no Redis client"
+    try:
+        await asyncio.wait_for(client.ping(), timeout=timeout)
+    except _PING_OUTAGE_ERRORS as exc:
+        return f"{type(exc).__name__}: {exc}"[:200]
+    return None
+
+
+async def init_redis(*, tolerate_outage: bool = False) -> bool:
+    """Create the global async Redis client and PING it.
+
+    The client is created first and kept: redis-py opens connections per command, so the same
+    client serves again as soon as Redis answers, without a restart.
+
+    Args:
+        tolerate_outage: The sidecar's lifespan passes True. A PING that fails is logged once at
+            warning and the call returns False instead of raising: a uvicorn worker whose start-up
+            raises makes gunicorn halt with exit 3, and Docker then restarts the whole sidecar in a
+            loop until Redis is back (proof33 Lite run 5, diag18), taking Health, alerts and the
+            fail-closed classify answers with it. The caller defers what needs Redis. Content
+            workers and tooling keep the default and still fail fast.
+
+    Returns:
+        True when Redis answered PING; False when it did not (only with ``tolerate_outage``).
 
     Side effects:
         Sets module-global ``redis_client``; prints status to stdout.
 
     Raises:
-        Propagates Redis connection errors.
+        Client construction errors (bad ``REDIS_URL`` / ``REDIS_SENTINEL_HOSTS``) always.
+        Redis connection errors unless ``tolerate_outage``.
     """
     global redis_client
     redis_client = create_async_redis_client()
-    await redis_client.ping()
-    print("✅ Redis connected")
+    if not tolerate_outage:
+        await redis_client.ping()
+        print("✅ Redis connected")
+        return True
+    problem = await redis_ping_problem()
+    if problem is None:
+        print("✅ Redis connected")
+        return True
+    logger.warning(
+        "Redis did not answer at start (%s); starting without it. Classify fails closed meanwhile, "
+        "and the start-up steps that need Redis run once it answers.",
+        problem,
+    )
+    return False
 
 
 async def sync_active_wildcard_bases(tenant_id: str | None = None):

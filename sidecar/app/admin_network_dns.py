@@ -11,7 +11,9 @@ from typing import Any
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, status
+from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import RedisError
+from redis.exceptions import TimeoutError as RedisTimeoutError
 
 from . import config, database
 from .admin_audit_chain import append_admin_audit_entry
@@ -39,6 +41,9 @@ async def ensure_bootstrap_dns_resolvers() -> None:
         await database.redis_client.set(DNS_REDIS_KEY, json.dumps(DEFAULT_DNS_RESOLVERS))
         await database.redis_client.set(DNS_UPDATED_KEY, now)
         logger.info("Bootstrapped DNS resolvers in Redis: %s", DEFAULT_DNS_RESOLVERS)
+    except (RedisConnectionError, RedisTimeoutError):
+        # Redis not answering: the sidecar's start-up runs this again once it answers (redis_startup).
+        raise
     except RedisError as exc:
         logger.warning("DNS resolver bootstrap skipped (Redis): %s", exc)
 
