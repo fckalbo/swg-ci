@@ -8,6 +8,7 @@ import logging
 from fastapi import Depends, FastAPI, Response, HTTPException
 from fastapi.responses import JSONResponse
 from prometheus_client import CONTENT_TYPE_LATEST
+from redis import exceptions as redis_exceptions
 from starlette.requests import Request
 
 from . import blocklist_local, config, database, tracing, classifier, whitelist_local
@@ -21,6 +22,8 @@ from .async_runtime import (
 )
 from .admin_identity import get_admin_identity
 from .metrics_scrape_auth import require_metrics_reader
+from .redis_call import RedisCircuitOpenError, RedisUnavailableError
+from .redis_startup import RedisStartup
 from .admin_session import AdminSessionMiddleware
 from .data_plane_guard import DataPlaneGuard
 from .enrol_jwt_guard import EnrolJwtGuard
@@ -411,7 +414,10 @@ async def lifespan(app: FastAPI):
                     exc,
                 )
 
-        await database.init_redis()
+        # Start without Redis when it does not answer (proof33 run 5 / diag18: a raise here made
+        # gunicorn exit 3 and Docker restart the sidecar in a loop until Redis was back). The client
+        # is kept and reconnects on its own; steps that need Redis go through ``redis_steps``.
+        redis_steps = RedisStartup(redis_answered=await database.init_redis(tolerate_outage=True))
         database.reset_shutdown_signal()
         await database.init_mongo()
         from .audit_chain import repair_audit_head_on_startup
@@ -422,7 +428,7 @@ async def lifespan(app: FastAPI):
         from .licensing.guard import log_license_enforce_off_once
 
         log_license_enforce_off_once()
-        await ensure_license_from_env()
+        await redis_steps.run("licence activation", ensure_license_from_env)
         try:
             from .pilot.store import sweep_stale_endpoints
 
@@ -441,14 +447,16 @@ async def lifespan(app: FastAPI):
             logger.warning("RBI Goblin session reconcile on startup failed", exc_info=True)
         from .admin_network_dns import ensure_bootstrap_dns_resolvers
 
-        await ensure_bootstrap_dns_resolvers()
+        await redis_steps.run("DNS resolver seed", ensure_bootstrap_dns_resolvers)
         if config.SENTENCE_MODEL_EAGER:
             await classifier.init_sentence_model()
         if not config.LAZY_MILVUS_INIT:
             await classifier.init_milvus()
-        await whitelist_local.bootstrap_from_config()
+        # Replica loads are one-shots; the poll and Pub/Sub loops start once here either way and
+        # wait for Redis themselves. Until a replica loads, classify reloads it per request (F-108).
+        await redis_steps.run("whitelist replica load", whitelist_local.bootstrap_from_config)
         whitelist_local.start_background_tasks()
-        await blocklist_local.bootstrap_from_config()
+        await redis_steps.run("blocklist replica load", blocklist_local.bootstrap_from_config)
         blocklist_local.start_background_tasks()
         # W2-J: module gauges for Prom alerts from the first scrape (not Health-page gated).
         try:
@@ -490,7 +498,7 @@ async def lifespan(app: FastAPI):
             logger.warning("notification dispatch failed to start", exc_info=True)
         if config.EDGE_POLICY_ENABLED:
             suffix_table.reload_from_disk()
-        await database.sync_active_wildcard_bases()
+        await redis_steps.run("wildcard bases sync", database.sync_active_wildcard_bases)
         set_redaction_config(enabled=config.PII_REDACTION_ENABLED, mask=config.PII_REDACTION_MASK)
         tracing.init_tracing(app)
 
@@ -519,7 +527,10 @@ async def lifespan(app: FastAPI):
             create_tracked_task(_edge_change_lag_loop(), name="edge_change_lag")
         if runs_leader_jobs(role):
             create_tracked_task(background_leader_election_loop(), name="leader_election")
-            if await _try_acquire_background_leader():
+            if not redis_steps.redis_up:
+                # The lock lives in Redis; the election loop above takes it once Redis answers.
+                logger.info("Background leader election waits for Redis (will retry)")
+            elif await _try_acquire_background_leader():
                 database.background_leader = True
                 if database.shutdown_event is not None:
                     database.shutdown_event.clear()
@@ -531,7 +542,12 @@ async def lifespan(app: FastAPI):
         else:
             logger.info("Sidecar role=%s: skipping background leader jobs", role)
 
-        logger.info("AI-SWG V2 Sidecar started successfully (role=%s)", role)
+        redis_steps.start_deferred()
+        logger.info(
+            "AI-SWG V2 Sidecar started successfully (role=%s, redis=%s)",
+            role,
+            "ok" if redis_steps.redis_up else "waiting",
+        )
         yield
     finally:
         if database.shutdown_event is not None:
@@ -578,6 +594,25 @@ app.add_middleware(AdminSessionMiddleware)
 app.add_middleware(EnrolJwtGuard)
 # Added last = outermost: refuse non-agent paths on the data-plane port before anything else runs.
 app.add_middleware(DataPlaneGuard)
+
+
+async def _redis_outage_handler(request: Request, exc: Exception) -> JSONResponse:
+    """A route that needs Redis while it is down answers 503 ``redis_unavailable``, not a 500 with a
+    traceback per request. Nothing is allowed by this: the Wasm filter turns any non-verdict answer
+    from /classify into its fail-closed 503 (FAIL-POLICY.md), as it did with the 500."""
+    logger.warning(
+        "%s %s: Redis unavailable (%s); answered 503", request.method, request.url.path, type(exc).__name__
+    )
+    return JSONResponse(status_code=503, content={"detail": "redis_unavailable"}, headers={"Retry-After": "5"})
+
+
+for _redis_outage_exc in (
+    redis_exceptions.ConnectionError,
+    redis_exceptions.TimeoutError,
+    RedisCircuitOpenError,
+    RedisUnavailableError,
+):
+    app.add_exception_handler(_redis_outage_exc, _redis_outage_handler)
 
 
 @app.exception_handler(Exception)
@@ -751,6 +786,23 @@ async def _ai_health_state() -> str:
     return "ok" if up else "down"
 
 
+async def _ping_mongo_for_health() -> None:
+    if database.mongo_client is not None:
+        await asyncio.wait_for(database.mongo_client.admin.command("ping"), timeout=2.0)
+    if database.mongo_collection is not None:
+        await asyncio.wait_for(database.mongo_collection.database.command("ping"), timeout=2.0)
+
+
+async def _health_dependency_state(name: str, ping) -> str:
+    """``ok`` or ``down``; one warning line per failed probe (no traceback per healthcheck)."""
+    try:
+        await ping()
+    except Exception as exc:
+        logger.warning("/health: %s did not answer (%s)", name, type(exc).__name__)
+        return "down"
+    return "ok"
+
+
 @app.get("/health")
 async def health():
     """Process dependency liveness — not dataplane ``edge_ready``.
@@ -765,23 +817,23 @@ async def health():
     so an AI failure must not take rules-based filtering down with it. Unknown
     sites still get the degraded verdict on the classify path.
 
-    Raises:
-        HTTPException: 503 when Redis or Mongo is unhealthy.
+    When Redis or Mongo does not answer: 503 with ``detail`` and each dependency's state
+    (``"redis"`` / ``"mongo"``: ``ok`` or ``down``), never the exception text. It keeps
+    answering through a Redis outage: the sidecar starts without Redis if it has to
+    (proof33 item 2d).
     """
+    if database.redis_client is None:
+        return JSONResponse(status_code=503, content={"detail": "redis_unavailable", "redis": "down"})
+    redis_state = await _health_dependency_state(
+        "Redis", lambda: asyncio.wait_for(database.redis_client.ping(), timeout=3.0)
+    )
+    mongo_state = await _health_dependency_state("MongoDB", _ping_mongo_for_health)
+    if redis_state != "ok" or mongo_state != "ok":
+        return JSONResponse(
+            status_code=503,
+            content={"detail": "dependency_unavailable", "redis": redis_state, "mongo": mongo_state},
+        )
     try:
-        if database.redis_client is None:
-            raise HTTPException(status_code=503, detail="redis_unavailable")
-        await asyncio.wait_for(database.redis_client.ping(), timeout=3.0)
-        if database.mongo_client is not None:
-            await asyncio.wait_for(
-                database.mongo_client.admin.command("ping"),
-                timeout=2.0,
-            )
-        if database.mongo_collection is not None:
-            await asyncio.wait_for(
-                database.mongo_collection.database.command("ping"),
-                timeout=2.0,
-            )
         ai_state = await _ai_health_state()
         # Reported, not required (W3-R1 r4 P4): without the key no remote-browser launch starts,
         # and risky sites get the degraded verdict instead.

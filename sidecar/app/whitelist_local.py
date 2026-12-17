@@ -24,6 +24,7 @@ from .async_runtime import create_tracked_task
 from .auth import get_tenant_key
 from .classifier_utils import www_alias_hosts
 from .policy_set_scan import scan_set_members
+from .redis_pubsub import run_subscription
 
 try:
     from ..circuit_breaker import CIRCUIT_OPEN, circuit_breaker
@@ -382,40 +383,23 @@ async def _poll_loop() -> None:
                 logger.warning("whitelist poll refresh failed tenant=%s: %s", tid, exc)
 
 
-async def _pubsub_loop() -> None:
-    """Subscribe to whitelist events and update local bulk/overlay caches."""
+def _set_pubsub_client(client: aioredis.Redis | None) -> None:
     global _pubsub_client
-    from .redis_client import create_async_redis_client
+    _pubsub_client = client
 
-    _pubsub_client = create_async_redis_client()
-    pubsub = _pubsub_client.pubsub(ignore_subscribe_messages=True)
-    await pubsub.subscribe(config.WHITELIST_PUBSUB_CHANNEL)
-    logger.info("Subscribed to whitelist events channel=%s", config.WHITELIST_PUBSUB_CHANNEL)
-    ev = database.shutdown_event
-    try:
-        while True:
-            if ev is not None and ev.is_set():
-                break
-            try:
-                msg = await pubsub.get_message(ignore_subscribe_messages=True, timeout=1.0)
-            except asyncio.CancelledError:
-                break
-            if msg is None:
-                continue
-            if msg.get("type") != "message":
-                continue
-            data = msg.get("data")
-            if isinstance(data, str):
-                await _handle_pub_message(data)
-    finally:
-        with contextlib.suppress(Exception):
-            await pubsub.unsubscribe(config.WHITELIST_PUBSUB_CHANNEL)
-        with contextlib.suppress(Exception):
-            await pubsub.close()
-        with contextlib.suppress(Exception):
-            if _pubsub_client is not None:
-                await _pubsub_client.aclose()
-        _pubsub_client = None
+
+async def _pubsub_loop() -> None:
+    """Subscribe to whitelist events and update local bulk/overlay caches.
+
+    Subscribes again with bounded backoff while Redis is down (start-up without Redis, an outage)
+    instead of ending for good (redis_pubsub.run_subscription).
+    """
+    await run_subscription(
+        config.WHITELIST_PUBSUB_CHANNEL,
+        _handle_pub_message,
+        what="whitelist events",
+        on_client=_set_pubsub_client,
+    )
 
 
 async def bootstrap_from_config() -> None:

@@ -6,6 +6,8 @@ import asyncio
 from collections.abc import Awaitable, Callable
 from typing import Any, TypeVar
 
+import redis.exceptions
+
 try:
     from ..circuit_breaker import CIRCUIT_OPEN, circuit_breaker
 except ImportError:
@@ -22,6 +24,18 @@ class RedisUnavailableError(RuntimeError):
 
 class RedisCircuitOpenError(RuntimeError):
     """Raised when the circuit breaker is open (Redis considered unhealthy)."""
+
+
+# Errors that mean "Redis is not answering" as opposed to a bug: redis-py's ConnectionError (refused,
+# unresolvable host, auth refused, loading) and TimeoutError, the breaker's 0.5 s asyncio timeout, an
+# open breaker, no client. A ResponseError (wrong type, bad script) is not in it.
+REDIS_OUTAGE_ERRORS: tuple[type[BaseException], ...] = (
+    redis.exceptions.ConnectionError,
+    redis.exceptions.TimeoutError,
+    asyncio.TimeoutError,
+    RedisCircuitOpenError,
+    RedisUnavailableError,
+)
 
 
 async def redis_call(func: Callable[..., Awaitable[T]], *args: Any, **kwargs: Any) -> T:

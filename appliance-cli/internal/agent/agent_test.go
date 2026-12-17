@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -357,8 +358,9 @@ func TestEnsureToken(t *testing.T) {
 	if err != nil || len(tok) != 64 {
 		t.Fatalf("token %q err %v", tok, err)
 	}
+	// 0640 (group SidecarGID as root): sidecar-a must read it; never world (proof33 run 5).
 	fi, err := os.Stat(path)
-	if err != nil || fi.Mode().Perm() != 0o600 {
+	if err != nil || fi.Mode().Perm() != 0o640 {
 		t.Fatalf("mode %v err %v", fi.Mode(), err)
 	}
 	again, err := EnsureToken(path)
@@ -382,13 +384,69 @@ func TestListenReplacesStaleSocketOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// sidecar-a (gid SidecarGID) must connect: 0660 in a 0750 directory, never world (proof33 run 5).
 	fi, _ := os.Stat(sock)
-	if fi.Mode().Perm() != 0o600 {
-		t.Fatalf("socket mode %v", fi.Mode().Perm())
+	if fi.Mode().Perm() != 0o660 {
+		t.Fatalf("socket mode %v, want 0660", fi.Mode().Perm())
+	}
+	if di, _ := os.Stat(filepath.Dir(sock)); di.Mode().Perm() != 0o750 {
+		t.Fatalf("run dir mode %v, want 0750", di.Mode().Perm())
 	}
 	_ = ln.Close()
 	_ = os.WriteFile(sock, []byte("x"), 0o600)
 	if _, err := Listen(sock); err == nil {
 		t.Fatal("Listen must not delete a regular file")
+	}
+}
+
+// proof33 run 5: the token was 0600 root, so sidecar-a (uid/gid 10005) could not read it and every
+// host-agent feature answered "host agent unreachable". 0640 root:SidecarGID in a 0750 directory.
+func TestTokenAndSocketAreSharedWithTheSidecarGroup(t *testing.T) {
+	dir, err := os.MkdirTemp("", "agt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	run := filepath.Join(dir, "run")
+	tokPath := filepath.Join(run, "token")
+	if _, err := EnsureToken(tokPath); err != nil {
+		t.Fatal(err)
+	}
+	ln, err := Listen(filepath.Join(run, "a.sock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	want := map[string]os.FileMode{run: 0o750, tokPath: 0o640, filepath.Join(run, "a.sock"): 0o660}
+	for p, m := range want {
+		fi, err := os.Lstat(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fi.Mode().Perm() != m {
+			t.Fatalf("%s mode %v, want %v", p, fi.Mode().Perm(), m)
+		}
+		st := fi.Sys().(*syscall.Stat_t)
+		if os.Geteuid() == 0 && (st.Uid != 0 || st.Gid != SidecarGID) {
+			t.Fatalf("%s owner %d:%d, want 0:%d", p, st.Uid, st.Gid, SidecarGID)
+		}
+	}
+	// A token kept from an earlier start (0600) is shared again.
+	if err := os.Chmod(tokPath, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := EnsureToken(tokPath); err != nil {
+		t.Fatal(err)
+	}
+	if fi, _ := os.Lstat(tokPath); fi.Mode().Perm() != 0o640 {
+		t.Fatalf("kept token mode %v, want 0640", fi.Mode().Perm())
+	}
+	// A run dir that is a symlink is refused.
+	link := filepath.Join(dir, "linked")
+	if err := os.Symlink(run, link); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := EnsureToken(filepath.Join(link, "token")); err == nil {
+		t.Fatal("a symlinked run dir must be refused")
 	}
 }

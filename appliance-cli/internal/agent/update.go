@@ -62,7 +62,7 @@ const (
 var (
 	uploadIDRe = regexp.MustCompile(`^[a-f0-9]{32}$`)
 	// No leading dot: never "." or "..", every match is a safefs.ValidName.
-	incomingNameRe    = regexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9._-]{0,254}$`)
+	incomingNameRe    = regexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9._+-]{0,254}$`)
 	memberComponentRe = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
 	// PAX keys GNU tar and Python write for plain files; anything else (links,
 	// xattrs, sparse maps, vendor keys) is refused.

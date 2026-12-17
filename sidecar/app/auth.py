@@ -555,8 +555,13 @@ async def get_current_identity(request: Request) -> Identity:
         body = await request.json()
         if isinstance(body, dict):
             jwt_token = _normalize_jwt_string(body.get("jwt_token"))
+    except ValueError:
+        # No JSON body (empty on GET and most admin calls, or another content type) is normal: the
+        # Authorization header is used. It was logged as a warning with a full traceback on every
+        # such request (proof33 run 5 sidecar logs).
+        logger.debug("Request body is not JSON; jwt_token comes from the Authorization header")
     except Exception:
-        logger.warning("Failed to parse request JSON for jwt_token", exc_info=True)
+        logger.warning("Failed to read the request body for jwt_token", exc_info=True)
 
     if not jwt_token:
         jwt_token = _normalize_jwt_string(_jwt_from_authorization_header(request))

@@ -8,7 +8,8 @@ Before=amastan-stack.service
 [Service]
 Type=simple
 ExecStart=/usr/local/sbin/amastan-agent
-# /run/amastan-agent holds agent.sock and token (both 0600 root). Preserve the
+# /run/amastan-agent (0750 root:10005) holds agent.sock (0660) and token (0640), group 10005 = the
+# sidecar containers (they bind-mount the directory read-only; the token guards every route). Preserve the
 # directory across agent restarts: sidecar-a keeps a bind mount of it.
 RuntimeDirectory=amastan-agent
 RuntimeDirectoryMode=0750

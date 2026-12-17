@@ -7,6 +7,7 @@ import time
 from pathlib import Path
 
 from .. import config
+from ..redis_call import REDIS_OUTAGE_ERRORS
 from .manager import LicenseManager
 from .schema import LicenseStatus
 from .verify import issue_license_token_for_tests
@@ -84,6 +85,10 @@ async def ensure_license_from_env() -> None:
     try:
         mgr = LicenseManager()
         ctx = await mgr.activate(token)
+    except REDIS_OUTAGE_ERRORS:
+        # The licence store is Redis. Let the outage through: the sidecar's start-up runs this again
+        # once Redis answers (redis_startup). Swallowed here, the box stayed unlicensed until a restart.
+        raise
     except Exception:
         logger.exception("License auto-activation failed")
         return
