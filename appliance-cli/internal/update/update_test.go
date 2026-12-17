@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -1135,12 +1136,39 @@ func TestRefuseStagedConfigMutationBeforeDockerLoad(t *testing.T) {
 	}
 }
 
-// P3: staging trees are mode 0700 (and root-owned when euid==0).
+// P3: staging trees are mode 0700 (and root-owned when euid==0). W4-U r3 follow-up 4: Apply
+// removes its stage tree when it ends, so the tree is checked while it exists (right after
+// staging, before the first image load) and must be gone after the apply.
 func TestStagingDirMode0700(t *testing.T) {
 	root := testRoot(t)
 	keys := genKeys(t, t.TempDir())
 	bundle := buildBundle(t, root, "lite", "1.1.0", keys, false)
 	deps := baseDeps(t)
+	stagePath := ""
+	var stageErr error
+	update.SetAfterStageHookForTest(func(stageDir string) {
+		stagePath = stageDir
+		sfi, err := os.Lstat(stageDir)
+		if err != nil {
+			stageErr = err
+			return
+		}
+		if sfi.Mode().Perm() != 0o700 {
+			stageErr = fmt.Errorf("stage tree mode=%o want 0700", sfi.Mode().Perm())
+			return
+		}
+		if os.Geteuid() == 0 {
+			st, ok := sfi.Sys().(*syscall.Stat_t)
+			if !ok {
+				stageErr = fmt.Errorf("missing Stat_t")
+				return
+			}
+			if st.Uid != 0 || st.Gid != 0 {
+				stageErr = fmt.Errorf("stage ownership uid=%d gid=%d want 0:0", st.Uid, st.Gid)
+			}
+		}
+	})
+	t.Cleanup(func() { update.SetAfterStageHookForTest(nil) })
 	task, err := update.Apply(update.ApplyOptions{BundleDir: bundle, StartedBy: "test", Deps: deps})
 	if err != nil {
 		t.Fatal(err)
@@ -1155,29 +1183,17 @@ func TestStagingDirMode0700(t *testing.T) {
 	if fi.Mode().Perm() != 0o700 {
 		t.Fatalf("StagingDir mode=%o want 0700", fi.Mode().Perm())
 	}
-	entries, err := os.ReadDir(update.StagingDir())
-	if err != nil {
-		t.Fatal(err)
+	if stagePath == "" {
+		t.Fatal("expected a stage tree under StagingDir during apply")
 	}
-	if len(entries) == 0 {
-		t.Fatal("expected a stage tree under StagingDir after apply")
+	if filepath.Dir(stagePath) != update.StagingDir() {
+		t.Fatalf("stage tree %s is not under %s", stagePath, update.StagingDir())
 	}
-	stagePath := filepath.Join(update.StagingDir(), entries[0].Name())
-	sfi, err := os.Lstat(stagePath)
-	if err != nil {
-		t.Fatal(err)
+	if stageErr != nil {
+		t.Fatal(stageErr)
 	}
-	if sfi.Mode().Perm() != 0o700 {
-		t.Fatalf("stage tree mode=%o want 0700", sfi.Mode().Perm())
-	}
-	if os.Geteuid() == 0 {
-		st, ok := sfi.Sys().(*syscall.Stat_t)
-		if !ok {
-			t.Fatal("missing Stat_t")
-		}
-		if st.Uid != 0 || st.Gid != 0 {
-			t.Fatalf("stage ownership uid=%d gid=%d want 0:0", st.Uid, st.Gid)
-		}
+	if _, err := os.Lstat(stagePath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("stage tree %s left after apply (err=%v)", stagePath, err)
 	}
 }
 

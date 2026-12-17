@@ -1,9 +1,9 @@
 package update
 
 import (
+	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"time"
 
 	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/stackenv"
@@ -36,24 +36,24 @@ func Rollback(opts RollbackOptions) (*Task, error) {
 			return nil, err
 		}
 		defer func() { _ = ReleaseLock() }()
+		// A staging copy left by an interrupted apply (boot recovery) is not needed any more
+		// (cleanup.go); previous/ is what this rollback restores and stays. With HoldLock, Apply
+		// removes its own copy.
+		defer sweepStaging("")
 	}
 
-	prevEnv := filepath.Join(PreviousDir(), "release.env")
-	if _, err := os.Stat(prevEnv); err != nil {
+	// The slot is read once, without following a symlink: the version the task names is the one
+	// in the file restored below ("" = unknown, never the state's last applied version, which is
+	// the version being left).
+	prevBody, err := readPreviousReleaseEnv()
+	if errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("update: no previous slot to roll back to")
 	}
-	prevBody, err := os.ReadFile(prevEnv)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("update: previous slot unreadable: %w", err)
 	}
-	prevVersion := ""
+	prevVersion := releaseVersionInEnv(prevBody)
 	st, _ := LoadState()
-	if st != nil {
-		prevVersion = st.PreviousVersion
-		if prevVersion == "" {
-			prevVersion = st.LastAppliedVersion
-		}
-	}
 
 	task := NewRollbackTask(opts.StartedBy, 1, prevVersion)
 	_ = WriteTask(task)
@@ -78,7 +78,7 @@ func Rollback(opts RollbackOptions) (*Task, error) {
 
 	// Restore previous release.env atomically.
 	if err := atomicWrite(stackenv.ReleaseEnvPath(), prevBody, 0o644); err != nil {
-		task.Fail(err.Error(), "update.rollbackOffer")
+		task.FailOfferRollback(err.Error(), prevVersion)
 		_ = WriteTask(task)
 		st2.Phase = PhaseFailed
 		st2.Error = err.Error()
@@ -90,7 +90,7 @@ func Rollback(opts RollbackOptions) (*Task, error) {
 	_ = WriteTask(task)
 	if deps.StackRestart != nil {
 		if err := deps.StackRestart(); err != nil {
-			task.Fail(err.Error(), "update.rollbackOffer")
+			task.FailOfferRollback(err.Error(), prevVersion)
 			_ = WriteTask(task)
 			st2.Phase = PhaseFailed
 			st2.Error = err.Error()

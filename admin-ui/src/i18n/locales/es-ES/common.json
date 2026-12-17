@@ -335,7 +335,8 @@
       "diskEncrypt": "Encrypt the disk",
       "imagesLoad": "Load images",
       "update": "Instalar una actualización",
-      "rollback": "Revertir a {{previous_version}}"
+      "rollback": "Revertir a {{previous_version}}",
+      "rollbackUnknown": "Revertir a la versión conservada (número de versión desconocido)"
     },
     "now": {
       "writingBackup": "Writing the backup file",

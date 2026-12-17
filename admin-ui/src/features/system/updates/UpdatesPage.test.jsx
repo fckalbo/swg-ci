@@ -163,6 +163,39 @@ describe('UpdatesPage', () => {
     cleanup()
   })
 
+  it('after Install follows the host: the file it removes at the end is not shown as stored', async () => {
+    let status = baseStatus()
+    vi.spyOn(api, 'get').mockImplementation(() => Promise.resolve({ data: status }))
+    vi.spyOn(api, 'post').mockImplementation((url) => {
+      if (url === '/api/update/upload') {
+        status = baseStatus({ upload: { upload_id: UPLOAD_ID, bytes: 2048, members: 6 } })
+        return Promise.resolve({ data: { upload_id: UPLOAD_ID, bytes: 2048, members: 6 } })
+      }
+      if (url === '/api/update/verify') {
+        return Promise.resolve({ data: { ok: true, upload_id: UPLOAD_ID, release_version: 'r1.1.1', edition: 'lite' } })
+      }
+      if (url === '/api/update/start') {
+        // The install ran and ended: the host removed the update file (W4-U r3 follow-up 4).
+        status = baseStatus({ phase: 'done', upload: null, previous_kept: true, previous_version: 'r1.1.0' })
+        return Promise.resolve({ data: { ok: true } })
+      }
+      return Promise.reject(new Error(`unexpected post ${url}`))
+    })
+    const { container, cleanup } = renderPage()
+    await settle()
+    await pickFile(container, new File([new Uint8Array(2048)], 'u.tar', { type: 'application/x-tar' }))
+    await settle()
+    expect(container.querySelector('[data-testid="update-stored"]')).not.toBeNull()
+    await click(buttonByText('Check signature'))
+    await click(buttonByText('Install update'))
+    await typeConfirm('update')
+    await click([...document.querySelector('.ksar-dialog').querySelectorAll('button')].find((b) => b.textContent === 'Install'))
+    await settle()
+    expect(container.querySelector('[data-testid="update-stored"]')).toBeNull()
+    expect(buttonByText('Check signature')).toBeUndefined()
+    cleanup()
+  })
+
   it('refuses a file over the cap before sending anything', async () => {
     vi.spyOn(api, 'get').mockResolvedValue({ data: baseStatus({ upload_max_bytes: 1024 }) })
     const post = vi.spyOn(api, 'post')
@@ -201,6 +234,84 @@ describe('UpdatesPage', () => {
     await typeConfirm('rollback')
     await click([...document.querySelector('.ksar-dialog').querySelectorAll('button')].find((b) => b.textContent === 'Roll back'))
     expect(post).toHaveBeenCalledWith('/api/update/rollback', { confirm: true }, expect.anything())
+    cleanup()
+  })
+
+  it('offers the kept slot with an honest unknown version, never "Roll back to ."', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue({
+      data: baseStatus({
+        phase: 'failed',
+        previous_kept: true,
+        previous_version: null,
+        task: {
+          id: 't2',
+          kind: 'rollback',
+          title: { key: 'task.title.rollbackUnknown', params: {} },
+          started_by: 'admin-ui',
+          started_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+          ended_at: new Date().toISOString(),
+          state: 'failed',
+          now: { key: 'task.now.updateRestart', params: {} },
+          steps: [{ name: { key: 'task.step.rollbackPick', params: {} }, state: 'failed' }],
+          measure: null,
+          leave: ['page_ok'],
+          cancellable: false,
+          error: { detail: 'restart failed', next: { key: 'update.rollbackOfferUnknown', params: {} }, log_path: 'x' },
+        },
+      }),
+    })
+    const post = vi.spyOn(api, 'post').mockResolvedValue({ data: { ok: true } })
+    const { container, cleanup } = renderPage()
+    await settle()
+    const text = container.textContent
+    expect(text).toContain('Kept for rollback: a version whose number could not be read.')
+    expect(text).toContain('Roll back to the kept version (version number unknown)')
+    expect(text).not.toMatch(/Roll back to \./)
+    expect(text).not.toContain('No previous version is kept yet')
+    await click(buttonByText('Roll back to the kept version'))
+    expect(document.querySelector('.ksar-dialog').textContent).toContain(
+      'Roll back to the kept version (version number unknown)?',
+    )
+    await typeConfirm('rollback')
+    await click([...document.querySelector('.ksar-dialog').querySelectorAll('button')].find((b) => b.textContent === 'Roll back'))
+    expect(post).toHaveBeenCalledWith('/api/update/rollback', { confirm: true }, expect.anything())
+    cleanup()
+  })
+
+  it('names the kept version in the failed task offer and offers nothing without a kept slot', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue({
+      data: baseStatus({
+        phase: 'failed',
+        previous_kept: false,
+        previous_version: null,
+        task: {
+          id: 't3',
+          kind: 'update',
+          title: { key: 'task.title.update', params: {} },
+          started_by: 'admin-ui',
+          started_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+          ended_at: new Date().toISOString(),
+          state: 'failed',
+          now: { key: 'task.now.updateHealth', params: {} },
+          steps: [{ name: { key: 'task.step.updateHealth', params: {} }, state: 'failed' }],
+          measure: null,
+          leave: ['page_ok'],
+          cancellable: false,
+          error: {
+            detail: 'health not green',
+            next: { key: 'update.rollbackOffer', params: { previous_version: 'r1.0.9' } },
+            log_path: 'x',
+          },
+        },
+      }),
+    })
+    const { container, cleanup } = renderPage()
+    await settle()
+    expect(container.textContent).toContain('Roll back to r1.0.9.')
+    expect(container.textContent).toContain('No previous version is kept yet')
+    expect(container.querySelector('#update-rollback')).toBeNull()
     cleanup()
   })
 
@@ -284,6 +395,10 @@ describe('UpdatesPage', () => {
       'task.title.update',
       'task.now.updateLoad',
       'task.step.updateHealth',
+      'task.title.rollbackUnknown',
+      'update.previousKeptUnknown',
+      'update.rollbackOfferUnknown',
+      'update.rollbackDialogTitleUnknown',
     ]
     for (const lng of ['en-US', 'fr-FR', 'ar-SA', 'de-DE', 'es-ES', 'ja-JP', 'pt-BR', 'zh-Hans']) {
       for (const k of keys) {

@@ -335,7 +335,8 @@
       "diskEncrypt": "Encrypt the disk",
       "imagesLoad": "Load images",
       "update": "安装更新",
-      "rollback": "回滚到 {{previous_version}}"
+      "rollback": "回滚到 {{previous_version}}",
+      "rollbackUnknown": "回滚到保留的版本（版本号未知）"
     },
     "now": {
       "writingBackup": "Writing the backup file",

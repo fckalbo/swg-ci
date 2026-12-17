@@ -335,7 +335,8 @@
       "diskEncrypt": "Encrypt the disk",
       "imagesLoad": "Load images",
       "update": "Update installieren",
-      "rollback": "Auf {{previous_version}} zurücksetzen"
+      "rollback": "Auf {{previous_version}} zurücksetzen",
+      "rollbackUnknown": "Auf die aufbewahrte Version zurücksetzen (Versionsnummer unbekannt)"
     },
     "now": {
       "writingBackup": "Writing the backup file",

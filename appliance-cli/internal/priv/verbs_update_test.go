@@ -34,3 +34,44 @@ func TestUpdateVerbParse(t *testing.T) {
 		}
 	}
 }
+
+// W4-U r3 follow-up 2: update-apply / update-rollback name who started them (the task record's
+// started_by) from a fixed set; free text, extra arguments and other verbs are refused.
+func TestUpdateVerbStartedByArgument(t *testing.T) {
+	const path = "/var/lib/amastan/update/upload/0123456789abcdef0123456789abcdef"
+	for _, who := range []string{"admin-ui", "cli", "console"} {
+		if err := Parse(VerbUpdateApply, []string{path, "--started-by=" + who}); err != nil {
+			t.Fatalf("apply %s: %v", who, err)
+		}
+		if err := Parse(VerbUpdateRollback, []string{"--started-by=" + who}); err != nil {
+			t.Fatalf("rollback %s: %v", who, err)
+		}
+	}
+	for _, bad := range [][]string{
+		{path, "--started-by=sara.l"},
+		{path, "--started-by="},
+		{path, "--started-by=admin-ui", "--started-by=cli"},
+		{path, "admin-ui"},
+		{path, "--started-by=Admin-UI"},
+		{"--started-by=admin-ui"},
+	} {
+		if Parse(VerbUpdateApply, bad) == nil {
+			t.Fatalf("apply %q must be refused", bad)
+		}
+	}
+	for _, bad := range [][]string{
+		{"--started-by=root"},
+		{"--started-by=admin-ui", "--started-by=cli"},
+		{"admin-ui"},
+	} {
+		if Parse(VerbUpdateRollback, bad) == nil {
+			t.Fatalf("rollback %q must be refused", bad)
+		}
+	}
+	if Parse(VerbUpdateStage, []string{path, "--started-by=admin-ui"}) == nil {
+		t.Fatal("update-stage takes no started-by")
+	}
+	if Parse(VerbUpdateBootRecover, []string{"--started-by=admin-ui"}) == nil {
+		t.Fatal("update-boot-recover takes no started-by")
+	}
+}

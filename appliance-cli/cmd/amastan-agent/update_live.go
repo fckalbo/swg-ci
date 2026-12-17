@@ -21,6 +21,7 @@ import (
 	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/agent"
 	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/plan"
 	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/priv"
+	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/safefs"
 	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/update"
 )
 
@@ -35,10 +36,16 @@ func updateConfig(cfg *agent.Config) {
 	cfg.UpdateReserveBytes = update.DiskReserveBytes
 	cfg.UpdateFreeBytes = freeBytes
 	cfg.UpdateBusy = updateBusy
+	cfg.UpdateIntentLock = update.IntentLockPath()
 	cfg.UpdateVerify = func(p string) (map[string]any, error) { return runAmastanUpdateJSON("verify", p) }
 	cfg.UpdatePrecheck = func(p string) error { _, err := runAmastanUpdateJSON("precheck", p); return err }
-	cfg.UpdateApply = func(p string) error { return startUpdateUnit(priv.VerbUpdateApply, p) }
-	cfg.UpdateRollback = func() error { return startUpdateUnit(priv.VerbUpdateRollback) }
+	// who is the agent route's fixed started_by (agent.UpdateStartedBy), checked again by priv.Parse.
+	cfg.UpdateApply = func(p, who string) error {
+		return startUpdateUnit(priv.VerbUpdateApply, p, priv.UpdateStartedByArg(who))
+	}
+	cfg.UpdateRollback = func(who string) error {
+		return startUpdateUnit(priv.VerbUpdateRollback, priv.UpdateStartedByArg(who))
+	}
 	cfg.UpdateStatus = readUpdateStatus
 }
 
@@ -50,12 +57,17 @@ func freeBytes(p string) (uint64, error) {
 	return st.Bavail * uint64(st.Bsize), nil
 }
 
-// updateBusy: the update lock is held, or the transient unit is still active.
+// updateBusy: the update lock is held, an update holds the intent lock (it may still be
+// before its update lock: verify and pre-checks), or the transient unit is still active.
+// The intent lock that cannot be checked is an error (callers refuse).
 func updateBusy() (bool, error) {
 	if _, err := os.Lstat(update.LockPath()); err == nil {
 		return true, nil
 	} else if !os.IsNotExist(err) {
 		return false, err
+	}
+	if held, err := safefs.LockHeld(update.IntentLockPath()); err != nil || held {
+		return held, err
 	}
 	err := exec.Command(priv.BinSystemctl, "is-active", "--quiet", updateUnitName+".service").Run() //nolint:gosec // fixed args
 	return err == nil, nil

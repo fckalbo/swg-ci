@@ -60,12 +60,16 @@ type Config struct {
 	UpdateUploadMax    int64 // 0 = UpdateUploadMaxBytes
 	UpdateReserveBytes int64 // free space kept on top of the file
 	UpdateFreeBytes    func(path string) (uint64, error)
-	UpdateBusy         func() (bool, error)                         // an update/rollback runs on the host
-	UpdateVerify       func(logical string) (map[string]any, error) // amastan update verify (read-only)
-	UpdatePrecheck     func(logical string) error                   // amastan update precheck (read-only)
-	UpdateApply        func(logical string) error                   // starts amastan-priv update-apply
-	UpdateRollback     func() error                                 // starts amastan-priv update-rollback
-	UpdateStatus       func() (map[string]any, error)
+	UpdateBusy         func() (bool, error) // an update/rollback runs on the host
+	// UpdateIntentLock is the flock file updates hold shared (priv.UpdateIntentLock); empty:
+	// priv.UpdateIntentLock under the live root. Update files are removed only while this
+	// agent holds it exclusively.
+	UpdateIntentLock string
+	UpdateVerify     func(logical string) (map[string]any, error) // amastan update verify (read-only)
+	UpdatePrecheck   func(logical string) error                   // amastan update precheck (read-only)
+	UpdateApply      func(logical, startedBy string) error        // starts amastan-priv update-apply
+	UpdateRollback   func(startedBy string) error                 // starts amastan-priv update-rollback
+	UpdateStatus     func() (map[string]any, error)
 
 	Logf func(format string, args ...any)
 }

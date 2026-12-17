@@ -335,7 +335,8 @@
       "diskEncrypt": "Encrypt the disk",
       "imagesLoad": "Load images",
       "update": "アップデートをインストール",
-      "rollback": "{{previous_version}} にロールバック"
+      "rollback": "{{previous_version}} にロールバック",
+      "rollbackUnknown": "保持されているバージョンにロールバック（バージョン番号は不明）"
     },
     "now": {
       "writingBackup": "Writing the backup file",
