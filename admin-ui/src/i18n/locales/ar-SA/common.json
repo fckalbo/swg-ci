@@ -223,6 +223,7 @@
     "certificates": "الشهادات",
     "network": "الشبكة",
     "backup": "نسخ السياسات احتياطيًا",
+    "updates": "التحديثات",
     "alerts": "التنبيهات",
     "settings": "الإعدادات",
     "logs": "السجلات",
@@ -557,7 +558,9 @@
       "reportExport": "Export a report",
       "setupApply": "Apply Setup",
       "diskEncrypt": "Encrypt the disk",
-      "imagesLoad": "Load images"
+      "imagesLoad": "Load images",
+      "update": "تثبيت تحديث",
+      "rollback": "التراجع إلى {{previous_version}}"
     },
     "now": {
       "writingBackup": "Writing the backup file",
@@ -568,14 +571,26 @@
       "restoreDone": "Restore finished",
       "encrypting": "Encrypting the disk",
       "loadingImages": "Loading images",
-      "cancelledBy": "Cancelled by {{who}} at {{time}}"
+      "cancelledBy": "Cancelled by {{who}} at {{time}}",
+      "updateRead": "جارٍ قراءة ملف التحديث",
+      "updateVerify": "جارٍ فحص التوقيع",
+      "updateLoad": "جارٍ تحميل الصور",
+      "updateRestart": "جارٍ إعادة تشغيل الخدمات",
+      "updateHealth": "بانتظار جهاز سليم",
+      "rollbackPick": "جارٍ اختيار الإصدار السابق"
     },
     "step": {
       "collect": "Collect your rules",
       "writeFile": "Write the file",
       "checkFile": "Check the file",
       "stageLists": "Stage the lists",
-      "swap": "Swap in one go"
+      "swap": "Swap in one go",
+      "updateRead": "قراءة ملف التحديث",
+      "updateVerify": "فحص التوقيع",
+      "updateLoad": "تحميل الصور",
+      "updateRestart": "إعادة تشغيل الخدمات",
+      "updateHealth": "فحص السلامة",
+      "rollbackPick": "اختيار الإصدار السابق"
     },
     "next": {
       "tryAgain": "Try again; if it fails, open Health"

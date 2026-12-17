@@ -47,6 +47,12 @@ TOKEN_INTERACTIVE_ONLY_PREFIXES: tuple[str, ...] = (
     "/api/user/change-password",
     # W2-G: acknowledging unfinished changes in the admin trail is a superadmin's own act.
     "/admin/audit/incomplete",
+    # W4-U (CTO ruling): uploading, checking, installing or rolling back appliance software is
+    # a superadmin's own act at the console. GET /api/update/status stays token-readable.
+    "/api/update/upload",
+    "/api/update/verify",
+    "/api/update/start",
+    "/api/update/rollback",
 )
 
 _ALLOWED_PATH_PREFIXES = ("/admin/", "/api/")

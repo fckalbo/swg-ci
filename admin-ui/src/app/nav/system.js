@@ -9,6 +9,8 @@ export const systemItems = [
   item('/certificates', 'nav2.certificates', 'Certificates', admin),
   item('/network', 'nav2.network', 'Network', admin),
   item('/backup', 'nav2.backup', 'Policy backup', (a) => a.isSuperadmin),
+  // update status/upload/verify/start/rollback: require_role("superadmin") (update_api.py).
+  item('/updates', 'nav2.updates', 'Updates', (a) => a.isSuperadmin),
   // inbox + prefs catalog: require_role("auditor") — not soc (notifications/routes.py:36).
   item('/alerts', 'nav2.alerts', 'Alerts', policy),
   // preferences: require_role("auditor") — not soc (user_prefs.py:94).

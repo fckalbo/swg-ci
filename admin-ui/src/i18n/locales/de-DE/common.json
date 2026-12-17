@@ -283,7 +283,8 @@
   },
   "nav2": {
     "physicalAccess": "Physischer Zugang",
-    "tasks": "Tasks"
+    "tasks": "Tasks",
+    "updates": "Updates"
   },
   "tasks": {
     "title": "Tasks",
@@ -332,7 +333,9 @@
       "reportExport": "Export a report",
       "setupApply": "Apply Setup",
       "diskEncrypt": "Encrypt the disk",
-      "imagesLoad": "Load images"
+      "imagesLoad": "Load images",
+      "update": "Update installieren",
+      "rollback": "Auf {{previous_version}} zurücksetzen"
     },
     "now": {
       "writingBackup": "Writing the backup file",
@@ -343,14 +346,26 @@
       "restoreDone": "Restore finished",
       "encrypting": "Encrypting the disk",
       "loadingImages": "Loading images",
-      "cancelledBy": "Cancelled by {{who}} at {{time}}"
+      "cancelledBy": "Cancelled by {{who}} at {{time}}",
+      "updateRead": "Update-Datei wird gelesen",
+      "updateVerify": "Signatur wird geprüft",
+      "updateLoad": "Images werden geladen",
+      "updateRestart": "Dienste werden neu gestartet",
+      "updateHealth": "Warten auf ein fehlerfreies Gerät",
+      "rollbackPick": "Frühere Version wird ausgewählt"
     },
     "step": {
       "collect": "Collect your rules",
       "writeFile": "Write the file",
       "checkFile": "Check the file",
       "stageLists": "Stage the lists",
-      "swap": "Swap in one go"
+      "swap": "Swap in one go",
+      "updateRead": "Update-Datei lesen",
+      "updateVerify": "Signatur prüfen",
+      "updateLoad": "Images laden",
+      "updateRestart": "Dienste neu starten",
+      "updateHealth": "Zustandsprüfung",
+      "rollbackPick": "Frühere Version wählen"
     },
     "next": {
       "tryAgain": "Try again; if it fails, open Health"

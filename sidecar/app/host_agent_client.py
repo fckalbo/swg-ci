@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import time
-from typing import Any
+from typing import Any, AsyncIterator
 
 import httpx
 
@@ -164,6 +164,25 @@ async def host_agent_request(
 ) -> dict[str, Any]:
     """Generic host-agent call for preferences / SSH and similar."""
     return await _agent_request(method, path, json, timeout=timeout)
+
+
+async def host_agent_upload(
+    path: str,
+    chunks: AsyncIterator[bytes],
+    *,
+    length: int,
+    timeout: httpx.Timeout,
+) -> dict[str, Any]:
+    """Stream a large body (update file) to the host agent with an exact Content-Length."""
+    headers = {**_agent_headers(), "Content-Length": str(length), "Content-Type": "application/x-tar"}
+    async with httpx.AsyncClient(
+        transport=_uds_transport(),
+        base_url=_AGENT_BASE,
+        timeout=timeout,
+    ) as client:
+        resp = await client.post(path, content=chunks, headers=headers)
+        resp.raise_for_status()
+        return resp.json()
 
 
 async def probe_host_agent_health(*, timeout: float = 3.0) -> tuple[str, float, str]:

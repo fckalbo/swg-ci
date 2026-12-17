@@ -87,6 +87,7 @@
     "certificates": "Certificats",
     "settings": "Paramètres",
     "backup": "Sauvegarde des règles",
+    "updates": "Mises à jour",
     "setup": "Assistant d’installation",
     "advanced": "Avancé",
     "logs": "Journaux",
@@ -570,7 +571,9 @@
       "reportExport": "Export a report",
       "setupApply": "Apply Setup",
       "diskEncrypt": "Encrypt the disk",
-      "imagesLoad": "Load images"
+      "imagesLoad": "Load images",
+      "update": "Installer une mise à jour",
+      "rollback": "Revenir à {{previous_version}}"
     },
     "now": {
       "writingBackup": "Writing the backup file",
@@ -581,14 +584,26 @@
       "restoreDone": "Restore finished",
       "encrypting": "Encrypting the disk",
       "loadingImages": "Loading images",
-      "cancelledBy": "Cancelled by {{who}} at {{time}}"
+      "cancelledBy": "Cancelled by {{who}} at {{time}}",
+      "updateRead": "Lecture du fichier de mise à jour",
+      "updateVerify": "Vérification de la signature",
+      "updateLoad": "Chargement des images",
+      "updateRestart": "Redémarrage des services",
+      "updateHealth": "En attente d'un appareil en bonne santé",
+      "rollbackPick": "Sélection de la version précédente"
     },
     "step": {
       "collect": "Collect your rules",
       "writeFile": "Write the file",
       "checkFile": "Check the file",
       "stageLists": "Stage the lists",
-      "swap": "Swap in one go"
+      "swap": "Swap in one go",
+      "updateRead": "Lire le fichier de mise à jour",
+      "updateVerify": "Vérifier la signature",
+      "updateLoad": "Charger les images",
+      "updateRestart": "Redémarrer les services",
+      "updateHealth": "Contrôle de santé",
+      "rollbackPick": "Choisir la version précédente"
     },
     "next": {
       "tryAgain": "Try again; if it fails, open Health"

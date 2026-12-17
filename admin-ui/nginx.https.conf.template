@@ -41,6 +41,24 @@ server {
         add_header Cache-Control "no-cache" always;
     }
 
+    # W4-U System > Updates: the update file (up to 8 GiB, the same cap as sidecar-a and the
+    # host agent) streams straight through. No request buffering in this container; long timeouts.
+    location = /api/update/upload {
+        include /etc/nginx/conf.d/security-headers.inc;
+        include /etc/nginx/conf.d/security-csp-default.inc;
+        proxy_pass $sidecar_upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;
+        client_max_body_size 8g;
+        proxy_request_buffering off;
+        client_body_timeout 300s;
+        proxy_send_timeout 3600s;
+        proxy_read_timeout 3600s;
+    }
+
     location /api/ {
         include /etc/nginx/conf.d/security-headers.inc;
         include /etc/nginx/conf.d/security-csp-default.inc;

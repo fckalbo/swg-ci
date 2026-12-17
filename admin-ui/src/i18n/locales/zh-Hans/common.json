@@ -283,7 +283,8 @@
   },
   "nav2": {
     "physicalAccess": "物理门禁",
-    "tasks": "Tasks"
+    "tasks": "Tasks",
+    "updates": "更新"
   },
   "tasks": {
     "title": "Tasks",
@@ -332,7 +333,9 @@
       "reportExport": "Export a report",
       "setupApply": "Apply Setup",
       "diskEncrypt": "Encrypt the disk",
-      "imagesLoad": "Load images"
+      "imagesLoad": "Load images",
+      "update": "安装更新",
+      "rollback": "回滚到 {{previous_version}}"
     },
     "now": {
       "writingBackup": "Writing the backup file",
@@ -343,14 +346,26 @@
       "restoreDone": "Restore finished",
       "encrypting": "Encrypting the disk",
       "loadingImages": "Loading images",
-      "cancelledBy": "Cancelled by {{who}} at {{time}}"
+      "cancelledBy": "Cancelled by {{who}} at {{time}}",
+      "updateRead": "正在读取更新文件",
+      "updateVerify": "正在检查签名",
+      "updateLoad": "正在加载镜像",
+      "updateRestart": "正在重启服务",
+      "updateHealth": "正在等待设备恢复健康",
+      "rollbackPick": "正在选择以前的版本"
     },
     "step": {
       "collect": "Collect your rules",
       "writeFile": "Write the file",
       "checkFile": "Check the file",
       "stageLists": "Stage the lists",
-      "swap": "Swap in one go"
+      "swap": "Swap in one go",
+      "updateRead": "读取更新文件",
+      "updateVerify": "检查签名",
+      "updateLoad": "加载镜像",
+      "updateRestart": "重启服务",
+      "updateHealth": "健康检查",
+      "rollbackPick": "选择以前的版本"
     },
     "next": {
       "tryAgain": "Try again; if it fails, open Health"

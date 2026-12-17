@@ -59,6 +59,7 @@ describe('navConfig', () => {
       '/certificates',
       '/network',
       '/backup',
+      '/updates',
       '/alerts',
       '/settings',
       '/logs',

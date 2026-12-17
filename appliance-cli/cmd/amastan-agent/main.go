@@ -48,7 +48,7 @@ func main() {
 		ReleaseEnvPath: agent.DefaultReleaseEnv,
 		MaxAge:         30 * time.Second,
 	}
-	srv := agent.New(agent.Config{
+	cfg := agent.Config{
 		Token:        token,
 		RuntimeEnv:   breakglass.RuntimeMgmtEnvFile,
 		CertPath:     agent.DefaultCertPath,
@@ -67,7 +67,9 @@ func main() {
 		GrowRoot:  growRoot,
 		NodeFacts: facts.Collect,
 		Logf:      log.Printf,
-	})
+	}
+	updateConfig(&cfg)
+	srv := agent.New(cfg)
 	ln, err := agent.Listen(*socket)
 	if err != nil {
 		log.Fatalf("amastan-agent: listen %s: %v", *socket, err)
