@@ -13,9 +13,52 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
+
+// syncBuffer is a log sink the watcher goroutine writes while the test reads it.
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+// waitForLog waits until the log holds every one of want. The deadline only
+// guards against a hang; the wait ends on the log line, not on a timer.
+func waitForLog(t *testing.T, logs *syncBuffer, what string, want ...string) {
+	t.Helper()
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		got := logs.String()
+		all := true
+		for _, w := range want {
+			if !strings.Contains(got, w) {
+				all = false
+				break
+			}
+		}
+		if all {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%s: no log line with %q, got: %q", what, want, got)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
 
 func atomicPublishCA(t *testing.T, certPath, keyPath, certPEM, keyPEM string) {
 	t.Helper()
@@ -135,19 +178,20 @@ func TestWatchCAFilesMismatchedPairKeepsOldCAAndLogsError(t *testing.T) {
 	parsed1, _ := x509.ParseCertificate(leaf1.Certificate[0])
 	issuer1 := parsed1.Issuer.CommonName
 
-	var logBuf bytes.Buffer
+	var logBuf syncBuffer
 	logger := log.New(&logBuf, "", 0)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go WatchCAFilesWithInterval(ctx, liveCert, liveKey, m, logger, 25*time.Millisecond)
+	// The watcher must hold the good pair as its baseline before the bad one lands.
+	waitForLog(t, &logBuf, "watcher start", "tls-bump: watching CA", liveCert)
 
 	c2PEM, _, _ := makeCAPEM(t, "wrong-pair-ca", 2)
 	atomicPublishCA(t, liveCert, liveKey, c2PEM, k1PEM) // mismatched cert
 
-	time.Sleep(150 * time.Millisecond)
-	logs := logBuf.String()
-	if !strings.Contains(logs, "ERROR") || !strings.Contains(logs, liveCert) || !strings.Contains(logs, "3 polls") {
-		t.Fatalf("expected ERROR log after 3 failed polls, got: %q", logs)
+	waitForLog(t, &logBuf, "expected ERROR log after 3 failed polls", "ERROR", liveCert, "3 polls")
+	if strings.Contains(logBuf.String(), "reloaded CA") {
+		t.Fatalf("mismatched pair was reloaded: %q", logBuf.String())
 	}
 
 	// Re-mint under stale reload should still chain to old CA
@@ -163,18 +207,28 @@ func TestWatchCAFilesMismatchedPairKeepsOldCAAndLogsError(t *testing.T) {
 	c2PEMGood, k2PEM, _ := makeCAPEM(t, "good-ca-2", 3)
 	atomicPublishCA(t, liveCert, liveKey, c2PEMGood, k2PEM)
 
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		leaf3, err := m.Certificate("good-pair.example")
+	// Keep minting while the reload lands (as TLS handshakes do): a leaf minted
+	// under the old CA during the reload must not stay cached afterwards.
+	// The deadline only guards against a hang; the loop ends on the reload log line.
+	reloaded := `reloaded CA subject="CN=good-ca-2"`
+	deadline := time.Now().Add(30 * time.Second)
+	for !strings.Contains(logBuf.String(), reloaded) {
+		if time.Now().After(deadline) {
+			t.Fatalf("matching pair after mismatch was not reloaded, log: %q", logBuf.String())
+		}
+		if _, err := m.Certificate("good-pair.example"); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	for _, name := range []string{"good-pair.example", "fresh-after-good.example"} {
+		leaf3, err := m.Certificate(name)
 		if err != nil {
-			time.Sleep(20 * time.Millisecond)
-			continue
+			t.Fatal(err)
 		}
 		p3, _ := x509.ParseCertificate(leaf3.Certificate[0])
-		if p3.Issuer.CommonName == "good-ca-2" {
-			return
+		if p3.Issuer.CommonName != "good-ca-2" {
+			t.Fatalf("%s after reload of the matching pair: issuer %q, want good-ca-2", name, p3.Issuer.CommonName)
 		}
-		time.Sleep(20 * time.Millisecond)
 	}
-	t.Fatal("matching pair after mismatch was not reloaded within 2s")
 }

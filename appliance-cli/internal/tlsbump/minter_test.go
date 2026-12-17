@@ -2,12 +2,16 @@ package tlsbump
 
 import (
 	"bytes"
+	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
+	"crypto/tls"
 	"crypto/x509"
 	"encoding/pem"
+	"io"
 	"math/big"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -258,5 +262,53 @@ func TestRandomSerial(t *testing.T) {
 			t.Fatalf("bad serial %s", s)
 		}
 		seen[s.String()] = true
+	}
+}
+
+// reloadOnSign wraps a CA signer and runs onSign once, inside the first Sign
+// call: a ReloadCA that lands while a leaf is being signed by the old CA.
+type reloadOnSign struct {
+	crypto.Signer
+	once   sync.Once
+	onSign func()
+}
+
+func (r *reloadOnSign) Sign(rnd io.Reader, digest []byte, opts crypto.SignerOpts) ([]byte, error) {
+	r.once.Do(r.onSign)
+	return r.Signer.Sign(rnd, digest, opts)
+}
+
+// A ReloadCA during an in-flight mint must not leave the old-CA leaf cached:
+// it would keep serving the replaced CA for that name until the leaf expires
+// (the CA-watch flake "matching pair after mismatch was not reloaded").
+func TestReloadCADuringMintNeverCachesOldCALeaf(t *testing.T) {
+	oldTC := newTestCA(t, ecPKCS8, time.Now().Add(testCADays*24*time.Hour))
+	newTC := newTestCA(t, ecSEC1, time.Now().Add(testCADays*24*time.Hour))
+	hooked := &CA{Cert: oldTC.ca.Cert, KeyID: oldTC.ca.KeyID}
+	m, err := NewMinter(hooked, 7, 16)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hooked.Signer = &reloadOnSign{Signer: oldTC.ca.Signer, onSign: func() { m.ReloadCA(newTC.ca) }}
+
+	signedByNew := func(c *tls.Certificate) bool {
+		return c.Leaf.CheckSignatureFrom(newTC.ca.Cert) == nil &&
+			bytes.Equal(c.Certificate[1], newTC.ca.Cert.Raw)
+	}
+	first, err := m.Certificate("reload-race.example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !signedByNew(first) {
+		t.Fatalf("leaf returned after a reload during its mint is signed by %q, want the new CA %q",
+			first.Leaf.Issuer.CommonName, newTC.ca.Cert.Subject.CommonName)
+	}
+	again, err := m.Certificate("reload-race.example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !signedByNew(again) {
+		t.Fatalf("cached leaf after reload is signed by %q, want the new CA %q",
+			again.Leaf.Issuer.CommonName, newTC.ca.Cert.Subject.CommonName)
 	}
 }

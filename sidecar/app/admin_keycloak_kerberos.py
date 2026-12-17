@@ -164,6 +164,17 @@ def windows_login_status(
     return "working"
 
 
+def keytab_custody_fault(*, keytab_present: bool, custody_ok: Any, custody_detail: Any) -> str | None:
+    """Fault reason when a present keytab fails custody (wrong mode/group, world-readable), else None.
+
+    Same rule as the Health "Windows login (Kerberos)" row: an exposed key is never ``working``,
+    even when the last Negotiate probe succeeded. Unknown custody counts as a fault.
+    """
+    if not keytab_present or custody_ok is True:
+        return None
+    return str(custody_detail or "custody_not_checked")
+
+
 def _status_payload(
     *,
     meta,
@@ -180,6 +191,17 @@ def _status_payload(
         last_probe=last_probe,
     )
     custody = check_keytab_custody() if sso_on else {"ok": None, "detail": "sso_off"}
+    custody_fault = (
+        keytab_custody_fault(
+            keytab_present=bool(meta.present),
+            custody_ok=custody.get("ok"),
+            custody_detail=custody.get("detail"),
+        )
+        if sso_on
+        else None
+    )
+    if custody_fault is not None:
+        status_name = "not_working"
     out = {
         "sso_enabled": sso_on,
         "keytab_present": bool(meta.present),
@@ -210,6 +232,9 @@ def _status_payload(
         out["detail"] = detail
     elif not sso_on:
         out["detail"] = SSO_OFF_DETAIL
+    elif custody_fault is not None:
+        out["detail"] = f"keytab_custody_fault: {custody_fault}"
+        out["custody_detail"] = custody_fault
     elif status_name == "not_working":
         if not meta.present:
             out["detail"] = "IdP keytab not uploaded"
@@ -772,11 +797,18 @@ async def kerberos_spnego_probe(
         config_present=bool(config_meta and config_meta.get("configured")),
         last_probe=probe,
     )
+    custody_fault = keytab_custody_fault(
+        keytab_present=True, custody_ok=meta.custody_ok, custody_detail=meta.custody_detail
+    )
+    if custody_fault is not None:
+        status_name = "not_working"
     return {
         "ok": ok,
         "detail": detail,
         "last_probe": probe,
         "windows_login_status": status_name,
+        "custody_ok": custody_fault is None,
+        "custody_detail": custody_fault,
         "honesty": WINDOWS_LOGIN_HONESTY,
         "probe_id": "spnego_probe",
     }
