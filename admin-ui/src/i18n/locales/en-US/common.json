@@ -121,6 +121,7 @@
     "certificates": "Certificates",
     "settings": "Settings",
     "backup": "Policy backup",
+    "updates": "Updates",
     "setup": "Setup wizard",
     "advanced": "Advanced",
     "logs": "Logs",
@@ -608,7 +609,9 @@
       "reportExport": "Export a report",
       "setupApply": "Apply Setup",
       "diskEncrypt": "Encrypt the disk",
-      "imagesLoad": "Load images"
+      "imagesLoad": "Load images",
+      "update": "Install an update",
+      "rollback": "Roll back to {{previous_version}}"
     },
     "now": {
       "writingBackup": "Writing the backup file",
@@ -619,14 +622,26 @@
       "restoreDone": "Restore finished",
       "encrypting": "Encrypting the disk",
       "loadingImages": "Loading images",
-      "cancelledBy": "Cancelled by {{who}} at {{time}}"
+      "cancelledBy": "Cancelled by {{who}} at {{time}}",
+      "updateRead": "Reading the update file",
+      "updateVerify": "Checking the signature",
+      "updateLoad": "Loading images",
+      "updateRestart": "Restarting services",
+      "updateHealth": "Waiting for a healthy appliance",
+      "rollbackPick": "Picking the previous version"
     },
     "step": {
       "collect": "Collect your rules",
       "writeFile": "Write the file",
       "checkFile": "Check the file",
       "stageLists": "Stage the lists",
-      "swap": "Swap in one go"
+      "swap": "Swap in one go",
+      "updateRead": "Read the update file",
+      "updateVerify": "Check the signature",
+      "updateLoad": "Load images",
+      "updateRestart": "Restart services",
+      "updateHealth": "Health check",
+      "rollbackPick": "Pick the previous version"
     },
     "next": {
       "tryAgain": "Try again; if it fails, open Health"

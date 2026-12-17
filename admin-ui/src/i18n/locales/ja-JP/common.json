@@ -283,7 +283,8 @@
   },
   "nav2": {
     "physicalAccess": "物理アクセス",
-    "tasks": "Tasks"
+    "tasks": "Tasks",
+    "updates": "アップデート"
   },
   "tasks": {
     "title": "Tasks",
@@ -332,7 +333,9 @@
       "reportExport": "Export a report",
       "setupApply": "Apply Setup",
       "diskEncrypt": "Encrypt the disk",
-      "imagesLoad": "Load images"
+      "imagesLoad": "Load images",
+      "update": "アップデートをインストール",
+      "rollback": "{{previous_version}} にロールバック"
     },
     "now": {
       "writingBackup": "Writing the backup file",
@@ -343,14 +346,26 @@
       "restoreDone": "Restore finished",
       "encrypting": "Encrypting the disk",
       "loadingImages": "Loading images",
-      "cancelledBy": "Cancelled by {{who}} at {{time}}"
+      "cancelledBy": "Cancelled by {{who}} at {{time}}",
+      "updateRead": "アップデートファイルを読み取り中",
+      "updateVerify": "署名を確認中",
+      "updateLoad": "イメージを読み込み中",
+      "updateRestart": "サービスを再起動中",
+      "updateHealth": "アプライアンスの正常化を待機中",
+      "rollbackPick": "以前のバージョンを選択中"
     },
     "step": {
       "collect": "Collect your rules",
       "writeFile": "Write the file",
       "checkFile": "Check the file",
       "stageLists": "Stage the lists",
-      "swap": "Swap in one go"
+      "swap": "Swap in one go",
+      "updateRead": "アップデートファイルを読み取る",
+      "updateVerify": "署名を確認",
+      "updateLoad": "イメージを読み込む",
+      "updateRestart": "サービスを再起動",
+      "updateHealth": "正常性チェック",
+      "rollbackPick": "以前のバージョンを選択"
     },
     "next": {
       "tryAgain": "Try again; if it fails, open Health"

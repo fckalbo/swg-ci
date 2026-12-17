@@ -16,14 +16,20 @@ EDITION=""
 RELEASE_VERSION=""
 KEY=""
 GIT_REF=""
+MAKE_TAR=0
 
 usage() {
   cat <<'EOF'
 Usage: build-update-bundle.sh --export-dir DIR --out DIR --edition lite|community \
-  --release-version VER [--git-ref REF] [--key PATH]
+  --release-version VER [--git-ref REF] [--key PATH] [--tar]
 
 Assembles amastan-update-<edition>-<version>.d/ with manifest.json (+ .sig),
 images/, sbom/, wasm/, migrations/, optional agent/, and informational RELEASE.pub.
+
+--tar also writes amastan-update-<edition>-<version>.tar: the same directory as one
+POSIX pax tar (members relative to the bundle root, plain files and directories
+only), the file System > Updates in the Admin UI accepts. The appliance checks
+the signature inside it; the tar itself is only the container.
 EOF
 }
 
@@ -35,6 +41,7 @@ while [[ $# -gt 0 ]]; do
     --release-version) shift; RELEASE_VERSION=${1:?}; shift ;;
     --git-ref) shift; GIT_REF=${1:?}; shift ;;
     --key) shift; KEY=${1:?}; shift ;;
+    --tar) MAKE_TAR=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) die "unknown option: $1" ;;
   esac
@@ -288,3 +295,18 @@ fi
 
 log "wrote $BUNDLE"
 printf '%s\n' "$BUNDLE"
+
+if [[ $MAKE_TAR -eq 1 ]]; then
+  TAR_OUT="$OUT_DIR/amastan-update-${EDITION}-${RELEASE_VERSION}.tar"
+  # The Admin UI upload accepts POSIX ustar/pax only, regular files and directories only
+  # (sidecar/app/update_upload.py, appliance-cli/internal/agent/update.go).
+  if find "$BUNDLE" ! -type f ! -type d | grep -q .; then
+    die "bundle holds something other than plain files and directories; refusing --tar"
+  fi
+  rm -f "$TAR_OUT"
+  tar --format=pax --pax-option=delete=atime,delete=ctime --sort=name \
+    --owner=0 --group=0 --numeric-owner -C "$BUNDLE" -cf "$TAR_OUT" . \
+    || die "tar failed"
+  log "wrote $TAR_OUT"
+  printf '%s\n' "$TAR_OUT"
+fi

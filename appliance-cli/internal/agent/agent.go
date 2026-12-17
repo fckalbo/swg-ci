@@ -4,6 +4,8 @@
 // that sidecar/app/preferences_*.py call, and nothing else: no network apply,
 // no plain-HTTP Admin UI, no SSH passwords. Changes go through amastan-priv
 // (the same allowlisted verbs the console uses) or the break-glass package.
+// System › Updates (update.go) stores a signed update file in a root-only slot
+// under /var/lib/amastan/update/upload and runs the update CLI / priv verbs.
 package agent
 
 import (
@@ -51,7 +53,21 @@ type Config struct {
 	GrowRoot func() error
 	// NodeFacts reads Health's node facts (disk encryption, clock, images, version; HostNodeFacts).
 	NodeFacts func() NodeFacts
-	Logf      func(format string, args ...any)
+
+	// W4-U round 3 (System › Updates). UpdateRoot is the host path of
+	// /var/lib/amastan/update; empty disables the update routes.
+	UpdateRoot         string
+	UpdateUploadMax    int64 // 0 = UpdateUploadMaxBytes
+	UpdateReserveBytes int64 // free space kept on top of the file
+	UpdateFreeBytes    func(path string) (uint64, error)
+	UpdateBusy         func() (bool, error)                         // an update/rollback runs on the host
+	UpdateVerify       func(logical string) (map[string]any, error) // amastan update verify (read-only)
+	UpdatePrecheck     func(logical string) error                   // amastan update precheck (read-only)
+	UpdateApply        func(logical string) error                   // starts amastan-priv update-apply
+	UpdateRollback     func() error                                 // starts amastan-priv update-rollback
+	UpdateStatus       func() (map[string]any, error)
+
+	Logf func(format string, args ...any)
 }
 
 // Server serves the agent API.
@@ -67,6 +83,8 @@ type Server struct {
 	growErr     string
 	growDoneAt  string
 	mutations   []time.Time
+	updateOp    bool
+	lastUpload  *UploadResult
 }
 
 // New returns a server for cfg. A Config without a token refuses every request.
@@ -94,6 +112,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/disk/usage", s.diskUsage)
 	mux.HandleFunc("GET /v1/node-facts", s.nodeFacts)
 	mux.HandleFunc("POST /v1/priv/grow-root", s.growRoot)
+	mux.HandleFunc("GET /v1/update/status", s.updateStatus)
+	mux.HandleFunc("POST "+updateUploadPath, s.updateUpload)
+	mux.HandleFunc("POST /v1/update/verify", s.updateVerify)
+	mux.HandleFunc("POST /v1/update/apply", s.updateApply)
+	mux.HandleFunc("POST /v1/update/rollback", s.updateRollback)
 	return s.guard(mux)
 }
 
@@ -110,7 +133,12 @@ func (s *Server) guard(next http.Handler) http.Handler {
 				return
 			}
 		}
-		r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
+		limit := int64(maxBodyBytes)
+		if r.Method == http.MethodPost && r.URL.Path == updateUploadPath {
+			// The update file streams through; ExtractUpdateTar checks every member.
+			limit = s.uploadMax()
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		next.ServeHTTP(w, r)
 	})
 }

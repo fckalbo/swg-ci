@@ -328,8 +328,8 @@ export const ROLE_VIEWS = {
       },
       {
         id: 'systems.updates',
-        href: '/about-edition',
-        notMeasured: 'Update/rollback UI is W4-U; about box shows version only',
+        href: '/updates',
+        notMeasured: 'Version, update and rollback live on System > Updates (superadmin); no tile counter',
       },
     ],
   },

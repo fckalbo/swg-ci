@@ -283,7 +283,8 @@
   },
   "nav2": {
     "physicalAccess": "Acesso físico",
-    "tasks": "Tasks"
+    "tasks": "Tasks",
+    "updates": "Atualizações"
   },
   "tasks": {
     "title": "Tasks",
@@ -332,7 +333,9 @@
       "reportExport": "Export a report",
       "setupApply": "Apply Setup",
       "diskEncrypt": "Encrypt the disk",
-      "imagesLoad": "Load images"
+      "imagesLoad": "Load images",
+      "update": "Instalar uma atualização",
+      "rollback": "Reverter para {{previous_version}}"
     },
     "now": {
       "writingBackup": "Writing the backup file",
@@ -343,14 +346,26 @@
       "restoreDone": "Restore finished",
       "encrypting": "Encrypting the disk",
       "loadingImages": "Loading images",
-      "cancelledBy": "Cancelled by {{who}} at {{time}}"
+      "cancelledBy": "Cancelled by {{who}} at {{time}}",
+      "updateRead": "Lendo o arquivo de atualização",
+      "updateVerify": "Verificando a assinatura",
+      "updateLoad": "Carregando imagens",
+      "updateRestart": "Reiniciando serviços",
+      "updateHealth": "Aguardando um dispositivo saudável",
+      "rollbackPick": "Escolhendo a versão anterior"
     },
     "step": {
       "collect": "Collect your rules",
       "writeFile": "Write the file",
       "checkFile": "Check the file",
       "stageLists": "Stage the lists",
-      "swap": "Swap in one go"
+      "swap": "Swap in one go",
+      "updateRead": "Ler o arquivo de atualização",
+      "updateVerify": "Verificar a assinatura",
+      "updateLoad": "Carregar imagens",
+      "updateRestart": "Reiniciar serviços",
+      "updateHealth": "Verificação de saúde",
+      "rollbackPick": "Escolher a versão anterior"
     },
     "next": {
       "tryAgain": "Try again; if it fails, open Health"

@@ -14,6 +14,7 @@ function SystemTasksDetailRedirect() {
 }
 const NetworkPage = lazyPage(() => import('@/features/system/network/NetworkPage.jsx'))
 const BackupPage = lazyPage(() => import('@/features/system/backup/BackupPage.jsx'))
+const UpdatesPage = lazyPage(() => import('@/features/system/updates/UpdatesPage.jsx'))
 const LogsPage = lazyPage(() => import('@/features/system/logs/LogsPage.jsx'))
 const AlertsPage = lazyPage(() => import('@/features/system/alerts/AlertsPage.jsx'))
 const SettingsHubPage = lazyPage(() => import('@/features/system/settings/SettingsHubPage.jsx'))
@@ -73,6 +74,8 @@ export const systemRoutes = (
     </Route>
     <Route element={<RequireRole need="superadmin" />}>
       <Route path="/backup" element={<BackupPage />} />
+      {/* W4-U: sidecar/app/update_api.py require_role("superadmin") on every update route. */}
+      <Route path="/updates" element={<UpdatesPage />} />
     </Route>
   </>
 )

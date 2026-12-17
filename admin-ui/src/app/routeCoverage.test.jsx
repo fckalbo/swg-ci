@@ -160,6 +160,7 @@ const REDIRECT_CASES = [
   ['/health', '/health', ''],
   ['/certificates', '/certificates', ''],
   ['/backup', '/backup', ''],
+  ['/updates', '/updates', ''],
   ['/logs', '/logs', ''],
   ['/settings', '/settings', ''],
   ['/audit', '/admin-changes', ''],

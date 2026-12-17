@@ -1,7 +1,13 @@
-"""Offline appliance update status / start API (W4-U).
+"""Offline appliance update status / upload / verify / start API (W4-U).
 
-Superadmin only. Audit via ``guarded_admin_change``. Host apply/rollback is
-invoked through an injectable runner (production: ``amastan update``).
+Superadmin only. Audit via ``guarded_admin_change``. The sidecar never touches
+the host directly: it reaches the root host agent over its Unix socket
+(``/run/amastan-agent``, the same path as Settings › Remote access and Health ›
+Use new disk space). The agent unpacks an uploaded update file into a root-only
+slot under ``/var/lib/amastan/update/upload/``, runs ``amastan update verify``
+(read-only, pinned cosign key) and starts the allowlisted ``amastan-priv
+update-apply`` / ``update-rollback`` verbs. Host apply/rollback stays behind an
+injectable runner for tests.
 
 Pre-checks match Go ``update.SharedPreCheck`` (backup ≤ 30 min, health, disk via
 host, licence, CA, HA peer, edition via host): a probe that cannot run refuses
@@ -11,23 +17,28 @@ checklist for the HTTP entry point and the host Apply re-runs SharedPreCheck.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
+import re
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Awaitable, Callable
+from typing import Any, AsyncIterator, Awaitable, Callable
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from .admin_audit_chain import guarded_admin_change
 from .auth import Identity
 from .rbac import require_role
 from . import database
+from . import host_agent_client
 from .pilot.agent_package import _appliance_ca_status
+from .tasks.redact import redact_task_record
+from .update_upload import UPDATE_UPLOAD_MAX_BYTES, TarRefused, TarStreamChecker
 
 logger = logging.getLogger(__name__)
 
@@ -38,6 +49,19 @@ BACKUP_MAX_AGE_SECONDS = 30 * 60
 PINNED_COSIGN_PUB = "/etc/amastan/release/cosign.pub"
 UPDATE_ROOT = Path("/var/lib/amastan/update")
 DEFAULT_UPDATE_BIN = "/usr/local/bin/amastan"
+UPLOAD_ROOT = UPDATE_ROOT / "upload"
+_UPLOAD_ID_RE = re.compile(r"^[a-f0-9]{32}$")
+_UPLOAD_PATH_RE = re.compile(r"^/var/lib/amastan/update/upload/([a-f0-9]{32})$")
+_UPLOAD_CONTENT_TYPES = ("application/x-tar", "application/octet-stream")
+_SAFE_FILENAME_RE = re.compile(r"[^A-Za-z0-9._+-]")
+# Upload streams for minutes; verify hashes gigabytes; apply/rollback only start a host unit.
+_AGENT_UPLOAD_TIMEOUT = httpx.Timeout(connect=2.0, read=3600.0, write=3600.0, pool=5.0)
+_AGENT_VERIFY_TIMEOUT = 1800.0
+_AGENT_START_TIMEOUT = 1800.0
+_AGENT_STATUS_TIMEOUT = 5.0
+_AGENT_PASS_CODES = frozenset({400, 404, 409, 411, 413, 429, 507})
+# One upload at a time per worker; the host agent also allows only one.
+_upload_lock = asyncio.Lock()
 
 # Test-only overrides (set via setters — never plain production env; P4).
 _state_path_override: Path | None = None
@@ -67,8 +91,21 @@ def set_update_bin_for_test(path: str | None) -> None:
 
 
 class StartBody(BaseModel):
-    path: str = Field(..., min_length=1, description="Bundle directory already under /var/lib/amastan/update/")
+    path: str | None = Field(
+        None, min_length=1, description="Bundle directory already under /var/lib/amastan/update/"
+    )
+    upload_id: str | None = Field(None, pattern=r"^[a-f0-9]{32}$", description="Update file uploaded on this page")
     action: str = Field("apply", pattern="^(apply|verify)$")
+
+    @model_validator(mode="after")
+    def _one_target(self) -> "StartBody":
+        if bool(self.path) == bool(self.upload_id):
+            raise ValueError("give exactly one of path or upload_id")
+        return self
+
+
+class VerifyBody(BaseModel):
+    upload_id: str = Field(..., pattern=r"^[a-f0-9]{32}$")
 
 
 class RollbackBody(BaseModel):
@@ -270,51 +307,266 @@ def _confine_update_path(path: str) -> str:
     return text
 
 
-async def _default_host_runner(action: str, body: dict[str, Any]) -> dict[str, Any]:
-    """Best-effort local CLI invoke; tests replace this."""
-    import asyncio
+def _agent_error(exc: Exception, fallback: str) -> HTTPException:
+    """Map a host-agent failure to an HTTP error; the agent's refusal codes and detail are kept.
 
-    bin_path = _update_bin()
-    if action == "apply":
-        argv = [bin_path, "update", "apply", body["path"], "--json"]
-    elif action == "verify":
-        argv = [bin_path, "update", "verify", body["path"], "--json"]
-    elif action == "precheck":
-        argv = [bin_path, "update", "precheck", body["path"], "--json"]
-    elif action == "rollback":
-        argv = [bin_path, "update", "rollback", "--json"]
-    else:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail="unknown action")
-    proc = await asyncio.create_subprocess_exec(
-        *argv,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
+    A 401 from the agent (its socket token) is an appliance fault, never the
+    operator's session: it becomes 503 so the console does not sign the user out.
+    """
+    resp = getattr(exc, "response", None)
+    code = getattr(resp, "status_code", None)
+    if isinstance(code, int) and code in _AGENT_PASS_CODES:
+        detail: Any = fallback
+        try:
+            detail = resp.json().get("detail", fallback)
+        except Exception:  # noqa: BLE001
+            pass
+        return HTTPException(status_code=code, detail=str(detail)[:500])
+    return HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail=f"{fallback}: the appliance host agent did not answer",
     )
-    stdout, stderr = await proc.communicate()
-    return {
-        "exit": proc.returncode,
-        "stdout": stdout.decode("utf-8", errors="replace"),
-        "stderr": stderr.decode("utf-8", errors="replace"),
-    }
+
+
+def _upload_id_from_path(path: str) -> str:
+    m = _UPLOAD_PATH_RE.match(path)
+    if not m:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            detail="Only an update file uploaded on this page can be started from the Admin UI. "
+            "Use the appliance console (amastan update) for a bundle copied by other means.",
+        )
+    return m.group(1)
+
+
+async def _default_host_runner(action: str, body: dict[str, Any]) -> dict[str, Any]:
+    """Production runner: the root host agent (amastan-agent) over its Unix socket."""
+    try:
+        if action == "verify":
+            out = await host_agent_client.host_agent_request(
+                "POST",
+                "/v1/update/verify",
+                json={"upload_id": _upload_id_from_path(body["path"])},
+                timeout=_AGENT_VERIFY_TIMEOUT,
+            )
+        elif action == "apply":
+            out = await host_agent_client.host_agent_request(
+                "POST",
+                "/v1/update/apply",
+                json={"upload_id": _upload_id_from_path(body["path"])},
+                timeout=_AGENT_START_TIMEOUT,
+            )
+        elif action == "rollback":
+            out = await host_agent_client.host_agent_request(
+                "POST", "/v1/update/rollback", json={"confirm": True}, timeout=_AGENT_START_TIMEOUT
+            )
+        else:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, detail="unknown action")
+    except HTTPException:
+        raise
+    except Exception as exc:  # noqa: BLE001 — mapped, never a silent pass
+        raise _agent_error(exc, f"update {action} refused") from exc
+    return {"exit": 0, "result": out}
+
+
+async def _agent_status() -> dict[str, Any] | None:
+    try:
+        out = await host_agent_client.host_agent_request(
+            "GET", "/v1/update/status", timeout=_AGENT_STATUS_TIMEOUT
+        )
+    except Exception as exc:  # noqa: BLE001 — status shows host_available false
+        logger.info("update status: host agent unavailable: %s", exc)
+        return None
+    return out if isinstance(out, dict) else None
+
+
+def _redacted_task(task: Any) -> dict[str, Any] | None:
+    if not isinstance(task, dict):
+        return None
+    return redact_task_record(dict(task))
+
+
+def _declared_length(request: Request) -> int:
+    raw = (request.headers.get("content-length") or "").strip()
+    if not raw:
+        raise HTTPException(status.HTTP_411_LENGTH_REQUIRED, detail="the update file size (Content-Length) is required")
+    if not raw.isdigit():
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail="bad Content-Length")
+    length = int(raw)
+    if length <= 0:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail="empty update file")
+    if length > UPDATE_UPLOAD_MAX_BYTES:
+        raise HTTPException(
+            413,
+            detail=f"update file is larger than {UPDATE_UPLOAD_MAX_BYTES} bytes",
+        )
+    return length
+
+
+def _audit_filename(raw: str | None) -> str:
+    name = Path((raw or "").strip()).name
+    return _SAFE_FILENAME_RE.sub("_", name)[:128] or "-"
+
+
+async def _checked_chunks(request: Request, length: int, checker: TarStreamChecker) -> AsyncIterator[bytes]:
+    """Yield the request body while checking it; hold back the last chunk until every check passed.
+
+    A refusal raises before the host has the declared length, so the agent sees a
+    cut-off upload and removes its slot: a refused file is never kept.
+    """
+    received = 0
+    held: bytes | None = None
+    async for chunk in request.stream():
+        if not chunk:
+            continue
+        received += len(chunk)
+        if received > length:
+            raise TarRefused("more data than the declared size")
+        checker.feed(chunk)
+        if held is not None:
+            yield held
+        held = chunk
+    if received != length:
+        raise TarRefused(f"upload cut off: {received} of {length} bytes arrived")
+    checker.finish()
+    if held is not None:
+        yield held
 
 
 @router.get("/api/update/status")
 async def update_status(principal: Identity = Depends(require_role("superadmin"))) -> dict[str, Any]:
-    """Current update phase + installed version (superadmin)."""
+    """Current update phase, installed version, update file and Long task (superadmin).
+
+    Read from the host agent; ``host_available`` is false when it cannot answer
+    (then the page offers no upload or apply, only the console path).
+    """
     _ = principal
-    st = _read_state()
+    host = await _agent_status()
+    st = host if host is not None else _read_state()
     version = (os.getenv("AMASTAN_PRODUCT_IMAGE_TAG") or "").strip() or "unknown"
-    release_version = (os.getenv("AMASTAN_RELEASE_VERSION") or "").strip() or st.get("last_applied_version")
+    release_version = (
+        (host or {}).get("installed_version")
+        or (os.getenv("AMASTAN_RELEASE_VERSION") or "").strip()
+        or st.get("last_applied_version")
+    )
     return {
+        "host_available": host is not None,
         "phase": st.get("phase") or "idle",
         "installed_image_tag": version,
         "installed_release_version": release_version,
         "previous_version": st.get("previous_version"),
         "task_id": st.get("task_id"),
+        # Same redaction as the Tasks API (host_import): the record's error.detail is free text.
+        "task": _redacted_task((host or {}).get("task")),
+        "upload": (host or {}).get("upload"),
+        "busy": bool((host or {}).get("busy")),
+        "upload_max_bytes": UPDATE_UPLOAD_MAX_BYTES,
+        # standard/lite = one node (filtering offline during the restart); other layouts are HA.
+        "layout": (os.getenv("SWG_LAYOUT") or "").strip().lower() or None,
         "pinned_key": PINNED_COSIGN_PUB,
         "backup_max_age_seconds": BACKUP_MAX_AGE_SECONDS,
         "agent_apply": False,  # round 2: never apply agent
         "honest_ha": "peer carries traffic if healthy; never zero downtime",
+    }
+
+
+@router.post("/api/update/upload", status_code=status.HTTP_201_CREATED)
+async def update_upload(
+    request: Request,
+    principal: Identity = Depends(require_role("superadmin")),
+) -> dict[str, Any]:
+    """Receive an update file (POSIX tar of the signed bundle) and hand it to the host agent.
+
+    Superadmin only (same bar as backup upload). Size-capped before any byte is
+    read, streamed (never held in memory or written in the container), tar
+    headers checked on the way, audited (started → completed / failed). The
+    signature is checked by Verify and again by Apply on the host.
+    """
+    length = _declared_length(request)
+    ctype = (request.headers.get("content-type") or "").split(";")[0].strip().lower()
+    if ctype not in _UPLOAD_CONTENT_TYPES:
+        raise HTTPException(
+            status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, detail="send the update file as application/x-tar"
+        )
+    if _upload_lock.locked():
+        raise HTTPException(status.HTTP_409_CONFLICT, detail="another update file is being uploaded")
+    filename = _audit_filename(request.headers.get("x-amastan-filename"))
+
+    async def perform() -> dict[str, Any]:
+        checker = TarStreamChecker()
+        try:
+            out = await host_agent_client.host_agent_upload(
+                "/v1/update/upload",
+                _checked_chunks(request, length, checker),
+                length=length,
+                timeout=_AGENT_UPLOAD_TIMEOUT,
+            )
+        except TarRefused as exc:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, detail=f"update file refused: {exc}") from exc
+        except HTTPException:
+            raise
+        except Exception as exc:  # noqa: BLE001 — mapped below
+            raise _agent_error(exc, "update upload refused") from exc
+        upload_id = str(out.get("upload_id") or "")
+        if not _UPLOAD_ID_RE.match(upload_id):
+            raise HTTPException(status.HTTP_502_BAD_GATEWAY, detail="host agent returned no upload id")
+        return {
+            "upload_id": upload_id,
+            "bytes": out.get("bytes"),
+            "members": out.get("members"),
+            "uploaded_at": out.get("uploaded_at"),
+        }
+
+    async with _upload_lock:
+        return await guarded_admin_change(
+            request,
+            user_id=principal.user_id,
+            tenant_id=principal.tenant_id or "global",
+            action="update.upload",
+            started_details={"filename": filename, "bytes": length},
+            perform=perform,
+            completed_details=lambda r: {"upload_id": r["upload_id"], "members": r.get("members")},
+        )
+
+
+@router.post("/api/update/verify")
+async def update_verify(
+    body: VerifyBody,
+    request: Request,
+    principal: Identity = Depends(require_role("superadmin")),
+) -> dict[str, Any]:
+    """Check an uploaded update file on the host (``amastan update verify``; read-only).
+
+    Pinned cosign key, member digests, SBOM, version newer than installed. No
+    pre-checks here: nothing is changed. Apply runs every check again.
+    """
+    path = f"{UPLOAD_ROOT}/{body.upload_id}"
+
+    async def perform() -> dict[str, Any]:
+        runner = _host_runner or _default_host_runner
+        return await runner("verify", {"path": path})
+
+    out = await guarded_admin_change(
+        request,
+        user_id=principal.user_id,
+        tenant_id=principal.tenant_id or "global",
+        action="update.verify",
+        started_details={"upload_id": body.upload_id},
+        perform=perform,
+        completed_details=lambda r: {"exit": r.get("exit"), "upload_id": body.upload_id},
+    )
+    if int(out.get("exit", 1)) != 0:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            detail=(out.get("stderr") or out.get("stdout") or "update file refused").strip()[:500],
+        )
+    result = out.get("result") if isinstance(out.get("result"), dict) else {}
+    return {
+        "ok": True,
+        "upload_id": body.upload_id,
+        "release_version": result.get("release_version"),
+        "edition": result.get("edition"),
+        "agent_deferred": bool(result.get("agent_deferred")),
     }
 
 
@@ -329,7 +581,7 @@ async def update_start(
     Pre-check refuse still writes an audit row (started → failed) and makes no
     host apply writes.
     """
-    path = _confine_update_path(body.path)
+    path = _confine_update_path(body.path if body.path else f"{UPLOAD_ROOT}/{body.upload_id}")
 
     async def perform() -> dict[str, Any]:
         await run_shared_prechecks()
@@ -339,7 +591,7 @@ async def update_start(
     out = await guarded_admin_change(
         request,
         user_id=principal.user_id,
-        tenant_id=principal.tenant_id,
+        tenant_id=principal.tenant_id or "global",
         action="update.start",
         started_details={"path": path, "update_action": body.action},
         perform=perform,
@@ -370,7 +622,7 @@ async def update_rollback(
     out = await guarded_admin_change(
         request,
         user_id=principal.user_id,
-        tenant_id=principal.tenant_id,
+        tenant_id=principal.tenant_id or "global",
         action="update.rollback",
         started_details={"confirm": True},
         perform=perform,
