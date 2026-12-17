@@ -1,8 +1,8 @@
 ╭──────────────────────┬──────── Amastan Setup ────────────────────────────────╮
 │ Steps                │                                                       │
 │ ✓ Welcome            │ Storage and backup                                    │
-│ ✓ Language           │ Data disk, log retention, backup target. Nothing is   │
-│ ✓ Pack               │ formatted yet.                                        │
+│ ✓ Language           │ Data disk and backup target. Nothing is formatted     │
+│ ✓ Pack               │ yet. Days kept: Admin UI › Settings › Retention.      │
 │ ✓ Agreement          │   No data disk                                        │
 │ ✓ Licence            │ ▸                     /dev/sdb  200 GiB  VDISK▏       │
 │ ✓ Network            │ Up/Down move  n=none                                  │

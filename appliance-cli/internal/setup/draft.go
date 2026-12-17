@@ -82,7 +82,7 @@ type CertsDraft struct {
 
 type StorageDraft struct {
 	DataDisk            string
-	RetentionDays       int
+	RetentionDays       int    // answers.yaml retention_days: refused by validation (set in Admin UI › Settings › Retention)
 	RetentionCapPercent int    // answers.yaml retention_disk_percent: refused by validation (no disk-size cap exists)
 	BackupType          string // local | nfs | smb | s3
 	BackupPath          string

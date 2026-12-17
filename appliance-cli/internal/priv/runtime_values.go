@@ -63,18 +63,6 @@ func ValidateRuntimeValue(key, value string) error {
 			return nil
 		}
 		return fmt.Errorf("priv: SWG_DATA_ROOT must be under /var/lib/amastan")
-	case "RETENTION_DAYS":
-		n, err := strconv.Atoi(v)
-		if err != nil || n < 1 || n > 3650 {
-			return fmt.Errorf("priv: RETENTION_DAYS must be 1–3650")
-		}
-		return nil
-	case "RETENTION_DISK_PERCENT":
-		n, err := strconv.Atoi(v)
-		if err != nil || (n != 10 && n != 20 && n != 50 && n != 80) {
-			return fmt.Errorf("priv: RETENTION_DISK_PERCENT must be 10, 20, 50 or 80")
-		}
-		return nil
 	case "SWG_MGMT_IP", "SWG_DATA_IP":
 		if !ipv4RuntimeRe.MatchString(v) || v == "0.0.0.0" || strings.HasPrefix(v, "127.") {
 			return fmt.Errorf("priv: plane IP must be a non-loopback IPv4")

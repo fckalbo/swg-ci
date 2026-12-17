@@ -10,7 +10,7 @@ func goldenDesired() Desired {
 		Hostname: "swg01", Timezone: "Africa/Algiers", NTP: []string{"192.0.2.53"},
 		AdminFQDN: "swg.example.test", AdminUser: "it.security", ConsoleUser: "amastan",
 		Inspection: "generate", AdminUICert: "ca-issued",
-		DataDisk: "/dev/sdb", RetentionDays: 90, BackupType: "local", BackupPath: "/var/lib/amastan/backup",
+		DataDisk: "/dev/sdb", BackupType: "local", BackupPath: "/var/lib/amastan/backup",
 		NetMode: "linked", MgmtNIC: "ens3", DataNIC: "ens3",
 		MgmtAddr: "192.0.2.10/24", DataAddr: "192.0.2.11/24", Gateway: "192.0.2.1",
 	}

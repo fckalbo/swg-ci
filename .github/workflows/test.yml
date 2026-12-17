@@ -235,6 +235,42 @@ jobs:
           bash tests/productization/image/test_build_qcow2_release_version.sh
           bash tests/productization/image/test_scan_image_secrets.sh
 
+      # Image tests that ran in no CI job. Each passes on a plain runner without root, KVM, packer or
+      # Docker (the stack tests bring their own docker stub). Tests that need Docker, packer, Go, root
+      # or unprivileged user namespaces stay out of this list.
+      - name: Image tests (no root, KVM, packer or Docker)
+        run: |
+          set -euo pipefail
+          python3 -c 'import yaml' 2>/dev/null || pip3 install --user PyYAML
+          for t in \
+            test_amastan_ca_activated.sh \
+            test_amastan_stack_prepare_ownership.sh \
+            test_amastan_stack_up_preload_stamp.sh \
+            test_amastan_stack_up_proxy_down.sh \
+            test_amastan_token_renew.sh \
+            test_blockdev_parent_names.sh \
+            test_build_images_no_export_skip.sh \
+            test_build_images_tls_bump.sh \
+            test_build_qcow2_edition.sh \
+            test_e2e_harness_images.sh \
+            test_export_images_test_switches.sh \
+            test_goblin_tls_ca_signed.sh \
+            test_package_set_docker_pins.sh \
+            test_packer_boot_seed_url.sh \
+            test_preload_manifest_missing.sh \
+            test_prep_envoy_certs.sh \
+            test_registry_ref_port.sh \
+            test_setup_done_path_consistency.sh \
+            test_setup_done_unit_starters.sh \
+            test_sku_no_product_image_tag.sh \
+            test_verify_image_digests_require_live.sh \
+            test_verify_manifest_bundles.sh; do
+            echo "== $t"
+            bash "tests/productization/image/$t"
+          done
+          echo "== test_export_image_bundle_aggregate.py"
+          python3 tests/productization/image/test_export_image_bundle_aggregate.py
+
   pilot-connect:
     name: Go pilot connector tests
     runs-on: ubuntu-latest

@@ -196,7 +196,7 @@ certs.admin_ui: "Admin UI cert  %s"
 certs.usb_hint: Save ca.crt to USB when you apply.
 
 storage.title: Storage and backup
-storage.subtitle: Data disk, log retention, backup target. Nothing is formatted yet.
+storage.subtitle: "Data disk and backup target. Nothing is formatted yet. Days kept: Admin UI › Settings › Retention."
 storage.disk: "Data disk   %s"
 storage.retention_by_age: "Old data is removed by age, not by disk size."
 storage.backup: "Backup      %s  %s"

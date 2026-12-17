@@ -79,3 +79,14 @@ async def test_custody_fault_is_not_ok_even_when_probe_worked(
     assert "not stored safely" in row["honesty"]
     # The key bytes are never echoed.
     assert _FAKE_KEYTAB.hex() not in repr(row)
+
+
+@pytest.mark.asyncio
+async def test_custody_fault_row_never_reports_windows_login_working(kerberos_on):
+    """The row's fields agree: an exposed keytab is unhealthy AND not_working, even when the
+    last Negotiate probe succeeded (which alone would make windows_login_status "working")."""
+    os.chmod(kerberos_on["keytab"], 0o644)
+    row = await metrics_api._kerberos_windows_login_health_row()
+    assert row["status"] == "unhealthy", row
+    assert row["custody_ok"] is False
+    assert row["windows_login_status"] == "not_working", row

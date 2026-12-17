@@ -1766,7 +1766,7 @@ async def _kerberos_windows_login_health_row() -> dict[str, Any]:
                 status="unhealthy",
                 latency_ms=0.0,
                 detail=f"keytab_custody_fault: {reason}",
-                windows_login_status=status_name,
+                windows_login_status="not_working",
                 custody_ok=False,
                 custody_detail=reason,
                 honesty=(
