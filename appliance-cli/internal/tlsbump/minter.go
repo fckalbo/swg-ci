@@ -31,7 +31,10 @@ type Minter struct {
 	maxSize  int
 	now      func() time.Time
 
-	mu    sync.Mutex
+	mu sync.Mutex
+	// caGen counts ReloadCA calls. A leaf minted under an older generation is
+	// never cached: it would keep serving the replaced CA after a reload.
+	caGen uint64
 	lru   *list.List // front = most recently used; values are *cacheEntry
 	items map[string]*list.Element
 }
@@ -79,25 +82,43 @@ func (m *Minter) Certificate(serverName string) (*tls.Certificate, error) {
 		return nil, err
 	}
 	now := m.now()
-	m.mu.Lock()
-	if el, ok := m.items[name]; ok {
-		e := el.Value.(*cacheEntry)
-		if e.cert.Leaf.NotAfter.Sub(now) >= remintBefore {
-			m.lru.MoveToFront(el)
+	for attempt := 1; ; attempt++ {
+		m.mu.Lock()
+		if el, ok := m.items[name]; ok {
+			e := el.Value.(*cacheEntry)
+			if e.cert.Leaf.NotAfter.Sub(now) >= remintBefore {
+				m.lru.MoveToFront(el)
+				m.mu.Unlock()
+				return e.cert, nil
+			}
+		}
+		ca, gen := m.ca, m.caGen
+		m.mu.Unlock()
+
+		// Mint outside the lock: an RSA-4096 signature is slow and names are
+		// independent. Two racing mints for one name are harmless; last one wins.
+		cert, err := m.mint(ca, name, now)
+		if err != nil {
+			return nil, err
+		}
+		m.mu.Lock()
+		if gen == m.caGen {
+			m.storeLocked(name, cert)
 			m.mu.Unlock()
-			return e.cert, nil
+			return cert, nil
+		}
+		m.mu.Unlock()
+		// ReloadCA ran while this leaf was being signed by the old CA: caching it
+		// would undo the reload for this name until the leaf expires. Re-mint
+		// under the new CA; after repeated reloads, serve this one uncached.
+		if attempt >= 3 {
+			return cert, nil
 		}
 	}
-	m.mu.Unlock()
+}
 
-	// Mint outside the lock: an RSA-4096 signature is slow and names are
-	// independent. Two racing mints for one name are harmless; last one wins.
-	cert, err := m.mint(name, now)
-	if err != nil {
-		return nil, err
-	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
+// storeLocked caches cert for name. m.mu must be held.
+func (m *Minter) storeLocked(name string, cert *tls.Certificate) {
 	if el, ok := m.items[name]; ok {
 		el.Value.(*cacheEntry).cert = cert
 		m.lru.MoveToFront(el)
@@ -109,7 +130,6 @@ func (m *Minter) Certificate(serverName string) (*tls.Certificate, error) {
 			delete(m.items, old.Value.(*cacheEntry).name)
 		}
 	}
-	return cert, nil
 }
 
 // ReloadCA swaps the signing CA and drops cached leaves (no process restart).
@@ -117,6 +137,7 @@ func (m *Minter) ReloadCA(ca *CA) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.ca = ca
+	m.caGen++
 	m.lru.Init()
 	m.items = make(map[string]*list.Element)
 }
@@ -128,8 +149,8 @@ func (m *Minter) CacheLen() int {
 	return m.lru.Len()
 }
 
-func (m *Minter) mint(name string, now time.Time) (*tls.Certificate, error) {
-	caCert := m.ca.Cert
+func (m *Minter) mint(ca *CA, name string, now time.Time) (*tls.Certificate, error) {
+	caCert := ca.Cert
 	notAfter := now.Add(m.validity)
 	if caCert.NotAfter.Before(notAfter) {
 		notAfter = caCert.NotAfter
@@ -155,9 +176,9 @@ func (m *Minter) mint(name string, now time.Time) (*tls.Certificate, error) {
 		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 		BasicConstraintsValid: true,
 		IsCA:                  false,
-		AuthorityKeyId:        m.ca.KeyID,
+		AuthorityKeyId:        ca.KeyID,
 	}
-	der, err := x509.CreateCertificate(rand.Reader, tmpl, caCert, &m.leafKey.PublicKey, m.ca.Signer)
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, caCert, &m.leafKey.PublicKey, ca.Signer)
 	if err != nil {
 		return nil, fmt.Errorf("sign leaf for %s: %w", name, err)
 	}

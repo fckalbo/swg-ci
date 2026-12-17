@@ -226,7 +226,11 @@ async def _run(handler, policy, **kw):
                                inspected=lambda h: True, **kw)
 
 
-async def test_results_are_classified(stores):
+# 1797453047.4111724: the report timestamp of the CI run where a bare "4111" check hit the clock, not a payload.
+@pytest.mark.parametrize("clock", [None, 1797453047.4111724], ids=["real-clock", "clock-with-4111"])
+async def test_results_are_classified(stores, monkeypatch, clock):
+    if clock is not None:
+        monkeypatch.setattr(drill, "time", type("_Clock", (), {"time": staticmethod(lambda: clock)}))
     sent = []
     rep = await _run(_handler(sent), pol(chatgpt="check"))
     assert len(sent) == 15
@@ -243,7 +247,13 @@ async def test_results_are_classified(stores):
     assert rep["kind"] == "amastan.ai_leak_drill" and rep["appliance"] == "dep-0123456789abcdef"
     assert rep["limit"].startswith("The drill proves the guard") and rep["policy_version"] == "v-test"
     blob = json.dumps(rep)
-    assert "4111" not in blob and "Exercice" not in blob and "amastan-drill:" not in blob   # no payload text, no marker
+    # No payload text, no marker. Check the real payload strings (raw and JSON-escaped), not a bare "4111" that
+    # a float timestamp can contain.
+    for p in load_prompts()["payloads"]:
+        assert p["text"] not in blob and json.dumps(p["text"])[1:-1] not in blob, p["id"]
+    assert "4111 1111 1111 1111" not in blob and "4111111111111111" not in blob and "GB82 WEST" not in blob
+    assert "Exercice" not in blob and "amastan-drill:" not in blob
+    assert not re.search(r"v1\.\d+\.[0-9a-f]{16}\.[0-9a-f]{64}", blob)
 
 
 async def test_a_clean_run_is_ok(stores):

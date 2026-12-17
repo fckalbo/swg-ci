@@ -75,7 +75,10 @@ def probe_box(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     import os
 
     kdir = tmp_path / "kerberos"
-    kdir.mkdir(mode=0o2750)
+    kdir.mkdir()
+    # mkdir(2) drops the setgid bit and applies umask: chmod so custody is really safe
+    # (dir 2750). A faulty dir would keep Windows login not_working by design.
+    os.chmod(kdir, 0o2750)
     monkeypatch.setattr(config_mod, "SWG_KERBEROS_GID", os.getgid())
     monkeypatch.setattr(config_mod, "SWG_KERBEROS_DIR", str(kdir))
     monkeypatch.setattr(config_mod, "SWG_KERBEROS_IDP_KEYTAB_PATH", str(kdir / "idp.keytab"))

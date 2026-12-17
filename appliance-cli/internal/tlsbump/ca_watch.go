@@ -49,6 +49,7 @@ func WatchCAFilesWithInterval(ctx context.Context, certPath, keyPath string, min
 		logger.Printf("tls-bump: CA watch: %v", err)
 		return
 	}
+	logger.Printf("tls-bump: watching CA cert=%s key=%s every %s", certPath, keyPath, interval)
 	var (
 		pendingFP     fileFingerprint
 		pendingFail   int
