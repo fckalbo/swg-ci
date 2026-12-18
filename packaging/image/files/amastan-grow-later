@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # W4-HW-d: re-run root grow after the hypervisor enlarged the disk (no reinstall, no reboot).
 # Partition → LUKS resize (TPM unlock or key file) → pvresize/lvextend (or ext4) online.
-# Fakes: AMASTAN_SYSFS, AMASTAN_GROW_KEY_FILE. Refuses cleanly when nothing to grow.
+# Fakes: AMASTAN_SYSFS, AMASTAN_GROW_KEY_FILE. Idempotent: a re-run finishes what an interrupted run
+# (or a reboot) left; it says plainly when there is nothing to grow.
 set -uo pipefail
 SYSFS=${AMASTAN_SYSFS:-/sys}
 KEY_FILE=${AMASTAN_GROW_KEY_FILE:-}
@@ -58,27 +59,65 @@ num=$(cat "$SYSFS/class/block/$pname/partition" 2>/dev/null) || die "$part is no
 
 growpart "$disk" "$num"
 rc=$?
+partition_grew=0
 case $rc in
-  0) log "grew $disk partition $num" ;;
+  0) log "grew $disk partition $num"; partition_grew=1 ;;
   1)
-    log "nothing to grow — partition $num already fills $disk"
-    exit 0
+    # Not the end: an earlier run may have grown the partition and then stopped (no key for the
+    # LUKS resize), or a reboot reopened the encrypted volume at full size. The LUKS, LVM and
+    # filesystem steps below are idempotent and still finish the job (proof35 W4X-GROW).
+    log "partition $num already fills $disk; checking the encrypted volume, LVM and filesystem"
     ;;
   *) die "growpart $disk $num exited $rc" ;;
 esac
 
+# luks_needs_resize: yes when the mapping is smaller than its partition (minus the LUKS offset), no
+# when it already spans it, yes when either size cannot be read (resize is then attempted).
+luks_needs_resize() {
+  local st size off psize
+  st=$(cryptsetup status "$cryptname" 2>/dev/null) || return 0
+  size=$(awk '$1 == "size:" {print $2; exit}' <<<"$st")
+  off=$(awk '$1 == "offset:" {print $2; exit}' <<<"$st")
+  psize=$(cat "$SYSFS/class/block/$pname/size" 2>/dev/null)
+  [[ $size =~ ^[0-9]+$ && $off =~ ^[0-9]+$ && $psize =~ ^[0-9]+$ ]] || return 0
+  (( size + off < psize ))
+}
+
+# clevis_resize: the root unlocks at boot with a clevis TPM2 binding (first-boot-enrol.sh); the same
+# binding gives the key online once the bootstrap key is gone. The key goes through a pipe only.
+clevis_resize() {
+  command -v clevis >/dev/null 2>&1 || return 1
+  local slot
+  while read -r slot; do
+    slot=${slot%%:*}
+    [[ $slot =~ ^[0-9]+$ ]] || continue
+    if clevis luks pass -d "$part" -s "$slot" 2>/dev/null | cryptsetup resize "$cryptname" --key-file -; then
+      return 0
+    fi
+  done < <(clevis luks list -d "$part" 2>/dev/null)
+  return 1
+}
+
 if [[ -n $cryptname ]]; then
-  key=""
-  if [[ -n $KEY_FILE && -r $KEY_FILE ]]; then
-    key=$KEY_FILE
-  elif [[ -r $BOOTSTRAP_KEY ]]; then
-    key=$BOOTSTRAP_KEY
-  fi
-  if [[ -n $key ]]; then
-    cryptsetup resize "$cryptname" --key-file "$key" || die "cryptsetup resize $cryptname failed"
+  if luks_needs_resize; then
+    key=""
+    if [[ -n $KEY_FILE && -r $KEY_FILE ]]; then
+      key=$KEY_FILE
+    elif [[ -r $BOOTSTRAP_KEY ]]; then
+      key=$BOOTSTRAP_KEY
+    fi
+    if [[ -n $key ]]; then
+      cryptsetup resize "$cryptname" --key-file "$key" || die "cryptsetup resize $cryptname failed"
+    elif clevis_resize; then
+      log "resized $cryptname with its TPM-bound key"
+    else
+      die "cannot resize the encrypted volume $cryptname now: no unlock key is available online (the TPM did not release it). Reboot the appliance, then run Use new disk space again: the volume opens at its full size at boot."
+    fi
   else
-    cryptsetup resize "$cryptname" || die "cryptsetup resize $cryptname failed (unlock with TPM or provide AMASTAN_GROW_KEY_FILE)"
+    log "encrypted volume $cryptname already spans $part"
   fi
+elif (( ! partition_grew )); then
+  log "nothing to grow — partition $num already fills $disk"
 fi
 
 if command -v pvresize >/dev/null 2>&1 && [[ -n $cryptname ]] && pvdisplay "/dev/mapper/$cryptname" >/dev/null 2>&1; then
@@ -86,7 +125,12 @@ if command -v pvresize >/dev/null 2>&1 && [[ -n $cryptname ]] && pvdisplay "/dev
   log "will grow volume $GROW_LV (free space on the LUKS/LVM volume group)"
   pvresize "/dev/mapper/$cryptname" || die "pvresize failed"
   if lvdisplay "/dev/$GROW_LV" >/dev/null 2>&1; then
-    lvextend -l +100%FREE "/dev/$GROW_LV" || die "lvextend $GROW_LV failed"
+    free_pe=$(vgs --noheadings -o vg_free_count "${GROW_LV%%/*}" 2>/dev/null | tr -d ' ')
+    if [[ $free_pe =~ ^[0-9]+$ ]] && (( free_pe == 0 )); then
+      log "no free space left in ${GROW_LV%%/*}; $GROW_LV already uses it"
+    else
+      lvextend -l +100%FREE "/dev/$GROW_LV" || die "lvextend $GROW_LV failed"
+    fi
     resize2fs "/dev/mapper/${GROW_LV/\//-}" 2>/dev/null || resize2fs "/dev/$GROW_LV" || die "resize2fs $GROW_LV failed"
   fi
   log "LVM grown; free space applied to $GROW_LV"

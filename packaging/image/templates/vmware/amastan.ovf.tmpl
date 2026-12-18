@@ -44,11 +44,6 @@
         <vssd:VirtualSystemIdentifier>@NAME@</vssd:VirtualSystemIdentifier>
         <vssd:VirtualSystemType>vmx-19</vssd:VirtualSystemType>
       </System>
-      <!-- Firmware: UEFI (not BIOS). -->
-      <vmw:Config ovf:required="false" vmw:key="firmware" vmw:value="efi"/>
-      <!-- Fixed memory: reservation equals size; maxmemctl=0 disables memctl reclaim. -->
-      <vmw:Config ovf:required="false" vmw:key="memoryReservationLockedToMax" vmw:value="true"/>
-      <vmw:Config ovf:required="false" vmw:key="sched.mem.maxmemctl" vmw:value="0"/>
       <Item>
         <rasd:AllocationUnits>hertz * 10^6</rasd:AllocationUnits>
         <rasd:Description>Number of Virtual CPUs</rasd:Description>
@@ -105,6 +100,14 @@
         <rasd:ResourceSubType>vmxnet3</rasd:ResourceSubType>
         <rasd:ResourceType>10</rasd:ResourceType>
       </Item>
+      <!-- vmw:Config extensions come AFTER every Item: the OVF schema's VirtualHardwareSection is
+           System, Item*, then other-namespace elements. Before the Items, VMware's ovftool refused the
+           package ("Unsupported element 'Item'"; proof35, W4-HW-c). -->
+      <!-- Firmware: UEFI (not BIOS). -->
+      <vmw:Config ovf:required="false" vmw:key="firmware" vmw:value="efi"/>
+      <!-- Fixed memory: reservation equals size; maxmemctl=0 disables memctl reclaim. -->
+      <vmw:Config ovf:required="false" vmw:key="memoryReservationLockedToMax" vmw:value="true"/>
+      <vmw:Config ovf:required="false" vmw:key="sched.mem.maxmemctl" vmw:value="0"/>
     </VirtualHardwareSection>
     <ProductSection>
       <Info>Amastan AI-SWG</Info>

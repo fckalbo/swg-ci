@@ -1243,3 +1243,35 @@ func TestRefuseAgentPackageSHA256Mismatch(t *testing.T) {
 		t.Fatalf("expected agent sha256 refuse, got %v", err)
 	}
 }
+
+// proof35 DRILL-UPDATE: `amastan update apply <bundle>` copies a bundle outside incoming/ to
+// incoming/<name> and hands that copy to amastan-priv, whose Apply verifies it again. The copy held
+// only the manifest's members, so Apply could not open incoming/<name>/manifest.json. The copy must
+// verify on its own, and a build-suffix version (+N) must work end to end.
+func TestIncomingCopyVerifiesOnItsOwn(t *testing.T) {
+	root := testRoot(t)
+	keys := genKeys(t, t.TempDir())
+	bundle := buildBundle(t, root, "lite", "1.1.0+1", keys, false)
+	deps := baseDeps(t)
+	vr, err := update.VerifyBundle(bundle, deps, "1.0.0")
+	if err != nil {
+		t.Fatalf("verify source: %v", err)
+	}
+	staged, err := update.StageBundleAfterVerify(bundle, vr.Manifest)
+	if err != nil {
+		t.Fatalf("stage: %v", err)
+	}
+	if filepath.Dir(staged) != update.IncomingDir() {
+		t.Fatalf("staged %s, want a copy under %s", staged, update.IncomingDir())
+	}
+	for _, name := range []string{"manifest.json", "manifest.json.sig"} {
+		src, _ := os.ReadFile(filepath.Join(bundle, name))
+		got, err := os.ReadFile(filepath.Join(staged, name))
+		if err != nil || string(got) != string(src) {
+			t.Fatalf("%s not copied byte for byte: %v", name, err)
+		}
+	}
+	if _, err := update.VerifyBundle(staged, deps, "1.0.0"); err != nil {
+		t.Fatalf("the incoming copy must verify on its own (what amastan-priv does): %v", err)
+	}
+}

@@ -662,7 +662,55 @@ func StageBundleAfterVerify(src string, m *Manifest) (dest string, err error) {
 	if err := stageManifestMembers(abs, dest, m); err != nil {
 		return "", err
 	}
+	// The CLI hands this copy to amastan-priv, whose Apply verifies the bundle again from it, so the
+	// manifest and its signature travel with the signed members (proof35 DRILL-UPDATE: only the
+	// members were copied and Apply could not open incoming/<name>/manifest.json). Read without
+	// following a symlink and size-capped; a swapped file fails that second verification.
+	for _, name := range []string{"manifest.json", "manifest.json.sig"} {
+		if err := copyUntrustedFile(abs, name, filepath.Join(dest, name), maxBundleControlFileBytes); err != nil {
+			_ = removeStagedCopy(dest)
+			return "", err
+		}
+	}
 	return dest, nil
+}
+
+// maxBundleControlFileBytes caps manifest.json and manifest.json.sig copied into incoming/.
+const maxBundleControlFileBytes = 8 << 20
+
+// copyUntrustedFile copies srcRoot/rel to to (O_EXCL|O_NOFOLLOW, 0640) from one opened fd that is a
+// regular file (openUntrustedUnder), refusing anything larger than max bytes.
+func copyUntrustedFile(srcRoot, rel, to string, max int64) error {
+	in, err := openUntrustedUnder(srcRoot, rel)
+	if err != nil {
+		return fmt.Errorf("update: %s: %w", rel, err)
+	}
+	defer in.Close()
+	outFd, err := unix.Open(to, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0o640)
+	if err != nil {
+		return err
+	}
+	out := os.NewFile(uintptr(outFd), to)
+	n, err := io.Copy(out, io.LimitReader(in, max+1))
+	if err == nil && n > max {
+		err = fmt.Errorf("update: %s is larger than %d bytes", rel, max)
+	}
+	if err == nil {
+		err = out.Sync()
+	}
+	if cerr := out.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		_ = os.Remove(to)
+	}
+	return err
+}
+
+// removeStagedCopy removes a partial incoming/<name> copy this call made (never the source).
+func removeStagedCopy(dest string) error {
+	parent, name := filepath.Split(filepath.Clean(dest))
+	return safefs.RemoveDirBeneath(filepath.Clean(parent), name)
 }
 
 // CountBytesUnderUpdateRoot sums regular-file sizes under the update root

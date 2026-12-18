@@ -24,8 +24,10 @@ stub lsblk 'case "$*" in
   "-ndo PKNAME '"$tmp"'/vda3") echo vda;;
 esac'
 stub growpart 'echo "growpart $*" >>"'"$tmp"'/calls"; exit ${GROW_RC:-0}'
-stub cryptsetup 'if [[ $1 == status ]]; then echo "  type:    LUKS2"; echo "  device:  '"$tmp"'/vda3"; exit 0; fi
-echo "cryptsetup $*" >>"'"$tmp"'/calls"; exit ${CS_RC:-0}'
+stub cryptsetup 'if [[ $1 == status ]]; then echo "  type:    LUKS2"; echo "  device:  '"$tmp"'/vda3"
+  [[ -n ${CS_SIZE:-} ]] && echo "  offset:  ${CS_OFF:-32768} sectors" && echo "  size:    $CS_SIZE sectors"; exit 0; fi
+key=""; [[ " $* " == *" --key-file - "* ]] && key=$(cat)
+echo "cryptsetup $* ${key:+stdin=$key}" >>"'"$tmp"'/calls"; exit ${CS_RC:-0}'
 stub resize2fs 'echo "resize2fs $*" >>"'"$tmp"'/calls"'
 stub df 'echo Size; echo 200G'
 
@@ -47,5 +49,34 @@ else
   # Script may still resize2fs after NOCHANGE; require an explicit nothing-to-grow message.
   die "expected a plain nothing-to-grow message, got: $out"
 fi
+
+# proof35 W4X-GROW: the drill's growpart grew the partition, then the LUKS resize had no key (the
+# bootstrap key is gone after enrolment) and the script stopped; a later run hit NOCHANGE and exited
+# before LVM and the filesystem. A re-run must finish; the key comes from the clevis TPM binding.
+echo 338687967 >"$tmp/sys/class/block/vda3/size"
+stub clevis 'case "$1 $2" in
+  "luks list") [[ -n ${CLEVIS_OK:-} ]] && echo "1: tpm2 '"'"'{\"pcr_ids\":\"7\"}'"'"'"; exit 0;;
+  "luks pass") [[ -n ${CLEVIS_OK:-} ]] && { printf tpm-released-key; exit 0; }; exit 1;;
+esac; exit 1'
+run_nokey() { env PATH="$tmp/bin:$PATH" AMASTAN_SYSFS="$tmp/sys" AMASTAN_BOOTSTRAP_KEY_STAGED="$tmp/no-bootstrap.key" bash "$SCRIPT"; }
+
+: >"$tmp/calls"
+out=$(GROW_RC=1 CS_SIZE=338655199 CS_OFF=32768 run_nokey) || die "volume already full must finish without a key: $out"
+grep -q 'cryptsetup resize' "$tmp/calls" && die "no LUKS resize when the volume already spans the partition: $(cat "$tmp/calls")"
+grep -qx 'resize2fs /dev/mapper/cryptroot' "$tmp/calls" || die "filesystem not grown on a re-run: $(cat "$tmp/calls")"
+echo "$out" | grep -q 'already spans' || die "expected 'already spans', got: $out"
+pass "re-run after a reboot: no key needed, filesystem still grown"
+
+: >"$tmp/calls"
+out=$(GROW_RC=1 CS_SIZE=200000000 CS_OFF=32768 CLEVIS_OK=1 run_nokey) || die "clevis key resize failed: $out"
+grep -q 'cryptsetup resize cryptroot --key-file - stdin=tpm-released-key' "$tmp/calls" || die "LUKS resize did not use the clevis key: $(cat "$tmp/calls")"
+grep -qx 'resize2fs /dev/mapper/cryptroot' "$tmp/calls" || die "filesystem not grown after the clevis resize"
+pass "interrupted run finished online with the TPM-bound (clevis) key"
+
+: >"$tmp/calls"
+if out=$(GROW_RC=1 CS_SIZE=200000000 CS_OFF=32768 run_nokey); then die "no key at all must fail, got: $out"; fi
+echo "$out" | grep -q 'Reboot the appliance, then run Use new disk space again' || die "expected the reboot advice, got: $out"
+grep -q 'resize2fs' "$tmp/calls" && die "filesystem must not be touched when the LUKS resize could not run"
+pass "no key: says to reboot and run it again, touches nothing else"
 
 echo "$ME: OK"

@@ -255,6 +255,7 @@ jobs:
             test_e2e_harness_images.sh \
             test_export_images_test_switches.sh \
             test_goblin_tls_ca_signed.sh \
+            test_pack_memory_budget.sh \
             test_package_set_docker_pins.sh \
             test_packer_boot_seed_url.sh \
             test_preload_manifest_missing.sh \
@@ -264,7 +265,8 @@ jobs:
             test_setup_done_unit_starters.sh \
             test_sku_no_product_image_tag.sh \
             test_verify_image_digests_require_live.sh \
-            test_verify_manifest_bundles.sh; do
+            test_verify_manifest_bundles.sh \
+            test_w4hwd_grow_later.sh; do
             echo "== $t"
             bash "tests/productization/image/$t"
           done
