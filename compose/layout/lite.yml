@@ -51,7 +51,7 @@ services:
     environment:
       - SWG_LAYOUT=lite
       - GUNICORN_WORKERS=${GUNICORN_WORKERS:-2}
-    mem_limit: ${SWG_SIDECAR_MEM_LIMIT:-1792m}
+    mem_limit: ${SWG_SIDECAR_MEM_LIMIT:-2688m}
 
   envoy-a:
     mem_limit: ${SWG_ENVOY_MEM_LIMIT:-512m}

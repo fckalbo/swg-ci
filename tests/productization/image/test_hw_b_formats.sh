@@ -24,6 +24,21 @@ command -v qemu-img >/dev/null 2>&1 || die "qemu-img required (qemu-utils)"
 # OVF must declare UEFI firmware, vmxnet3 NIC, pvscsi SCSI, and must not enable ballooning.
 ovf=$(cat "$OVF_TMPL")
 printf '%s\n' "$ovf" | grep -qiE 'efi|uefi' || die "OVF must set UEFI firmware"
+# OVF schema order in VirtualHardwareSection: System, Item*, then extension elements (vmw:Config).
+# An extension before an Item makes VMware's ovftool refuse the whole package (proof35, W4-HW-c).
+printf '%s\n' "$ovf" | python3 -c '
+import sys, xml.etree.ElementTree as ET
+OVF = "{http://schemas.dmtf.org/ovf/envelope/1}"
+root = ET.fromstring(sys.stdin.read())
+vhs = root.find(".//" + OVF + "VirtualHardwareSection")
+kids = [c.tag for c in vhs]
+names = [t.split("}")[-1] for t in kids]
+assert names[0] == "Info" and names[1] == "System", names[:2]
+items = [i for i, t in enumerate(kids) if t == OVF + "Item"]
+other = [i for i, t in enumerate(kids) if not t.startswith(OVF)]
+assert items, "no Item"
+assert not other or min(other) > max(items), ("extension element before an Item", names)
+' || die "OVF VirtualHardwareSection must list every Item before the vmw:Config extensions"
 printf '%s\n' "$ovf" | grep -q 'vmxnet3' || die "OVF must use vmxnet3"
 # VMware's own name for the paravirtual SCSI controller (ResourceType 6) is VirtualSCSI (ESXi exports, govmomi).
 printf '%s\n' "$ovf" | grep -qE '<rasd:ResourceSubType>VirtualSCSI</rasd:ResourceSubType>' \

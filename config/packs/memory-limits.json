@@ -2,7 +2,7 @@
   "_comment": "W3-P F-079: measured idle/peak MiB and chosen mem_limit (peak + 30%, rounded up to a compose unit). Sources: independent review idle share (29 Nov), Wave 2 proof attempt 14 Envoy sampler, audit lab peaks (29 Oct). Unmeasured services keep the prior compose default and are marked source=retained.",
   "headroom_factor": 1.3,
   "lite": {
-    "sidecar-a": {"idle_mib": 1275, "peak_mib": 1310, "limit": "1792m", "source": "audit-idle-83pct-of-1536 + lab-peak-1310"},
+    "sidecar-a": {"idle_mib": 1857, "peak_mib": 2016, "limit": "2688m", "source": "proof35 diag25: cgroup memory.peak 2016 MiB through a backup create+restore of 1.09M list entries (steady 1857); diag24: 1536m OOM-killed a worker about every 30 s"},
     "envoy-a": {"idle_mib": 374, "peak_mib": 381, "limit": "512m", "source": "attempt14-peak-381.4-of-512"},
     "keycloak": {"idle_mib": 599, "peak_mib": 599, "limit": "1024m", "source": "audit-idle-78pct-of-768 +30pct"},
     "keycloak-db": {"idle_mib": null, "peak_mib": null, "limit": "512m", "source": "retained"},
@@ -15,7 +15,7 @@
     "cert-rotator": {"idle_mib": null, "peak_mib": null, "limit": "128m", "source": "retained"}
   },
   "community": {
-    "sidecar-a": {"idle_mib": 1275, "peak_mib": 1310, "limit": "1792m", "source": "same-as-lite-until-Q2-community-proof"},
+    "sidecar-a": {"idle_mib": 1857, "peak_mib": 2016, "limit": "2304m", "source": "proof35 diag25 (Community box); founder ruling 2026-12-18: 2304m (peak +14%, below the +30% rule) so the 16 GiB floor keeps 1 remote-browser session with SSO on"},
     "envoy-a": {"idle_mib": 374, "peak_mib": 381, "limit": "512m", "source": "same-as-lite-until-Q2-community-proof"},
     "keycloak": {"idle_mib": 599, "peak_mib": 599, "limit": "1024m", "source": "same-as-lite-until-Q2-community-proof"},
     "admin-ui": {"idle_mib": null, "peak_mib": null, "limit": "256m", "source": "community-overlay-retained"},

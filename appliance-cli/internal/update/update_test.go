@@ -1243,3 +1243,100 @@ func TestRefuseAgentPackageSHA256Mismatch(t *testing.T) {
 		t.Fatalf("expected agent sha256 refuse, got %v", err)
 	}
 }
+
+// proof35 DRILL-UPDATE: `amastan update apply <bundle>` copies a bundle outside incoming/ to
+// incoming/<name> and hands that copy to amastan-priv, whose Apply verifies it again. The copy held
+// only the manifest's members, so Apply could not open incoming/<name>/manifest.json. The copy must
+// verify on its own, and a build-suffix version (+N) must work end to end.
+func TestIncomingCopyVerifiesOnItsOwn(t *testing.T) {
+	root := testRoot(t)
+	keys := genKeys(t, t.TempDir())
+	bundle := buildBundle(t, root, "lite", "1.1.0+1", keys, false)
+	deps := baseDeps(t)
+	vr, err := update.VerifyBundle(bundle, deps, "1.0.0")
+	if err != nil {
+		t.Fatalf("verify source: %v", err)
+	}
+	staged, err := update.StageBundleAfterVerify(bundle, vr.Manifest)
+	if err != nil {
+		t.Fatalf("stage: %v", err)
+	}
+	if filepath.Dir(staged) != update.IncomingDir() {
+		t.Fatalf("staged %s, want a copy under %s", staged, update.IncomingDir())
+	}
+	for _, name := range []string{"manifest.json", "manifest.json.sig"} {
+		src, _ := os.ReadFile(filepath.Join(bundle, name))
+		got, err := os.ReadFile(filepath.Join(staged, name))
+		if err != nil || string(got) != string(src) {
+			t.Fatalf("%s not copied byte for byte: %v", name, err)
+		}
+	}
+	if _, err := update.VerifyBundle(staged, deps, "1.0.0"); err != nil {
+		t.Fatalf("the incoming copy must verify on its own (what amastan-priv does): %v", err)
+	}
+}
+
+// grok fx35-review P4: a control file swapped after verification (symlink, oversized) must fail the
+// stage, leave no incoming/<name> behind, and touch neither the source bundle nor a symlink target.
+func TestIncomingCopyRefusesSwappedControlFiles(t *testing.T) {
+	cases := []struct {
+		name string
+		swap func(t *testing.T, bundle, outside string)
+	}{
+		{"signature replaced by a symlink", func(t *testing.T, bundle, outside string) {
+			sig := filepath.Join(bundle, "manifest.json.sig")
+			if err := os.Remove(sig); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(outside, sig); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"manifest replaced by a symlink", func(t *testing.T, bundle, outside string) {
+			m := filepath.Join(bundle, "manifest.json")
+			if err := os.Remove(m); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(outside, m); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"signature grown past the cap", func(t *testing.T, bundle, _ string) {
+			if err := os.WriteFile(filepath.Join(bundle, "manifest.json.sig"), make([]byte, 8<<20+1), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			root := testRoot(t)
+			keys := genKeys(t, t.TempDir())
+			bundle := buildBundle(t, root, "lite", "1.1.0+1", keys, false)
+			deps := baseDeps(t)
+			vr, err := update.VerifyBundle(bundle, deps, "1.0.0")
+			if err != nil {
+				t.Fatalf("verify source: %v", err)
+			}
+			outside := filepath.Join(t.TempDir(), "outside")
+			if err := os.WriteFile(outside, []byte("not a bundle file\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			tc.swap(t, bundle, outside)
+			if staged, err := update.StageBundleAfterVerify(bundle, vr.Manifest); err == nil {
+				t.Fatalf("stage must fail, got a copy at %s", staged)
+			}
+			dest := filepath.Join(update.IncomingDir(), filepath.Base(bundle))
+			if _, err := os.Lstat(dest); !os.IsNotExist(err) {
+				t.Fatalf("partial copy left at %s (lstat err %v)", dest, err)
+			}
+			if got, err := os.ReadFile(outside); err != nil || string(got) != "not a bundle file\n" {
+				t.Fatalf("symlink target changed: %q %v", got, err)
+			}
+			for rel := range vr.Manifest.Members {
+				if _, err := os.Lstat(filepath.Join(bundle, rel)); err != nil {
+					t.Fatalf("source member %s gone after a failed stage: %v", rel, err)
+				}
+			}
+		})
+	}
+}

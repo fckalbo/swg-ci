@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -306,14 +307,37 @@ def appliance_pack_argv(pack: str, env: dict[str, str]) -> list[str]:
     return shlex.split(proc.stdout)
 
 
+_SKU_MEM_LIMIT_KEY = re.compile(r"SWG_[A-Z0-9_]+_MEM_LIMIT")
+
+
+def pack_sku_mem_limits(pack: str) -> dict[str, str]:
+    """The container memory limits of ``pack``'s SKU file.
+
+    Setup writes the SKU file into a new appliance's stack .env (stackenv.LoadSKUEnv, then
+    MergeDotenv), and compose takes the limits the box runs with from there. A render without
+    them gets the layout defaults instead (sidecar 1792m while the box ran 1536m, proof35),
+    and a gateway reserve computed from it is not the box's.
+    """
+    if pack not in _APPLIANCE_SKU_FILE:
+        raise ValueError(f"unknown pack {pack!r}")
+    out: dict[str, str] = {}
+    for line in (ROOT / "config/sku" / _APPLIANCE_SKU_FILE[pack]).read_text(encoding="utf-8").splitlines():
+        key, sep, value = line.strip().partition("=")
+        if sep and _SKU_MEM_LIMIT_KEY.fullmatch(key):
+            out[key] = value.strip().strip("'\"")
+    return out
+
+
 def merged_pack_config(
     pack: str,
     env: dict[str, str] | None = None,
     *,
     fixture_dir: Path | None = None,
 ) -> dict[str, Any]:
-    """Rendered compose of the appliance for ``pack`` (see ``appliance_pack_argv``)."""
-    env = env or build_compose_test_env(fixture_dir=fixture_dir)
+    """Rendered compose of the appliance for ``pack`` (see ``appliance_pack_argv``), with the
+    pack's SKU memory limits as the appliance has them (``pack_sku_mem_limits``)."""
+    env = dict(env or build_compose_test_env(fixture_dir=fixture_dir))
+    env.update(pack_sku_mem_limits(pack))
     argv = compose_argv_with_env_file(appliance_pack_argv(pack, env))
     return run_compose_config(argv, env)
 

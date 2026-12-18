@@ -128,6 +128,7 @@ def test_every_reader_of_the_reserve_file_goes_through_the_loader():
         "scripts/goblin/render-appliance-env.sh",
         "scripts/appliance/stack-prepare/lib-stack-prepare.sh",
         "tests/productization/test_image_source_allowlist.sh",
+        "tests/productization/image/test_pack_memory_budget.sh",  # both numbers: 1 session at each pack's floor
     }
     # The two appliance callers pass the switch; the image check takes the default (SSO-on).
     for rel in ("scripts/goblin/render-appliance-env.sh", "scripts/appliance/stack-prepare/lib-stack-prepare.sh"):
@@ -324,11 +325,16 @@ def test_docs_packs_table_is_on_the_sso_on_number():
     assert RESERVE["community"]["sso_on"] - RESERVE["community"]["sso_off"] == gain
     assert f"{gain:,} MiB smaller" in doc
     # Founder 2026-12-10: accept Community 16 GiB SSO-off = 1 session after F-079 reserve raise ("Yes, accept 1").
-    assert "one more session at 12 GiB on Lite (2), and at 16, 24 and 32 GiB on Community (1, 5, 8)" in doc
-    assert _sessions("lite", "sso_off", 12) == 2 == _sessions("lite", "sso_on", 12) + 1
+    # Founder 2026-12-18 (proof35, sidecar measured at a 2,016 MiB peak): keep 1 session at each pack's
+    # minimum with SSO on (website cap_sys_ram_d); Lite's second SSO-off session at 12 GiB goes.
+    assert "one more session at 16 GiB on Lite (3), and at 24 and 32 GiB on Community (5, 8)" in doc
+    assert _sessions("lite", "sso_off", 16) == 3 == _sessions("lite", "sso_on", 16) + 1
+    assert _sessions("lite", "sso_off", 12) == 1 == _sessions("lite", "sso_on", 12)
     assert [_sessions("community", "sso_off", g) for g in (16, 24, 32)] == [1, 5, 8]
-    assert [_sessions("community", "sso_on", g) + 1 for g in (16, 24, 32)] == [2, 5, 8]
-    assert _sessions("lite", "sso_off", 16) == _sessions("lite", "sso_on", 16), "the sentence would be incomplete"
+    assert [_sessions("community", "sso_on", g) for g in (16, 24, 32)] == [1, 4, 7]
+    # The sentence names every table size where SSO off gains a session; the others gain none.
+    assert _sessions("lite", "sso_off", 24) == _sessions("lite", "sso_on", 24), "the sentence would be incomplete"
+    assert _sessions("community", "sso_off", 16) == _sessions("community", "sso_on", 16), "the sentence would be incomplete"
     # The minimum-RAM table quotes the same sessions.
     assert f"| Lite | 12 GiB ({_sessions('lite', 'sso_on', 12)} session) | 16 GiB ({_sessions('lite', 'sso_on', 16)} sessions) |" in doc
     assert (
