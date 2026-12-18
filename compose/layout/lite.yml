@@ -108,7 +108,7 @@ services:
     mem_limit: ${SWG_MINIO_MEM_LIMIT:-256m}
 
   clamav:
-    mem_limit: ${SWG_CLAMAV_MEM_LIMIT:-1536m}
+    mem_limit: ${SWG_CLAMAV_MEM_LIMIT:-2304m}
 
   dlp-engine:
     mem_limit: ${SWG_DLP_ENGINE_MEM_LIMIT:-384m}

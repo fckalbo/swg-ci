@@ -308,20 +308,26 @@ def appliance_pack_argv(pack: str, env: dict[str, str]) -> list[str]:
 
 
 _SKU_MEM_LIMIT_KEY = re.compile(r"SWG_[A-Z0-9_]+_MEM_LIMIT")
+# The SKU file Setup writes into the stack .env, per pack: appliance-cli stackenv.SKUEnvRel
+# ("community-lite" -> community-lite.env; "community-standard" -> community.env). It is not
+# _APPLIANCE_SKU_FILE for Community: proof36 found the reserve rendered from
+# community-standard.env (sidecar 2304m) while the box ran community.env's 1536m.
+# tests/productization/image/test_pack_memory_budget.sh pins this table to SKUEnvRel.
+SETUP_SKU_FILE = {"lite": "community-lite.env", "community": "community.env"}
 
 
 def pack_sku_mem_limits(pack: str) -> dict[str, str]:
-    """The container memory limits of ``pack``'s SKU file.
+    """The container memory limits of the SKU file Setup applies for ``pack`` (``SETUP_SKU_FILE``).
 
-    Setup writes the SKU file into a new appliance's stack .env (stackenv.LoadSKUEnv, then
+    Setup writes that file into a new appliance's stack .env (stackenv.LoadSKUEnv, then
     MergeDotenv), and compose takes the limits the box runs with from there. A render without
     them gets the layout defaults instead (sidecar 1792m while the box ran 1536m, proof35),
     and a gateway reserve computed from it is not the box's.
     """
-    if pack not in _APPLIANCE_SKU_FILE:
+    if pack not in SETUP_SKU_FILE:
         raise ValueError(f"unknown pack {pack!r}")
     out: dict[str, str] = {}
-    for line in (ROOT / "config/sku" / _APPLIANCE_SKU_FILE[pack]).read_text(encoding="utf-8").splitlines():
+    for line in (ROOT / "config/sku" / SETUP_SKU_FILE[pack]).read_text(encoding="utf-8").splitlines():
         key, sep, value = line.strip().partition("=")
         if sep and _SKU_MEM_LIMIT_KEY.fullmatch(key):
             out[key] = value.strip().strip("'\"")
