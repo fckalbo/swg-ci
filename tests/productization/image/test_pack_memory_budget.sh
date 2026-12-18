@@ -8,7 +8,6 @@
 # sessions.
 set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
-ME=test_pack_memory_budget
 python3 - "$REPO_ROOT" <<'PY'
 import re, sys
 from pathlib import Path
