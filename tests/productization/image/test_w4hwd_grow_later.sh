@@ -79,4 +79,33 @@ echo "$out" | grep -q 'Reboot the appliance, then run Use new disk space again' 
 grep -q 'resize2fs' "$tmp/calls" && die "filesystem must not be touched when the LUKS resize could not run"
 pass "no key: says to reboot and run it again, touches nothing else"
 
+# LVM on LUKS (the appliance layout: the Docker volume vg0/docker on the encrypted PV). The last line is
+# what the operator is shown, so it must say what happened (grok fx35-review P3).
+stub pvdisplay 'exit 0'
+stub pvresize 'echo "pvresize $*" >>"'"$tmp"'/calls"'
+stub lvdisplay 'exit ${LV_RC:-0}'
+stub vgs 'echo "  ${VG_FREE:-0}"'
+stub lvextend 'echo "lvextend $*" >>"'"$tmp"'/calls"'
+
+: >"$tmp/calls"
+out=$(VG_FREE=1280 run) || die "LVM grow failed: $out"
+grep -qx 'lvextend -l +100%FREE /dev/vg0/docker' "$tmp/calls" || die "lvextend missing: $(cat "$tmp/calls")"
+grep -qx 'resize2fs /dev/mapper/vg0-docker' "$tmp/calls" || die "Docker volume filesystem not grown: $(cat "$tmp/calls")"
+[[ $(tail -n1 <<<"$out") == *'LVM grown; free space applied to vg0/docker'* ]] || die "expected 'LVM grown' last, got: $out"
+pass "LVM: free extents go to vg0/docker and its filesystem"
+
+: >"$tmp/calls"
+out=$(VG_FREE=0 run) || die "LVM with no free extents must finish: $out"
+grep -q 'lvextend' "$tmp/calls" && die "lvextend must not run with no free extents: $(cat "$tmp/calls")"
+grep -qx 'resize2fs /dev/mapper/vg0-docker' "$tmp/calls" || die "filesystem check missing: $(cat "$tmp/calls")"
+[[ $(tail -n1 <<<"$out") == *'already uses all of it'* ]] || die "expected 'already uses all of it' last, got: $out"
+grep -q 'LVM grown' <<<"$out" && die "must not claim 'LVM grown' when nothing was extended: $out"
+pass "LVM: nothing to extend is said as such, not as grown"
+
+: >"$tmp/calls"
+if out=$(LV_RC=5 VG_FREE=1280 run); then die "a missing vg0/docker must fail, got: $out"; fi
+grep -q 'volume vg0/docker not found' <<<"$out" || die "expected 'volume vg0/docker not found', got: $out"
+grep -qE 'lvextend|resize2fs /dev/mapper/vg0-docker' "$tmp/calls" && die "nothing must be extended without the volume: $(cat "$tmp/calls")"
+pass "LVM: a missing Docker volume fails instead of reporting success"
+
 echo "$ME: OK"

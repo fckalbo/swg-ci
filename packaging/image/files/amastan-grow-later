@@ -117,23 +117,26 @@ if [[ -n $cryptname ]]; then
     log "encrypted volume $cryptname already spans $part"
   fi
 elif (( ! partition_grew )); then
-  log "nothing to grow — partition $num already fills $disk"
+  # Not "nothing to grow": an earlier run may have grown the partition and stopped before
+  # resize2fs, so the filesystem step below still runs (it changes nothing when it already fits).
+  log "partition $num already fills $disk; checking the filesystem uses all of it"
 fi
 
 if command -v pvresize >/dev/null 2>&1 && [[ -n $cryptname ]] && pvdisplay "/dev/mapper/$cryptname" >/dev/null 2>&1; then
   # P3: state exactly which volume grows before applying free space (UI/CLI confirm).
   log "will grow volume $GROW_LV (free space on the LUKS/LVM volume group)"
   pvresize "/dev/mapper/$cryptname" || die "pvresize failed"
-  if lvdisplay "/dev/$GROW_LV" >/dev/null 2>&1; then
-    free_pe=$(vgs --noheadings -o vg_free_count "${GROW_LV%%/*}" 2>/dev/null | tr -d ' ')
-    if [[ $free_pe =~ ^[0-9]+$ ]] && (( free_pe == 0 )); then
-      log "no free space left in ${GROW_LV%%/*}; $GROW_LV already uses it"
-    else
-      lvextend -l +100%FREE "/dev/$GROW_LV" || die "lvextend $GROW_LV failed"
-    fi
-    resize2fs "/dev/mapper/${GROW_LV/\//-}" 2>/dev/null || resize2fs "/dev/$GROW_LV" || die "resize2fs $GROW_LV failed"
+  # The success line says what happened: grow-root's caller shows it to the operator.
+  lvdisplay "/dev/$GROW_LV" >/dev/null 2>&1 || die "volume $GROW_LV not found; the new space stays unused in ${GROW_LV%%/*}"
+  free_pe=$(vgs --noheadings -o vg_free_count "${GROW_LV%%/*}" 2>/dev/null | tr -d ' ')
+  if [[ $free_pe =~ ^[0-9]+$ ]] && (( free_pe == 0 )); then
+    done_msg="no free space left in ${GROW_LV%%/*}: $GROW_LV already uses all of it"
+  else
+    lvextend -l +100%FREE "/dev/$GROW_LV" || die "lvextend $GROW_LV failed"
+    done_msg="LVM grown; free space applied to $GROW_LV"
   fi
-  log "LVM grown; free space applied to $GROW_LV"
+  resize2fs "/dev/mapper/${GROW_LV/\//-}" 2>/dev/null || resize2fs "/dev/$GROW_LV" || die "resize2fs $GROW_LV failed"
+  log "$done_msg"
   exit 0
 fi
 

@@ -35,15 +35,34 @@ def assert_free_pack_mem_limits(services: dict[str, Any], active_names: set[str]
         )
 
 
+def is_one_shot_service(spec: dict[str, Any]) -> bool:
+    """A one-shot init job: it says restart "no" explicitly (tests/scripts/test_pack_layouts.py
+    makes every service name a policy), runs at stack start and exits, so it holds no memory
+    while remote-browser sessions run. A service with no restart key is not treated as one."""
+    return str((spec or {}).get("restart", "")).strip().lower() == "no"
+
+
+def resident_non_goblin_services(services: dict[str, Any]) -> set[str]:
+    """The services whose limits the gateway reserve counts: every non-Goblin service that
+    stays running (one-shot init jobs excluded, see ``is_one_shot_service``)."""
+    return {
+        name
+        for name, spec in services.items()
+        if not _is_goblin_service(name) and not is_one_shot_service(spec or {})
+    }
+
+
 def compute_gateway_reserve_mib(merged: dict[str, Any]) -> int:
-    """Sum non-Goblin service limits in rendered compose + 1 GiB OS headroom."""
+    """Sum the limits of the resident non-Goblin services in rendered compose + 1 GiB OS headroom.
+
+    One-shot init jobs (restart "no", e.g. mongo-rs-init) are not counted: they exit at stack
+    start (founder ruling 2026-12-18, proof35: the 16 GiB Community floor keeps 1 session)."""
     services = merged.get("services") or {}
     active = set(services.keys())
     assert_free_pack_mem_limits(services, active)
-    non_goblin = {n for n in active if not _is_goblin_service(n)}
     return gateway_reserve_mib(
         services,
-        non_goblin,
+        resident_non_goblin_services(services),
         os_headroom_mib=os_headroom_mib(),
     )
 
