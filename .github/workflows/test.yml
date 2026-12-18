@@ -306,6 +306,13 @@ jobs:
             echo "SKIP tray: mingw-w64 not installed on runner (CLI + service built)"
           fi
 
+      # F-117: installer package-version gates + one version source (no Go build / no Pester).
+      - name: SWG agent downgrade gates (pwsh)
+        run: pwsh -NoProfile -File tests/pilot/test_swg_agent_downgrade.ps1
+
+      - name: SWG agent package version resolution
+        run: bash tests/pilot/test_swg_agent_version.sh
+
   appliance-cli:
     name: Appliance CLI Go tests
     runs-on: ubuntu-latest

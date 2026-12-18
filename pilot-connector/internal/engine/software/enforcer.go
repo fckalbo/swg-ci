@@ -105,8 +105,13 @@ func (e *Enforcer) Install(ctx context.Context, pkg domain.SoftwareBrowser, devi
 	return nil
 }
 
+// SelfSoftwareID is the software entry id for this agent binary (F-117). A signed entry with
+// this id whose version is lower than the running agent is refused.
+const SelfSoftwareID = "swg-agent"
+
 // verify refuses a package entry that the pinned appliance key did not sign. Signed args are
 // refused too: this agent runs msiexec with fixed arguments and would silently drop them.
+// F-115 freshness and F-117 self-downgrade are enforced here.
 func (e *Enforcer) verify(pkg domain.SoftwareBrowser) error {
 	code := "software:" + strings.ToLower(strings.TrimSpace(pkg.ID))
 	if e.Pin == nil {
@@ -122,7 +127,11 @@ func (e *Enforcer) verify(pkg domain.SoftwareBrowser) error {
 	if len(pkg.Args) > 0 {
 		return &pin.Refusal{Code: code + ":args_not_supported", Reason: "installer arguments are not supported by this agent"}
 	}
-	return nil
+	if err := refuseSelfDowngrade(pkg); err != nil {
+		return err
+	}
+	// F-115: record the counter only after every other check passed.
+	return p.AcceptSoftware(pkg, &pin.CounterStore{})
 }
 
 func (e *Enforcer) sleep(d time.Duration) {

@@ -4,17 +4,27 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 PKG="${ROOT}/dist/SWG-Agent-Windows"
 
-echo "==> Building Windows agent..."
+# shellcheck source=scripts/pilot/lib-swg-agent-version.sh
+source "${ROOT}/scripts/pilot/lib-swg-agent-version.sh"
+resolve_swg_agent_version "${ROOT}"
+VERSION_X="github.com/Kabdi-Kalboddine/swg-project/pilot-connector/internal/diagnostics.Version=${SWG_AGENT_VERSION}"
+export SWG_AGENT_VERSION VERSION_X
+
+echo "==> Building Windows agent (version ${SWG_AGENT_VERSION})..."
 if command -v go >/dev/null 2>&1; then
   if command -v x86_64-w64-mingw32-gcc >/dev/null 2>&1; then
-    make -C "${ROOT}" build-swg-agent-windows
+    make -C "${ROOT}" build-swg-agent-windows SWG_AGENT_VERSION="${SWG_AGENT_VERSION}"
   else
     echo "WARN: mingw-w64 missing — building tray with CGO=0 -H windowsgui"
     (
       cd "${ROOT}/pilot-connector"
-      GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -ldflags="-H windowsgui" -o "${ROOT}/bin/SWG-Agent.exe" ./cmd/swg-agent-tray
-      GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -o "${ROOT}/bin/SWG-Agent-CLI.exe" ./cmd/swg-agent-cli
-      GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -o "${ROOT}/bin/SWG-Agent-Service.exe" ./cmd/swg-agent
+      # Shipped builds omit -tags lab so PILOT_INSECURE_SKIP_VERIFY is ignored (F-128).
+      # Lab packages that need the switch: SWG_AGENT_LAB=1 go build -tags lab …
+      LAB_TAGS=()
+      if [[ "${SWG_AGENT_LAB:-}" == "1" ]]; then LAB_TAGS=(-tags lab); fi
+      GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build "${LAB_TAGS[@]}" -ldflags="-H windowsgui -X ${VERSION_X}" -o "${ROOT}/bin/SWG-Agent.exe" ./cmd/swg-agent-tray
+      GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build "${LAB_TAGS[@]}" -ldflags="-X ${VERSION_X}" -o "${ROOT}/bin/SWG-Agent-CLI.exe" ./cmd/swg-agent-cli
+      GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build "${LAB_TAGS[@]}" -ldflags="-X ${VERSION_X}" -o "${ROOT}/bin/SWG-Agent-Service.exe" ./cmd/swg-agent
     )
     cp "${ROOT}/scripts/pilot/SWG-Agent.cmd" "${ROOT}/bin/SWG-Agent.cmd"
   fi
@@ -71,6 +81,8 @@ cp "${ROOT}/scripts/pilot/SWG-Agent.cmd" "${PKG}/SWG-Agent.cmd"
 if [[ -f "${ROOT}/certs/codesign-leaf.crt" ]]; then
   cp "${ROOT}/certs/codesign-leaf.crt" "${PKG}/"
 fi
+# F-117: package version file (installers copy into the install dir after success).
+printf '%s\n' "${SWG_AGENT_VERSION}" >"${PKG}/SWG-Agent.version"
 
 echo ""
 echo "Package ready: ${PKG}"

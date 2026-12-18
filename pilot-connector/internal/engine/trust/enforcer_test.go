@@ -172,7 +172,7 @@ func TestApplyStagesOnlyASignedNextCA(t *testing.T) {
 		}
 	}
 	crossKind := f.nextOrder(t, next)
-	crossKind.NextCA.Signature = pintest.Sign(f.bundle.Key, pin.TrustMessage(crossKind.NextCA.CACertPEM))
+	crossKind.NextCA.Signature = pintest.Sign(f.bundle.Key, pin.TrustMessage(crossKind.NextCA.CACertPEM, ""))
 	if err := f.e.Apply(context.Background(), crossKind); err == nil {
 		t.Fatal("a trust-instead signature was taken as a next CA")
 	}

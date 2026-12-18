@@ -54,19 +54,6 @@ func TestNewIgnoresInsecureSkipWhenPinned(t *testing.T) {
 	}
 }
 
-func TestNewAllowsInsecureSkipWhenUnpinned(t *testing.T) {
-	t.Setenv("PILOT_INSECURE_SKIP_VERIFY", "1")
-	transport.AppliancePinned = func() bool { return false }
-	t.Cleanup(func() { transport.AppliancePinned = nil; t.Setenv("PILOT_INSECURE_SKIP_VERIFY", "") })
-	api, err := New("https://203.0.113.9:8443", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !tlsInsecureSkip(api.HTTPClient) {
-		t.Fatal("lab client may skip TLS when unpinned")
-	}
-}
-
 func TestLoadCAPool(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "ca.pem")

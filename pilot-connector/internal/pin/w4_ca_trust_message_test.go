@@ -6,7 +6,7 @@ import (
 )
 
 func TestTrustNextMessageIncludesInterceptionWhenPresent(t *testing.T) {
-	only := TrustNextMessage("P")
+	only := TrustNextMessage("P", "")
 	both := TrustNextMessage("P", "I")
 	if bytes.Equal(only, both) {
 		t.Fatal("TrustNextMessage with interception must differ from control-plane-only")
@@ -20,7 +20,7 @@ func TestTrustNextMessageIncludesInterceptionWhenPresent(t *testing.T) {
 }
 
 func TestTrustMessageIncludesInterceptionWhenPresent(t *testing.T) {
-	only := TrustMessage("P")
+	only := TrustMessage("P", "")
 	both := TrustMessage("P", "I")
 	if bytes.Equal(only, both) {
 		t.Fatal("TrustMessage with interception must differ from control-plane-only")

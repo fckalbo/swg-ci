@@ -27,19 +27,6 @@ func tlsInsecureSkip(c *http.Client) bool {
 	return tr.TLSClientConfig.InsecureSkipVerify
 }
 
-func TestNewHTTPClientInsecureSkipWhenUnpinned(t *testing.T) {
-	t.Setenv("PILOT_INSECURE_SKIP_VERIFY", "1")
-	AppliancePinned = func() bool { return false }
-	t.Cleanup(func() { AppliancePinned = nil; t.Setenv("PILOT_INSECURE_SKIP_VERIFY", "") })
-	c, err := NewHTTPClient("", 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !tlsInsecureSkip(c) {
-		t.Fatal("expected InsecureSkipVerify when unpinned in lab")
-	}
-}
-
 func TestNewHTTPClientIgnoresInsecureSkipWhenPinned(t *testing.T) {
 	t.Setenv("PILOT_INSECURE_SKIP_VERIFY", "1")
 	AppliancePinned = func() bool { return true }
@@ -145,13 +132,8 @@ func TestUnpinnedClientAnchors(t *testing.T) {
 	if _, _, err := NewControlPlaneHTTPClient(filepath.Join(t.TempDir(), "missing.crt"), 0); err == nil {
 		t.Fatal("a missing CA file must be an error, not the system roots")
 	}
-	t.Setenv("PILOT_INSECURE_SKIP_VERIFY", "1")
-	for _, p := range []string{path, ""} {
-		c, anchor, err := NewControlPlaneHTTPClient(p, 0)
-		if err != nil || anchor != AnchorNone || !tlsInsecureSkip(c) {
-			t.Fatalf("skip-verify (CA file %q): anchor=%v skip=%v err=%v", p, anchor, tlsInsecureSkip(c), err)
-		}
-	}
+	// PILOT_INSECURE_SKIP_VERIFY on an unpinned agent: http_shipped_test.go (ignored, F-128) and
+	// tls_insecure_lab_test.go (lab builds only).
 }
 
 // A pin that is lost: the CA file only (so the agent can report), AnchorNone, skip-verify ignored,

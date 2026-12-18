@@ -28,6 +28,14 @@ try {
   Invoke-WebRequest -Uri ($PackageUrl.TrimEnd('/') + '/' + $leafName) -OutFile (Join-Path $src $leafName) -UseBasicParsing
 } catch {}
 
+# F-117: refuse replacing a newer installed agent with an older package (SWG-Agent.version).
+. (Join-Path $src 'SWG-Agent-Common.ps1')
+$verName = 'SWG-Agent.version'
+try {
+  Invoke-WebRequest -Uri ($PackageUrl.TrimEnd('/') + '/' + $verName) -OutFile (Join-Path $src $verName) -UseBasicParsing
+} catch {}
+Assert-SWGAgentNotDowngrade -IncomingDir $src -InstalledDir $dir
+
 Get-Process SWG-Agent, SWG-Agent-CLI, pilot-tray -ErrorAction SilentlyContinue |
   Stop-Process -Force -ErrorAction SilentlyContinue
 $svc = Get-Service SWGAgent -ErrorAction SilentlyContinue
@@ -67,4 +75,8 @@ New-SWGAgentShortcuts -AgentExe $exe
 Start-SWGTrayNow -AgentExe $exe | Out-Null
 $ready = Test-SWGAgentReady
 Write-SWGAgentReady $ready
+# F-117: stamp install dir only after a successful update.
+if (Test-Path -LiteralPath (Join-Path $src $verName)) {
+  Copy-Item -Force (Join-Path $src $verName) (Join-Path $dir $verName)
+}
 Write-Output UPDATE_DONE

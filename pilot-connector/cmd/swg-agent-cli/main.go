@@ -160,35 +160,40 @@ func cmdEnroll(args []string) error {
 	if err := store.SavePin(context.Background(), bundlePin); err != nil {
 		return fmt.Errorf("save appliance pin: %w", err)
 	}
-	// Legacy mirror for older packaging scripts.
-	st.DeviceID = resp.DeviceID
-	st.DeviceToken = resp.DeviceToken
-	st.Server = server
-	_ = state.Save(st)
+	// F-115: enrolment is the trust root (a fresh enrol code and a bundle that matches the box
+	// that answered), so the anti-replay high-water marks start again from this box. Without this,
+	// a box whose clock once ran ahead and then lost Redis, or a box rolled back to a release that
+	// signs only the legacy form, could never send this PC a CA, package or address again, and
+	// re-enrolling would not recover it. Only a successful enrolment reaches this line.
+	if err := state.PatchKeys(nil, "signed_counters"); err != nil {
+		return fmt.Errorf("reset signing counters after enrolment: %w", err)
+	}
+	// F-208: do not mirror the clear device token into state.json. identity.Store already
+	// wrote device_token_enc (DPAPI on Windows). Packaging scripts must not read a clear token.
 	fmt.Printf("Enrolled device_id=%s\n", resp.DeviceID)
 	return nil
 }
 
 func cmdHeartbeat() error {
-	st, err := state.Load()
+	id, err := identity.NewStore().Load(context.Background())
 	if err != nil {
 		return err
 	}
-	if st.DeviceToken == "" || st.Server == "" {
+	if id.DeviceToken == "" || id.Server == "" {
 		return fmt.Errorf("not enrolled")
 	}
-	api, err := client.New(st.Server, resolveCA(st))
+	api, err := client.New(id.Server, resolveCA(state.File{CACertPath: id.CACertPath}))
 	if err != nil {
 		return err
 	}
-	code, body, err := api.Heartbeat(st.DeviceToken)
+	code, body, err := api.Heartbeat(id.DeviceToken)
 	if err != nil {
 		return err
 	}
 	if code != 200 {
 		return fmt.Errorf("heartbeat HTTP %d: %s", code, strings.TrimSpace(string(body)))
 	}
-	_ = state.TouchHeartbeat()
+	_ = identity.NewStore().TouchHeartbeat(context.Background())
 	fmt.Println("ok")
 	return nil
 }
@@ -197,6 +202,13 @@ func cmdStatus() error {
 	st, err := state.Load()
 	if err != nil {
 		return err
+	}
+	id, _ := identity.NewStore().Load(context.Background())
+	if st.DeviceID == "" {
+		st.DeviceID = id.DeviceID
+	}
+	if st.Server == "" {
+		st.Server = id.Server
 	}
 	pipeOK := false
 	var health ipc.HealthBody
@@ -209,7 +221,7 @@ func cmdStatus() error {
 	}
 	rs, _ := state.LoadRuntimeStatus()
 	fmt.Print(formatStatus(st, health, pipeOK, rs, ""))
-	if st.DeviceID == "" {
+	if st.DeviceID == "" && id.DeviceID == "" {
 		fmt.Println("(not enrolled)")
 		return nil
 	}
@@ -416,15 +428,15 @@ func cmdDlpFlush() error {
 }
 
 func cmdDlpSensor() error {
-	st, err := state.Load()
+	id, err := identity.NewStore().Load(context.Background())
 	if err != nil {
 		return err
 	}
-	if st.DeviceToken == "" {
+	if id.DeviceToken == "" {
 		return fmt.Errorf("not enrolled")
 	}
-	sensor := legacydlp.NewSensor(st.DeviceToken, nil, func(ev legacydlp.Event) {
-		_ = legacydlp.AppendSpoolV2(st.DeviceToken, ev)
+	sensor := legacydlp.NewSensor(id.DeviceToken, nil, func(ev legacydlp.Event) {
+		_ = legacydlp.AppendSpoolV2(id.DeviceToken, ev)
 		fmt.Printf("dlp event action=%s dest=%s path=%s\n", ev.Action, ev.DestClass, ev.Path)
 	})
 	sensor.Start()

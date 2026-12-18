@@ -34,12 +34,13 @@ Get-ChildItem -Path $stateDir -Filter *.log -ErrorAction SilentlyContinue | ForE
   Get-Content -Path $_.FullName -Tail 2000 | Out-File -FilePath (Join-Path $work "log-$($_.Name)") -Encoding utf8
 }
 
-# State without secrets: the device token (plain or DPAPI-encrypted) never leaves the PC.
+# State without secrets: after F-208 enrolment writes only device_token_enc (DPAPI).
+# Redact both forms so older state.json files are safe too. The token never leaves the PC.
 $statePath = Join-Path $stateDir 'state.json'
 if (Test-Path $statePath) {
   try {
     $st = Get-Content -Raw -Path $statePath | ConvertFrom-Json
-    foreach ($k in 'device_token', 'device_token_enc', 'desired_state_json') {
+    foreach ($k in 'device_token', 'device_token_enc', 'desired_state_json', 'signed_counters') {
       if ($st.PSObject.Properties.Name -contains $k) { $st.$k = '<redacted>' }
     }
     $st | ConvertTo-Json -Depth 6 | Out-File -FilePath (Join-Path $work 'state-redacted.json') -Encoding utf8

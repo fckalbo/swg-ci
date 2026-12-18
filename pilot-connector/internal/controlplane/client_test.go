@@ -258,12 +258,14 @@ func TestPinnedChannel(t *testing.T) {
 		c              *Client
 		pinned, caFile bool
 	}{
-		"https with the pinned CA":            {pinnedHTTPS, true, false},
-		"http with a pin":                     {pinnedHTTP, false, false},
-		"https, no pin, CA file":              {unpinnedHTTPS, false, true},
-		"http, no pin, CA file":               {unpinnedHTTP, false, false},
-		"https, no pin, system roots":         {unpinnedSystemRoots, false, false},
-		"https, no pin, CA file, skip-verify": {unpinnedSkip, false, false},
+		"https with the pinned CA":    {pinnedHTTPS, true, false},
+		"http with a pin":             {pinnedHTTP, false, false},
+		"https, no pin, CA file":      {unpinnedHTTPS, false, true},
+		"http, no pin, CA file":       {unpinnedHTTP, false, false},
+		"https, no pin, system roots": {unpinnedSystemRoots, false, false},
+		// F-128: a shipped build ignores skip-verify, so the CA file still anchors the channel;
+		// a lab build skips verification, so no CA file anchors it.
+		"https, no pin, CA file, skip-verify": {unpinnedSkip, false, !labBuild},
 		"built by hand":                       {&Client{BaseURL: "https://192.0.2.9:8443", HTTP: http.DefaultClient}, false, false},
 		"nil":                                 {none, false, false},
 	} {

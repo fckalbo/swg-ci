@@ -180,7 +180,7 @@ func (e *Enforcer) applyNext(trust domain.TrustPolicy) error {
 		if err != nil {
 			return &pin.Refusal{Code: "ca_next:no_pin", Reason: err.Error()}
 		}
-		if err := p.VerifyTrustNext(*n); err != nil {
+		if err := p.AcceptTrustNext(*n, &pin.CounterStore{}); err != nil {
 			return err
 		}
 		pem := strings.TrimSpace(n.CACertPEM)
@@ -310,7 +310,7 @@ func (e *Enforcer) install(path string) error {
 	return ca.Install(path, true)
 }
 
-// verify refuses a desired-state CA that the pinned appliance key did not sign.
+// verify refuses a desired-state CA that the pinned appliance key did not sign (F-115 freshness).
 func (e *Enforcer) verify(trust domain.TrustPolicy) error {
 	if e.Pin == nil {
 		return &pin.Refusal{Code: "ca:no_pin", Reason: "no appliance pin"}
@@ -319,7 +319,7 @@ func (e *Enforcer) verify(trust domain.TrustPolicy) error {
 	if err != nil {
 		return &pin.Refusal{Code: "ca:no_pin", Reason: err.Error()}
 	}
-	return p.VerifyTrust(trust)
+	return p.AcceptTrust(trust, &pin.CounterStore{})
 }
 
 func (e *Enforcer) resolvePath() string {

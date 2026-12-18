@@ -20,9 +20,26 @@ type Store struct {
 	UnprotectToken func(blob []byte) ([]byte, error)
 }
 
+// protectorsHook, when set by tests, replaces platformProtectors (F-208 stand-in for DPAPI).
+var protectorsHook func() (protect func([]byte) ([]byte, error), unprotect func([]byte) ([]byte, error))
+
+// SetProtectorsForTest installs a DPAPI stand-in for enrolment/load tests (F-208).
+func SetProtectorsForTest(protect func([]byte) ([]byte, error), unprotect func([]byte) ([]byte, error)) {
+	protectorsHook = func() (func([]byte) ([]byte, error), func([]byte) ([]byte, error)) {
+		return protect, unprotect
+	}
+}
+
+// ClearProtectorsForTest restores platformProtectors.
+func ClearProtectorsForTest() { protectorsHook = nil }
+
 func NewStore() *Store {
 	s := &Store{}
-	s.ProtectToken, s.UnprotectToken = platformProtectors()
+	if protectorsHook != nil {
+		s.ProtectToken, s.UnprotectToken = protectorsHook()
+	} else {
+		s.ProtectToken, s.UnprotectToken = platformProtectors()
+	}
 	return s
 }
 
@@ -70,19 +87,27 @@ func (s *Store) Load(ctx context.Context) (ports.Identity, error) {
 		return ports.Identity{}, err
 	}
 	token := f.DeviceToken
+	hadClear := strings.TrimSpace(f.DeviceToken) != ""
 	if len(f.DeviceTokenEnc) > 0 && s.UnprotectToken != nil {
 		plain, err := s.UnprotectToken(f.DeviceTokenEnc)
 		if err == nil {
 			token = string(plain)
 		}
 	}
-	return ports.Identity{
+	id := ports.Identity{
 		DeviceID:    f.DeviceID,
 		DeviceToken: token,
 		Server:      f.Server,
 		CACertPath:  f.CACertPath,
 		LastHB:      f.LastHeartbeat,
-	}, nil
+	}
+	// F-208: migrate a clear token found at load to the protected form and drop the clear copy.
+	if hadClear && s.ProtectToken != nil && token != "" {
+		if err := s.Save(ctx, id); err != nil {
+			return id, err
+		}
+	}
+	return id, nil
 }
 
 func (s *Store) Save(ctx context.Context, id ports.Identity) error {
@@ -109,7 +134,9 @@ func (s *Store) Save(ctx context.Context, id ports.Identity) error {
 			// Fall back to plaintext if DPAPI unavailable.
 			f.DeviceToken = id.DeviceToken
 		} else {
+			// F-208: write only the protected form; never mirror the clear token.
 			f.DeviceTokenEnc = enc
+			f.DeviceToken = ""
 		}
 	} else {
 		f.DeviceToken = id.DeviceToken
