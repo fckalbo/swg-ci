@@ -256,6 +256,7 @@ jobs:
             test_export_images_test_switches.sh \
             test_goblin_tls_ca_signed.sh \
             test_pack_memory_budget.sh \
+            test_ova_pack_cpus.sh \
             test_package_set_docker_pins.sh \
             test_packer_boot_seed_url.sh \
             test_preload_manifest_missing.sh \
