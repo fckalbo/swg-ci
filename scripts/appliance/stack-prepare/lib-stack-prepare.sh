@@ -609,6 +609,65 @@ prep_goblin_tls() {
   rm -rf "$ca"
 }
 
+# proof36 (grok fx36 P2): Setup writes the pack's container memory limits (SWG_*_MEM_LIMIT) into
+# the stack .env, and an existing value used to win over a later apply, so a box that first got
+# sidecar 1536m kept it through every update and its workers were OOM-killed. Every start puts the
+# limits of the SKU file Setup applies for the pack (stackenv.SKUEnvRel: lite ->
+# community-lite.env, community -> community.env) into the stack .env: a different value is
+# replaced, a missing key is added, a repeated key is dropped. Only the free packs on the lite
+# layout; anything else (HA lab, other packs) is left alone. Every other line, the owner and the
+# mode are kept (temp + rename). A limit that is not <digits>[kmg] stops the start.
+prep_sku_mem_limits() {
+  local envf=$ROOT/.env pack layout sku tmp
+  [[ -s $envf ]] || return 0
+  pack=$(sed -n 's/^SWG_PACK=//p' "$envf" | tail -n 1 | tr -d "\"'[:space:]")
+  layout=$(sed -n 's/^SWG_LAYOUT=//p' "$envf" | tail -n 1 | tr -d "\"'[:space:]")
+  [[ $layout == lite ]] || return 0
+  case $pack in
+    lite) sku=$ROOT/config/sku/community-lite.env ;;
+    community) sku=$ROOT/config/sku/community.env ;;
+    *) return 0 ;;
+  esac
+  [[ -f $sku ]] || die "missing $sku (the SKU file of pack $pack)"
+  if grep -E '^[[:space:]]*SWG_[A-Z0-9_]+_MEM_LIMIT[[:space:]]*=' "$sku" |
+    grep -qvE '^SWG_[A-Z0-9_]+_MEM_LIMIT=[0-9]+[kmgKMG]?$'; then
+    die "$sku has a memory limit that is not <digits>[kmg]"
+  fi
+  tmp=$(mktemp "$envf.XXXXXX") || die "cannot write next to $envf"
+  if ! awk -v skufile="$sku" '
+      BEGIN {
+        while ((getline line < skufile) > 0) {
+          if (line !~ /^SWG_[A-Z0-9_]+_MEM_LIMIT=[0-9]+[kmgKMG]?$/) continue
+          k = substr(line, 1, index(line, "=") - 1)
+          if (!(k in want)) order[++n] = k
+          want[k] = substr(line, index(line, "=") + 1)
+        }
+        close(skufile)
+      }
+      {
+        k = $0; sub(/=.*/, "", k)
+        if (index($0, "=") && (k in want)) {
+          if (!(k in done)) { print k "=" want[k]; done[k] = 1 }
+          next
+        }
+        print
+      }
+      END { for (i = 1; i <= n; i++) if (!(order[i] in done)) print order[i] "=" want[order[i]] }
+    ' "$envf" >"$tmp"; then
+    rm -f "$tmp"
+    die "cannot read $envf or $sku"
+  fi
+  if cmp -s "$tmp" "$envf"; then
+    rm -f "$tmp"
+    return 0
+  fi
+  if ! { chmod --reference="$envf" "$tmp" && chown --reference="$envf" "$tmp" && mv -f "$tmp" "$envf"; }; then
+    rm -f "$tmp"
+    die "cannot update the memory limits in $envf"
+  fi
+  log "memory limits of pack $pack applied to the stack .env from ${sku#"$ROOT"/}"
+}
+
 # W2-L + W3-P F-162: the gateway reserve Goblin takes off the RAM before it admits a
 # remote-browser session counts Keycloak and its database when SSO is on
 # (config/packs/gateway-reserve.json has both numbers). Setup wrote the numbers once
@@ -1588,6 +1647,7 @@ amastan_stack_prepare() {
   prep_envoy_certs
   prep_public_certs
   prep_goblin_tls
+  prep_sku_mem_limits
   prep_goblin_gateway_reserve
   prep_mongo_rs
   prep_stage1

@@ -277,7 +277,12 @@ def _remove_temp_project(base: Path) -> None:
     shutil.rmtree(base)
 
 
-_APPLIANCE_SKU_FILE = {"lite": "community-lite.env", "community": "community-standard.env"}
+# The SKU file the appliance applies per pack: Setup passes it to lib-community-compose.sh and writes it
+# into the stack .env (appliance-cli stackenv.SKUEnvRel: "community-lite" -> community-lite.env,
+# "community-standard" -> community.env). The image export passes community-standard.env instead; its memory
+# limits must equal community.env's (tests/productization/image/test_pack_memory_budget.sh). proof36: with
+# community-standard.env here, the reserve was rendered from 2304m while the box ran 1536m.
+_APPLIANCE_SKU_FILE = {"lite": "community-lite.env", "community": "community.env"}
 
 
 def appliance_pack_argv(pack: str, env: dict[str, str]) -> list[str]:
@@ -308,20 +313,23 @@ def appliance_pack_argv(pack: str, env: dict[str, str]) -> list[str]:
 
 
 _SKU_MEM_LIMIT_KEY = re.compile(r"SWG_[A-Z0-9_]+_MEM_LIMIT")
+# The SKU file Setup writes into the stack .env, per pack (the same table as _APPLIANCE_SKU_FILE).
+# tests/productization/image/test_pack_memory_budget.sh pins it to stackenv.SKUEnvRel.
+SETUP_SKU_FILE = _APPLIANCE_SKU_FILE
 
 
 def pack_sku_mem_limits(pack: str) -> dict[str, str]:
-    """The container memory limits of ``pack``'s SKU file.
+    """The container memory limits of the SKU file Setup applies for ``pack`` (``SETUP_SKU_FILE``).
 
-    Setup writes the SKU file into a new appliance's stack .env (stackenv.LoadSKUEnv, then
+    Setup writes that file into a new appliance's stack .env (stackenv.LoadSKUEnv, then
     MergeDotenv), and compose takes the limits the box runs with from there. A render without
     them gets the layout defaults instead (sidecar 1792m while the box ran 1536m, proof35),
     and a gateway reserve computed from it is not the box's.
     """
-    if pack not in _APPLIANCE_SKU_FILE:
+    if pack not in SETUP_SKU_FILE:
         raise ValueError(f"unknown pack {pack!r}")
     out: dict[str, str] = {}
-    for line in (ROOT / "config/sku" / _APPLIANCE_SKU_FILE[pack]).read_text(encoding="utf-8").splitlines():
+    for line in (ROOT / "config/sku" / SETUP_SKU_FILE[pack]).read_text(encoding="utf-8").splitlines():
         key, sep, value = line.strip().partition("=")
         if sep and _SKU_MEM_LIMIT_KEY.fullmatch(key):
             out[key] = value.strip().strip("'\"")

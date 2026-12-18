@@ -299,9 +299,18 @@ def test_stack_start_refreshes_the_reserve_after_the_upgrade_default_and_before_
 # --- the published table ---------------------------------------------------------------
 
 
+# Goblin admits sessions from MemTotal, about 97.5% of the installed RAM (15,986 of 16,384 MiB on the proof VM);
+# the table is on that, not on the nominal size (proof36: nominal 16 GiB showed 1 Community SSO-on session, a box 0).
+MEMTOTAL_SHARE = 0.975
+
+
 def _sessions(pack: str, state: str, ram_gib: int) -> int:
     return effective_max_sessions(
-        configured=10, licence_cap=25, mem_total_mib=ram_gib * 1024, gateway_reserve_mib=RESERVE[pack][state], appliance=True
+        configured=10,
+        licence_cap=25,
+        mem_total_mib=int(ram_gib * 1024 * MEMTOTAL_SHARE),
+        gateway_reserve_mib=RESERVE[pack][state],
+        appliance=True,
     )
 
 
@@ -325,19 +334,22 @@ def test_docs_packs_table_is_on_the_sso_on_number():
     assert RESERVE["community"]["sso_on"] - RESERVE["community"]["sso_off"] == gain
     assert f"{gain:,} MiB smaller" in doc
     # Founder 2026-12-10: accept Community 16 GiB SSO-off = 1 session after F-079 reserve raise ("Yes, accept 1").
-    # Founder 2026-12-18 (proof35, sidecar measured at a 2,016 MiB peak): keep 1 session at each pack's
-    # minimum with SSO on (website cap_sys_ram_d); Lite's second SSO-off session at 12 GiB goes.
-    assert "one more session at 16 GiB on Lite (3), and at 24 and 32 GiB on Community (5, 8)" in doc
+    # Founder 2026-12-18 (proof35, sidecar measured at a 2,016 MiB peak): Lite keeps 1 session at 12 GiB in both
+    # SSO states. Founder 2026-12-18 (proof36, ClamAV 2,304 MiB): Community 16 GiB = 1 session with SSO off; with
+    # SSO on, 1 session needs 18 GiB.
+    assert "one more session at 16 and 24 GiB on Lite (3, 6), and at 16, 18 and 24 GiB on Community (1, 2, 4)" in doc
     assert _sessions("lite", "sso_off", 16) == 3 == _sessions("lite", "sso_on", 16) + 1
+    assert _sessions("lite", "sso_off", 24) == 6 == _sessions("lite", "sso_on", 24) + 1
     assert _sessions("lite", "sso_off", 12) == 1 == _sessions("lite", "sso_on", 12)
-    assert [_sessions("community", "sso_off", g) for g in (16, 24, 32)] == [1, 5, 8]
-    assert [_sessions("community", "sso_on", g) for g in (16, 24, 32)] == [1, 4, 7]
+    assert [_sessions("community", "sso_off", g) for g in (16, 18, 24)] == [1, 2, 4]
+    assert [_sessions("community", "sso_on", g) for g in (16, 18, 24)] == [0, 1, 3]
     # The sentence names every table size where SSO off gains a session; the others gain none.
-    assert _sessions("lite", "sso_off", 24) == _sessions("lite", "sso_on", 24), "the sentence would be incomplete"
-    assert _sessions("community", "sso_off", 16) == _sessions("community", "sso_on", 16), "the sentence would be incomplete"
+    assert _sessions("lite", "sso_off", 12) == _sessions("lite", "sso_on", 12), "the sentence would be incomplete"
+    assert _sessions("community", "sso_off", 32) == _sessions("community", "sso_on", 32), "the sentence would be incomplete"
     # The minimum-RAM table quotes the same sessions.
     assert f"| Lite | 12 GiB ({_sessions('lite', 'sso_on', 12)} session) | 16 GiB ({_sessions('lite', 'sso_on', 16)} sessions) |" in doc
+    assert _sessions("community", "sso_off", 16) == 1 == _sessions("community", "sso_on", 18)
     assert (
-        f"| Community | 16 GiB ({_sessions('community', 'sso_on', 16)} session) | 24 GiB ({_sessions('community', 'sso_on', 24)} sessions) |"
+        f"| Community | 16 GiB (1 session with SSO off; 18 GiB with SSO on) | 24 GiB ({_sessions('community', 'sso_on', 24)} sessions) |"
         in doc
     )

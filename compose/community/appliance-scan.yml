@@ -18,7 +18,11 @@ services:
     # OOM-killed at 768m while reloading. A reload keeps old and new databases in
     # memory at once; turn that off (scans wait during a reload) and give clamd room
     # for one full database.
-    mem_limit: ${SWG_CLAMAV_MEM_LIMIT:-1536m}
+    # proof36 (diag27): clamd alone holds 1136 MiB, but freshclam test-loads every update in
+    # the same container while clamd runs: 1782 MiB for a daily update, 2084 MiB for a full
+    # one. At 1536m each daily update killed clamd, and the container stayed up with clamd
+    # dead. 2304m covers both (founder ruling 2026-12-18).
+    mem_limit: ${SWG_CLAMAV_MEM_LIMIT:-2304m}
     environment:
       - CLAMD_CONF_ConcurrentDatabaseReload=no
     networks:
