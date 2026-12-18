@@ -277,7 +277,12 @@ def _remove_temp_project(base: Path) -> None:
     shutil.rmtree(base)
 
 
-_APPLIANCE_SKU_FILE = {"lite": "community-lite.env", "community": "community-standard.env"}
+# The SKU file the appliance applies per pack: Setup passes it to lib-community-compose.sh and writes it
+# into the stack .env (appliance-cli stackenv.SKUEnvRel: "community-lite" -> community-lite.env,
+# "community-standard" -> community.env). The image export passes community-standard.env instead; its memory
+# limits must equal community.env's (tests/productization/image/test_pack_memory_budget.sh). proof36: with
+# community-standard.env here, the reserve was rendered from 2304m while the box ran 1536m.
+_APPLIANCE_SKU_FILE = {"lite": "community-lite.env", "community": "community.env"}
 
 
 def appliance_pack_argv(pack: str, env: dict[str, str]) -> list[str]:
@@ -308,12 +313,9 @@ def appliance_pack_argv(pack: str, env: dict[str, str]) -> list[str]:
 
 
 _SKU_MEM_LIMIT_KEY = re.compile(r"SWG_[A-Z0-9_]+_MEM_LIMIT")
-# The SKU file Setup writes into the stack .env, per pack: appliance-cli stackenv.SKUEnvRel
-# ("community-lite" -> community-lite.env; "community-standard" -> community.env). It is not
-# _APPLIANCE_SKU_FILE for Community: proof36 found the reserve rendered from
-# community-standard.env (sidecar 2304m) while the box ran community.env's 1536m.
-# tests/productization/image/test_pack_memory_budget.sh pins this table to SKUEnvRel.
-SETUP_SKU_FILE = {"lite": "community-lite.env", "community": "community.env"}
+# The SKU file Setup writes into the stack .env, per pack (the same table as _APPLIANCE_SKU_FILE).
+# tests/productization/image/test_pack_memory_budget.sh pins it to stackenv.SKUEnvRel.
+SETUP_SKU_FILE = _APPLIANCE_SKU_FILE
 
 
 def pack_sku_mem_limits(pack: str) -> dict[str, str]:

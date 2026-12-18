@@ -144,7 +144,13 @@ func EnsureJWTKeypair() error {
 // the switch of this apply, so the .env it validates with must carry that value too, also
 // when an earlier attempt left another one. (After Setup the switch changes through
 // runtime-set, which rewrites the .env itself.)
+// SWG_*_MEM_LIMIT (the pack's container memory limits) are listed (proof36, grok fx36 P2): a box
+// that first got sidecar 1536m kept it through every later apply, and its workers were
+// OOM-killed. Stack start refreshes them too (prep_sku_mem_limits), for boxes that only update.
 func applyOwnedDotenvKey(k string) bool {
+	if strings.HasPrefix(k, "SWG_") && strings.HasSuffix(k, "_MEM_LIMIT") {
+		return true
+	}
 	switch k {
 	case "SWG_SSO_ENABLED":
 		return true
