@@ -41,20 +41,23 @@ die() { printf 'build-qcow2: %s\n' "$*" >&2; exit 1; }
 log() { printf 'build-qcow2: %s\n' "$*"; }
 
 # Edition (plan D2): one source, two artifacts. Release builds must name it.
-# Sets EXPORT_PACK, EXPORT_SKU_FILE, DISK_SIZE.
+# Sets EXPORT_PACK, EXPORT_SKU_FILE, DISK_SIZE, OVF_CPUS. OVF_CPUS is the pack's CPU minimum in Setup
+# (appliance-cli/internal/setup/pack.go): an OVA imported as it is must not start below it (proof36: the
+# Community OVA had 4 vCPUs, Setup's Community minimum is 6). tests/productization/image/test_ova_pack_cpus.sh
+# pins the two together.
 resolve_edition() {
   case "$EDITION" in
     lite)
       [[ -z $TOKEN_FILE ]] || die "--edition lite ships no licence token; drop --licence-token / IMAGE_COMMUNITY_TOKEN_FILE"
       [[ -z $AI_WEIGHTS_DIR ]] || die "--edition lite ships no AI weights; drop --ai-weights / IMAGE_AI_WEIGHTS_DIR"
-      EXPORT_PACK=lite EXPORT_SKU_FILE=community-lite.env DISK_SIZE=80G
+      EXPORT_PACK=lite EXPORT_SKU_FILE=community-lite.env DISK_SIZE=80G OVF_CPUS=4
       ;;
     community)
-      EXPORT_PACK=community EXPORT_SKU_FILE=community-standard.env DISK_SIZE=120G
+      EXPORT_PACK=community EXPORT_SKU_FILE=community-standard.env DISK_SIZE=120G OVF_CPUS=6
       ;;
     "")
       [[ $DEV_BUILD -eq 1 || $PRINT_ONLY -eq 1 ]] || die "release builds need --edition lite|community"
-      EXPORT_PACK=community EXPORT_SKU_FILE=community-standard.env DISK_SIZE=120G
+      EXPORT_PACK=community EXPORT_SKU_FILE=community-standard.env DISK_SIZE=120G OVF_CPUS=6
       ;;
     *) die "unknown edition: $EDITION (want lite|community)" ;;
   esac
@@ -761,7 +764,7 @@ log "OK: qcow2 $qcow_built (link: $qcow_link)"
 EXPORT_FMTS="$REPO_ROOT/scripts/productization/image/export-appliance-formats.sh"
 [[ -x $EXPORT_FMTS ]] || die "missing executable $EXPORT_FMTS"
 export_name=$(basename "$qcow_built" .qcow2)
-"$EXPORT_FMTS" --qcow2 "$qcow_built" --outdir "$PACKER_OUTPUT_DIR" --name "$export_name"
+AMASTAN_OVF_CPUS=${AMASTAN_OVF_CPUS:-$OVF_CPUS} "$EXPORT_FMTS" --qcow2 "$qcow_built" --outdir "$PACKER_OUTPUT_DIR" --name "$export_name"
 for ext in raw vhdx ova; do
   art="$PACKER_OUTPUT_DIR/${export_name}.${ext}"
   [[ -f $art ]] || die "format export missing $art"

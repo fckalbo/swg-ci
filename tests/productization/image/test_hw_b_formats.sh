@@ -84,8 +84,17 @@ else
 fi
 trap 'rm -rf "$tmpdir"' EXIT
 
-# Tiny synthetic qcow2 (no full appliance image).
-qemu-img create -f qcow2 "$tmpdir/amastan-lite-test.qcow2" 64M >/dev/null
+# Tiny synthetic qcow2 (no full appliance image), with data in it so the VMDK stream has grains.
+python3 - "$tmpdir/seed.raw" <<'PY2'
+import os, sys
+with open(sys.argv[1], "wb") as f:
+    f.truncate(64 << 20)
+    for off in (0, 5 << 20, 33 << 20, (64 << 20) - (1 << 20)):
+        f.seek(off)
+        f.write(os.urandom(256 << 10))
+PY2
+qemu-img convert -f raw -O qcow2 "$tmpdir/seed.raw" "$tmpdir/amastan-lite-test.qcow2" >/dev/null
+rm -f "$tmpdir/seed.raw"
 [[ -f $tmpdir/amastan-lite-test.qcow2 ]] || die "qemu-img create failed"
 
 "$EXPORT" --qcow2 "$tmpdir/amastan-lite-test.qcow2" --outdir "$tmpdir/out" \
@@ -125,6 +134,33 @@ pass "OVA embeds OVF with UEFI/vmxnet3/pvscsi"
 qemu-img info -f raw "$raw" >/dev/null || die "raw not readable by qemu-img"
 qemu-img info -f vhdx "$vhdx" >/dev/null || die "vhdx not readable by qemu-img"
 pass "qemu-img accepts raw and vhdx"
+
+# proof36 W4-HW-c: VMware's ovftool hashes the streamOptimized VMDK only up to its end-of-stream marker, so the
+# VMDK in the OVA must end exactly there (qemu-img pads it with zeros), the manifest digest must be the file's,
+# and the trim must lose no data.
+TRIM="$REPO_ROOT/scripts/productization/image/vmdk-trim-to-eos.py"
+mkdir -p "$tmpdir/x"
+tar -C "$tmpdir/x" -xf "$ova"
+vmdk=$(ls "$tmpdir"/x/*-disk1.vmdk)
+[[ $(python3 "$TRIM" --check "$vmdk") == 0 ]] || die "VMDK in the OVA has bytes after its end-of-stream marker"
+mf_digest=$(sed -n "s/^SHA256($(basename "$vmdk"))= //p" "$tmpdir"/x/*.mf)
+[[ $mf_digest == "$(sha256sum "$vmdk" | awk '{print $1}')" ]] || die "manifest digest is not the VMDK's"
+qemu-img check -f vmdk "$vmdk" >/dev/null || die "VMDK fails qemu-img check"
+qemu-img compare -q -f raw -F vmdk "$raw" "$vmdk" || die "VMDK content differs from the raw image"
+pass "OVA VMDK ends at its end-of-stream marker; manifest digest matches; content equals raw"
+cp "$vmdk" "$tmpdir/bad.vmdk"
+printf '\001' >>"$tmpdir/bad.vmdk"
+before=$(sha256sum "$tmpdir/bad.vmdk")
+if python3 "$TRIM" "$tmpdir/bad.vmdk" >/dev/null 2>&1; then die "trim accepted a non-zero byte after the marker"; fi
+[[ $(sha256sum "$tmpdir/bad.vmdk") == "$before" ]] || die "a refused trim changed the file"
+pass "trim refuses non-zero bytes after the marker and leaves the file unchanged"
+cp "$vmdk" "$tmpdir/pad.vmdk"
+head -c 64512 /dev/zero >>"$tmpdir/pad.vmdk"   # what qemu-img left after the marker on the proof36 image
+[[ $(python3 "$TRIM" --check "$tmpdir/pad.vmdk") -gt 0 ]] || die "--check does not see the zero padding"
+python3 "$TRIM" "$tmpdir/pad.vmdk" >/dev/null || die "trim refused zero padding"
+[[ $(python3 "$TRIM" --check "$tmpdir/pad.vmdk") == 0 ]] || die "padding left after the trim"
+qemu-img compare -q -f vmdk -F vmdk "$vmdk" "$tmpdir/pad.vmdk" || die "trim changed the disk content"
+pass "zero padding after the end-of-stream marker is trimmed without changing the disk"
 
 # Signing hook (same as W4-S): when IMAGE_RELEASE_SIGNING_KEY is set, each artifact gets a .sig.
 command -v cosign >/dev/null 2>&1 || die "cosign required to exercise the signing hook"

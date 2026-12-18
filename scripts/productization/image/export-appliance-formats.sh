@@ -62,6 +62,11 @@ log "convert qcow2 → vhdx"
 qemu-img convert -p -f qcow2 -O vhdx "$QCOW2" "$vhdx"
 log "convert qcow2 → vmdk (streamOptimized)"
 qemu-img convert -p -f qcow2 -O vmdk -o subformat=streamOptimized "$QCOW2" "$vmdk"
+# qemu-img pads the stream with zeros after its end-of-stream marker; ovftool hashes only up to the marker,
+# so a manifest over the padded file never matches and VMware refuses the OVA (proof36, W4-HW-c). Trim the
+# padding (refused unless it is all zero), then check the disk again before the manifest is written.
+python3 "$REPO_ROOT/scripts/productization/image/vmdk-trim-to-eos.py" "$vmdk" || die "cannot trim the VMDK to its end-of-stream marker"
+qemu-img check -f vmdk "$vmdk" >/dev/null || die "VMDK fails qemu-img check after the trim"
 
 # Virtual size (bytes) for the OVF capacity field.
 capacity=$(qemu-img info -f vmdk --output=json "$vmdk" | python3 -c 'import json,sys; print(json.load(sys.stdin)["virtual-size"])')
