@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/Kabdi-Kalboddine/swg-project/pilot-connector/internal/identity"
 	"github.com/Kabdi-Kalboddine/swg-project/pilot-connector/internal/state"
 	"github.com/Kabdi-Kalboddine/swg-project/pilot-connector/internal/transport"
 )
@@ -68,8 +69,9 @@ func FlushFromState() (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	if st.DeviceToken == "" || st.Server == "" {
+	token := identity.CurrentDeviceToken()
+	if token == "" || st.Server == "" {
 		return 0, fmt.Errorf("not enrolled")
 	}
-	return FlushSpool(st.Server, st.DeviceToken)
+	return FlushSpool(st.Server, token)
 }

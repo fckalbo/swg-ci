@@ -1,6 +1,6 @@
 # Install SWG Agent from this folder (run as Administrator).
 # Copies binaries, trusts CA, registers SWGAgent, starts tray, writes Win11 proxy.
-# Does NOT enroll — run Enroll-SWG-Agent or the Setup wizard next.
+# Does NOT enroll - run Enroll-SWG-Agent or the Setup wizard next.
 param(
   [string]$Source = $PSScriptRoot
 )
@@ -91,6 +91,14 @@ if (Test-Path $proxyScript) {
 }
 
 Install-SWGWindowsService -BinPath $svcExe
+
+# F-117: stamp the install dir once every file is copied and the service is installed (not
+# mid-copy). The tray is a per-user UI step that cannot start without a desktop (WinRM,
+# Intune, SYSTEM installs), so the downgrade guard must not depend on it.
+$verSrc = Join-Path $Source 'SWG-Agent.version'
+if (Test-Path -LiteralPath $verSrc) {
+  Copy-Item -LiteralPath $verSrc -Destination (Join-Path $dir 'SWG-Agent.version') -Force
+}
 Start-SWGTrayNow -AgentExe $agent | Out-Null
 New-SWGAgentShortcuts -AgentExe $agent
 
@@ -98,12 +106,6 @@ $check = Test-SWGAgentReady
 Write-SWGAgentReady $check
 if (-not $check.Ok) {
   throw 'Install finished but health checks failed. Fix the errors above before enrolling.'
-}
-
-# F-117: stamp install dir only after a successful install (not mid-copy).
-$verSrc = Join-Path $Source 'SWG-Agent.version'
-if (Test-Path -LiteralPath $verSrc) {
-  Copy-Item -LiteralPath $verSrc -Destination (Join-Path $dir 'SWG-Agent.version') -Force
 }
 
 Write-Host ""

@@ -92,4 +92,52 @@ grep -q 'swg_agent_version_file_base\|pilot-connector/VERSION' "${REPO_ROOT}/scr
 grep -qx '1.1.0' "${REPO_ROOT}/pilot-connector/VERSION" || die "VERSION must be 1.1.0"
 ok "packager/Makefile/MSI/VERSION wiring"
 
+# W5 WIN11 sitting: the F-117 stamp must not depend on the per-user tray. A headless install
+# (WinRM, Intune, SYSTEM) throws at Start-SWGTrayNow, so a stamp after it is never written and the
+# downgrade guard stays off. The stamp goes after the service install and before the tray step.
+INST="${REPO_ROOT}/scripts/pilot/Install-SWG-Agent.ps1"
+line_of() { grep -nF -- "$1" "${INST}" | head -1 | cut -d: -f1; }
+svc_ln="$(line_of 'Install-SWGWindowsService -BinPath')"
+stamp_ln="$(line_of "Destination (Join-Path \$dir 'SWG-Agent.version')")"
+tray_ln="$(line_of 'Start-SWGTrayNow -AgentExe')"
+ready_ln="$(line_of 'Test-SWGAgentReady')"
+[[ -n "${svc_ln}" && -n "${stamp_ln}" && -n "${tray_ln}" && -n "${ready_ln}" ]] \
+  || die "installer markers not found (svc=${svc_ln} stamp=${stamp_ln} tray=${tray_ln} ready=${ready_ln})"
+(( svc_ln < stamp_ln && stamp_ln < tray_ln && stamp_ln < ready_ln )) \
+  || die "F-117 stamp must sit after the service install and before the tray/readiness steps (svc=${svc_ln} stamp=${stamp_ln} tray=${tray_ln} ready=${ready_ln})"
+ok "F-117 stamp written before the tray step (headless installs keep the guard)"
+
+# Same order for the in-place update (review P2).
+UPD="${REPO_ROOT}/scripts/pilot/Update-SWG-Agent-InPlace.ps1"
+uline_of() { grep -nF -- "$1" "${UPD}" | head -1 | cut -d: -f1; }
+usvc_ln="$(uline_of 'sc.exe start SWGAgent')"
+ustamp_ln="$(uline_of 'Copy-Item -Force (Join-Path $src $verName) (Join-Path $dir $verName)')"
+utray_ln="$(uline_of 'Start-SWGTrayNow -AgentExe')"
+uready_ln="$(uline_of 'Test-SWGAgentReady')"
+[[ -n "${usvc_ln}" && -n "${ustamp_ln}" && -n "${utray_ln}" && -n "${uready_ln}" ]] \
+  || die "update markers not found (svc=${usvc_ln} stamp=${ustamp_ln} tray=${utray_ln} ready=${uready_ln})"
+[[ "$(grep -cF -- 'Copy-Item -Force (Join-Path $src $verName) (Join-Path $dir $verName)' "${UPD}")" == 1 ]] \
+  || die "update must stamp exactly once"
+(( usvc_ln < ustamp_ln && ustamp_ln < utray_ln && ustamp_ln < uready_ln )) \
+  || die "update: F-117 stamp must follow the service start and precede the tray/readiness steps (svc=${usvc_ln} stamp=${ustamp_ln} tray=${utray_ln} ready=${uready_ln})"
+ok "update stamps F-117 before the tray step too"
+
+# Windows PowerShell 5.1 reads a BOM-less script in the ANSI code page: the last byte of an
+# em dash becomes a closing double quote and the script stops parsing (sitting: the downgrade
+# test). Shipped scripts and the PowerShell tests stay ASCII.
+for f in SWG-Agent-Common.ps1 Install-SWG-Agent.ps1 Enroll-SWG-Agent.ps1 Uninstall-SWG-Agent.ps1 \
+         Setup-SWG-Agent.ps1 Apply-SWG-Lab-Proxy.ps1 Update-SWG-Agent-InPlace.ps1; do
+  path="${REPO_ROOT}/scripts/pilot/${f}"
+  [[ -f "${path}" ]] || die "missing ${path}"
+  if LC_ALL=C grep -nP '[^\x00-\x7F]' "${path}" >/dev/null; then
+    die "non-ASCII in ${f}: $(LC_ALL=C grep -nP '[^\x00-\x7F]' "${path}" | head -3 | cut -c1-80)"
+  fi
+done
+for path in "${REPO_ROOT}"/tests/pilot/*.ps1; do
+  if LC_ALL=C grep -nP '[^\x00-\x7F]' "${path}" >/dev/null; then
+    die "non-ASCII in ${path##*/}"
+  fi
+done
+ok "shipped PowerShell scripts and PowerShell tests are ASCII (Windows PowerShell 5.1)"
+
 echo "test_swg_agent_version: OK"

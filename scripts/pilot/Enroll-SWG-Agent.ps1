@@ -1,5 +1,5 @@
 # Enroll SWG Agent after Install-SWG-Agent.ps1 (run as Administrator).
-# Lab data plane: http://192.168.122.79:8010 — never .78 or Admin UI :8080.
+# Lab data plane: http://192.168.122.79:8010 - never .78 or Admin UI :8080.
 param(
   [Parameter(Mandatory = $true)]
   [string]$Code,

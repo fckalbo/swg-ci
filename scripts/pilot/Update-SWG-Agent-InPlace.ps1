@@ -70,13 +70,15 @@ if (-not (Get-Service SWGAgent -ErrorAction SilentlyContinue)) {
   sc.exe start SWGAgent | Out-Null
   Start-Sleep -Seconds 2
 }
+# F-117: stamp the install dir once every file is copied and the service is back (not
+# mid-copy). The tray is a per-user UI step that cannot start without a desktop (WinRM, Intune,
+# SYSTEM), so the downgrade guard must not depend on it (same order as Install-SWG-Agent.ps1).
+if (Test-Path -LiteralPath (Join-Path $src $verName)) {
+  Copy-Item -Force (Join-Path $src $verName) (Join-Path $dir $verName)
+}
 Register-SWGTrayLogonTask -AgentExe $exe
 New-SWGAgentShortcuts -AgentExe $exe
 Start-SWGTrayNow -AgentExe $exe | Out-Null
 $ready = Test-SWGAgentReady
 Write-SWGAgentReady $ready
-# F-117: stamp install dir only after a successful update.
-if (Test-Path -LiteralPath (Join-Path $src $verName)) {
-  Copy-Item -Force (Join-Path $src $verName) (Join-Path $dir $verName)
-}
 Write-Output UPDATE_DONE
