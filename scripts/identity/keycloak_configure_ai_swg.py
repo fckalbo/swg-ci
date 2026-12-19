@@ -400,6 +400,63 @@ def merge_client_without_loosening(existing: dict, desired: dict) -> tuple[dict,
     out["attributes"] = attrs
     return out, changed
 
+ADMIN_UI_GROUPS_MAPPER = "groups"
+# What the console role map (sidecar identity/console_role_map.py) reads: group names, not /paths, in
+# the claim ``groups`` of the access token the sidecar verifies (and the ID token / userinfo).
+ADMIN_UI_GROUPS_CONFIG = {
+    "claim.name": "groups",
+    "full.path": "false",
+    "access.token.claim": "true",
+    "id.token.claim": "true",
+    "userinfo.token.claim": "true",
+}
+
+
+def admin_ui_groups_mapper_representation() -> dict:
+    return {
+        "name": ADMIN_UI_GROUPS_MAPPER,
+        "protocol": "openid-connect",
+        "protocolMapper": "oidc-group-membership-mapper",
+        "consentRequired": False,
+        "config": dict(ADMIN_UI_GROUPS_CONFIG),
+    }
+
+
+def ensure_admin_ui_groups_mapper(admin_api: str, token: str, internal_id: str, mappers: list[dict]) -> str:
+    """Give the admin-ui client a ``groups`` claim with the user's directory groups (F4).
+
+    Only this job can: it runs as the master admin. The sidecar's directory client has no
+    view-clients (and must not: it could read client secrets), so it cannot see or fix this mapper.
+    Created when missing, corrected in place when its settings drifted, replaced when a mapper of
+    another kind holds the name. Returns created / updated / replaced / unchanged.
+    """
+    models = f"{admin_api}/clients/{internal_id}/protocol-mappers/models"
+    want = admin_ui_groups_mapper_representation()
+    current = next((m for m in mappers if m.get("name") == ADMIN_UI_GROUPS_MAPPER), None)
+    outcome = "created"
+    if current is not None:
+        cur_cfg = current.get("config") or {}
+        same_kind = current.get("protocolMapper") == want["protocolMapper"]
+        if same_kind and all(str(cur_cfg.get(k, "")).lower() == v for k, v in ADMIN_UI_GROUPS_CONFIG.items()):
+            return "unchanged"
+        mid = current.get("id")
+        if same_kind and mid:
+            body = {**current, **want, "id": mid, "config": {**cur_cfg, **ADMIN_UI_GROUPS_CONFIG}}
+            code, raw = _req(f"{models}/{mid}", "PUT", token=token, data=body)
+            if code not in (200, 204):
+                raise SystemExit(f"Update admin-ui groups mapper failed: HTTP {code} {raw}")
+            return "updated"
+        if mid:
+            code, raw = _req(f"{models}/{mid}", "DELETE", token=token)
+            if code not in (200, 204):
+                raise SystemExit(f"Remove admin-ui mapper named groups (wrong kind) failed: HTTP {code} {raw}")
+        outcome = "replaced"
+    code, raw = _req(models, "POST", token=token, data=want)
+    if code not in (201, 204):
+        raise SystemExit(f"Add admin-ui groups mapper failed: HTTP {code} {raw}")
+    return outcome
+
+
 def directory_client_representation(client_id: str, secret: str) -> dict:
     """Confidential service-account client for sidecar directory federation (F-168)."""
     return {
@@ -725,6 +782,9 @@ def main() -> None:
         print("Added audience-admin-ui mapper (access token aud includes client id for sidecar PyJWT).")
     else:
         print("Audience mapper audience-admin-ui already present")
+
+    groups = ensure_admin_ui_groups_mapper(admin_api, token, internal_id, mappers)
+    print(f"admin-ui groups claim mapper: {groups} (claim 'groups', group names, access/ID/userinfo token)")
 
     ensure_directory_client(base, token, realm)
 

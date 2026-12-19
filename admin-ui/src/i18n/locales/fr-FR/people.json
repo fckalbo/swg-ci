@@ -55,6 +55,8 @@
       "ldapUrl": "URL LDAP",
       "bindDn": "DN de liaison",
       "usersDn": "Base de recherche",
+      "groupsDn": "Base de recherche des groupes",
+      "groupsDnHint": "Emplacement où la connexion lit, pour chaque utilisateur, ses groupes de l’annuaire Active Directory afin d’attribuer les rôles de la console. Laissez vide pour chercher dans tout le domaine. Appartenance directe uniquement : les groupes imbriqués ne sont pas suivis.",
       "userClass": "Classe d’objet utilisateur",
       "usernameAttr": "Attribut de nom d’utilisateur",
       "startTls": "StartTLS (URL non LDAPS)",
@@ -93,6 +95,8 @@
       "ssoOffDirectoryBody": "Activez SWG_SSO_ENABLED et redémarrez la pile avant de connecter Active Directory ici.",
       "reSaveAfterUpgradeTitle": "Aucun annuaire n’est connecté",
       "reSaveAfterUpgradeBody": "Aucun annuaire n’est connecté : personne ne peut se connecter avec le SSO tant qu’un annuaire n’est pas enregistré ici.",
+      "groupsMissingTitle": "Les groupes de l’annuaire ne sont pas encore importés",
+      "groupsMissingBody": "Enregistrez ce formulaire une fois pour que la connexion transmette, pour chaque utilisateur, ses groupes de l’annuaire Active Directory. D’ici là, un rôle de la console associé à un groupe de l’annuaire n’est attribué à personne.",
       "ssoRestartImpact": "Modifier ce réglage redémarre les services de connexion de l’appliance. Les sessions console se terminent et les administrateurs doivent se reconnecter. La navigation via le proxy peut s’interrompre brièvement. Demandez à votre installateur si vous devez activer ou désactiver le SSO d’entreprise."
     },
     "windowsLogin": {

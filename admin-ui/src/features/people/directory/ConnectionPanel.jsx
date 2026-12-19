@@ -11,7 +11,7 @@ import { State } from '@/components/ksar/State.jsx'
 import { Toggle } from '@/components/ksar/Toggle.jsx'
 import { useToast } from '@/components/ksar/ToastProvider.jsx'
 import { UnsavedChangesGuard } from '@/components/ksar/UnsavedChangesGuard.jsx'
-import { deriveAdLdap, parseAdLdap } from '../lib/adLdap.js'
+import { defaultGroupsDn, deriveAdLdap, parseAdLdap } from '../lib/adLdap.js'
 import { identityBadgeTone, identityLdapBadge } from '../lib/identityStatus.js'
 
 function baselineFromServer(data) {
@@ -24,6 +24,7 @@ function baselineFromServer(data) {
     connectionUrl: data.connection_url || '',
     bindDn: data.bind_dn || '',
     usersDn: data.users_dn || '',
+    groupsDn: data.groups_dn || '',
     userObjectClass: data.user_object_class || 'user',
     usernameAttr: data.username_ldap_attribute || 'sAMAccountName',
     useStartTls: Boolean(data.use_start_tls),
@@ -49,6 +50,7 @@ export default function ConnectionPanel() {
   const [bindDn, setBindDn] = useState('')
   const [bindPassword, setBindPassword] = useState('')
   const [usersDn, setUsersDn] = useState('')
+  const [groupsDn, setGroupsDn] = useState('')
   const [userObjectClass, setUserObjectClass] = useState('user')
   const [usernameAttr, setUsernameAttr] = useState('sAMAccountName')
   const [useStartTls, setUseStartTls] = useState(false)
@@ -67,13 +69,16 @@ export default function ConnectionPanel() {
         connection_url: connectionUrl,
         bind_dn: bindDn,
         users_dn: usersDn,
+        // Blank: the appliance searches the whole domain (default_groups_dn).
+        groups_dn: groupsDn,
         user_object_class: userObjectClass,
         username_ldap_attribute: usernameAttr,
         use_start_tls: useStartTls,
       }
     }
-    return derived
-  }, [advancedDirty, bindDn, connectionUrl, derived, userObjectClass, usernameAttr, usersDn, useStartTls])
+    // Keep a groups DN read from the appliance; a new domain resets it (applySimple).
+    return { ...derived, groups_dn: groupsDn || defaultGroupsDn(derived.users_dn) }
+  }, [advancedDirty, bindDn, connectionUrl, derived, groupsDn, userObjectClass, usernameAttr, usersDn, useStartTls])
 
   useEffect(() => {
     const next = baselineFromServer(q.data)
@@ -88,6 +93,7 @@ export default function ConnectionPanel() {
     setConnectionUrl(next.connectionUrl)
     setBindDn(next.bindDn)
     setUsersDn(next.usersDn)
+    setGroupsDn(next.groupsDn)
     setUserObjectClass(next.userObjectClass)
     setUsernameAttr(next.usernameAttr)
     setUseStartTls(next.useStartTls)
@@ -106,6 +112,7 @@ export default function ConnectionPanel() {
     setConnectionUrl(d.connection_url)
     setBindDn(d.bind_dn)
     setUsersDn(d.users_dn)
+    setGroupsDn(defaultGroupsDn(d.users_dn))
     setUserObjectClass(d.user_object_class)
     setUsernameAttr(d.username_ldap_attribute)
     setUseStartTls(d.use_start_tls)
@@ -121,6 +128,7 @@ export default function ConnectionPanel() {
     setConnectionUrl(next.connectionUrl)
     setBindDn(next.bindDn)
     setUsersDn(next.usersDn)
+    setGroupsDn(next.groupsDn)
     setUserObjectClass(next.userObjectClass)
     setUsernameAttr(next.usernameAttr)
     setUseStartTls(next.useStartTls)
@@ -261,6 +269,13 @@ export default function ConnectionPanel() {
           </Notice>
         </div>
       ) : null}
+      {configured && q.data?.groups_mapper === 'missing' ? (
+        <div data-testid="directory-groups-missing">
+          <Notice tone="warning" title={t('identity.ldap.groupsMissingTitle')}>
+            {t('identity.ldap.groupsMissingBody')}
+          </Notice>
+        </div>
+      ) : null}
       {ssoOff ? (
         <Notice tone="info" title={t('identity.ldap.ssoOffDirectoryTitle')}>
           {t('identity.ldap.ssoOffDirectoryBody')}
@@ -357,6 +372,15 @@ export default function ConnectionPanel() {
               <Field id="ldap-url" label={t('identity.ldap.ldapUrl')} mono value={connectionUrl} onChange={(e) => { setConnectionUrl(e.target.value); setAdvancedDirty(true); markDirty() }} />
               <Field id="bind-dn" label={t('identity.ldap.bindDn')} mono value={bindDn} onChange={(e) => { setBindDn(e.target.value); setAdvancedDirty(true); markDirty() }} />
               <Field id="users-dn" label={t('identity.ldap.usersDn')} mono value={usersDn} onChange={(e) => { setUsersDn(e.target.value); setAdvancedDirty(true); markDirty() }} />
+              <Field
+                id="groups-dn"
+                label={t('identity.ldap.groupsDn')}
+                mono
+                value={groupsDn}
+                placeholder={defaultGroupsDn(usersDn || derived.users_dn) || 'DC=corp,DC=example'}
+                hint={t('identity.ldap.groupsDnHint')}
+                onChange={(e) => { setGroupsDn(e.target.value); setAdvancedDirty(true); markDirty() }}
+              />
               <Field id="uoc" label={t('identity.ldap.userClass')} value={userObjectClass} onChange={(e) => { setUserObjectClass(e.target.value); setAdvancedDirty(true); markDirty() }} />
               <Field id="uname" label={t('identity.ldap.usernameAttr')} value={usernameAttr} onChange={(e) => { setUsernameAttr(e.target.value); setAdvancedDirty(true); markDirty() }} />
               <Toggle id="tls" label={t('identity.ldap.startTls')} checked={useStartTls} onChange={(v) => { setUseStartTls(v); setAdvancedDirty(true); markDirty() }} />
