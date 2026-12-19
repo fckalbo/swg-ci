@@ -98,3 +98,20 @@ func TestUnsignedInterceptionCAIsNotInstalled(t *testing.T) {
 		t.Fatalf("forged interception CA installed: %q", got)
 	}
 }
+
+// Review P3: an install the store accepts but does not show must fail the action (and leave no
+// file that reads as installed), not pass quietly and loop every tick.
+func TestInterceptionInstalledButNotTrustedFailsTheAction(t *testing.T) {
+	f := newTrustFixture(t)
+	f.e.Verify = func(string) (bool, string) { return false, "" }
+	order := pintest.SignTrust(f.bundle.Key, domain.TrustPolicy{
+		CACertPEM:         string(f.bundle.CAPEM),
+		InterceptionCAPEM: string(pintest.CAPEM(t, "Amastan Interception CA")),
+	})
+	if err := f.e.Apply(context.Background(), order); err == nil {
+		t.Fatal("an install the store does not show must fail the apply")
+	}
+	if _, err := os.Stat(InterceptionCAPath()); !os.IsNotExist(err) {
+		t.Fatalf("interception file left (stat err=%v)", err)
+	}
+}

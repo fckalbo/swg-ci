@@ -858,8 +858,9 @@ def _issue_sidecar_8443(*, old_pem: str, ca_cert: Path, ca_key: Path) -> bytes:
 
 
 def sync_public_copy(*, certs_dir: Path) -> bool:
-    """certs/public/{ca.crt,server.crt} from the live files (new files renamed into place).
-    False when this box has no public copy."""
+    """certs/public/{ca.crt,server.crt,tls-bump/ca.crt} from the live files (new files renamed into
+    place; with no live interception CA its old public copy is removed). False when this box has no
+    public copy."""
     try:
         from scripts.runtime import cert_rotation_lib as crl
     except ImportError:

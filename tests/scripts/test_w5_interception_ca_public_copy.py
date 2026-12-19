@@ -12,6 +12,7 @@ from __future__ import annotations
 import os
 import re
 import stat
+import subprocess
 import sys
 from pathlib import Path
 
@@ -181,10 +182,92 @@ def test_sidecar_reads_the_interception_ca_where_the_public_copy_puts_it():
     assert m.group(1).strip() == f'_certs_dir() / "{ca_lifecycle.PUBLIC_BUMP_DIRNAME}" / "ca.crt"'
 
 
-def test_stack_prepare_copies_the_certificate_not_the_key():
-    lib = (ROOT / "scripts" / "appliance" / "stack-prepare" / "lib-stack-prepare.sh").read_text(encoding="utf-8")
-    body = re.search(r"\nprep_public_certs\(\) \{\n(.*?)\n\}\n", lib, re.S)
-    assert body, "prep_public_certs not found"
-    code = "\n".join(ln for ln in body.group(1).splitlines() if not ln.lstrip().startswith("#"))
-    assert 'prep_safe copy "$c" tls-bump/ca.crt public/tls-bump ca.crt "$own" 0444' in code
-    assert "ca.key" not in code, "the sidecar's copy must never get a key"
+# --- stack start (root, prep_public_certs via safe-owner.py), run for real on a temp box -------
+
+_PREP = """
+set -u
+ROOT=$1
+log() { printf 'LOG %s\\n' "$*" >&2; }
+die() { printf 'DIE %s\\n' "$*" >&2; exit 1; }
+source "$2/lib-stack-prepare.sh"
+prep_public_certs
+"""
+
+
+def _prep(certs: Path) -> subprocess.CompletedProcess:
+    env = {**os.environ, "AMASTAN_STACK_PREPARE_DIR": str(ROOT / "scripts/appliance/stack-prepare")}
+    env.pop("CERT_ROTATOR_UID", None)
+    return subprocess.run(
+        ["bash", "-c", _PREP, "bash", str(certs.parent), str(ROOT / "scripts/appliance/stack-prepare")],
+        capture_output=True, text=True, env=env, timeout=60, check=False,
+    )
+
+
+def _prep_box(tmp_path: Path, cas: dict[str, bytes]) -> Path:
+    certs = _box(tmp_path, cas)
+    (certs / "server.crt").write_bytes(cas["app"])
+    return certs
+
+
+def test_stack_start_copies_the_interception_certificate(tmp_path, cas):
+    certs = _prep_box(tmp_path, cas)
+    r = _prep(certs)
+    assert r.returncode == 0, r.stderr
+    out = certs / "public" / "tls-bump" / "ca.crt"
+    assert out.read_bytes() == cas["bump"]
+    assert stat.S_IMODE(out.stat().st_mode) == 0o444
+    assert sorted(p.name for p in out.parent.iterdir()) == ["ca.crt"]
+
+
+@pytest.mark.parametrize("src", ["tls-bump/ca.crt", "ca.crt", "server.crt"])
+def test_stack_start_refuses_a_key_in_any_public_source(tmp_path, cas, src):
+    """Review P1: the root copy wrote raw bytes; a key appended to a certificate file reached the
+    world-readable sidecar mount. Now refused before the destination is touched."""
+    certs = _prep_box(tmp_path, cas)
+    before = _prep(certs)
+    assert before.returncode == 0, before.stderr
+    snap = _snapshot(certs / "public")
+    tainted = certs / src
+    tainted.write_bytes(tainted.read_bytes() + cas["bump_key"])
+    r = _prep(certs)
+    assert r.returncode != 0, "a key in a public source must stop the start"
+    assert "only certificates" in r.stderr
+    assert _snapshot(certs / "public") == snap
+    for p in (certs / "public").rglob("*"):
+        if p.is_file():
+            assert b"PRIVATE KEY" not in p.read_bytes()
+
+
+def test_stack_start_refuses_lowercase_or_other_objects(tmp_path, cas):
+    certs = _prep_box(tmp_path, cas)
+    (certs / "tls-bump" / "ca.crt").write_bytes(cas["bump"] + b"\n-----begin private key-----\nAAAA\n-----end private key-----\n")
+    r = _prep(certs)
+    assert r.returncode != 0
+    assert not (certs / "public" / "tls-bump" / "ca.crt").exists()
+
+
+def test_stack_start_removes_a_stale_interception_copy(tmp_path, cas):
+    """Review P2: with no live interception CA the start left the old public copy for the sidecar."""
+    certs = _prep_box(tmp_path, cas)
+    assert _prep(certs).returncode == 0
+    assert (certs / "public" / "tls-bump" / "ca.crt").exists()
+    (certs / "tls-bump" / "ca.crt").unlink()
+    r = _prep(certs)
+    assert r.returncode == 0, r.stderr
+    assert not (certs / "public" / "tls-bump" / "ca.crt").exists()
+    assert (certs / "public" / "ca.crt").read_bytes() == cas["app"]
+
+
+def test_stack_start_refuses_a_linked_public_interception_folder(tmp_path, cas):
+    certs = _prep_box(tmp_path, cas)
+    victim = tmp_path / "victim"
+    victim.mkdir()
+    (victim / "ca.crt").write_bytes(b"keep me")
+    os.symlink(victim, certs / "public" / "tls-bump")
+    r = _prep(certs)
+    assert r.returncode != 0
+    assert (victim / "ca.crt").read_bytes() == b"keep me"
+    (certs / "tls-bump" / "ca.crt").unlink()  # the remove path must not follow it either
+    r = _prep(certs)
+    assert r.returncode != 0
+    assert (victim / "ca.crt").read_bytes() == b"keep me"

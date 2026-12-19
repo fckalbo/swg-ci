@@ -318,6 +318,15 @@ func (e *Enforcer) installInterception(pem string) error {
 		_ = os.Remove(path)
 		return err
 	}
+	verify := e.Verify
+	if verify == nil {
+		verify = ca.VerifyTrusted
+	}
+	if ok, _ := verify(path); !ok {
+		// The store accepted the install but does not show the CA: a failed action, not a quiet one.
+		_ = os.Remove(path)
+		return fmt.Errorf("interception CA was installed but the OS trust store does not show it")
+	}
 	return nil
 }
 

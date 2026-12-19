@@ -23,11 +23,18 @@ Other failures (no permission when not root, ...) = "ERROR: ..." and exit 1.
                                                        a REL that does not exist is skipped
     safe-owner.py dir  BASE REL OWNER MODE            create the folder if it is missing
     safe-owner.py copy BASE SRC_REL DIR_REL NAME OWNER MODE
+    safe-owner.py copy-certs BASE SRC_REL DIR_REL NAME OWNER MODE
+                                                      the same, only when SRC holds PEM certificates
+                                                      and nothing else (certs/public: no key)
+    safe-owner.py remove BASE DIR_REL NAME            remove that file (or link) if it is there
     safe-owner.py read BASE REL                       the bytes of a regular file, on stdout
 """
 from __future__ import annotations
 
+import base64
+import binascii
 import os
+import re
 import stat
 import subprocess
 import sys
@@ -201,12 +208,36 @@ def cmd_read(base: str, rel: str) -> None:
     sys.stdout.buffer.flush()
 
 
-def cmd_copy(base: str, src_rel: str, dir_rel: str, name: str, owner: str, mode: str) -> None:
+_CERT_BLOCK = re.compile(rb"-----BEGIN CERTIFICATE-----(.*?)-----END CERTIFICATE-----", re.S)
+
+
+def _require_certificates(data: bytes, label: str) -> None:
+    """DATA holds PEM CERTIFICATE blocks and nothing else: the rule the certificate manager applies to
+    certs/public (ca_lifecycle._require_certificates). After removing them only whitespace may
+    remain, so a private key (any armour) or any other object is refused; each body is base64 DER."""
+    blocks = list(_CERT_BLOCK.finditer(data))
+    if not blocks or _CERT_BLOCK.sub(b"", data).strip():
+        raise Refused(f"{label}: does not hold only certificates (a private key or another object)")
+    for m in blocks:
+        try:
+            der = base64.b64decode(b"".join(m.group(1).split()), validate=True)
+        except (binascii.Error, ValueError) as e:
+            raise Refused(f"{label}: holds a certificate block that is not base64") from e
+        if not der or der[0] != 0x30:
+            raise Refused(f"{label}: holds a certificate block that is not DER")
+
+
+def cmd_copy(
+    base: str, src_rel: str, dir_rel: str, name: str, owner: str, mode: str, certs_only: bool = False
+) -> None:
     if "/" in name or name in ("", ".", ".."):
         raise Refused(f"bad file name {name!r}")
     base_fd = _open_base(base)
     try:
         data = _read(base_fd, base, src_rel)
+        if certs_only:
+            # Checked before the destination is touched: nothing is written when it is refused.
+            _require_certificates(data, _label(base, src_rel))
         try:
             dfd = _open_dir_chain(base_fd, _parts(dir_rel), _label(base, dir_rel))
         except Refused as e:
@@ -234,6 +265,33 @@ def cmd_copy(base: str, src_rel: str, dir_rel: str, name: str, owner: str, mode:
         os.close(base_fd)
 
 
+def cmd_remove(base: str, dir_rel: str, name: str) -> None:
+    """Remove DIR_REL/NAME when it is there: a regular file, or a link itself (never followed). A
+    missing folder or file is not an error; a folder at NAME is refused."""
+    if "/" in name or name in ("", ".", ".."):
+        raise Refused(f"bad file name {name!r}")
+    base_fd = _open_base(base)
+    try:
+        try:
+            dfd = _open_dir_chain(base_fd, _parts(dir_rel), _label(base, dir_rel))
+        except FileNotFoundError:
+            return
+        except Refused as e:
+            raise Refused(f"{_label(base, dir_rel)}: {e}") from e
+        try:
+            try:
+                st = os.stat(name, dir_fd=dfd, follow_symlinks=False)
+            except FileNotFoundError:
+                return
+            if stat.S_ISDIR(st.st_mode):
+                raise Refused(f"{_label(base, dir_rel)}/{name}: is a folder")
+            os.unlink(name, dir_fd=dfd)
+        finally:
+            os.close(dfd)
+    finally:
+        os.close(base_fd)
+
+
 def main(argv: list[str]) -> int:
     try:
         if len(argv) >= 5 and argv[0] == "set":
@@ -242,6 +300,10 @@ def main(argv: list[str]) -> int:
             cmd_dir(*argv[1:])
         elif len(argv) == 7 and argv[0] == "copy":
             cmd_copy(*argv[1:])
+        elif len(argv) == 7 and argv[0] == "copy-certs":
+            cmd_copy(*argv[1:], certs_only=True)
+        elif len(argv) == 4 and argv[0] == "remove":
+            cmd_remove(*argv[1:])
         elif len(argv) == 3 and argv[0] == "read":
             cmd_read(*argv[1:])
         else:
