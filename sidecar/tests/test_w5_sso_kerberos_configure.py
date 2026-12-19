@@ -23,6 +23,11 @@ class _FakeKC:
     """Records Admin REST calls; returns enough stubs for configure."""
 
     calls: list[tuple[str, str, Any]] = []
+    # What Keycloak has stored for the LDAP provider's Kerberos principal attribute (25.0.6 stores
+    # krb5PrincipalName on create when no vendor is set; seen live on lab1).
+    stored_krb_attr: str = "krb5PrincipalName"
+    # True = the browser flow has no Kerberos step (a customised realm).
+    drop_kerberos_step: bool = False
 
     def __init__(self, *_a, **_k) -> None:
         pass
@@ -79,13 +84,15 @@ class _FakeKC:
                             "startTls": ["false"],
                             "bindCredential": ["********"],
                             # Keycloak 25 stores this default on create when no vendor is set (lab1).
-                            "krbPrincipalAttribute": ["krb5PrincipalName"],
+                            "krbPrincipalAttribute": [_FakeKC.stored_krb_attr],
                         },
                     }
                 ],
             )
         if u.endswith("/authentication/flows"):
             return httpx.Response(200, json=[{"id": "flow-1", "alias": "browser", "providerId": "basic-flow"}])
+        if "/authentication/flows/browser/executions" in u and _FakeKC.drop_kerberos_step:
+            return httpx.Response(200, json=[])
         if "/authentication/flows/browser/executions" in u:
             # Shape of GET .../flows/browser/executions on Keycloak 25.0.6 (keys captured live on lab1):
             # the authenticator is named in providerId; there is no "authenticator" key.
@@ -131,6 +138,9 @@ class _FakeKC:
 
     async def put(self, url, **kwargs):
         _FakeKC.calls.append(("PUT", str(url), kwargs.get("json")))
+        if "/authentication/executions/" in str(url):
+            # Keycloak 25.0.6 has no PUT on a single execution (GET/DELETE only).
+            return httpx.Response(405, json={"error": "HTTP 405 Method Not Allowed"})
         return httpx.Response(204)
 
     async def request(self, method, url, **kwargs):
@@ -159,6 +169,8 @@ def cfg_box(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     monkeypatch.setattr(database_mod, "authenticated_collection", lambda _name: None)
     tok = _mint_bearer(monkeypatch, tmp_path, roles=["superadmin"], sub="root")
     _FakeKC.calls = []
+    _FakeKC.stored_krb_attr = "krb5PrincipalName"
+    _FakeKC.drop_kerberos_step = False
     with TestClient(app_main.app, raise_server_exceptions=False) as client:
         monkeypatch.setattr(httpx, "AsyncClient", _FakeKC)
         yield client, {"Authorization": f"Bearer {tok}"}
@@ -181,9 +193,10 @@ def test_configure_payload_includes_kerberos_fields(cfg_box, monkeypatch):
     assert cfg.get("serverPrincipal") == ["HTTP/idp.corp.example@CORP.EXAMPLE"]
     assert cfg.get("keyTab") == ["/opt/keycloak/conf/kerberos/idp.keytab"]
     assert cfg.get("kerberosRealm") == ["CORP.EXAMPLE"]
-    # Active Directory has no krb5PrincipalName; blank makes Keycloak map user@REALM to the directory
-    # username (sAMAccountName) and check REALM against kerberosRealm (proven live on lab1 with DC01).
-    assert cfg.get("krbPrincipalAttribute") == [""]
+    # Active Directory has no krb5PrincipalName. userPrincipalName makes Keycloak match the whole
+    # user@REALM principal (forest-unique in AD); a blank value would match the name part only, with no
+    # realm check (Keycloak 25 LDAPStorageProvider), so it must never be sent.
+    assert cfg.get("krbPrincipalAttribute") == ["userPrincipalName"]
     # auth-spnego must be raised to ALTERNATIVE (password fallback remains)
     spnego_puts = [
         c
@@ -192,6 +205,12 @@ def test_configure_payload_includes_kerberos_fields(cfg_box, monkeypatch):
     ]
     assert spnego_puts, f"expected auth-spnego ALTERNATIVE update, got {_FakeKC.calls!r}"
     assert all(c[2].get("id") == "exec-spnego" for c in spnego_puts), "only the Kerberos step is raised"
+    assert all(c[1].endswith("/authentication/flows/browser/executions") for c in spnego_puts), (
+        "Keycloak 25 updates a requirement only through the flow's executions collection"
+    )
+    # A body without priority is read as 0 and moves Kerberos ahead of Cookie (seen live on lab1).
+    assert all(c[2].get("priority") == 20 for c in spnego_puts), "the step keeps its place in the flow"
+    assert not any(c[0] == "PUT" and "/authentication/executions/" in c[1] for c in _FakeKC.calls)
     assert not any(c[0] == "POST" and c[1].endswith("/executions/execution") for c in _FakeKC.calls), (
         "the built-in browser flow already has the Kerberos step; adding one is refused by Keycloak"
     )
@@ -227,3 +246,46 @@ def test_configure_rejects_admin_ui_host_mismatch(cfg_box, monkeypatch):
     # Must not have written Kerberos config with wrong principal
     puts = [c for c in _FakeKC.calls if c[0] == "PUT" and "components" in c[1]]
     assert puts == []
+
+
+def test_configure_keeps_an_operator_set_principal_attribute(cfg_box, monkeypatch):
+    client, headers = cfg_box
+    monkeypatch.setattr(config_mod, "SWG_SSO_ENABLED", True)
+    _FakeKC.stored_krb_attr = "altSecurityIdentities"
+    r = client.post(
+        "/admin/identity/kerberos/configure",
+        headers=headers,
+        json={"spn": "HTTP/idp.corp.example@CORP.EXAMPLE", "kerberos_realm": "CORP.EXAMPLE"},
+    )
+    assert r.status_code == 200, r.text[:500]
+    cfg = [c for c in _FakeKC.calls if c[0] == "PUT" and "components" in c[1]][-1][2]["config"]
+    assert cfg.get("krbPrincipalAttribute") == ["altSecurityIdentities"]
+
+
+@pytest.mark.parametrize("stored", ["", "krb5PrincipalName"])
+def test_configure_replaces_only_the_default_or_nothing(cfg_box, monkeypatch, stored):
+    client, headers = cfg_box
+    monkeypatch.setattr(config_mod, "SWG_SSO_ENABLED", True)
+    _FakeKC.stored_krb_attr = stored
+    r = client.post(
+        "/admin/identity/kerberos/configure",
+        headers=headers,
+        json={"spn": "HTTP/idp.corp.example@CORP.EXAMPLE", "kerberos_realm": "CORP.EXAMPLE"},
+    )
+    assert r.status_code == 200, r.text[:500]
+    cfg = [c for c in _FakeKC.calls if c[0] == "PUT" and "components" in c[1]][-1][2]["config"]
+    assert cfg.get("krbPrincipalAttribute") == ["userPrincipalName"]
+
+
+def test_configure_without_kerberos_step_fails_clearly_and_adds_nothing(cfg_box, monkeypatch):
+    client, headers = cfg_box
+    monkeypatch.setattr(config_mod, "SWG_SSO_ENABLED", True)
+    _FakeKC.drop_kerberos_step = True
+    r = client.post(
+        "/admin/identity/kerberos/configure",
+        headers=headers,
+        json={"spn": "HTTP/idp.corp.example@CORP.EXAMPLE", "kerberos_realm": "CORP.EXAMPLE"},
+    )
+    assert r.status_code == 502, r.text[:500]
+    assert "Kerberos step not found" in r.text
+    assert not any(c[0] == "POST" and c[1].endswith("/executions/execution") for c in _FakeKC.calls)

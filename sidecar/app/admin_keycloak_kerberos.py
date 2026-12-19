@@ -430,54 +430,30 @@ async def _set_spnego_requirement(client: httpx.AsyncClient, token: str, *, requ
         logger.warning("Keycloak list browser executions failed: %s", er.status_code)
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Keycloak browser flow lookup failed")
     executions = er.json() if isinstance(er.json(), list) else []
+    # Keycloak 25 names the authenticator in providerId (there is no "authenticator" key here).
     spnego = next((e for e in executions if e.get("providerId") == "auth-spnego"), None)
-    if not spnego:
-        # Add execution when missing.
-        try:
-            cr = await client.post(
-                f"{base}/authentication/flows/browser/executions/execution",
-                json={"provider": "auth-spnego"},
-                headers={"Authorization": f"Bearer {token}"},
-                timeout=20.0,
-            )
-        except httpx.TransportError as exc:
-            raise keycloak_unreachable(exc) from exc
-        if cr.status_code >= 400:
-            logger.warning("Keycloak add auth-spnego failed: %s %s", cr.status_code, cr.text[:300])
-            raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Keycloak rejected auth-spnego add")
-        er = await client.get(
-            f"{base}/authentication/flows/browser/executions",
-            headers={"Authorization": f"Bearer {token}"},
-            timeout=20.0,
-        )
-        executions = er.json() if isinstance(er.json(), list) else []
-        spnego = next((e for e in executions if e.get("providerId") == "auth-spnego"), None)
     if not spnego or not spnego.get("id"):
-        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="auth-spnego execution missing")
-    body = {
-        "id": spnego["id"],
-        "requirement": requirement,
-    }
+        if requirement == "DISABLED":
+            return requirement  # nothing to switch off
+        # The stock browser flow always has the Kerberos step; Keycloak refuses to add steps to a
+        # built-in flow, so there is nothing safe to add here.
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Kerberos step not found in Keycloak's browser login flow",
+        )
+    # The only requirement update in Keycloak 25 is PUT on the flow's executions collection. Send the
+    # step exactly as listed with only the requirement changed: a body without priority is read as
+    # priority 0 and moves Kerberos ahead of the Cookie step (seen live on lab1, W5 sitting).
+    body = {**spnego, "requirement": requirement}
     try:
         ur = await client.put(
-            f"{base}/authentication/executions/{spnego['id']}",
+            f"{base}/authentication/flows/browser/executions",
             json=body,
             headers={"Authorization": f"Bearer {token}"},
             timeout=20.0,
         )
     except httpx.TransportError as exc:
         raise keycloak_unreachable(exc) from exc
-    # Keycloak 25 also accepts PUT on the executions collection representation.
-    if ur.status_code >= 400:
-        try:
-            ur = await client.put(
-                f"{base}/authentication/flows/browser/executions",
-                json=body,
-                headers={"Authorization": f"Bearer {token}"},
-                timeout=20.0,
-            )
-        except httpx.TransportError as exc:
-            raise keycloak_unreachable(exc) from exc
     if ur.status_code >= 400:
         logger.warning("Keycloak set auth-spnego requirement failed: %s %s", ur.status_code, ur.text[:300])
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Keycloak rejected auth-spnego update")
@@ -509,11 +485,15 @@ async def _apply_ldap_kerberos_config(
     _set("keyTab", _container_keytab_path())
     _set("kerberosRealm", kerberos_realm)
     # Keycloak 25 stores krbPrincipalAttribute=krb5PrincipalName on create (no vendor set); Active
-    # Directory has no such attribute, so no AD user was ever found after a good ticket. Blank makes
-    # Keycloak map user@REALM to the directory username (sAMAccountName for AD) and refuse a REALM other
-    # than kerberosRealm. userPrincipalName is not used: it fails whenever the UPN suffix differs from
-    # the AD realm (john@company.com vs CORP.LOCAL). Proven live on lab1 against DC01 (W5 sitting).
-    _set("krbPrincipalAttribute", "")
+    # Directory has no such attribute, so no AD user was ever found after a good ticket. Use
+    # userPrincipalName: Keycloak then matches the whole ticket principal user@REALM, and AD keeps UPNs
+    # unique across the forest, so a user of a trusted domain cannot land on a same-named user here.
+    # A blank attribute is NOT used: Keycloak then matches the name part only and never checks the
+    # realm. Users whose UPN suffix differs from the AD realm fall back to the password sign-in.
+    # An attribute the operator set on purpose is kept; only the generic default or nothing is replaced.
+    current = (cfg.get("krbPrincipalAttribute") or [""])[0].strip()
+    if current in ("", "krb5PrincipalName"):
+        _set("krbPrincipalAttribute", "userPrincipalName")
     _set("debug", "false")
     body: dict[str, Any] = {
         "id": ldap["id"],
