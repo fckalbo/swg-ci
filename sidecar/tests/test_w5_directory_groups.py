@@ -55,7 +55,8 @@ class _KC:
             "providerId": "ldap",
             "providerType": PROVIDER_TYPE,
             "parentId": "realm-uuid",
-            "config": {"usersDn": [USERS_DN], "bindCredential": ["**********"], "editMode": ["READ_ONLY"]},
+            "config": {"usersDn": [USERS_DN], "bindCredential": ["**********"], "editMode": ["READ_ONLY"],
+                       "connectionUrl": [SAVE["connection_url"]], "bindDn": [SAVE["bind_dn"]]},
         }
         # Keycloak creates these on provider create (seen on lab1); none of them is a group mapper.
         for name, attr in (("username", "sAMAccountName"), ("email", "mail")):
@@ -175,7 +176,7 @@ def box(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     global KC, DIR
     KC = _KC()
     DIR = _Directory()
-    monkeypatch.setattr(ldap_mod, "_groups_dn_lookup_sync", lambda **kw: DIR.lookup(**kw), raising=False)
+    monkeypatch.setattr(ldap_mod, "_groups_dn_lookup_sync", lambda **kw: DIR.lookup(**kw))
     _patch_lifespan_deps(monkeypatch)
     monkeypatch.setattr(database_mod, "redis_client", PolicyRedis())
     _meta, audit = _audit_setup(monkeypatch)
@@ -291,15 +292,24 @@ def test_an_operator_group_mapper_is_left_alone(box):
     assert found[0]["config"]["groups.dn"] == ["OU=Teams,DC=corp,DC=example"]
     out = r.json()["groups_mapper"]
     assert out["status"] == "kept_existing" and out["name"] == "corp groups"
+    # Not ours: neither checked in the directory nor changed, and the answer says so.
+    assert out["checked"] is False
+    assert "not check" in out["detail"]
+    assert DIR.calls == []
 
 
 def test_keycloak_refusing_the_group_mapper_fails_the_save(box):
-    client, headers, _audit = box
+    client, headers, audit = box
     KC.provider("ldap-1")
     KC.refuse_mapper = True
     r = _save(client, headers)
     assert r.status_code == 502, r.text[:500]
     assert "group" in r.json()["detail"].lower()
+    # The provider was saved before the mapper was refused: the answer and the audit entry both say so.
+    assert "saved" in r.json()["detail"].lower()
+    assert [c for c in KC.writes("PUT") if c[1].endswith("/components/ldap-1")], "provider written"
+    (row,) = [a for a in audit.rows if a.get("action") == "ldap_federation_save"]
+    assert row["details"]["groups_mapper"]["status"] == "failed"
 
 
 def test_the_admin_ui_groups_claim_is_reported_unverified_not_ok(box):
@@ -395,6 +405,10 @@ def test_the_domain_root_default_needs_no_directory_read(box, given):
     r = _save(client, headers, **body)
     assert r.status_code == 200, r.text[:500]
     assert DIR.calls == []
+    # Control: a custom base on the same box is read (so the empty list above is not vacuous).
+    DIR.outcome = None
+    assert _save(client, headers, groups_dn="OU=Groups,DC=corp,DC=example").status_code == 200
+    assert [c["groups_dn"] for c in DIR.calls] == ["OU=Groups,DC=corp,DC=example"]
 
 
 def test_a_blank_bind_password_checks_with_the_cached_one(box):
@@ -499,3 +513,44 @@ def test_the_directory_read_is_one_base_scope_lookup(monkeypatch, fake_kw, want)
 
 def test_the_directory_read_without_ldap3_says_so(monkeypatch):
     assert _lookup(monkeypatch, None) == "ldap3_missing"
+
+
+@pytest.mark.parametrize("source", ["redis", "env"])
+@pytest.mark.parametrize(
+    "other",
+    [{"connection_url": "ldaps://elsewhere.example:636"}, {"bind_dn": "CN=someone,CN=Users,DC=corp,DC=example"}],
+    ids=["other-server", "other-account"],
+)
+def test_the_stored_bind_password_never_goes_to_another_server_or_account(box, monkeypatch, source, other):
+    """Grok w5-groups-review P2: with the password field blank, the check may only use the stored password
+    with the server and account it was saved for; anything else needs the password typed in this request."""
+    client, headers, _audit = box
+    KC.provider("ldap-1")
+    if source == "redis":
+        database_mod.redis_client.kv[ldap_mod._ldap_bind_redis_key()] = "cached-bind-password"
+    else:
+        monkeypatch.setattr(config_mod, "LDAP_DIRECTORY_BIND_PASSWORD", "env-bind-password")
+    r = _save(client, headers, bind_password="", groups_dn="OU=Groups,DC=corp,DC=example", **other)
+    assert r.status_code == 422, r.text[:500]
+    assert "bind password" in r.json()["detail"].lower()
+    assert DIR.calls == [], "no bind with the stored password"
+    assert _component_writes() == []
+
+
+def test_a_new_directory_needs_the_password_typed_for_a_custom_groups_dn(box, monkeypatch):
+    client, headers, _audit = box
+    monkeypatch.setattr(config_mod, "LDAP_DIRECTORY_BIND_PASSWORD", "env-bind-password")
+    r = _save(client, headers, bind_password="", groups_dn="OU=Groups,DC=corp,DC=example")
+    assert r.status_code == 422, r.text[:500]
+    assert DIR.calls == []
+    assert _component_writes() == []
+
+
+def test_the_same_server_and_account_in_another_spelling_may_use_the_stored_password(box):
+    client, headers, _audit = box
+    KC.provider("ldap-1")
+    database_mod.redis_client.kv[ldap_mod._ldap_bind_redis_key()] = "cached-bind-password"
+    r = _save(client, headers, bind_password="", groups_dn="OU=Groups,DC=corp,DC=example",
+              connection_url=SAVE["connection_url"].upper() + " ", bind_dn=SAVE["bind_dn"].replace(",", ", ").lower())
+    assert r.status_code == 200, r.text[:500]
+    assert [c["bind_password"] for c in DIR.calls] == ["cached-bind-password"]

@@ -635,8 +635,9 @@ GROUPS_DN_NOT_FOUND_DETAIL = (
     "sign-in would fail. Correct it, or leave it blank to search the whole domain."
 )
 GROUPS_DN_NO_PASSWORD_DETAIL = (
-    "Not saved: a custom groups search base is checked in the directory first, and no bind password is "
-    "available for that check. Enter the bind password and save again, or leave the groups search base blank."
+    "Not saved: a custom groups search base is checked in the directory first. Enter the bind password and "
+    "save again (the stored one is used only with the server and account it was saved for), or leave the "
+    "groups search base blank."
 )
 GROUPS_DN_UNCHECKED_DETAIL = (
     "Not saved: the groups search base could not be checked in the directory ({why}). A wrong one makes "
@@ -647,6 +648,10 @@ GROUPS_DN_UNCHECKED_DETAIL = (
 
 def _dn_key(dn: str) -> str:
     return ",".join(part.strip().lower() for part in (dn or "").split(",") if part.strip())
+
+
+def _url_key(url: str) -> str:
+    return (url or "").strip().rstrip("/").lower()
 
 
 def _groups_dn_lookup_sync(
@@ -720,7 +725,14 @@ async def _check_custom_groups_dn(req: LdapFederationRequest, existing: dict[str
         return
     password = req.bind_password if (req.bind_password or "").strip() else ""
     if not password:
-        password = await _resolve_ldap_bind_password((existing or {}).get("config") or {})
+        # The stored password (env or Redis cache) is only ever sent to the server and account it was saved
+        # with; a new server or account needs the password typed in this request (review P2).
+        cfg = (existing or {}).get("config") or {}
+        same_server = bool(existing) and _url_key(_cfg_first(cfg, "connectionUrl")) == _url_key(req.connection_url)
+        same_account = bool(existing) and _dn_key(_cfg_first(cfg, "bindDn")) == _dn_key(req.bind_dn)
+        if not (same_server and same_account):
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=GROUPS_DN_NO_PASSWORD_DETAIL)
+        password = await _resolve_ldap_bind_password(cfg)
     if not password:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=GROUPS_DN_NO_PASSWORD_DETAIL)
     outcome = await run_blocking(
@@ -811,7 +823,9 @@ async def _ensure_group_mapper(
             "status": "kept_existing",
             "name": current.get("name"),
             "groups_dn": _cfg_first(current.get("config") or {}, "groups.dn"),
-            "detail": "A directory group mapper set up in Keycloak was kept unchanged.",
+            "checked": False,
+            "detail": "A directory group mapper set up in Keycloak was kept as it is; the appliance does not "
+            "check or change it (its groups search base included).",
         }
     want = _group_mapper_config(groups_dn, username_attr)
     if current is not None:
