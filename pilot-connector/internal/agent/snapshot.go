@@ -9,6 +9,7 @@ import (
 	"github.com/Kabdi-Kalboddine/swg-project/pilot-connector/internal/ca"
 	"github.com/Kabdi-Kalboddine/swg-project/pilot-connector/internal/client"
 	"github.com/Kabdi-Kalboddine/swg-project/pilot-connector/internal/engine/trust"
+	"github.com/Kabdi-Kalboddine/swg-project/pilot-connector/internal/identity"
 	"github.com/Kabdi-Kalboddine/swg-project/pilot-connector/internal/state"
 )
 
@@ -58,8 +59,9 @@ func Refresh() Snapshot {
 	if err != nil {
 		return Snapshot{LastError: err.Error(), Overall: HealthError}
 	}
+	token := identity.CurrentDeviceToken()
 	snap := Snapshot{
-		Enrolled:      st.DeviceID != "" && st.DeviceToken != "",
+		Enrolled:      st.DeviceID != "" && token != "",
 		Server:        st.Server,
 		DeviceID:      st.DeviceID,
 		LastHeartbeat: st.LastHeartbeat,
@@ -88,7 +90,7 @@ func Refresh() Snapshot {
 		return snap
 	}
 
-	status, err := api.FetchStatus(st.DeviceToken)
+	status, err := api.FetchStatus(token)
 	if err != nil {
 		snap.LastError = err.Error()
 		snap.ServerReachable = false
@@ -133,7 +135,8 @@ func SendHeartbeat() error {
 	if err != nil {
 		return err
 	}
-	if st.DeviceToken == "" {
+	token := identity.CurrentDeviceToken()
+	if token == "" {
 		return fmt.Errorf("not enrolled")
 	}
 	api, err := client.New(st.Server, resolveCA(st))
@@ -151,7 +154,7 @@ func SendHeartbeat() error {
 			}
 		}
 	}
-	code, body, err := api.HeartbeatWithTrust(st.DeviceToken, trustBody)
+	code, body, err := api.HeartbeatWithTrust(token, trustBody)
 	if err != nil {
 		return err
 	}

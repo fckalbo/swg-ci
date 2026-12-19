@@ -30,7 +30,7 @@ function Assert-Throws {
         $script:failures++
         return
     }
-    Write-Host "ok: throws — $Msg"
+    Write-Host "ok: throws - $Msg"
 }
 
 $base = Join-Path ([System.IO.Path]::GetTempPath()) ("swg-agent-ver-" + [guid]::NewGuid().ToString('n'))

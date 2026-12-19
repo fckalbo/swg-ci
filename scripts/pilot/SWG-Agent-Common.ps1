@@ -202,7 +202,7 @@ function Install-SWGWindowsService {
 
 function Set-SWGServiceFailureActions {
     param([string]$Name = $script:SWGServiceName)
-    # Crash/kill recovery only — a clean sc stop is not a failure.
+    # Crash/kill recovery only - a clean sc stop is not a failure.
     & sc.exe failure $Name reset= 86400 actions= restart/5000/restart/5000/restart/60000 | Out-Null
 }
 
@@ -216,7 +216,7 @@ function Register-SWGTrayLogonTask {
     $action = New-ScheduledTaskAction -Execute $AgentExe -WorkingDirectory (Split-Path -Parent $AgentExe)
     $trigger = New-ScheduledTaskTrigger -AtLogOn
     $trigger.Delay = 'PT20S'
-    # Medium integrity — elevated Setup must not start the tray as Administrator.
+    # Medium integrity - elevated Setup must not start the tray as Administrator.
     # Win11 hides elevated NotifyIcons from the user notification area.
     $principal = New-ScheduledTaskPrincipal -GroupId 'S-1-5-32-545' -RunLevel Limited
     $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew
@@ -310,7 +310,7 @@ function New-SWGAgentShortcuts {
         $lnk.Arguments = 'open'
         $lnk.WorkingDirectory = Split-Path -Parent $AgentExe
         $lnk.WindowStyle = 7
-        $lnk.Description = 'Amastan Endpoint Agent — troubleshooting and software'
+        $lnk.Description = 'Amastan Endpoint Agent - troubleshooting and software'
         $lnk.Save()
     }
 }
