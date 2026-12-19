@@ -871,14 +871,18 @@ def _directory_cache_config(existing_cfg: dict[str, Any]) -> tuple[dict[str, lis
     if policy == "NO_CACHE":
         return {"cachePolicy": ["NO_CACHE"]}, {"policy": "NO_CACHE", "max_lifespan_ms": 0, "status": "kept_stricter"}
     if policy == "MAX_LIFESPAN":
+        raw = _cfg_first(existing_cfg, "maxLifespan").strip()
+        if not raw:
+            # Unset: Keycloak reads -1 and invalidates on every read, stricter than ours (review3 P2).
+            return {"cachePolicy": ["MAX_LIFESPAN"]}, {"policy": "MAX_LIFESPAN", "max_lifespan_ms": 0, "status": "kept_stricter"}
         try:
-            ms = int(_cfg_first(existing_cfg, "maxLifespan").strip() or "0")
+            ms = int(raw)
         except ValueError:
-            ms = 0
-        if 0 < ms <= DIRECTORY_CACHE_MAX_LIFESPAN_MS:
+            ms = None  # Keycloak cannot parse it (Long.valueOf): repaired below
+        if ms is not None and ms < DIRECTORY_CACHE_MAX_LIFESPAN_MS:
             return (
-                {"cachePolicy": ["MAX_LIFESPAN"], "maxLifespan": [str(ms)]},
-                {"policy": "MAX_LIFESPAN", "max_lifespan_ms": ms, "status": "kept_stricter"},
+                {"cachePolicy": ["MAX_LIFESPAN"], "maxLifespan": [raw]},
+                {"policy": "MAX_LIFESPAN", "max_lifespan_ms": max(ms, 0), "status": "kept_stricter"},
             )
     return (
         {"cachePolicy": [DIRECTORY_CACHE_POLICY], "maxLifespan": [str(DIRECTORY_CACHE_MAX_LIFESPAN_MS)]},

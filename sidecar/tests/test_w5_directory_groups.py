@@ -565,7 +565,7 @@ def test_the_save_bounds_how_long_keycloak_keeps_a_users_groups(box):
     added to an AD group got no `groups` claim until the user cache was cleared; a user removed from a group mapped
     to a console role would keep that role until Keycloak restarts. Keycloak 25.0.6 keys (CacheableStorageProviderModel):
     cachePolicy=MAX_LIFESPAN, maxLifespan in milliseconds, checked on every cache hit (shouldInvalidate)."""
-    client, headers, _audit = box
+    client, headers, audit = box
     KC.provider("ldap-1")
     r = _save(client, headers)
     assert r.status_code == 200, r.text[:500]
@@ -573,6 +573,8 @@ def test_the_save_bounds_how_long_keycloak_keeps_a_users_groups(box):
     assert put["config"]["cachePolicy"] == ["MAX_LIFESPAN"]
     assert put["config"]["maxLifespan"] == ["300000"]
     assert r.json()["directory_cache"] == {"policy": "MAX_LIFESPAN", "max_lifespan_ms": 300000, "status": "set"}
+    (row,) = [a for a in audit.rows if a.get("action") == "ldap_federation_save"]
+    assert row["details"]["directory_cache"] == r.json()["directory_cache"]
 
 
 def test_a_new_provider_gets_the_bounded_cache_too(box):
@@ -586,8 +588,15 @@ def test_a_new_provider_gets_the_bounded_cache_too(box):
 
 @pytest.mark.parametrize(
     "operator",
-    [{"cachePolicy": ["NO_CACHE"]}, {"cachePolicy": ["MAX_LIFESPAN"], "maxLifespan": ["60000"]}],
-    ids=["no-cache", "one-minute"],
+    [
+        {"cachePolicy": ["NO_CACHE"]},
+        {"cachePolicy": ["MAX_LIFESPAN"], "maxLifespan": ["60000"]},
+        # Keycloak 25.0.6: lifespan unset (-1) or <= 0 makes shouldInvalidate true on every read (grok review3 P2).
+        {"cachePolicy": ["MAX_LIFESPAN"]},
+        {"cachePolicy": ["MAX_LIFESPAN"], "maxLifespan": ["0"]},
+        {"cachePolicy": ["MAX_LIFESPAN"], "maxLifespan": ["-1"]},
+    ],
+    ids=["no-cache", "one-minute", "lifespan-unset", "lifespan-zero", "lifespan-negative"],
 )
 def test_a_stricter_cache_set_by_the_operator_is_kept(box, operator):
     client, headers, _audit = box
@@ -596,16 +605,21 @@ def test_a_stricter_cache_set_by_the_operator_is_kept(box, operator):
     r = _save(client, headers)
     assert r.status_code == 200, r.text[:500]
     (put,) = _provider_puts()
+    # Sent back exactly as set (works whether Keycloak merges or replaces the config on update).
     for key, value in operator.items():
-        assert put["config"].get(key, value) == value, "never loosened"
+        assert put["config"][key] == value, "never loosened"
+    if "maxLifespan" not in operator:
+        assert "maxLifespan" not in put["config"], "no lifespan added to a policy that has none"
     assert r.json()["directory_cache"]["status"] == "kept_stricter"
 
 
 @pytest.mark.parametrize(
     "operator",
     [{"cachePolicy": ["DEFAULT"]}, {"cachePolicy": ["EVICT_WEEKLY"], "evictionDay": ["1"]},
-     {"cachePolicy": ["MAX_LIFESPAN"], "maxLifespan": ["86400000"]}, {"cachePolicy": ["MAX_LIFESPAN"]}],
-    ids=["default", "weekly", "one-day", "lifespan-unset"],
+     {"cachePolicy": ["MAX_LIFESPAN"], "maxLifespan": ["86400000"]},
+     # Not a number: Keycloak cannot parse it (Long.valueOf), so the save repairs it.
+     {"cachePolicy": ["MAX_LIFESPAN"], "maxLifespan": ["five minutes"]}],
+    ids=["default", "weekly", "one-day", "lifespan-not-a-number"],
 )
 def test_a_looser_cache_is_bounded(box, operator):
     client, headers, _audit = box
@@ -617,3 +631,13 @@ def test_a_looser_cache_is_bounded(box, operator):
     assert put["config"]["cachePolicy"] == ["MAX_LIFESPAN"]
     assert put["config"]["maxLifespan"] == ["300000"]
     assert r.json()["directory_cache"]["status"] == "set"
+
+
+def test_saving_again_reports_our_own_cache_as_set_not_as_an_operator_choice(box):
+    client, headers, _audit = box
+    KC.provider("ldap-1")
+    assert _save(client, headers).status_code == 200
+    KC.components["ldap-1"]["config"].update({"cachePolicy": ["MAX_LIFESPAN"], "maxLifespan": ["300000"]})
+    r = _save(client, headers)
+    assert r.status_code == 200, r.text[:500]
+    assert r.json()["directory_cache"] == {"policy": "MAX_LIFESPAN", "max_lifespan_ms": 300000, "status": "set"}
