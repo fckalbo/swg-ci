@@ -172,6 +172,7 @@ export function ConsoleRolesPanel() {
               value={group}
               onChange={(e) => setGroup(e.target.value)}
               placeholder={t('consoleRoles.groupPlaceholder')}
+              aria-describedby="console-role-group-name-hint"
             />
             <div className="flex flex-col gap-1.5">
               <label htmlFor="console-role-role" className="text-[0.8125rem] font-medium text-ink">
@@ -197,6 +198,9 @@ export function ConsoleRolesPanel() {
               {t('consoleRoles.add')}
             </Button>
           </div>
+          <p id="console-role-group-name-hint" className="text-xs text-ink-slate">
+            {t('consoleRoles.nameHint')}
+          </p>
           {role === 'superadmin' ? (
             <label className="flex items-start gap-2 text-sm">
               <input

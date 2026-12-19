@@ -20,6 +20,7 @@ from ..admin_keycloak_ldap import (
     require_sso_on,
 )
 from ..async_runtime import run_blocking
+from ..ldap_connect import LDAP_TLS_UNVERIFIED_DETAIL, LdapTlsUnverified
 from ..auth import Identity
 from . import store
 from .drift import compute_drift
@@ -114,7 +115,9 @@ async def browse_ous() -> list[OuNode]:
             logger.warning("directory OU browse notification failed", exc_info=True)
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail="Could not list organizational units from the directory.",
+            detail=LDAP_TLS_UNVERIFIED_DETAIL
+            if isinstance(exc, LdapTlsUnverified)
+            else "Could not list organizational units from the directory.",
         ) from exc
     try:
         await _publish("identity.ldap_unreachable", active=False, detail="ldap_ok")
@@ -217,7 +220,9 @@ async def sync_now(
             logger.warning("directory sync failure notification failed", exc_info=True)
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail="Could not import directory objects from the selected OUs.",
+            detail=LDAP_TLS_UNVERIFIED_DETAIL
+            if isinstance(exc, LdapTlsUnverified)
+            else "Could not import directory objects from the selected OUs.",
         ) from exc
 
     if auto and previous and policy.include_users:

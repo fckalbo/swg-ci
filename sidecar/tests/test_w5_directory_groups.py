@@ -459,6 +459,8 @@ class _FakeLdap3:
 
             def start_tls(self, **_kw):
                 fake.seen["start_tls"] = True
+                self.socket = type("TlsSocket", (), {"version": staticmethod(lambda: "TLSv1.3")})()
+                return True
 
             def bind(self):
                 return fake.bind_ok
@@ -472,7 +474,11 @@ class _FakeLdap3:
             def unbind(self):
                 fake.seen["unbound"] = True
 
-        self.Server, self.Connection = Server, Connection
+        class Tls:
+            def __init__(self, **kw):
+                fake.seen["tls"] = kw
+
+        self.Tls, self.Server, self.Connection = Tls, Server, Connection
 
 
 def _lookup(monkeypatch, fake: _FakeLdap3 | None, **over: Any) -> str:

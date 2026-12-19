@@ -442,6 +442,7 @@
     "superadminHint": "将目录组映射为超级管理员需要明确的二次确认。",
     "superadminEmpty": "没有组被映射为超级管理员。",
     "groupPlaceholder": "例如 SOC-Analysts",
+    "nameHint": "组仅按名称匹配。凡能在 Active Directory 中创建同名组或更改其成员的人，都会获得此角色。只映射由目录管理员保留的组名，并将组搜索基准设为只有他们能更改的 OU。",
     "confirmSuperadmin": "我确认将此组映射为超级管理员。",
     "confirmSuperadminTitle": "将组映射为超级管理员？",
     "confirmSuperadminBody": "通过目录映射，向组 {{group}} 中的所有人授予完整的控制台超级管理员角色。",

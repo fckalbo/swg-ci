@@ -19,6 +19,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 
 from . import config, database
 from .async_runtime import run_blocking
+from .ldap_connect import LDAP_TLS_UNVERIFIED, LdapTlsUnverified, ldap_server, open_ldap
 from .admin_audit_chain import append_admin_audit_entry
 from .auth import Identity, require_role
 from .models import LdapFederationRequest, LdapLoginSmokeRequest, LdapTestRequest
@@ -512,11 +513,8 @@ def _ldap_list_computers_sync(
     """
     import ldap3
 
-    url = connection_url.strip()
-    use_ssl = url.lower().startswith("ldaps://")
-    server = ldap3.Server(url, get_info=ldap3.NONE, connect_timeout=8)
     conn = ldap3.Connection(
-        server,
+        ldap_server(ldap3, connection_url),
         user=bind_dn.strip(),
         password=bind_password,
         authentication=ldap3.SIMPLE,
@@ -524,9 +522,7 @@ def _ldap_list_computers_sync(
         receive_timeout=20,
     )
     try:
-        conn.open()
-        if use_start_tls and not use_ssl:
-            conn.start_tls(read_server_info=False)
+        open_ldap(conn, connection_url=connection_url, use_start_tls=use_start_tls)
         if not conn.bind():
             raise RuntimeError(conn.last_error or "ldap bind failed")
         inferred = computers_dn_from_users_dn(users_dn)
@@ -666,20 +662,18 @@ def _groups_dn_lookup_sync(
 
     Returns ``found``, ``not_found`` (no such object, a referral out of this directory, or hidden from the
     bind account, which Keycloak uses too), or why it could not be checked: ``bind_failed``,
-    ``search_failed``, ``ldap_connection_failed``, ``ldap3_missing``. No attribute value is read.
+    ``search_failed``, ``ldap_tls_unverified`` (before the bind), ``ldap_connection_failed``,
+    ``ldap3_missing``. No attribute value is read.
     """
     try:
         import ldap3
     except ImportError:
         return "ldap3_missing"
 
-    url = connection_url.strip()
-    use_ssl = url.lower().startswith("ldaps://")
     conn = None
     try:
-        server = ldap3.Server(url, get_info=ldap3.NONE, connect_timeout=8)
         conn = ldap3.Connection(
-            server,
+            ldap_server(ldap3, connection_url),
             user=bind_dn.strip(),
             password=bind_password,
             authentication=ldap3.SIMPLE,
@@ -687,9 +681,7 @@ def _groups_dn_lookup_sync(
             auto_referrals=False,
             receive_timeout=15,
         )
-        conn.open()
-        if use_start_tls and not use_ssl:
-            conn.start_tls(read_server_info=False)
+        open_ldap(conn, connection_url=connection_url, use_start_tls=use_start_tls)
         if not conn.bind():
             return "bind_failed"
         conn.search(
@@ -708,6 +700,9 @@ def _groups_dn_lookup_sync(
         if code == 10 or _is_no_such_object(conn):
             return "not_found"
         return "search_failed"
+    except LdapTlsUnverified:
+        logger.info("LDAP groups search base check: directory certificate did not verify", exc_info=True)
+        return LDAP_TLS_UNVERIFIED
     except Exception:
         logger.info("LDAP groups search base check failed", exc_info=True)
         return "ldap_connection_failed"
@@ -1161,11 +1156,8 @@ def _ldap_federation_test_sync(req: LdapTestRequest) -> dict[str, object]:
     """Blocking LDAP bind + sample subtree search (runs in thread pool)."""
     import ldap3
 
-    url = req.connection_url.strip()
-    use_ssl = url.lower().startswith("ldaps://")
-    server = ldap3.Server(url, get_info=ldap3.NONE, connect_timeout=8)
     conn = ldap3.Connection(
-        server,
+        ldap_server(ldap3, req.connection_url),
         user=req.bind_dn.strip(),
         password=req.bind_password,
         authentication=ldap3.SIMPLE,
@@ -1173,9 +1165,7 @@ def _ldap_federation_test_sync(req: LdapTestRequest) -> dict[str, object]:
         receive_timeout=15,
     )
     try:
-        conn.open()
-        if req.use_start_tls and not use_ssl:
-            conn.start_tls(read_server_info=False)
+        open_ldap(conn, connection_url=req.connection_url, use_start_tls=req.use_start_tls)
         if not conn.bind():
             return {"ok": False, "detail": conn.last_error or "bind failed"}
         uoc = (req.user_object_class or "inetOrgPerson").strip()
@@ -1191,6 +1181,9 @@ def _ldap_federation_test_sync(req: LdapTestRequest) -> dict[str, object]:
         if not ok_search:
             return {"ok": False, "detail": conn.last_error or "search failed"}
         return {"ok": True, "detail": "bind and sample search succeeded"}
+    except LdapTlsUnverified:
+        logger.info("LDAP test: directory certificate did not verify", exc_info=True)
+        return {"ok": False, "detail": LDAP_TLS_UNVERIFIED}
     except Exception as exc:
         logger.info("LDAP test failed: %s", exc, exc_info=True)
         return {"ok": False, "detail": "ldap_connection_failed"}

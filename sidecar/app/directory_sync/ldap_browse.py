@@ -5,6 +5,7 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
+from ..ldap_connect import ldap_server, open_ldap
 from .models import MEMBER_CAP, DirectoryGroupRecord, InventoryRecord, OuNode
 
 _KEEP_CONTAINERS = frozenset({"CN=USERS", "CN=COMPUTERS"})
@@ -285,20 +286,15 @@ def _bind_connection(
     bind_password: str,
     use_start_tls: bool,
 ):
-    url = (connection_url or "").strip()
-    use_ssl = url.lower().startswith("ldaps://")
-    server = ldap3.Server(url, get_info=ldap3.NONE, connect_timeout=8)
     conn = ldap3.Connection(
-        server,
+        ldap_server(ldap3, connection_url),
         user=(bind_dn or "").strip(),
         password=bind_password,
         authentication=ldap3.SIMPLE,
         auto_bind=False,
         receive_timeout=20,
     )
-    conn.open()
-    if use_start_tls and not use_ssl:
-        conn.start_tls(read_server_info=False)
+    open_ldap(conn, connection_url=connection_url, use_start_tls=use_start_tls)
     if not conn.bind():
         raise RuntimeError(conn.last_error or "ldap bind failed")
     return conn

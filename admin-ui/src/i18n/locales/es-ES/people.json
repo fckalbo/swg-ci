@@ -442,6 +442,7 @@
     "superadminHint": "Asignar un grupo del directorio a superadmin requiere una segunda confirmación explícita.",
     "superadminEmpty": "Ningún grupo está asignado a superadmin.",
     "groupPlaceholder": "p. ej. SOC-Analysts",
+    "nameHint": "Los grupos se reconocen solo por su nombre. Quien pueda crear un grupo con este nombre en Active Directory, o cambiar sus miembros, obtiene este rol. Asigne solo nombres de grupo que reserven los administradores del directorio y apunte la base de búsqueda de grupos a una OU que solo ellos puedan modificar.",
     "confirmSuperadmin": "Confirmo asignar este grupo a superadmin.",
     "confirmSuperadminTitle": "¿Asignar grupo a superadmin?",
     "confirmSuperadminBody": "Conceder el rol completo de superadmin de consola a todos en {{group}} mediante el directorio.",
