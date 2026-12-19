@@ -173,14 +173,15 @@ func cmdHeartbeat() error {
 	if err != nil {
 		return err
 	}
-	if st.DeviceToken == "" || st.Server == "" {
+	token := identity.CurrentDeviceToken()
+	if token == "" || st.Server == "" {
 		return fmt.Errorf("not enrolled — run enroll first")
 	}
 	api, err := apiFromState(st)
 	if err != nil {
 		return err
 	}
-	code, body, err := api.Heartbeat(st.DeviceToken)
+	code, body, err := api.Heartbeat(token)
 	if err != nil {
 		return err
 	}
@@ -405,7 +406,8 @@ func cmdDlpSensor() error {
 	if err != nil {
 		return err
 	}
-	if st.DeviceToken == "" {
+	token := identity.CurrentDeviceToken()
+	if token == "" {
 		return fmt.Errorf("not enrolled — run enroll first")
 	}
 	api, err := apiFromState(st)
@@ -413,7 +415,7 @@ func cmdDlpSensor() error {
 		return err
 	}
 	var syncRoots []string
-	if pol, err := api.FetchDlpPolicy(st.DeviceToken); err == nil {
+	if pol, err := api.FetchDlpPolicy(token); err == nil {
 		if roots, ok := pol["sync_folder_roots"].([]any); ok {
 			for _, r := range roots {
 				if s, ok := r.(string); ok {
@@ -422,8 +424,8 @@ func cmdDlpSensor() error {
 			}
 		}
 	}
-	sensor := dlp.NewSensor(st.DeviceToken, syncRoots, func(ev dlp.Event) {
-		_ = dlp.AppendSpool(st.DeviceToken, ev)
+	sensor := dlp.NewSensor(token, syncRoots, func(ev dlp.Event) {
+		_ = dlp.AppendSpool(token, ev)
 		fmt.Printf("dlp event action=%s dest=%s path=%s\n", ev.Action, ev.DestClass, ev.Path)
 	})
 	sensor.Start()
@@ -432,7 +434,7 @@ func cmdDlpSensor() error {
 	go func() {
 		for {
 			time.Sleep(60 * time.Second)
-			if n, err := dlp.FlushSpool(st.Server, st.DeviceToken); err == nil && n > 0 {
+			if n, err := dlp.FlushSpool(st.Server, token); err == nil && n > 0 {
 				fmt.Printf("auto-flushed %d events\n", n)
 			}
 		}

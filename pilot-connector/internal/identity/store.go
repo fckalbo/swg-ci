@@ -74,6 +74,18 @@ var knownIdentityKeys = map[string]struct{}{
 	"appliance_pinned":   {},
 }
 
+// CurrentDeviceToken returns the enrolled device token through the store, which decrypts the
+// protected copy. Since F-208 state.json keeps no clear token, so no reader may use
+// state.File.DeviceToken directly (W5 WIN11 sitting: DLP flush, tray and heartbeat said
+// "not enrolled"). Empty when not enrolled or unreadable.
+func CurrentDeviceToken() string {
+	id, err := NewStore().Load(context.Background())
+	if err != nil {
+		return ""
+	}
+	return id.DeviceToken
+}
+
 func (s *Store) path() string {
 	return filepath.Join(state.Dir(), "state.json")
 }
