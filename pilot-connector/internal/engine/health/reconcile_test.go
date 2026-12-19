@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/Kabdi-Kalboddine/swg-project/pilot-connector/internal/domain"
+	"github.com/Kabdi-Kalboddine/swg-project/pilot-connector/internal/engine/trust"
 	"github.com/Kabdi-Kalboddine/swg-project/pilot-connector/internal/pin"
 	"github.com/Kabdi-Kalboddine/swg-project/pilot-connector/internal/pin/pintest"
 	"github.com/Kabdi-Kalboddine/swg-project/pilot-connector/internal/ports"
@@ -535,3 +536,7 @@ func TestUnauthenticatedAnswerKeepsLastAuthenticatedSections(t *testing.T) {
 		}
 	}
 }
+
+// W5 WIN11 sitting: observe() reads the installed interception CA through this method; the live
+// enforcer must keep providing it or the diff never installs a CA the box adds later.
+var _ interface{ ObserveInterception() string } = (*trust.Enforcer)(nil)

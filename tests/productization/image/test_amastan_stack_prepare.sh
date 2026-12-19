@@ -131,7 +131,9 @@ case "$1" in
             -keyout "$O/certs/k.pem" -out "$O/certs/c.pem" 2>/dev/null
           cat "$O/certs/k.pem" "$O/certs/c.pem" >"$O/certs/sidecar-8443.pem"
           # The :8443 leaf must verify against the live CA (W2-PF11): here the self-signed one is both.
-          cp "$O/certs/c.pem" "$O/certs/ca.crt"; rm -f "$O/certs/"[kc].pem
+          cp "$O/certs/c.pem" "$O/certs/ca.crt"
+          # certs/public gets certificates only (W5): the real tls-bootstrap writes a PEM leaf here.
+          cp "$O/certs/c.pem" "$O/certs/server.crt"; rm -f "$O/certs/"[kc].pem
           echo "created certs/sidecar-8443.pem"; exit 0 ;;
         -p|-f|--profile) shift 2 ;;
         *) shift ;;

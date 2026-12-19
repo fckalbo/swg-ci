@@ -89,8 +89,11 @@ def test_stack_prepare_puts_no_key_and_no_envoy_folder_in_the_public_copy() -> N
     assert m, "prep_public_certs not found"
     installed = re.findall(r'install -m \d+ "\$c/([^"]+)"', m.group(1))
     # W2-PF3 round 3: the copy goes through safe-owner.py (never through a link in certs/).
-    installed += re.findall(r'prep_safe copy "\$c" (\S+) public ', m.group(1))
-    assert sorted(installed) == ["ca.crt", "server.crt"], installed
+    installed += re.findall(r'prep_safe copy(?:-certs)? "\$c" (\S+) public(?:/\S+)? ', m.group(1))
+    # W5 sitting: the live interception CA certificate too (never its key).
+    assert sorted(installed) == ["ca.crt", "server.crt", "tls-bump/ca.crt"], installed
+    # W5 review P1: every copy into the sidecar's folder checks for certificates only.
+    assert not re.search(r'prep_safe copy "\$c" \S+ public', m.group(1)), "plain copy into certs/public"
 
 
 def test_the_warning_does_not_look_in_the_sidecars_own_certs_folder() -> None:

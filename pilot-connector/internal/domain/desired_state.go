@@ -143,17 +143,20 @@ type TelemetryPolicy struct {
 
 // ObservedState is what the agent sees on the endpoint after Observe().
 type ObservedState struct {
-	ProxyMode           string
-	PACURL              string
-	CATrusted           bool
-	CAFingerprint       string
-	NextCASHA256        string // the next CA the pin holds during a rotation, "" for none
-	DNSMode             string
-	FirewallFingerprint string // empty = no Amastan WFAS rules; else hash of last applied policy
-	BrowserOK           bool
-	DLPSpoolDepth       int
-	AppliedVersion      int64
-	InstalledBrowsers   []InstalledBrowser
+	ProxyMode     string
+	PACURL        string
+	CATrusted     bool
+	CAFingerprint string
+	NextCASHA256  string // the next CA the pin holds during a rotation, "" for none
+	// InterceptionCAFingerprint is the live interception (TLS bump) CA this PC installed and still
+	// trusts (CertFingerprintSHA256 format), "" for none.
+	InterceptionCAFingerprint string
+	DNSMode                   string
+	FirewallFingerprint       string // empty = no Amastan WFAS rules; else hash of last applied policy
+	BrowserOK                 bool
+	DLPSpoolDepth             int
+	AppliedVersion            int64
+	InstalledBrowsers         []InstalledBrowser
 }
 
 // Diff describes actions needed to reach DesiredState.

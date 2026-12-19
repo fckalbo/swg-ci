@@ -180,7 +180,9 @@ case "$1" in
             -keyout "$O/certs/k.pem" -out "$O/certs/c.pem" 2>/dev/null
           cat "$O/certs/k.pem" "$O/certs/c.pem" >"$O/certs/sidecar-8443.pem"
           # The :8443 leaf must verify against the live CA (W2-PF11): here the self-signed one is both.
-          cp "$O/certs/c.pem" "$O/certs/ca.crt"; rm -f "$O/certs/"[kc].pem
+          cp "$O/certs/c.pem" "$O/certs/ca.crt"
+          # certs/public gets certificates only (W5): the real tls-bootstrap writes a PEM leaf here.
+          cp "$O/certs/c.pem" "$O/certs/server.crt"; rm -f "$O/certs/"[kc].pem
           python3 -I "$OWNER" set 10004 "$O/certs/"{ca.crt,ca.key,server.crt,server.key,sidecar-8443.pem} "$O/certs/admin-ui/"admin-ui.{crt,key}
           echo "created certs/sidecar-8443.pem"; exit 0 ;;
         *) shift ;;
@@ -301,7 +303,7 @@ mkdir -p "$U/certs/envoy" "$U/certs/admin-ui" "$U/models/edge_ai" "$U/sidecar-ca
 for f in ca.crt ca.key server.crt server.key admin-ui/admin-ui.crt admin-ui/admin-ui.key; do echo "$f" >"$U/certs/$f"; done
 cp "$U/certs/"{ca.crt,server.crt,server.key} "$U/certs/envoy/"
 openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj /CN=10.0.3.15 -keyout "$W/k.pem" -out "$W/c.pem" 2>/dev/null
-cat "$W/k.pem" "$W/c.pem" >"$U/certs/sidecar-8443.pem"; cp "$W/c.pem" "$U/certs/ca.crt"
+cat "$W/k.pem" "$W/c.pem" >"$U/certs/sidecar-8443.pem"; cp "$W/c.pem" "$U/certs/ca.crt"; cp "$W/c.pem" "$U/certs/server.crt"
 echo weights >"$U/models/edge_ai/model.onnx"
 for v in edge_policy_data backup_data email-eml-inbox email-quarantine saas-posture-vault mongo_rs_0_data goblin-state; do
   mkdir -p "$W/up/volumes/${PROJECT}_$v/_data/sub"

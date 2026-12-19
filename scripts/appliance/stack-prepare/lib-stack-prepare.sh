@@ -557,7 +557,9 @@ except Exception as e:
 }
 
 # Public certificates for the sidecar (CA download in the Admin UI, CA fingerprint sent
-# to Windows agents, self-test ST-10). Certificates only: no private key is mounted.
+# to Windows agents, self-test ST-10, the live interception CA handed to enrolled PCs from
+# tls-bump/ca.crt). Certificates only: each source must hold PEM certificates and nothing else
+# (copy-certs, the rule the certificate manager applies too), so no private key is mounted.
 # W2-PF3 round 3: in certs/ (the manager's), so through safe-owner.py, never through a link.
 # W2-PF11: the certificate manager refreshes this copy when a CA is activated (the sidecar hands
 # it to agents and puts it in the Windows bundle), so it is the manager's from the first start.
@@ -565,8 +567,20 @@ prep_public_certs() {
   local c="$ROOT/certs" own
   own=$(prep_root_owner "${CERT_ROTATOR_UID:-10004}:${CERT_ROTATOR_UID:-10004}")
   prep_safe dir "$c" public "$own" 0755 || die "cannot set up certs/public"
-  prep_safe copy "$c" ca.crt public ca.crt "$own" 0444 || die "cannot copy the CA certificate to certs/public"
-  prep_safe copy "$c" server.crt public server.crt "$own" 0444 || die "cannot copy the server certificate to certs/public"
+  prep_safe copy-certs "$c" ca.crt public ca.crt "$own" 0444 || die "cannot copy the CA certificate to certs/public"
+  prep_safe copy-certs "$c" server.crt public server.crt "$own" 0444 || die "cannot copy the server certificate to certs/public"
+  # W5 WIN11 sitting: the sidecar hands the live interception (TLS bump) CA to enrolled PCs from
+  # /certs/tls-bump/ca.crt, and its /certs is this copy. The certificate only: tls-bump/ca.key is
+  # never copied. The certificate manager refreshes it on CA activation and rollback. With no live
+  # interception CA, an old copy is removed so PCs are never handed a root this box no longer uses.
+  if [[ -s $c/tls-bump/ca.crt ]]; then
+    prep_safe dir "$c" public/tls-bump "$own" 0755 || die "cannot set up certs/public/tls-bump"
+    prep_safe copy-certs "$c" tls-bump/ca.crt public/tls-bump ca.crt "$own" 0444 \
+      || die "cannot copy the interception CA certificate to certs/public"
+  else
+    prep_safe remove "$c" public/tls-bump ca.crt \
+      || die "cannot remove the old interception CA certificate from certs/public"
+  fi
 }
 
 # Goblin's :4443 certificate signed by the appliance CA (gap D2). Setup renders it

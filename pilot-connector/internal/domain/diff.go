@@ -59,6 +59,19 @@ func ComputeDiff(desired DesiredState, observed ObservedState) Diff {
 		}
 	}
 
+	// W5 sitting: the live interception CA can appear or change while the appliance CA stays the
+	// same (an agent enrolled before its box offered one). Install it when this PC does not trust
+	// that exact CA. The action verifies the box signature; this only decides that it runs.
+	if !hasAction(d, ActionInstallCA) {
+		if pemText := strings.TrimSpace(desired.Trust.InterceptionCAPEM); pemText != "" {
+			if want, err := CertFingerprintSHA256([]byte(pemText)); err == nil &&
+				!strings.EqualFold(want, strings.TrimSpace(observed.InterceptionCAFingerprint)) {
+				d.Drift = append(d.Drift, "interception_ca_missing")
+				d.Actions = append(d.Actions, Action{ID: nextID(ActionInstallCA), Type: ActionInstallCA})
+			}
+		}
+	}
+
 	// A CA rotation (W2-PF15): a staged CA the pin does not hold yet, or a held one the appliance no
 	// longer stages. The action verifies everything; this only decides that it runs.
 	if !hasAction(d, ActionInstallCA) {
