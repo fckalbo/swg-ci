@@ -507,7 +507,19 @@ def ensure_directory_client(base: str, token: str, realm: str) -> None:
     )
     if code2 not in (200, 204):
         raise SystemExit(f"Assign directory client roles failed: HTTP {code2} {raw2}")
-    print(f"Directory client roles: {[r['name'] for r in to_map]}")
+    # fullScopeAllowed=False: Keycloak puts a client role into this client's token only when the
+    # service account holds it AND the client's scope mappings include it. Without this mapping the
+    # token carries no realm-management role and every Directory call gets 403 (W5 lab sitting).
+    # The same six roles, nothing wider; full scope stays off.
+    code3, raw3 = _req(
+        f"{admin_api}/clients/{internal_id}/scope-mappings/clients/{rm_id}",
+        "POST",
+        token=token,
+        data=to_map,
+    )
+    if code3 not in (200, 204):
+        raise SystemExit(f"Directory client scope mapping failed: HTTP {code3} {raw3}")
+    print(f"Directory client roles: {[r['name'] for r in to_map]} (granted and in token scope)")
 
 
 def assert_sso_recheck_ready(realm: dict, client: dict) -> None:

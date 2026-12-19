@@ -430,7 +430,7 @@ async def _set_spnego_requirement(client: httpx.AsyncClient, token: str, *, requ
         logger.warning("Keycloak list browser executions failed: %s", er.status_code)
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Keycloak browser flow lookup failed")
     executions = er.json() if isinstance(er.json(), list) else []
-    spnego = next((e for e in executions if e.get("authenticator") == "auth-spnego"), None)
+    spnego = next((e for e in executions if e.get("providerId") == "auth-spnego"), None)
     if not spnego:
         # Add execution when missing.
         try:
@@ -451,7 +451,7 @@ async def _set_spnego_requirement(client: httpx.AsyncClient, token: str, *, requ
             timeout=20.0,
         )
         executions = er.json() if isinstance(er.json(), list) else []
-        spnego = next((e for e in executions if e.get("authenticator") == "auth-spnego"), None)
+        spnego = next((e for e in executions if e.get("providerId") == "auth-spnego"), None)
     if not spnego or not spnego.get("id"):
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="auth-spnego execution missing")
     body = {
@@ -508,6 +508,12 @@ async def _apply_ldap_kerberos_config(
     _set("serverPrincipal", server_principal)
     _set("keyTab", _container_keytab_path())
     _set("kerberosRealm", kerberos_realm)
+    # Keycloak 25 stores krbPrincipalAttribute=krb5PrincipalName on create (no vendor set); Active
+    # Directory has no such attribute, so no AD user was ever found after a good ticket. Blank makes
+    # Keycloak map user@REALM to the directory username (sAMAccountName for AD) and refuse a REALM other
+    # than kerberosRealm. userPrincipalName is not used: it fails whenever the UPN suffix differs from
+    # the AD realm (john@company.com vs CORP.LOCAL). Proven live on lab1 against DC01 (W5 sitting).
+    _set("krbPrincipalAttribute", "")
     _set("debug", "false")
     body: dict[str, Any] = {
         "id": ldap["id"],

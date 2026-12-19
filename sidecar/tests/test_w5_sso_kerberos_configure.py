@@ -42,9 +42,16 @@ class _FakeKC:
             return httpx.Response(200, json={"access_token": "t-test"})
         if str(url).endswith("/components"):
             return httpx.Response(201, json={"id": "ldap-1"})
-        if "/authentication/executions" in str(url):
-            return httpx.Response(201, json={})
         if "/authentication/flows/" in str(url) and str(url).endswith("/executions/execution"):
+            # Keycloak 25 on the built-in browser flow (W5 lab sitting, lab1 2026-12-19).
+            return httpx.Response(
+                400,
+                json={
+                    "error": "It is illegal to add execution to a built in flow",
+                    "error_description": "For more on this error consult the server log at the debug level.",
+                },
+            )
+        if "/authentication/executions" in str(url):
             return httpx.Response(201, json={})
         return httpx.Response(200, json={})
 
@@ -71,6 +78,8 @@ class _FakeKC:
                             "userObjectClasses": ["user"],
                             "startTls": ["false"],
                             "bindCredential": ["********"],
+                            # Keycloak 25 stores this default on create when no vendor is set (lab1).
+                            "krbPrincipalAttribute": ["krb5PrincipalName"],
                         },
                     }
                 ],
@@ -78,22 +87,43 @@ class _FakeKC:
         if u.endswith("/authentication/flows"):
             return httpx.Response(200, json=[{"id": "flow-1", "alias": "browser", "providerId": "basic-flow"}])
         if "/authentication/flows/browser/executions" in u:
+            # Shape of GET .../flows/browser/executions on Keycloak 25.0.6 (keys captured live on lab1):
+            # the authenticator is named in providerId; there is no "authenticator" key.
             return httpx.Response(
                 200,
                 json=[
                     {
-                        "id": "exec-forms",
-                        "displayName": "forms",
-                        "requirement": "REQUIRED",
-                        "authenticator": "auth-username-password-form",
+                        "id": "exec-cookie",
+                        "displayName": "Cookie",
+                        "providerId": "auth-cookie",
+                        "requirement": "ALTERNATIVE",
                         "requirementChoices": ["REQUIRED", "ALTERNATIVE", "DISABLED"],
+                        "configurable": False,
+                        "level": 0,
+                        "index": 0,
+                        "priority": 10,
                     },
                     {
                         "id": "exec-spnego",
-                        "displayName": "kerberos",
+                        "displayName": "Kerberos",
+                        "providerId": "auth-spnego",
                         "requirement": "DISABLED",
-                        "authenticator": "auth-spnego",
                         "requirementChoices": ["REQUIRED", "ALTERNATIVE", "DISABLED"],
+                        "configurable": False,
+                        "level": 0,
+                        "index": 1,
+                        "priority": 20,
+                    },
+                    {
+                        "id": "exec-forms",
+                        "displayName": "Username Password Form",
+                        "providerId": "auth-username-password-form",
+                        "requirement": "REQUIRED",
+                        "requirementChoices": ["REQUIRED"],
+                        "configurable": False,
+                        "level": 1,
+                        "index": 0,
+                        "priority": 10,
                     },
                 ],
             )
@@ -151,6 +181,9 @@ def test_configure_payload_includes_kerberos_fields(cfg_box, monkeypatch):
     assert cfg.get("serverPrincipal") == ["HTTP/idp.corp.example@CORP.EXAMPLE"]
     assert cfg.get("keyTab") == ["/opt/keycloak/conf/kerberos/idp.keytab"]
     assert cfg.get("kerberosRealm") == ["CORP.EXAMPLE"]
+    # Active Directory has no krb5PrincipalName; blank makes Keycloak map user@REALM to the directory
+    # username (sAMAccountName) and check REALM against kerberosRealm (proven live on lab1 with DC01).
+    assert cfg.get("krbPrincipalAttribute") == [""]
     # auth-spnego must be raised to ALTERNATIVE (password fallback remains)
     spnego_puts = [
         c
@@ -158,6 +191,10 @@ def test_configure_payload_includes_kerberos_fields(cfg_box, monkeypatch):
         if c[0] == "PUT" and "executions" in c[1] and isinstance(c[2], dict) and c[2].get("requirement") == "ALTERNATIVE"
     ]
     assert spnego_puts, f"expected auth-spnego ALTERNATIVE update, got {_FakeKC.calls!r}"
+    assert all(c[2].get("id") == "exec-spnego" for c in spnego_puts), "only the Kerberos step is raised"
+    assert not any(c[0] == "POST" and c[1].endswith("/executions/execution") for c in _FakeKC.calls), (
+        "the built-in browser flow already has the Kerberos step; adding one is refused by Keycloak"
+    )
     out = r.json()
     assert out.get("spnego_requirement") == "ALTERNATIVE"
     assert out.get("password_fallback") is True
