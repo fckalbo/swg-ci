@@ -554,3 +554,66 @@ def test_the_same_server_and_account_in_another_spelling_may_use_the_stored_pass
               connection_url=SAVE["connection_url"].upper() + " ", bind_dn=SAVE["bind_dn"].replace(",", ", ").lower())
     assert r.status_code == 200, r.text[:500]
     assert [c["bind_password"] for c in DIR.calls] == ["cached-bind-password"]
+
+
+def _provider_puts() -> list[dict[str, Any]]:
+    return [c[2] for c in KC.calls if c[0] == "PUT" and c[1].endswith("/components/ldap-1")]
+
+
+def test_the_save_bounds_how_long_keycloak_keeps_a_users_groups(box):
+    """Live on lab1: the provider had no cache policy, so Keycloak kept a user's groups with no expiry. A user
+    added to an AD group got no `groups` claim until the user cache was cleared; a user removed from a group mapped
+    to a console role would keep that role until Keycloak restarts. Keycloak 25.0.6 keys (CacheableStorageProviderModel):
+    cachePolicy=MAX_LIFESPAN, maxLifespan in milliseconds, checked on every cache hit (shouldInvalidate)."""
+    client, headers, _audit = box
+    KC.provider("ldap-1")
+    r = _save(client, headers)
+    assert r.status_code == 200, r.text[:500]
+    (put,) = _provider_puts()
+    assert put["config"]["cachePolicy"] == ["MAX_LIFESPAN"]
+    assert put["config"]["maxLifespan"] == ["300000"]
+    assert r.json()["directory_cache"] == {"policy": "MAX_LIFESPAN", "max_lifespan_ms": 300000, "status": "set"}
+
+
+def test_a_new_provider_gets_the_bounded_cache_too(box):
+    client, headers, _audit = box
+    r = _save(client, headers)
+    assert r.status_code == 200, r.text[:500]
+    (post,) = [c[2] for c in KC.writes("POST") if (c[2] or {}).get("providerType") == PROVIDER_TYPE]
+    assert post["config"]["cachePolicy"] == ["MAX_LIFESPAN"]
+    assert post["config"]["maxLifespan"] == ["300000"]
+
+
+@pytest.mark.parametrize(
+    "operator",
+    [{"cachePolicy": ["NO_CACHE"]}, {"cachePolicy": ["MAX_LIFESPAN"], "maxLifespan": ["60000"]}],
+    ids=["no-cache", "one-minute"],
+)
+def test_a_stricter_cache_set_by_the_operator_is_kept(box, operator):
+    client, headers, _audit = box
+    KC.provider("ldap-1")
+    KC.components["ldap-1"]["config"].update(operator)
+    r = _save(client, headers)
+    assert r.status_code == 200, r.text[:500]
+    (put,) = _provider_puts()
+    for key, value in operator.items():
+        assert put["config"].get(key, value) == value, "never loosened"
+    assert r.json()["directory_cache"]["status"] == "kept_stricter"
+
+
+@pytest.mark.parametrize(
+    "operator",
+    [{"cachePolicy": ["DEFAULT"]}, {"cachePolicy": ["EVICT_WEEKLY"], "evictionDay": ["1"]},
+     {"cachePolicy": ["MAX_LIFESPAN"], "maxLifespan": ["86400000"]}, {"cachePolicy": ["MAX_LIFESPAN"]}],
+    ids=["default", "weekly", "one-day", "lifespan-unset"],
+)
+def test_a_looser_cache_is_bounded(box, operator):
+    client, headers, _audit = box
+    KC.provider("ldap-1")
+    KC.components["ldap-1"]["config"].update(operator)
+    r = _save(client, headers)
+    assert r.status_code == 200, r.text[:500]
+    (put,) = _provider_puts()
+    assert put["config"]["cachePolicy"] == ["MAX_LIFESPAN"]
+    assert put["config"]["maxLifespan"] == ["300000"]
+    assert r.json()["directory_cache"]["status"] == "set"

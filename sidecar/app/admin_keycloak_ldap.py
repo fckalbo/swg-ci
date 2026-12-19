@@ -857,6 +857,35 @@ async def _ensure_group_mapper(
     return {"status": outcome, "name": GROUP_MAPPER_NAME, "groups_dn": groups_dn}
 
 
+# F4: how long Keycloak may keep a directory user (groups included) before reading the directory again. Keycloak
+# 25.0.6 CacheableStorageProviderModel: cachePolicy + maxLifespan (ms), checked on every cache hit. With no policy
+# the user is kept with no expiry (seen live on lab1): a user added to an AD group got no groups claim, and one
+# removed from a group mapped to a console role would keep that role until Keycloak restarts.
+DIRECTORY_CACHE_POLICY = "MAX_LIFESPAN"
+DIRECTORY_CACHE_MAX_LIFESPAN_MS = 300_000
+
+
+def _directory_cache_config(existing_cfg: dict[str, Any]) -> tuple[dict[str, list[str]], dict[str, Any]]:
+    """Cache settings for the provider save: ours (5 minutes), or an operator's stricter one sent back as it is."""
+    policy = _cfg_first(existing_cfg, "cachePolicy").strip().upper()
+    if policy == "NO_CACHE":
+        return {"cachePolicy": ["NO_CACHE"]}, {"policy": "NO_CACHE", "max_lifespan_ms": 0, "status": "kept_stricter"}
+    if policy == "MAX_LIFESPAN":
+        try:
+            ms = int(_cfg_first(existing_cfg, "maxLifespan").strip() or "0")
+        except ValueError:
+            ms = 0
+        if 0 < ms <= DIRECTORY_CACHE_MAX_LIFESPAN_MS:
+            return (
+                {"cachePolicy": ["MAX_LIFESPAN"], "maxLifespan": [str(ms)]},
+                {"policy": "MAX_LIFESPAN", "max_lifespan_ms": ms, "status": "kept_stricter"},
+            )
+    return (
+        {"cachePolicy": [DIRECTORY_CACHE_POLICY], "maxLifespan": [str(DIRECTORY_CACHE_MAX_LIFESPAN_MS)]},
+        {"policy": DIRECTORY_CACHE_POLICY, "max_lifespan_ms": DIRECTORY_CACHE_MAX_LIFESPAN_MS, "status": "set"},
+    )
+
+
 def _ldap_component_payload(
     parent_id: str,
     req: LdapFederationRequest,
@@ -1044,6 +1073,8 @@ async def ldap_federation_save(
         existing = _pick_ldap_component(comps)
         await _check_custom_groups_dn(req, existing)
         body = _ldap_component_payload(parent_id, req, component_id=(existing or {}).get("id"))
+        cache_cfg, directory_cache = _directory_cache_config((existing or {}).get("config") or {})
+        body["config"].update(cache_cfg)
 
         try:
             if existing and existing.get("id"):
@@ -1107,6 +1138,7 @@ async def ldap_federation_save(
             "connection_url": req.connection_url.strip(),
             "groups_mapper": groups_mapper,
             "groups_claim_mapper": {k: groups_claim[k] for k in ("verified", "status", "claim")},
+            "directory_cache": directory_cache,
         },
     )
     if mapper_error is not None:
@@ -1117,6 +1149,7 @@ async def ldap_federation_save(
         "groups_claim": GROUPS_CLAIM_NAME,
         "groups_mapper": groups_mapper,
         "groups_claim_mapper": groups_claim,
+        "directory_cache": directory_cache,
     }
 
 
