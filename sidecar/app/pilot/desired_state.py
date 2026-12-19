@@ -495,6 +495,14 @@ def bootstrap_view(body: dict[str, Any]) -> dict[str, Any]:
     }
     if body.get("control_plane_url_signature"):
         view["control_plane_url_signature"] = body["control_plane_url_signature"]
+    # F-115: an agent that already holds a v2 control-plane high-water refuses v1-only
+    # bootstrap (control_plane:old_form). Copy the v2 fields the full state already signed.
+    if body.get("control_plane_url_signature_v2"):
+        view["control_plane_url_signature_v2"] = body["control_plane_url_signature_v2"]
+    if body.get("control_plane_counter") is not None:
+        view["control_plane_counter"] = body["control_plane_counter"]
+    if body.get("control_plane_issued_at"):
+        view["control_plane_issued_at"] = body["control_plane_issued_at"]
     firewall = body.get("firewall") or {}
     if firewall.get("enabled"):
         network = body.get("network") or {}

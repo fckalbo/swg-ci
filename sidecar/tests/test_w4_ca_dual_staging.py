@@ -121,11 +121,17 @@ async def test_dual_stage_publishes_both_next_cas(monkeypatch) -> None:
     assert nxt["ca_cert_pem"] == STAGED_APPLIANCE
     assert nxt["interception_ca_pem"] == STAGED_INTERCEPTION
     assert nxt["ca_sha256"] == _sha(STAGED_APPLIANCE)
-    # Same staging channel (swg-agent-trust-next-v1), extended payload.
+    # Same staging channel (swg-agent-trust-next-v1 legacy + v2 with F-115 freshness).
+    _verify(box, sw.trust_next_message(STAGED_APPLIANCE, STAGED_INTERCEPTION), nxt["signature"])
     _verify(
         box,
-        sw.trust_next_message(STAGED_APPLIANCE, STAGED_INTERCEPTION),
-        nxt["signature"],
+        sw.trust_next_message_v2(
+            STAGED_APPLIANCE,
+            STAGED_INTERCEPTION,
+            counter=nxt.get("counter"),
+            issued_at=nxt.get("issued_at"),
+        ),
+        nxt["signature_v2"],
     )
 
 
@@ -136,10 +142,16 @@ async def test_live_trust_signs_appliance_and_interception(monkeypatch) -> None:
     body = await ds.build_desired_state("global", "dev-1")
     trust = body["trust"]
     assert "next_ca" not in trust
+    _verify(box, sw.trust_message(LIVE_APPLIANCE, LIVE_INTERCEPTION), trust["signature"])
     _verify(
         box,
-        sw.trust_message(LIVE_APPLIANCE, LIVE_INTERCEPTION),
-        trust["signature"],
+        sw.trust_message_v2(
+            LIVE_APPLIANCE,
+            LIVE_INTERCEPTION,
+            counter=trust.get("counter"),
+            issued_at=trust.get("issued_at"),
+        ),
+        trust["signature_v2"],
     )
 
 
@@ -169,7 +181,20 @@ async def test_legacy_single_ca_trust_message_unchanged(monkeypatch) -> None:
     body = await ds.build_desired_state("global", "dev-1")
     trust = body["trust"]
     assert "interception_ca_pem" not in trust or not trust.get("interception_ca_pem")
+    # F-115: legacy signature stays PF11-compatible; freshness lives on signature_v2.
     _verify(box, sw.trust_message(LIVE_APPLIANCE), trust["signature"])
+    _verify(
+        box,
+        sw.trust_message_v2(
+            LIVE_APPLIANCE,
+            counter=trust.get("counter"),
+            issued_at=trust.get("issued_at"),
+        ),
+        trust["signature_v2"],
+    )
+    assert sw.trust_message(LIVE_APPLIANCE) == sw.canonical_bytes(
+        {"ca_cert_pem": LIVE_APPLIANCE, "kind": sw.TRUST_KIND}
+    )
 
 
 def test_trust_next_kind_unchanged() -> None:

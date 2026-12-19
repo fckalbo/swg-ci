@@ -132,28 +132,41 @@ func Sign(key ed25519.PrivateKey, msg []byte) string {
 	return base64.StdEncoding.EncodeToString(ed25519.Sign(key, msg))
 }
 
-// SignSoftware returns pkg with the box-key signature over its entry.
+// SignSoftware returns pkg with the legacy signature, and signature_v2 when Counter > 0.
 func SignSoftware(key ed25519.PrivateKey, pkg domain.SoftwareBrowser) domain.SoftwareBrowser {
 	pkg.Signature = Sign(key, pin.SoftwareMessage(pkg))
+	if pkg.Counter > 0 {
+		pkg.SignatureV2 = Sign(key, pin.SoftwareMessageV2(pkg))
+	}
 	return pkg
 }
 
-// SignTrust returns t with the box-key signature over its CA PEM (and optional
-// interception_ca_pem when set — W4-CA split).
+// SignTrust returns t with the legacy signature, and signature_v2 when Counter > 0.
 func SignTrust(key ed25519.PrivateKey, t domain.TrustPolicy) domain.TrustPolicy {
 	t.Signature = Sign(key, pin.TrustMessage(t.CACertPEM, t.InterceptionCAPEM))
+	if t.Counter > 0 {
+		fresh := pin.Freshness{Counter: t.Counter, IssuedAt: t.IssuedAt}
+		t.SignatureV2 = Sign(key, pin.TrustMessageV2(t.CACertPEM, t.InterceptionCAPEM, fresh))
+	}
 	return t
 }
 
-// SignControlPlaneURL returns the base64 signature over url.
+// SignControlPlaneURL returns the base64 legacy signature over url (v1 kind).
 func SignControlPlaneURL(key ed25519.PrivateKey, url string) string {
 	return Sign(key, pin.ControlPlaneMessage(url))
 }
 
-// SignTrustNext returns n with the box-key signature over its staged CA (kind
-// swg-agent-trust-next-v1), as the appliance publishes trust.next_ca (W2-PF11).
-// When InterceptionCAPEM is set it is covered by the same signature (W4-CA).
+// SignControlPlaneURLV2 returns the base64 v2 signature (counter, issued_at, host, port).
+func SignControlPlaneURLV2(key ed25519.PrivateKey, url string, fresh pin.Freshness) string {
+	return Sign(key, pin.ControlPlaneMessageV2(url, fresh))
+}
+
+// SignTrustNext returns n with the legacy signature, and signature_v2 when Counter > 0.
 func SignTrustNext(key ed25519.PrivateKey, n domain.NextCAPolicy) domain.NextCAPolicy {
 	n.Signature = Sign(key, pin.TrustNextMessage(n.CACertPEM, n.InterceptionCAPEM))
+	if n.Counter > 0 {
+		fresh := pin.Freshness{Counter: n.Counter, IssuedAt: n.IssuedAt}
+		n.SignatureV2 = Sign(key, pin.TrustNextMessageV2(n.CACertPEM, n.InterceptionCAPEM, fresh))
+	}
 	return n
 }

@@ -20,9 +20,26 @@ type Store struct {
 	UnprotectToken func(blob []byte) ([]byte, error)
 }
 
+// protectorsHook, when set by tests, replaces platformProtectors (F-208 stand-in for DPAPI).
+var protectorsHook func() (protect func([]byte) ([]byte, error), unprotect func([]byte) ([]byte, error))
+
+// SetProtectorsForTest installs a DPAPI stand-in for enrolment/load tests (F-208).
+func SetProtectorsForTest(protect func([]byte) ([]byte, error), unprotect func([]byte) ([]byte, error)) {
+	protectorsHook = func() (func([]byte) ([]byte, error), func([]byte) ([]byte, error)) {
+		return protect, unprotect
+	}
+}
+
+// ClearProtectorsForTest restores platformProtectors.
+func ClearProtectorsForTest() { protectorsHook = nil }
+
 func NewStore() *Store {
 	s := &Store{}
-	s.ProtectToken, s.UnprotectToken = platformProtectors()
+	if protectorsHook != nil {
+		s.ProtectToken, s.UnprotectToken = protectorsHook()
+	} else {
+		s.ProtectToken, s.UnprotectToken = platformProtectors()
+	}
 	return s
 }
 
@@ -39,6 +56,22 @@ type fileShape struct {
 	AppliancePin    json.RawMessage `json:"appliance_pin,omitempty"`
 	AppliancePinEnc []byte          `json:"appliance_pin_enc,omitempty"`
 	AppliancePinned string          `json:"appliance_pinned,omitempty"`
+}
+
+// knownIdentityKeys are typed fileShape fields. Save copies any other JSON key
+// through (signed_counters, future flags) the same way state.Save / PatchKeys do.
+var knownIdentityKeys = map[string]struct{}{
+	"device_id":          {},
+	"device_token":       {},
+	"device_token_enc":   {},
+	"server":             {},
+	"last_heartbeat":     {},
+	"ca_cert_path":       {},
+	"applied_version":    {},
+	"desired_state_json": {},
+	"appliance_pin":      {},
+	"appliance_pin_enc":  {},
+	"appliance_pinned":   {},
 }
 
 func (s *Store) path() string {
@@ -70,19 +103,27 @@ func (s *Store) Load(ctx context.Context) (ports.Identity, error) {
 		return ports.Identity{}, err
 	}
 	token := f.DeviceToken
+	hadClear := strings.TrimSpace(f.DeviceToken) != ""
 	if len(f.DeviceTokenEnc) > 0 && s.UnprotectToken != nil {
 		plain, err := s.UnprotectToken(f.DeviceTokenEnc)
 		if err == nil {
 			token = string(plain)
 		}
 	}
-	return ports.Identity{
+	id := ports.Identity{
 		DeviceID:    f.DeviceID,
 		DeviceToken: token,
 		Server:      f.Server,
 		CACertPath:  f.CACertPath,
 		LastHB:      f.LastHeartbeat,
-	}, nil
+	}
+	// F-208: migrate a clear token found at load to the protected form and drop the clear copy.
+	if hadClear && s.ProtectToken != nil && token != "" {
+		if err := s.Save(ctx, id); err != nil {
+			return id, err
+		}
+	}
+	return id, nil
 }
 
 func (s *Store) Save(ctx context.Context, id ports.Identity) error {
@@ -90,6 +131,7 @@ func (s *Store) Save(ctx context.Context, id ports.Identity) error {
 	if err := os.MkdirAll(state.Dir(), 0o700); err != nil {
 		return err
 	}
+	existing := readIdentityObject(s.path())
 	f := fileShape{
 		DeviceID:      id.DeviceID,
 		Server:        id.Server,
@@ -97,10 +139,13 @@ func (s *Store) Save(ctx context.Context, id ports.Identity) error {
 		CACertPath:    id.CACertPath,
 	}
 	// The appliance pin is written only by SavePin; every identity write keeps it.
+	// applied_version / desired_state_json are owned keys — copy them or they drop.
 	if raw, err := os.ReadFile(s.path()); err == nil {
 		var prev fileShape
 		if json.Unmarshal(raw, &prev) == nil {
 			f.AppliancePin, f.AppliancePinEnc, f.AppliancePinned = prev.AppliancePin, prev.AppliancePinEnc, prev.AppliancePinned
+			f.AppliedVersion = prev.AppliedVersion
+			f.DesiredStateJSON = prev.DesiredStateJSON
 		}
 	}
 	if id.DeviceToken != "" && s.ProtectToken != nil {
@@ -109,16 +154,47 @@ func (s *Store) Save(ctx context.Context, id ports.Identity) error {
 			// Fall back to plaintext if DPAPI unavailable.
 			f.DeviceToken = id.DeviceToken
 		} else {
+			// F-208: write only the protected form; never mirror the clear token.
 			f.DeviceTokenEnc = enc
+			f.DeviceToken = ""
 		}
 	} else {
 		f.DeviceToken = id.DeviceToken
 	}
-	raw, err := json.MarshalIndent(f, "", "  ")
+	typed, err := json.Marshal(f)
+	if err != nil {
+		return err
+	}
+	var overlay map[string]any
+	if err := json.Unmarshal(typed, &overlay); err != nil {
+		return err
+	}
+	merged := make(map[string]any, len(existing)+len(overlay))
+	for k, v := range existing {
+		if _, known := knownIdentityKeys[k]; !known {
+			merged[k] = v
+		}
+	}
+	for k, v := range overlay {
+		merged[k] = v
+	}
+	raw, err := json.MarshalIndent(merged, "", "  ")
 	if err != nil {
 		return err
 	}
 	return state.WriteAtomic(s.path(), raw, 0o600)
+}
+
+func readIdentityObject(path string) map[string]any {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return map[string]any{}
+	}
+	var m map[string]any
+	if json.Unmarshal(raw, &m) != nil || m == nil {
+		return map[string]any{}
+	}
+	return m
 }
 
 // SetServer persists a new control-plane base URL without dropping the token.

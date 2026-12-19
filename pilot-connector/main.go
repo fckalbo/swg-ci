@@ -85,7 +85,7 @@ Environment:
   PILOT_STATE_DIR              State directory (default: ~/.config/ai-swg-pilot)
   PILOT_ADMIN_TOKEN            Bearer JWT for fetch-pac
   PILOT_CA_CERT                PEM path for TLS pinning (overrides state ca_cert_path)
-  PILOT_INSECURE_SKIP_VERIFY=1 Skip TLS verification (lab only)
+  PILOT_INSECURE_SKIP_VERIFY=1 Lab builds only (-tags lab); shipped builds ignore it
 `)
 }
 

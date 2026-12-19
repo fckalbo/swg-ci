@@ -34,6 +34,9 @@ $files = @(
   'Start-SWG-Tray.bat'
 )
 
+# F-117: refuse installing an older package over a newer install (SWG-Agent.version).
+Assert-SWGAgentNotDowngrade -IncomingDir $Source -InstalledDir $dir
+
 New-Item -ItemType Directory -Force -Path $dir, $stateDir | Out-Null
 foreach ($f in $files) {
   $src = Join-Path $Source $f
@@ -95,6 +98,12 @@ $check = Test-SWGAgentReady
 Write-SWGAgentReady $check
 if (-not $check.Ok) {
   throw 'Install finished but health checks failed. Fix the errors above before enrolling.'
+}
+
+# F-117: stamp install dir only after a successful install (not mid-copy).
+$verSrc = Join-Path $Source 'SWG-Agent.version'
+if (Test-Path -LiteralPath $verSrc) {
+  Copy-Item -LiteralPath $verSrc -Destination (Join-Path $dir 'SWG-Agent.version') -Force
 }
 
 Write-Host ""

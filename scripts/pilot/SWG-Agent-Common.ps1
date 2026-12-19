@@ -12,6 +12,100 @@ $script:SWGProxyOverride = '<local>;localhost;127.*;192.168.122.*;*.corp.amastan
 function Get-SWGInstallDir { $script:SWGInstallDir }
 function Get-SWGStateDir { $script:SWGStateDir }
 
+# F-117: one-line package version from Dir\SWG-Agent.version. $null when the file is absent.
+function Get-SWGAgentPackageVersion {
+    param([Parameter(Mandatory = $true)][string]$Dir)
+    $path = Join-Path $Dir 'SWG-Agent.version'
+    if (-not (Test-Path -LiteralPath $path)) { return $null }
+    try {
+        $line = Get-Content -LiteralPath $path -TotalCount 1 -ErrorAction Stop
+    } catch {
+        throw "Cannot read agent version file $path : $_"
+    }
+    if ($null -eq $line) { return '' }
+    return ([string]$line).Trim()
+}
+
+# Compare dotted versions; returns -1 / 0 / 1.
+# A trailing "-lab" suffix is treated as its base version (same as engine/software splitVersion).
+# Other pre-release suffixes keep semver-like ordering (no pre-release is newer than one with one).
+function Compare-SWGAgentVersion {
+    param([string]$A, [string]$B)
+    $parse = {
+        param($v)
+        if ([string]::IsNullOrWhiteSpace($v)) { throw "empty version" }
+        $core = $v
+        $pre = ''
+        $dash = $v.IndexOf('-')
+        if ($dash -ge 0) {
+            $core = $v.Substring(0, $dash)
+            $pre = $v.Substring($dash + 1)
+            if ($pre -ieq 'lab') { $pre = '' }
+        }
+        if ([string]::IsNullOrWhiteSpace($core)) { throw "empty version" }
+        $parts = @()
+        foreach ($p in ($core -split '\.')) {
+            if ($p -eq '') { throw "empty version segment in $v" }
+            $n = 0
+            if (-not [int]::TryParse($p, [ref]$n) -or $n -lt 0) {
+                throw "non-numeric version segment '$p' in $v"
+            }
+            $parts += $n
+        }
+        return [pscustomobject]@{ Parts = $parts; Pre = $pre }
+    }
+    $left = & $parse $A
+    $right = & $parse $B
+    $n = [Math]::Max($left.Parts.Count, $right.Parts.Count)
+    for ($i = 0; $i -lt $n; $i++) {
+        $av = if ($i -lt $left.Parts.Count) { $left.Parts[$i] } else { 0 }
+        $bv = if ($i -lt $right.Parts.Count) { $right.Parts[$i] } else { 0 }
+        if ($av -lt $bv) { return -1 }
+        if ($av -gt $bv) { return 1 }
+    }
+    if ($left.Pre -eq $right.Pre) { return 0 }
+    if (-not $left.Pre) { return 1 }
+    if (-not $right.Pre) { return -1 }
+    return [string]::CompareOrdinal($left.Pre, $right.Pre)
+}
+
+# F-117: refuse installing an older package over a newer install using SWG-Agent.version.
+# both present -> refuse when incoming < installed
+# incoming missing + installed present -> refuse (pre-F-117 package over a versioned install)
+# installed missing + incoming present -> allow (unversioned install predates F-117)
+# both missing -> allow (legacy to legacy)
+# unparseable version -> throw
+function Assert-SWGAgentNotDowngrade {
+    param(
+        [Parameter(Mandatory = $true)][string]$IncomingDir,
+        [Parameter(Mandatory = $true)][string]$InstalledDir
+    )
+    $incomingPath = Join-Path $IncomingDir 'SWG-Agent.version'
+    $installedPath = Join-Path $InstalledDir 'SWG-Agent.version'
+    $incomingPresent = Test-Path -LiteralPath $incomingPath
+    $installedPresent = Test-Path -LiteralPath $installedPath
+
+    if (-not $incomingPresent -and -not $installedPresent) { return }
+    if (-not $incomingPresent -and $installedPresent) {
+        throw "Refusing agent install without SWG-Agent.version over a versioned install at $InstalledDir (F-117)."
+    }
+    if ($incomingPresent -and -not $installedPresent) { return }
+
+    $incoming = Get-SWGAgentPackageVersion -Dir $IncomingDir
+    $installed = Get-SWGAgentPackageVersion -Dir $InstalledDir
+    if ($null -eq $incoming -or $null -eq $installed) {
+        throw "Cannot compare agent versions for downgrade refusal (incoming='$incoming' installed='$installed')."
+    }
+    try {
+        $cmp = Compare-SWGAgentVersion -A $incoming -B $installed
+    } catch {
+        throw "Cannot compare agent versions for downgrade refusal (incoming='$incoming' installed='$installed'): $_"
+    }
+    if ($cmp -lt 0) {
+        throw "Refusing agent downgrade from $installed to $incoming (F-117)."
+    }
+}
+
 function Test-SWGAdmin {
     $id = [Security.Principal.WindowsIdentity]::GetCurrent()
     $p = New-Object Security.Principal.WindowsPrincipal($id)

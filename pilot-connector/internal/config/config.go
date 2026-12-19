@@ -4,6 +4,8 @@ import (
 	"os"
 	"strconv"
 	"time"
+
+	"github.com/Kabdi-Kalboddine/swg-project/pilot-connector/internal/transport"
 )
 
 // Config is local agent configuration (env-driven).
@@ -23,9 +25,10 @@ func Load() Config {
 		}
 	}
 	return Config{
-		StateDir:        os.Getenv("PILOT_STATE_DIR"),
-		ReconcileEvery:  every,
-		InsecureSkipTLS: os.Getenv("PILOT_INSECURE_SKIP_VERIFY") == "1",
+		StateDir:       os.Getenv("PILOT_STATE_DIR"),
+		ReconcileEvery: every,
+		// F-128: shipped builds ignore PILOT_INSECURE_SKIP_VERIFY; lab builds (-tags lab) may honour it.
+		InsecureSkipTLS: transport.InsecureSkipVerifyRequested(),
 		CACertPath:      os.Getenv("PILOT_CA_CERT"),
 		ServiceMode:     os.Getenv("SWG_AGENT_SERVICE") == "1",
 	}

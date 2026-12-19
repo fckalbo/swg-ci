@@ -68,6 +68,30 @@ VECTOR_CONTROL_PLANE_SIG = (
     "OnwWKspCFAzLCB6AWOleYZQfbVnOVWGc0zty2DXTuf+ncjyLEax4zPFMIUIWMNO3VHuvS1fshEyTvtvMImpmDw=="
 )
 
+# F-115 / F-130 v2-form vectors (same literals in pilot-connector/internal/pin/pin_test.go).
+VECTOR_FRESH_ISSUED_AT = "2026-12-18T12:00:00Z"
+VECTOR_FRESH_SOFT_MSG = (
+    '{"args":[],"counter":1,"issued_at":"2026-12-18T12:00:00Z","kind":"swg-agent-software-v2",'
+    '"name":"chrome","sha256":"abababababababababababababababababababababababababababababababab",'
+    '"url":"/pilot/packages/chrome/131.0.6778.86","version":"131.0.6778.86"}'
+)
+VECTOR_FRESH_SOFT_SIG = "eoEKJOcVFZmG08eqLGXu6J8YXWs2MzAAgVSfNVw4GpPMFS88E45KKx8oQyhNlJ1lL3ItYfj1QfH0tpF8PKGnDw=="
+VECTOR_FRESH_TRUST_MSG = (
+    '{"ca_cert_pem":"-----BEGIN CERTIFICATE-----\\nMIIB\\n-----END CERTIFICATE-----\\n",'
+    '"counter":1,"issued_at":"2026-12-18T12:00:00Z","kind":"swg-agent-trust-v2"}'
+)
+VECTOR_FRESH_TRUST_SIG = "KHPHz1acER6dAcBZVIW3khv5pympmH3TD8yHtB3qAH93D2RZUGB0JkF9roGFboSLS0WQnbgyraW4/hxQOa0zCQ=="
+VECTOR_FRESH_NEXT_MSG = (
+    '{"ca_cert_pem":"-----BEGIN CERTIFICATE-----\\nMIIB\\n-----END CERTIFICATE-----\\n",'
+    '"counter":1,"issued_at":"2026-12-18T12:00:00Z","kind":"swg-agent-trust-next-v2"}'
+)
+VECTOR_FRESH_NEXT_SIG = "P+otuPpEgrm4fyejcxi567HlCsgFLJqyibuBr1Muaj1ZpZ21WA9IyqwlW/SZ/qryG2EM/nsuYg3qu21yi0y3Bg=="
+VECTOR_FRESH_CP_MSG = (
+    '{"control_plane_url":"https://203.0.113.50:8443","counter":1,"host":"203.0.113.50",'
+    '"issued_at":"2026-12-18T12:00:00Z","kind":"swg-agent-control-plane-v2","port":"8443"}'
+)
+VECTOR_FRESH_CP_SIG = "odF3c6APTNl59a2LicsZIOnffRxTJCp0lI69mGmSFWR9KL+3vZq+69905rINF4l9BpU586RN069FxSU5mDmoAg=="
+
 
 def _box(seed: bytes | None = None) -> BoxIdentity:
     key = Ed25519PrivateKey.from_private_bytes(seed) if seed else Ed25519PrivateKey.generate()
@@ -104,6 +128,56 @@ def test_control_plane_signature_vector() -> None:
     assert sw.control_plane_message(VECTOR_CONTROL_PLANE_URL) == VECTOR_CONTROL_PLANE_MSG.encode("ascii")
     sig = base64.b64encode(box.sign(sw.control_plane_message(VECTOR_CONTROL_PLANE_URL))).decode("ascii")
     assert sig == VECTOR_CONTROL_PLANE_SIG
+
+
+def test_fresh_form_vectors() -> None:
+    """F-115 / F-130: v2 shared vectors match the Go agent (counter, issued_at, host, port)."""
+    box = _box(_VECTOR_SEED)
+    entry = {
+        "id": "chrome",
+        "version": "131.0.6778.86",
+        "url": "/pilot/packages/chrome/131.0.6778.86",
+        "sha256": "ab" * 32,
+        "counter": 1,
+        "issued_at": VECTOR_FRESH_ISSUED_AT,
+    }
+    assert sw.software_message_v2(entry) == VECTOR_FRESH_SOFT_MSG.encode("ascii")
+    assert base64.b64encode(box.sign(sw.software_message_v2(entry))).decode() == VECTOR_FRESH_SOFT_SIG
+    # v1 signature bytes must never verify the v2 message (kind strings differ).
+    with pytest.raises(InvalidSignature):
+        _verify(box, sw.software_message_v2(entry), VECTOR[0][2])
+    assert (
+        sw.trust_message_v2(VECTOR_TRUST_PEM, counter=1, issued_at=VECTOR_FRESH_ISSUED_AT)
+        == VECTOR_FRESH_TRUST_MSG.encode("ascii")
+    )
+    assert (
+        base64.b64encode(
+            box.sign(sw.trust_message_v2(VECTOR_TRUST_PEM, counter=1, issued_at=VECTOR_FRESH_ISSUED_AT))
+        ).decode()
+        == VECTOR_FRESH_TRUST_SIG
+    )
+    assert (
+        sw.trust_next_message_v2(VECTOR_TRUST_PEM, counter=1, issued_at=VECTOR_FRESH_ISSUED_AT)
+        == VECTOR_FRESH_NEXT_MSG.encode("ascii")
+    )
+    assert (
+        base64.b64encode(
+            box.sign(sw.trust_next_message_v2(VECTOR_TRUST_PEM, counter=1, issued_at=VECTOR_FRESH_ISSUED_AT))
+        ).decode()
+        == VECTOR_FRESH_NEXT_SIG
+    )
+    assert (
+        sw.control_plane_message_v2(VECTOR_CONTROL_PLANE_URL, counter=1, issued_at=VECTOR_FRESH_ISSUED_AT)
+        == VECTOR_FRESH_CP_MSG.encode("ascii")
+    )
+    assert (
+        base64.b64encode(
+            box.sign(
+                sw.control_plane_message_v2(VECTOR_CONTROL_PLANE_URL, counter=1, issued_at=VECTOR_FRESH_ISSUED_AT)
+            )
+        ).decode()
+        == VECTOR_FRESH_CP_SIG
+    )
 
 
 def test_signature_covers_every_field() -> None:
@@ -153,13 +227,41 @@ async def test_desired_state_signs_ca_and_every_package(monkeypatch: pytest.Monk
     _deps(monkeypatch, box)
     monkeypatch.setattr(ds, "resolve_control_plane_url", lambda _redis="": "https://203.0.113.50:8443")
     body = await ds.build_desired_state("global", "dev-1")
-    _verify(box, sw.trust_message(body["trust"]["ca_cert_pem"]), body["trust"]["signature"])
+    trust = body["trust"]
+    _verify(box, sw.trust_message(trust["ca_cert_pem"]), trust["signature"])
+    _verify(
+        box,
+        sw.trust_message_v2(
+            trust["ca_cert_pem"],
+            counter=trust.get("counter"),
+            issued_at=trust.get("issued_at"),
+        ),
+        trust["signature_v2"],
+    )
+    assert int(trust.get("counter") or 0) > 0
+    assert trust.get("issued_at")
     rows = body["software"]["browsers"] + body["software"]["available"]
     assert len(rows) == 2
     for row in rows:
         _verify(box, sw.software_message(row), row["signature"])
+        _verify(
+            box,
+            sw.software_message_v2(row, counter=row.get("counter"), issued_at=row.get("issued_at")),
+            row["signature_v2"],
+        )
+        assert int(row.get("counter") or 0) > 0
     assert body["control_plane_url"] == "https://203.0.113.50:8443"
+    assert int(body.get("control_plane_counter") or 0) > 0
     _verify(box, sw.control_plane_message(body["control_plane_url"]), body["control_plane_url_signature"])
+    _verify(
+        box,
+        sw.control_plane_message_v2(
+            body["control_plane_url"],
+            counter=body.get("control_plane_counter"),
+            issued_at=body.get("control_plane_issued_at"),
+        ),
+        body["control_plane_url_signature_v2"],
+    )
 
 
 @pytest.mark.asyncio
@@ -168,6 +270,45 @@ async def test_desired_state_unsigned_when_box_identity_unavailable(monkeypatch:
     body = await ds.build_desired_state("global", "dev-1")
     assert "signature" not in body["trust"]
     assert all("signature" not in row for row in body["software"]["browsers"])
+
+
+@pytest.mark.asyncio
+async def test_sign_counter_is_time_based_and_survives_redis_loss(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Counter = max(now_ms, last+1); Redis flush / missing Redis must not restart at 1."""
+    sw.reset_local_sign_counters_for_test()
+    monkeypatch.setattr("sidecar.app.database.redis_client", None)
+    first = await sw.next_sign_counter("swg-agent-software-v2", now_ms=1_700_000_000_000)
+    assert first == 1_700_000_000_000
+    second = await sw.next_sign_counter("swg-agent-software-v2", now_ms=1_700_000_000_000)
+    assert second == first + 1
+    # Simulate Redis flush: process-local last still advances; never restarts at 1.
+    third = await sw.next_sign_counter("swg-agent-software-v2", now_ms=1)
+    assert third == second + 1
+    assert third > 1
+
+
+@pytest.mark.asyncio
+async def test_sign_counter_redis_cas(monkeypatch: pytest.MonkeyPatch) -> None:
+    store: dict[str, str] = {}
+
+    class _Redis:
+        async def eval(self, script, numkeys, key, now):  # noqa: ANN001
+            assert numkeys == 1
+            last = int(store.get(key) or "0")
+            now_i = int(now)
+            nxt = max(now_i, last + 1)
+            store[key] = str(nxt)
+            return nxt
+
+    sw.reset_local_sign_counters_for_test()
+    monkeypatch.setattr("sidecar.app.database.redis_client", _Redis())
+    a = await sw.next_sign_counter("swg-agent-trust-v2", now_ms=5_000)
+    b = await sw.next_sign_counter("swg-agent-trust-v2", now_ms=5_000)
+    assert a == 5_000 and b == 5_001
+    # After a flush the key is gone; wall-clock now_ms still prevents a tiny counter.
+    store.clear()
+    c = await sw.next_sign_counter("swg-agent-trust-v2", now_ms=9_000)
+    assert c == 9_000
 
 
 # ---------- enrol answer fingerprints ----------

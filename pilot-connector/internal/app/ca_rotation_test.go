@@ -375,7 +375,7 @@ func TestUnsignedNextCAGivesNoNextCA(t *testing.T) {
 			case "another key":
 				n = pintest.SignTrustNext(pintest.New(t, "").Key, n)
 			default:
-				n.Signature = pintest.Sign(b.Key, pin.TrustMessage(n.CACertPEM))
+				n.Signature = pintest.Sign(b.Key, pin.TrustMessage(n.CACertPEM, ""))
 			}
 			order.Trust.NextCA = &n
 			box.serve(order)

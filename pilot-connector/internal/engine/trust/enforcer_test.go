@@ -172,7 +172,7 @@ func TestApplyStagesOnlyASignedNextCA(t *testing.T) {
 		}
 	}
 	crossKind := f.nextOrder(t, next)
-	crossKind.NextCA.Signature = pintest.Sign(f.bundle.Key, pin.TrustMessage(crossKind.NextCA.CACertPEM))
+	crossKind.NextCA.Signature = pintest.Sign(f.bundle.Key, pin.TrustMessage(crossKind.NextCA.CACertPEM, ""))
 	if err := f.e.Apply(context.Background(), crossKind); err == nil {
 		t.Fatal("a trust-instead signature was taken as a next CA")
 	}
@@ -283,6 +283,59 @@ func TestApplyWithoutStageRefusesARotation(t *testing.T) {
 	var r *pin.Refusal
 	if !errors.As(err, &r) || r.Code != "ca:no_stage" {
 		t.Fatalf("want ca:no_stage, got %v", err)
+	}
+}
+
+// After a v2 trust accept, abort must go through AcceptTrust (old_form + freshness), not
+// VerifyTrust alone — otherwise a captured v1-only or lower-counter trust cancels a staged
+// rotation (review P1).
+func TestAbortRequiresAcceptTrustAfterV2(t *testing.T) {
+	f := newTrustFixture(t)
+	issued := "2026-12-18T12:00:00Z"
+	v2 := pintest.SignTrust(f.bundle.Key, domain.TrustPolicy{
+		CACertPEM: string(f.bundle.CAPEM),
+		Counter:   10,
+		IssuedAt:  issued,
+	})
+	if err := f.e.Apply(context.Background(), v2); err != nil {
+		t.Fatal(err)
+	}
+	staged := pintest.CAPEM(t, "Staged CA")
+	withNext, err := f.bundle.Pin.WithNextCA(staged)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.e.Pin = func() (pin.Pin, error) { return withNext, nil }
+	drops := 0
+	f.e.Unstage = func() error { drops++; return nil }
+	f.e.Stage = func([]byte) error { t.Fatal("staged again"); return nil }
+
+	v1 := pintest.SignTrust(f.bundle.Key, domain.TrustPolicy{CACertPEM: string(f.bundle.CAPEM)})
+	_ = f.e.Apply(context.Background(), v1)
+	if drops != 0 {
+		t.Fatalf("v1-only trust aborted a staged rotation after v2 accept (drops=%d)", drops)
+	}
+
+	lower := pintest.SignTrust(f.bundle.Key, domain.TrustPolicy{
+		CACertPEM: string(f.bundle.CAPEM),
+		Counter:   5,
+		IssuedAt:  issued,
+	})
+	_ = f.e.Apply(context.Background(), lower)
+	if drops != 0 {
+		t.Fatalf("lower-counter v2 aborted a staged rotation (drops=%d)", drops)
+	}
+
+	fresh := pintest.SignTrust(f.bundle.Key, domain.TrustPolicy{
+		CACertPEM: string(f.bundle.CAPEM),
+		Counter:   11,
+		IssuedAt:  issued,
+	})
+	if err := f.e.Apply(context.Background(), fresh); err != nil {
+		t.Fatal(err)
+	}
+	if drops != 1 {
+		t.Fatalf("fresh v2 must abort the staged rotation (drops=%d)", drops)
 	}
 }
 

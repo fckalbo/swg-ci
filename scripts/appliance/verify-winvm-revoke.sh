@@ -153,6 +153,9 @@ if (-not (Test-Path $cli)) {{ $cli = 'C:\\Program Files\\AI-SWG\\pilot-connect.e
 if (-not (Test-Path $cli)) {{ Write-Output 'MISSING_CLI=1'; exit 2 }}
 $env:PILOT_STATE_DIR = '{state_dir}'
 $server = '{server}'.TrimEnd('/')
+# F-208: never write clear device_token into state.json. Enrol via the CLI (DPAPI).
+# The post-revoke API bearer proof still needs the enrol token in the clear: capture it
+# from the enrol HTTP response into a 0600 temp file only (never into state.json).
 $enrollUrl = $server + '/pilot/enroll'
 $body = (@{{ code = '{code}'; hostname = $env:COMPUTERNAME; os = 'windows' }} | ConvertTo-Json)
 try {{
@@ -163,14 +166,31 @@ try {{
 }}
 if (-not $resp.device_id) {{ Write-Output 'NO_DEVICE_ID=1'; exit 1 }}
 if (-not $resp.device_token) {{ Write-Output 'EMPTY_TOKEN=1'; exit 1 }}
+# Token only on disk on the WinVM for the follow-up API proof; never Write-Output the value.
 New-Item -ItemType Directory -Force -Path '{state_dir}' | Out-Null
-(@{{
-  device_id = $resp.device_id
-  device_token = $resp.device_token
-  server = $server
-}} | ConvertTo-Json) | Set-Content -Path (Join-Path '{state_dir}' 'state.json') -Encoding utf8
-# Token only on disk on the WinVM for the follow-up read; never Write-Output the value.
 [System.IO.File]::WriteAllText('{remote_token}', [string]$resp.device_token)
+# Protected state.json via LocalMachine DPAPI (same scope as the agent). Refuse clear fallback.
+try {{
+  Add-Type -AssemblyName System.Security
+  $plain = [Text.Encoding]::UTF8.GetBytes([string]$resp.device_token)
+  $enc = [Security.Cryptography.ProtectedData]::Protect(
+    $plain, $null, [Security.Cryptography.DataProtectionScope]::LocalMachine)
+  $encB64 = [Convert]::ToBase64String($enc)
+  (@{{
+    device_id = $resp.device_id
+    device_token_enc = $encB64
+    server = $server
+  }} | ConvertTo-Json) | Set-Content -Path (Join-Path '{state_dir}' 'state.json') -Encoding utf8
+}} catch {{
+  Write-Output 'REFUSE_CLEAR_TOKEN=1'
+  exit 3
+}}
+# Confirm state.json has no clear device_token key with a value.
+$st = Get-Content -Raw (Join-Path '{state_dir}' 'state.json') | ConvertFrom-Json
+if ($st.PSObject.Properties.Name -contains 'device_token' -and $st.device_token) {{
+  Write-Output 'REFUSE_CLEAR_TOKEN=1'
+  exit 3
+}}
 & $cli heartbeat 2>&1 | Out-Null
 if ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}
 Write-Output ('DEVICE_ID=' + $resp.device_id)
@@ -192,6 +212,9 @@ if "MISSING_CLI=1" in out:
 if "EMPTY_TOKEN=1" in out:
     print("EMPTY_TOKEN=1")
     sys.exit(4)
+if "REFUSE_CLEAR_TOKEN=1" in out:
+    print("REFUSE_CLEAR_TOKEN=1")
+    sys.exit(3)
 if r.status_code != 0:
     sys.exit(1)
 device_id = ""
@@ -220,6 +243,10 @@ PY
 if echo "$ENROLL_OUT" | grep -q MISSING_CLI; then
   echo "SKIP: SWG-Agent-CLI not on WinVM01" >&2
   exit 2
+fi
+if echo "$ENROLL_OUT" | grep -q REFUSE_CLEAR_TOKEN; then
+  echo "FAIL: WinVM could not DPAPI-protect device_token_enc (refused clear device_token in state.json)" >&2
+  exit 3
 fi
 
 PARSED_ID="$(echo "$ENROLL_OUT" | grep '^PARSED_DEVICE_ID=' | cut -d= -f2- || true)"

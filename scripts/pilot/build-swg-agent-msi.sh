@@ -7,7 +7,14 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 PKG="${ROOT}/dist/SWG-Agent-Windows"
-VERSION="${SWG_AGENT_MSI_VERSION:-1.0.0}"
+# ProductVersion from the same VERSION file the packager uses (override with SWG_AGENT_MSI_VERSION).
+# shellcheck source=scripts/pilot/lib-swg-agent-version.sh
+source "${ROOT}/scripts/pilot/lib-swg-agent-version.sh"
+if [[ -n "${SWG_AGENT_MSI_VERSION:-}" ]]; then
+  VERSION="${SWG_AGENT_MSI_VERSION}"
+else
+  VERSION="$(swg_agent_version_file_base "${ROOT}")"
+fi
 OUT="${ROOT}/dist/Amastan-Agent-${VERSION}.msi"
 WXS_TPL="${ROOT}/packaging/windows/SWG-Agent.wxs"
 

@@ -105,14 +105,18 @@ build-pilot-connect:
 	cd pilot-connector && go build -o ../bin/swg-agent-cli ./cmd/swg-agent-cli
 	cd pilot-connector && go build -o ../bin/swg-agent ./cmd/swg-agent
 
+# F-117: stamp diagnostics.Version from pilot-connector/VERSION (override with SWG_AGENT_VERSION=…).
+SWG_AGENT_VERSION ?= $(shell tr -d '[:space:]' < pilot-connector/VERSION)
+SWG_AGENT_VERSION_X = github.com/Kabdi-Kalboddine/swg-project/pilot-connector/internal/diagnostics.Version=$(SWG_AGENT_VERSION)
+
 build-pilot-tray-windows:
 	cd pilot-connector && GOOS=windows GOARCH=amd64 CGO_ENABLED=1 CC=x86_64-w64-mingw32-gcc \
-		go build -ldflags="-H windowsgui" -o ../bin/pilot-tray.exe ./cmd/swg-agent-tray
+		go build -ldflags="-H windowsgui -X $(SWG_AGENT_VERSION_X)" -o ../bin/pilot-tray.exe ./cmd/swg-agent-tray
 	cp bin/pilot-tray.exe bin/SWG-Agent.exe
 
 build-swg-agent-windows: build-pilot-tray-windows
-	cd pilot-connector && GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -o ../bin/SWG-Agent-CLI.exe ./cmd/swg-agent-cli
-	cd pilot-connector && GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -o ../bin/SWG-Agent-Service.exe ./cmd/swg-agent
+	cd pilot-connector && GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -ldflags="-X $(SWG_AGENT_VERSION_X)" -o ../bin/SWG-Agent-CLI.exe ./cmd/swg-agent-cli
+	cd pilot-connector && GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -ldflags="-X $(SWG_AGENT_VERSION_X)" -o ../bin/SWG-Agent-Service.exe ./cmd/swg-agent
 	cp scripts/pilot/SWG-Agent.cmd bin/SWG-Agent.cmd
 	@test -f bin/SWG-Agent.exe || cp bin/pilot-tray.exe bin/SWG-Agent.exe
 

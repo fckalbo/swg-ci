@@ -108,11 +108,31 @@ async def test_staged_ca_is_a_signed_next_order(monkeypatch) -> None:
     assert nxt["ca_cert_pem"] == STAGED
     assert nxt["ca_sha256"] == _sha(STAGED)
     _verify(box, sw.trust_next_message(STAGED), nxt["signature"])
+    _verify(
+        box,
+        sw.trust_next_message_v2(STAGED, counter=nxt.get("counter"), issued_at=nxt.get("issued_at")),
+        nxt["signature_v2"],
+    )
     with pytest.raises(InvalidSignature):  # not usable as a "trust instead" order
         _verify(box, sw.trust_message(STAGED), nxt["signature"])
-    # The live order is unchanged.
+    with pytest.raises(InvalidSignature):
+        _verify(
+            box,
+            sw.trust_message_v2(STAGED, counter=nxt.get("counter"), issued_at=nxt.get("issued_at")),
+            nxt["signature_v2"],
+        )
+    # The live order is unchanged (PEM); F-115 freshness is on signature_v2.
     assert body["trust"]["ca_cert_pem"] == LIVE
     _verify(box, sw.trust_message(LIVE), body["trust"]["signature"])
+    _verify(
+        box,
+        sw.trust_message_v2(
+            LIVE,
+            counter=body["trust"].get("counter"),
+            issued_at=body["trust"].get("issued_at"),
+        ),
+        body["trust"]["signature_v2"],
+    )
 
 
 @pytest.mark.asyncio

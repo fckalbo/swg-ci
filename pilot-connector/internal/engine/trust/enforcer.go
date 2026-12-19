@@ -180,7 +180,7 @@ func (e *Enforcer) applyNext(trust domain.TrustPolicy) error {
 		if err != nil {
 			return &pin.Refusal{Code: "ca_next:no_pin", Reason: err.Error()}
 		}
-		if err := p.VerifyTrustNext(*n); err != nil {
+		if err := p.AcceptTrustNext(*n, pin.Counters()); err != nil {
 			return err
 		}
 		pem := strings.TrimSpace(n.CACertPEM)
@@ -209,7 +209,12 @@ func (e *Enforcer) applyNext(trust domain.TrustPolicy) error {
 		return nil
 	}
 	p, err := e.Pin()
-	if err != nil || p.NextCAPEM == "" || p.VerifyTrust(trust) != nil {
+	if err != nil || p.NextCAPEM == "" {
+		return nil
+	}
+	// Same gate as live apply: old_form + freshness + counter record (F-115). VerifyTrust
+	// alone would let a captured v1-only or lower-counter trust cancel a staged rotation.
+	if err := p.AcceptTrust(trust, pin.Counters()); err != nil {
 		return nil
 	}
 	if sum, err := pin.CertSHA256([]byte(strings.TrimSpace(trust.CACertPEM))); err != nil || sum != p.CASHA256 {
@@ -310,7 +315,7 @@ func (e *Enforcer) install(path string) error {
 	return ca.Install(path, true)
 }
 
-// verify refuses a desired-state CA that the pinned appliance key did not sign.
+// verify refuses a desired-state CA that the pinned appliance key did not sign (F-115 freshness).
 func (e *Enforcer) verify(trust domain.TrustPolicy) error {
 	if e.Pin == nil {
 		return &pin.Refusal{Code: "ca:no_pin", Reason: "no appliance pin"}
@@ -319,7 +324,7 @@ func (e *Enforcer) verify(trust domain.TrustPolicy) error {
 	if err != nil {
 		return &pin.Refusal{Code: "ca:no_pin", Reason: err.Error()}
 	}
-	return p.VerifyTrust(trust)
+	return p.AcceptTrust(trust, pin.Counters())
 }
 
 func (e *Enforcer) resolvePath() string {

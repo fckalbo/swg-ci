@@ -52,6 +52,17 @@ const (
 	vectorControlPlaneURL = "https://203.0.113.50:8443"
 	vectorControlPlaneMsg = `{"control_plane_url":"https://203.0.113.50:8443","kind":"swg-agent-control-plane-v1"}`
 	vectorControlPlaneSig = "OnwWKspCFAzLCB6AWOleYZQfbVnOVWGc0zty2DXTuf+ncjyLEax4zPFMIUIWMNO3VHuvS1fshEyTvtvMImpmDw=="
+
+	// F-115 / F-130 v2-form shared vectors (same literals in sidecar/tests/test_pilot_software_signing.py).
+	vectorFreshIssuedAt = "2026-12-18T12:00:00Z"
+	vectorFreshSoftMsg  = `{"args":[],"counter":1,"issued_at":"2026-12-18T12:00:00Z","kind":"swg-agent-software-v2","name":"chrome","sha256":"abababababababababababababababababababababababababababababababab","url":"/pilot/packages/chrome/131.0.6778.86","version":"131.0.6778.86"}`
+	vectorFreshSoftSig  = "eoEKJOcVFZmG08eqLGXu6J8YXWs2MzAAgVSfNVw4GpPMFS88E45KKx8oQyhNlJ1lL3ItYfj1QfH0tpF8PKGnDw=="
+	vectorFreshTrustMsg = `{"ca_cert_pem":"-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n","counter":1,"issued_at":"2026-12-18T12:00:00Z","kind":"swg-agent-trust-v2"}`
+	vectorFreshTrustSig = "KHPHz1acER6dAcBZVIW3khv5pympmH3TD8yHtB3qAH93D2RZUGB0JkF9roGFboSLS0WQnbgyraW4/hxQOa0zCQ=="
+	vectorFreshNextMsg  = `{"ca_cert_pem":"-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n","counter":1,"issued_at":"2026-12-18T12:00:00Z","kind":"swg-agent-trust-next-v2"}`
+	vectorFreshNextSig  = "P+otuPpEgrm4fyejcxi567HlCsgFLJqyibuBr1Muaj1ZpZ21WA9IyqwlW/SZ/qryG2EM/nsuYg3qu21yi0y3Bg=="
+	vectorFreshCPMsg    = `{"control_plane_url":"https://203.0.113.50:8443","counter":1,"host":"203.0.113.50","issued_at":"2026-12-18T12:00:00Z","kind":"swg-agent-control-plane-v2","port":"8443"}`
+	vectorFreshCPSig    = "odF3c6APTNl59a2LicsZIOnffRxTJCp0lI69mGmSFWR9KL+3vZq+69905rINF4l9BpU586RN069FxSU5mDmoAg=="
 )
 
 // vectorPin is a pin holding the vector key (the CA hash is irrelevant to signatures).
@@ -77,7 +88,7 @@ func TestCanonicalBytesMatchTheSidecar(t *testing.T) {
 			t.Fatalf("sidecar signature does not verify: %v", err)
 		}
 	}
-	if got := string(pin.TrustMessage(vectorCA)); got != vectorTrustMsg {
+	if got := string(pin.TrustMessage(vectorCA, "")); got != vectorTrustMsg {
 		t.Fatalf("trust message\n got %s\nwant %s", got, vectorTrustMsg)
 	}
 	if err := p.VerifyTrust(domain.TrustPolicy{CACertPEM: vectorCA, Signature: vectorTrustSig}); err != nil {
@@ -86,8 +97,55 @@ func TestCanonicalBytesMatchTheSidecar(t *testing.T) {
 	if got := string(pin.ControlPlaneMessage(vectorControlPlaneURL)); got != vectorControlPlaneMsg {
 		t.Fatalf("control-plane message\n got %s\nwant %s", got, vectorControlPlaneMsg)
 	}
-	if err := p.VerifyControlPlaneURL(vectorControlPlaneURL, vectorControlPlaneSig); err != nil {
+	if err := p.VerifyControlPlaneURL(vectorControlPlaneURL, vectorControlPlaneSig, ""); err != nil {
 		t.Fatalf("sidecar control-plane signature does not verify: %v", err)
+	}
+}
+
+func TestFreshFormVectorsMatchTheSidecar(t *testing.T) {
+	p := vectorPin(t)
+	pkg := domain.SoftwareBrowser{
+		ID: "chrome", Version: "131.0.6778.86", URL: "/pilot/packages/chrome/131.0.6778.86",
+		SHA256: strings.Repeat("ab", 32), Counter: 1, IssuedAt: vectorFreshIssuedAt,
+		SignatureV2: vectorFreshSoftSig,
+	}
+	if got := string(pin.SoftwareMessageV2(pkg)); got != vectorFreshSoftMsg {
+		t.Fatalf("fresh software\n got %s\nwant %s", got, vectorFreshSoftMsg)
+	}
+	if err := p.VerifySoftware(pkg); err != nil {
+		t.Fatal(err)
+	}
+	// A v1 signature must never verify as the v2 message (and the reverse).
+	cross := pkg
+	cross.SignatureV2 = vector[0].sig
+	if got := refusalCode(p.VerifySoftware(cross)); got != "software:chrome:bad_signature" {
+		t.Fatalf("v1 software signature must not verify as v2, got %q", got)
+	}
+	legacyOnly := withSig(pkg, vector[0].sig)
+	legacyOnly.SignatureV2 = ""
+	legacyOnly.Counter = 0
+	legacyOnly.IssuedAt = ""
+	if err := p.VerifySoftware(legacyOnly); err != nil {
+		t.Fatalf("legacy v1 vector must still verify: %v", err)
+	}
+	fresh := pin.Freshness{Counter: 1, IssuedAt: vectorFreshIssuedAt}
+	if got := string(pin.TrustMessageV2(vectorCA, "", fresh)); got != vectorFreshTrustMsg {
+		t.Fatalf("fresh trust\n got %s\nwant %s", got, vectorFreshTrustMsg)
+	}
+	if err := p.VerifyTrust(domain.TrustPolicy{CACertPEM: vectorCA, SignatureV2: vectorFreshTrustSig, Counter: 1, IssuedAt: vectorFreshIssuedAt}); err != nil {
+		t.Fatal(err)
+	}
+	if got := string(pin.TrustNextMessageV2(vectorCA, "", fresh)); got != vectorFreshNextMsg {
+		t.Fatalf("fresh trust-next\n got %s\nwant %s", got, vectorFreshNextMsg)
+	}
+	if err := p.VerifyTrustNext(domain.NextCAPolicy{CACertPEM: vectorCA, SignatureV2: vectorFreshNextSig, Counter: 1, IssuedAt: vectorFreshIssuedAt}); err != nil {
+		t.Fatal(err)
+	}
+	if got := string(pin.ControlPlaneMessageV2(vectorControlPlaneURL, fresh)); got != vectorFreshCPMsg {
+		t.Fatalf("fresh control-plane\n got %s\nwant %s", got, vectorFreshCPMsg)
+	}
+	if err := p.VerifyControlPlaneURL(vectorControlPlaneURL, "", vectorFreshCPSig, fresh); err != nil {
+		t.Fatal(err)
 	}
 }
 

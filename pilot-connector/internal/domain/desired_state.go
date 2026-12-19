@@ -2,19 +2,25 @@ package domain
 
 // DesiredState is the versioned appliance → agent control-plane contract.
 type DesiredState struct {
-	Version                  int64           `json:"version"`
-	ETag                     string          `json:"etag,omitempty"`
-	ControlPlaneURL          string          `json:"control_plane_url,omitempty"`
-	ControlPlaneURLSignature string          `json:"control_plane_url_signature,omitempty"`
-	Identity                 IdentityPolicy  `json:"identity"`
-	Network                  NetworkPolicy   `json:"network"`
-	Trust                    TrustPolicy     `json:"trust"`
-	DNS                      DNSPolicy       `json:"dns"`
-	Firewall                 FirewallPolicy  `json:"firewall,omitempty"`
-	Browser                  BrowserPolicy   `json:"browser"`
-	Software                 SoftwarePolicy  `json:"software,omitempty"`
-	DLP                      DLPPolicy       `json:"dlp"`
-	Telemetry                TelemetryPolicy `json:"telemetry"`
+	Version                  int64  `json:"version"`
+	ETag                     string `json:"etag,omitempty"`
+	ControlPlaneURL          string `json:"control_plane_url,omitempty"`
+	ControlPlaneURLSignature string `json:"control_plane_url_signature,omitempty"`
+	// ControlPlaneURLSignatureV2 is the F-115/F-130 form (v2 kind + counter/host/port).
+	// Old agents ignore it; new agents verify it when present.
+	ControlPlaneURLSignatureV2 string `json:"control_plane_url_signature_v2,omitempty"`
+	// ControlPlaneCounter / ControlPlaneIssuedAt: covered by signature_v2 (F-115).
+	ControlPlaneCounter  int64           `json:"control_plane_counter,omitempty"`
+	ControlPlaneIssuedAt string          `json:"control_plane_issued_at,omitempty"`
+	Identity             IdentityPolicy  `json:"identity"`
+	Network              NetworkPolicy   `json:"network"`
+	Trust                TrustPolicy     `json:"trust"`
+	DNS                  DNSPolicy       `json:"dns"`
+	Firewall             FirewallPolicy  `json:"firewall,omitempty"`
+	Browser              BrowserPolicy   `json:"browser"`
+	Software             SoftwarePolicy  `json:"software,omitempty"`
+	DLP                  DLPPolicy       `json:"dlp"`
+	Telemetry            TelemetryPolicy `json:"telemetry"`
 	// RBILaunch is a one-shot Kasm URL when CONNECT fail-closed (Edge hides 403 HTML).
 	RBILaunch *RBILaunch `json:"rbi_launch,omitempty"`
 }
@@ -57,9 +63,13 @@ type TrustPolicy struct {
 	// InterceptionCAPEM is the TLS-bump / MITM CA for the OS/browser trust store when
 	// CAs are split (W4-CA / Q9). Empty on legacy single-CA boxes. The :8443 pin stays CACertPEM.
 	InterceptionCAPEM string `json:"interception_ca_pem,omitempty"`
-	// Signature is the box-key signature over CACertPEM (and InterceptionCAPEM when set).
-	// An unsigned CA is refused.
+	// Signature is the legacy box-key signature (v1 kind, PF11-compatible). An unsigned CA is refused.
 	Signature string `json:"signature,omitempty"`
+	// SignatureV2 is the F-115 form (v2 kind + counter/issued_at). Old agents ignore it.
+	SignatureV2 string `json:"signature_v2,omitempty"`
+	// Counter and IssuedAt are covered by SignatureV2 only.
+	Counter  int64  `json:"counter,omitempty"`
+	IssuedAt string `json:"issued_at,omitempty"`
 	// NextCA is present only while the appliance has a new CA staged (W2-PF11/W2-PF15): trust it
 	// in addition to the pinned CA for :8443, until a leaf it issued is seen.
 	NextCA *NextCAPolicy `json:"next_ca,omitempty"`
@@ -75,6 +85,9 @@ type NextCAPolicy struct {
 	// InterceptionCAPEM is the staged interception CA (OS/browser store), same staging channel.
 	InterceptionCAPEM string `json:"interception_ca_pem,omitempty"`
 	Signature         string `json:"signature,omitempty"`
+	SignatureV2       string `json:"signature_v2,omitempty"`
+	Counter           int64  `json:"counter,omitempty"`
+	IssuedAt          string `json:"issued_at,omitempty"`
 }
 
 type DNSPolicy struct {
@@ -101,8 +114,12 @@ type SoftwareBrowser struct {
 	SHA256  string   `json:"sha256"`
 	URL     string   `json:"url"`
 	Args    []string `json:"args,omitempty"`
-	// Signature is the box-key signature over (name, version, url, sha256, args) (internal/pin).
-	Signature string `json:"signature,omitempty"`
+	// Signature is the legacy box-key signature (v1 kind). SignatureV2 is the F-115 form.
+	Signature   string `json:"signature,omitempty"`
+	SignatureV2 string `json:"signature_v2,omitempty"`
+	// Counter and IssuedAt are covered by SignatureV2 only.
+	Counter  int64  `json:"counter,omitempty"`
+	IssuedAt string `json:"issued_at,omitempty"`
 }
 
 type InstalledBrowser struct {
