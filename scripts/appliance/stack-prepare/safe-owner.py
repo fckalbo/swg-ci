@@ -17,6 +17,7 @@ or a mode, or copy a key. Root must then never act on what the link points to. S
   the old name (a rename replaces a link, never follows it).
 
 Refused = one "ERROR: <path>: ..." line on stderr and exit 3; the caller stops that step.
+copy-certs with more than certificates in the source = "ERROR: ..." and exit 4; nothing written.
 Other failures (no permission when not root, ...) = "ERROR: ..." and exit 1.
 
     safe-owner.py set  BASE OWNER MODE REL...         OWNER uid:gid or -, MODE octal or -;
@@ -45,6 +46,10 @@ NOFOLLOW_FILE = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_NOCTTY | os.O
 
 class Refused(Exception):
     """A link or a special file where root was to act: never acted on."""
+
+
+class NotCertificates(Exception):
+    """copy-certs: the source holds more than PEM certificates: nothing written (exit 4)."""
 
 
 def _label(base_label: str, rel: str) -> str:
@@ -217,14 +222,14 @@ def _require_certificates(data: bytes, label: str) -> None:
     remain, so a private key (any armour) or any other object is refused; each body is base64 DER."""
     blocks = list(_CERT_BLOCK.finditer(data))
     if not blocks or _CERT_BLOCK.sub(b"", data).strip():
-        raise Refused(f"{label}: does not hold only certificates (a private key or another object)")
+        raise NotCertificates(f"{label}: does not hold only certificates (a private key or another object)")
     for m in blocks:
         try:
             der = base64.b64decode(b"".join(m.group(1).split()), validate=True)
         except (binascii.Error, ValueError) as e:
-            raise Refused(f"{label}: holds a certificate block that is not base64") from e
+            raise NotCertificates(f"{label}: holds a certificate block that is not base64") from e
         if not der or der[0] != 0x30:
-            raise Refused(f"{label}: holds a certificate block that is not DER")
+            raise NotCertificates(f"{label}: holds a certificate block that is not DER")
 
 
 def cmd_copy(
@@ -312,6 +317,9 @@ def main(argv: list[str]) -> int:
     except Refused as e:
         print(f"ERROR: {e}: refused (root never acts through a link or on a special file)", file=sys.stderr)
         return 3
+    except NotCertificates as e:
+        print(f"ERROR: {e}: refused (only certificates are copied to the sidecar's certs/public)", file=sys.stderr)
+        return 4
     except OSError as e:
         print(f"ERROR: {e.strerror or e}", file=sys.stderr)
         return 1

@@ -271,3 +271,20 @@ def test_stack_start_refuses_a_linked_public_interception_folder(tmp_path, cas):
     r = _prep(certs)
     assert r.returncode != 0
     assert (victim / "ca.crt").read_bytes() == b"keep me"
+
+
+def test_safe_owner_names_a_content_refusal_for_what_it_is(tmp_path, cas):
+    """A key in a public source is exit 4 with its own message, not the link/special-file one (3)."""
+    certs = _prep_box(tmp_path, cas)
+    (certs / "server.crt").write_bytes(cas["app"] + cas["bump_key"])
+    r = subprocess.run(
+        [sys.executable, "-I", str(ROOT / "scripts/appliance/stack-prepare/safe-owner.py"),
+         "copy-certs", str(certs), "server.crt", "public", "server.crt", "-", "0444"],
+        capture_output=True, text=True, timeout=30, check=False,
+    )
+    assert r.returncode == 4, (r.returncode, r.stderr)
+    assert "only certificates" in r.stderr and "link" not in r.stderr
+    assert not (certs / "public" / "server.crt").exists()
+    r = _prep(certs)
+    assert r.returncode != 0
+    assert "cannot copy the server certificate" in r.stderr and "link or special file" not in r.stderr
