@@ -107,6 +107,21 @@ ready_ln="$(line_of 'Test-SWGAgentReady')"
   || die "F-117 stamp must sit after the service install and before the tray/readiness steps (svc=${svc_ln} stamp=${stamp_ln} tray=${tray_ln} ready=${ready_ln})"
 ok "F-117 stamp written before the tray step (headless installs keep the guard)"
 
+# Same order for the in-place update (review P2).
+UPD="${REPO_ROOT}/scripts/pilot/Update-SWG-Agent-InPlace.ps1"
+uline_of() { grep -nF -- "$1" "${UPD}" | head -1 | cut -d: -f1; }
+usvc_ln="$(uline_of 'sc.exe start SWGAgent')"
+ustamp_ln="$(uline_of 'Copy-Item -Force (Join-Path $src $verName) (Join-Path $dir $verName)')"
+utray_ln="$(uline_of 'Start-SWGTrayNow -AgentExe')"
+uready_ln="$(uline_of 'Test-SWGAgentReady')"
+[[ -n "${usvc_ln}" && -n "${ustamp_ln}" && -n "${utray_ln}" && -n "${uready_ln}" ]] \
+  || die "update markers not found (svc=${usvc_ln} stamp=${ustamp_ln} tray=${utray_ln} ready=${uready_ln})"
+[[ "$(grep -cF -- 'Copy-Item -Force (Join-Path $src $verName) (Join-Path $dir $verName)' "${UPD}")" == 1 ]] \
+  || die "update must stamp exactly once"
+(( usvc_ln < ustamp_ln && ustamp_ln < utray_ln && ustamp_ln < uready_ln )) \
+  || die "update: F-117 stamp must follow the service start and precede the tray/readiness steps (svc=${usvc_ln} stamp=${ustamp_ln} tray=${utray_ln} ready=${uready_ln})"
+ok "update stamps F-117 before the tray step too"
+
 # Windows PowerShell 5.1 reads a BOM-less script in the ANSI code page: the last byte of an
 # em dash becomes a closing double quote and the script stops parsing (sitting: the downgrade
 # test). Shipped scripts and the PowerShell tests stay ASCII.
