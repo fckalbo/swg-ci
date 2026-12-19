@@ -567,6 +567,14 @@ prep_public_certs() {
   prep_safe dir "$c" public "$own" 0755 || die "cannot set up certs/public"
   prep_safe copy "$c" ca.crt public ca.crt "$own" 0444 || die "cannot copy the CA certificate to certs/public"
   prep_safe copy "$c" server.crt public server.crt "$own" 0444 || die "cannot copy the server certificate to certs/public"
+  # W5 WIN11 sitting: the sidecar hands the live interception (TLS bump) CA to enrolled PCs from
+  # /certs/tls-bump/ca.crt, and its /certs is this copy. The certificate only: tls-bump/ca.key is
+  # never copied. The certificate manager refreshes it on CA activation and rollback.
+  if [[ -s $c/tls-bump/ca.crt ]]; then
+    prep_safe dir "$c" public/tls-bump "$own" 0755 || die "cannot set up certs/public/tls-bump"
+    prep_safe copy "$c" tls-bump/ca.crt public/tls-bump ca.crt "$own" 0444 \
+      || die "cannot copy the interception CA certificate to certs/public"
+  fi
 }
 
 # Goblin's :4443 certificate signed by the appliance CA (gap D2). Setup renders it

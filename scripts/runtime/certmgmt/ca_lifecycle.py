@@ -878,11 +878,76 @@ def sync_public_copy(*, certs_dir: Path) -> bool:
         except FileNotFoundError:
             continue
         datas[name] = _require_certificates(data, f"certs/{name}")
+    # W5 WIN11 sitting: the sidecar hands the live interception (TLS bump) CA to enrolled PCs
+    # from /certs/tls-bump/ca.crt, and its /certs is this copy: without it no PC was ever given
+    # the interception CA. The certificate only (tls-bump/ca.key is never read here).
+    bump = _read_bump_ca_certificate(certs_dir)
+    bump_dir_exists = _public_bump_dir_exists(public)
     for name, data in datas.items():
         tmp = public / f".sync.{name}"
         _write_new(tmp, data)
         os.chmod(tmp, 0o444)
         crl.atomic_replace(tmp, public / name)
+    dest_dir = public / PUBLIC_BUMP_DIRNAME
+    if bump is None:
+        # No live interception CA: never leave an old one for the sidecar to hand out.
+        if bump_dir_exists:
+            (dest_dir / "ca.crt").unlink(missing_ok=True)
+        return True
+    if not bump_dir_exists:
+        os.mkdir(dest_dir, 0o755)
+        os.chmod(dest_dir, 0o755)
+    tmp = dest_dir / ".sync.ca.crt"
+    _write_new(tmp, bump)
+    os.chmod(tmp, 0o444)
+    crl.atomic_replace(tmp, dest_dir / "ca.crt")
+    return True
+
+
+PUBLIC_BUMP_DIRNAME = "tls-bump"
+
+
+def _read_bump_ca_certificate(certs_dir: Path) -> bytes | None:
+    """certs/tls-bump/ca.crt, certificates only, reached without following a link in the folder
+    or the file. None when this box has no interception CA file (or it is empty)."""
+    label = "certs/tls-bump/ca.crt"
+    nofollow = getattr(os, "O_NOFOLLOW", 0)
+    try:
+        dfd = os.open(certs_dir / "tls-bump", os.O_RDONLY | os.O_DIRECTORY | nofollow)
+    except FileNotFoundError:
+        return None
+    except OSError as e:
+        raise UnsafeSourceError(f"certs/tls-bump is a link, not a folder or unreadable: refused ({_reason(e)})") from e
+    try:
+        try:
+            fd = os.open("ca.crt", os.O_RDONLY | nofollow | getattr(os, "O_NONBLOCK", 0), dir_fd=dfd)
+        except FileNotFoundError:
+            return None
+        except OSError as e:
+            raise UnsafeSourceError(f"{label} is a link or cannot be read without following one: refused") from e
+        try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise UnsafeSourceError(f"{label} is not a regular file: refused")
+            with os.fdopen(os.dup(fd), "rb") as f:
+                data = f.read()
+        finally:
+            os.close(fd)
+    finally:
+        os.close(dfd)
+    if not data.strip():
+        return None
+    return _require_certificates(data, label)
+
+
+def _public_bump_dir_exists(public: Path) -> bool:
+    """certs/public/tls-bump is a real folder (True) or missing (False); a link or anything else
+    there is refused before the first write."""
+    try:
+        st = os.lstat(public / PUBLIC_BUMP_DIRNAME)
+    except FileNotFoundError:
+        return False
+    if not stat.S_ISDIR(st.st_mode):
+        raise UnsafeSourceError("certs/public/tls-bump is a link or not a folder: refused")
     return True
 
 

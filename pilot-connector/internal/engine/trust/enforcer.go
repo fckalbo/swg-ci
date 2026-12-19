@@ -2,9 +2,6 @@ package trust
 
 import (
 	"context"
-	"crypto/sha256"
-	"crypto/x509"
-	"encoding/pem"
 	"errors"
 	"fmt"
 	"os"
@@ -35,6 +32,9 @@ type Enforcer struct {
 	Install func(path string, system bool) error
 	// Uninstall removes a CA from the OS trust store (ca.Uninstall when nil; tests replace it).
 	Uninstall func(caPEM []byte) error
+	// Verify reports whether a CA file is in the OS trust store (ca.VerifyTrusted when nil; tests
+	// replace it).
+	Verify func(path string) (bool, string)
 }
 
 // Remove takes out of the trust store a CA the agent installed itself (a next CA that was dropped
@@ -73,20 +73,29 @@ func NewEnforcer(caPath string) *Enforcer {
 // FingerprintSHA256 returns colon-separated uppercase hex of the cert DER SHA-256
 // (matches sidecar certificates.fingerprint_sha256_pem).
 func FingerprintSHA256(pemBytes []byte) (string, error) {
-	block, _ := pem.Decode(pemBytes)
-	if block == nil {
-		return "", fmt.Errorf("no PEM certificate block")
-	}
-	cert, err := x509.ParseCertificate(block.Bytes)
+	return domain.CertFingerprintSHA256(pemBytes)
+}
+
+// ObserveInterception is the fingerprint of the live interception CA this PC installed and the OS
+// still trusts, "" for none. The diff installs one the appliance adds or changes later (W5 sitting).
+func (e *Enforcer) ObserveInterception() string {
+	path := InterceptionCAPath()
+	raw, err := os.ReadFile(path)
 	if err != nil {
-		return "", err
+		return ""
 	}
-	sum := sha256.Sum256(cert.Raw)
-	parts := make([]string, len(sum))
-	for i, b := range sum {
-		parts[i] = fmt.Sprintf("%02X", b)
+	fp, err := FingerprintSHA256(raw)
+	if err != nil {
+		return ""
 	}
-	return strings.Join(parts, ":"), nil
+	verify := e.Verify
+	if verify == nil {
+		verify = ca.VerifyTrusted
+	}
+	if ok, _ := verify(path); !ok {
+		return ""
+	}
+	return fp
 }
 
 func (e *Enforcer) Observe(ctx context.Context) (trusted bool, fingerprint string, err error) {
@@ -304,7 +313,12 @@ func (e *Enforcer) installInterception(pem string) error {
 	if err := os.WriteFile(path, []byte(pem), 0o644); err != nil {
 		return err
 	}
-	return e.install(path)
+	if err := e.install(path); err != nil {
+		// Not trusted: leave no file that would read as installed, so the next tick retries.
+		_ = os.Remove(path)
+		return err
+	}
+	return nil
 }
 
 // install prefers Local Machine Root on Windows (elevated service / installer).

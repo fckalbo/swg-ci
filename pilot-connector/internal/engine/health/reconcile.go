@@ -552,6 +552,9 @@ func (r *Reconciler) observe(ctx context.Context) (domain.ObservedState, error) 
 			obs.CATrusted = ok
 			obs.CAFingerprint = fp
 		}
+		if io, ok := r.Trust.(interface{ ObserveInterception() string }); ok {
+			obs.InterceptionCAFingerprint = io.ObserveInterception()
+		}
 	}
 	if r.Pin != nil {
 		if p, err := r.Pin(); err == nil {
