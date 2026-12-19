@@ -81,16 +81,11 @@ cmd_enroll() {
     esac
   done
   [[ -n "$CODE" && -n "$SERVER" ]] || { echo "Usage: pilot-connect enroll --code CODE --server URL" >&2; exit 1; }
-  SERVER="${SERVER%/}"
-  RESP=$(curl -sf -X POST "$SERVER/pilot/enroll" -H 'Content-Type: application/json' \
-    -d "{\"code\":\"$CODE\",\"hostname\":\"$(hostname)\",\"os\":\"$(uname -s)\"}")
-  DEVICE_ID=$(echo "$RESP" | python3 -c "import sys,json; print(json.load(sys.stdin)['device_id'])")
-  TOKEN=$(echo "$RESP" | python3 -c "import sys,json; print(json.load(sys.stdin)['device_token'])")
-  save_state device_id "$DEVICE_ID"
-  save_state device_token "$TOKEN"
-  save_state server "$SERVER"
-  save_state last_heartbeat "$(utc_now)"
-  echo "Enrolled device_id=$DEVICE_ID"
+  # F-208: this bash fallback must not write a clear device_token into state.json.
+  # Enrol via the Go binary (exec'd at the top when present) or SWG-Agent-CLI.
+  # Reaching here means that binary was missing — refuse rather than store clear text.
+  echo "REFUSE: enroll requires bin/pilot-connect or SWG-Agent-CLI (cannot write clear device_token into state.json)" >&2
+  exit 1
 }
 
 cmd_heartbeat() {

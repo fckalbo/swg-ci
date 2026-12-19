@@ -18,7 +18,11 @@ import (
 func TestEnrollResetsSigningCountersOnlyOnSuccess(t *testing.T) {
 	dir, b := enrolEnv(t)
 	fakeDPAPIForTest(t)
-	high := map[string]any{"signed_counters": map[string]any{"swg-agent-trust-v2": 99999999999999}}
+	high := map[string]any{
+		"signed_counters":    map[string]any{"swg-agent-trust-v2": 99999999999999},
+		"applied_version":    7,
+		"desired_state_json": `{"version":7}`,
+	}
 
 	// Failure: the bundle does not match the box that answered -> nothing saved, marks kept.
 	if err := state.PatchKeys(high); err != nil {
@@ -40,9 +44,19 @@ func TestEnrollResetsSigningCountersOnlyOnSuccess(t *testing.T) {
 	if hasSignedCounters(t) {
 		t.Fatal("signing counters survived a successful enrolment")
 	}
+	for _, k := range []string{"applied_version", "desired_state_json"} {
+		if hasStateKey(t, k) {
+			t.Fatalf("%s from the previous enrolment survived a successful enrolment", k)
+		}
+	}
 }
 
 func hasSignedCounters(t *testing.T) bool {
+	t.Helper()
+	return hasStateKey(t, "signed_counters")
+}
+
+func hasStateKey(t *testing.T, key string) bool {
 	t.Helper()
 	raw, err := os.ReadFile(state.Path())
 	if err != nil {
@@ -55,7 +69,7 @@ func hasSignedCounters(t *testing.T) bool {
 	if err := json.Unmarshal(raw, &m); err != nil {
 		t.Fatal(err)
 	}
-	_, ok := m["signed_counters"]
+	_, ok := m[key]
 	return ok
 }
 

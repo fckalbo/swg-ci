@@ -489,7 +489,7 @@ func (r *Reconciler) maybeMigrate(ctx context.Context, id ports.Identity, desire
 		return nil
 	}
 	fresh := pin.Freshness{Counter: desired.ControlPlaneCounter, IssuedAt: desired.ControlPlaneIssuedAt}
-	if err := p.AcceptControlPlaneURL(want, desired.ControlPlaneURLSignature, desired.ControlPlaneURLSignatureV2, fresh, &pin.CounterStore{}); err != nil {
+	if err := p.AcceptControlPlaneURL(want, desired.ControlPlaneURLSignature, desired.ControlPlaneURLSignatureV2, fresh, pin.Counters()); err != nil {
 		log.Printf("swg-agent control-plane url rejected: %v", err)
 		var refusal *pin.Refusal
 		if errors.As(err, &refusal) {

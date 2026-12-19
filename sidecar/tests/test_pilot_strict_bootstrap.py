@@ -357,3 +357,55 @@ def test_bootstrap_firewall_is_projected() -> None:
     view = ds.bootstrap_view(body)
     assert view["firewall"] == {"enabled": True, "approved_dns": ["10.0.0.53"]}
     assert "future_secret" not in json.dumps(view)
+
+
+# Review P2: :8010 bootstrap must carry control-plane v2 fields so an agent with a v2
+# high-water can accept the answer (not control_plane:old_form).
+
+
+def test_bootstrap_view_copies_control_plane_v2_fields() -> None:
+    body = {
+        "version": 3,
+        "control_plane_url": f"https://{DATA}:8443",
+        "control_plane_url_signature": "v1sig",
+        "control_plane_url_signature_v2": "v2sig",
+        "control_plane_counter": 42,
+        "control_plane_issued_at": "2026-12-18T12:00:00Z",
+        "trust": {"ca_cert_pem": "LEAK"},
+        "software": {"browsers": [{"id": "chrome"}]},
+    }
+    view = ds.bootstrap_view(body)
+    assert view["control_plane_url"] == f"https://{DATA}:8443"
+    assert view["control_plane_url_signature"] == "v1sig"
+    assert view["control_plane_url_signature_v2"] == "v2sig"
+    assert view["control_plane_counter"] == 42
+    assert view["control_plane_issued_at"] == "2026-12-18T12:00:00Z"
+    raw = json.dumps(view)
+    assert "ca_cert_pem" not in raw
+    assert "software" not in raw
+
+
+def test_http_8010_bootstrap_carries_control_plane_v2(monkeypatch: pytest.MonkeyPatch) -> None:
+    """:8010 desired-state answer includes v2 CP fields when the full state is signed."""
+    client = _client(monkeypatch, port=8001)
+
+    async def _signed_body(*_a, **_k):
+        return {
+            "version": 9,
+            "control_plane_url": f"https://{DATA}:8443",
+            "control_plane_url_signature": "sig-v1",
+            "control_plane_url_signature_v2": "sig-v2",
+            "control_plane_counter": 7,
+            "control_plane_issued_at": "2026-12-18T12:00:00Z",
+            "trust": {"ca_cert_pem": "LEAK"},
+            "etag": "x",
+        }
+
+    monkeypatch.setattr(ds, "build_desired_state", _signed_body)
+    r = client.get("/pilot/desired-state", headers={"Authorization": "Bearer aaa.bbb.ccc"})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["control_plane_url_signature_v2"] == "sig-v2"
+    assert body["control_plane_counter"] == 7
+    assert body["control_plane_issued_at"] == "2026-12-18T12:00:00Z"
+    assert "trust" not in body

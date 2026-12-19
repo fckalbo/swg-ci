@@ -6,4 +6,4 @@ package diagnostics
 //	go build -ldflags "-X github.com/Kabdi-Kalboddine/swg-project/pilot-connector/internal/diagnostics.Version=…"
 //
 // Default remains the lab label when ldflags are omitted.
-var Version = "1.0.0-lab"
+var Version = "1.1.0-lab"

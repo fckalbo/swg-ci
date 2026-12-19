@@ -165,8 +165,11 @@ func cmdEnroll(args []string) error {
 	// a box whose clock once ran ahead and then lost Redis, or a box rolled back to a release that
 	// signs only the legacy form, could never send this PC a CA, package or address again, and
 	// re-enrolling would not recover it. Only a successful enrolment reaches this line.
-	if err := state.PatchKeys(nil, "signed_counters"); err != nil {
-		return fmt.Errorf("reset signing counters after enrolment: %w", err)
+	// The previous enrolment's cached desired state and applied version go too: identity.Save keeps
+	// them across token refreshes and control-plane moves, but a new enrolment (maybe to another box)
+	// starts clean, as it did before identity.Save kept unknown and cached keys.
+	if err := state.PatchKeys(nil, "signed_counters", "applied_version", "desired_state_json"); err != nil {
+		return fmt.Errorf("reset signing counters and cached desired state after enrolment: %w", err)
 	}
 	// F-208: do not mirror the clear device token into state.json. identity.Store already
 	// wrote device_token_enc (DPAPI on Windows). Packaging scripts must not read a clear token.

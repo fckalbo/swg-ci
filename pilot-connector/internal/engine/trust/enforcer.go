@@ -180,7 +180,7 @@ func (e *Enforcer) applyNext(trust domain.TrustPolicy) error {
 		if err != nil {
 			return &pin.Refusal{Code: "ca_next:no_pin", Reason: err.Error()}
 		}
-		if err := p.AcceptTrustNext(*n, &pin.CounterStore{}); err != nil {
+		if err := p.AcceptTrustNext(*n, pin.Counters()); err != nil {
 			return err
 		}
 		pem := strings.TrimSpace(n.CACertPEM)
@@ -209,7 +209,12 @@ func (e *Enforcer) applyNext(trust domain.TrustPolicy) error {
 		return nil
 	}
 	p, err := e.Pin()
-	if err != nil || p.NextCAPEM == "" || p.VerifyTrust(trust) != nil {
+	if err != nil || p.NextCAPEM == "" {
+		return nil
+	}
+	// Same gate as live apply: old_form + freshness + counter record (F-115). VerifyTrust
+	// alone would let a captured v1-only or lower-counter trust cancel a staged rotation.
+	if err := p.AcceptTrust(trust, pin.Counters()); err != nil {
 		return nil
 	}
 	if sum, err := pin.CertSHA256([]byte(strings.TrimSpace(trust.CACertPEM))); err != nil || sum != p.CASHA256 {
@@ -319,7 +324,7 @@ func (e *Enforcer) verify(trust domain.TrustPolicy) error {
 	if err != nil {
 		return &pin.Refusal{Code: "ca:no_pin", Reason: err.Error()}
 	}
-	return p.AcceptTrust(trust, &pin.CounterStore{})
+	return p.AcceptTrust(trust, pin.Counters())
 }
 
 func (e *Enforcer) resolvePath() string {

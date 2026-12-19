@@ -131,7 +131,7 @@ func (e *Enforcer) verify(pkg domain.SoftwareBrowser) error {
 		return err
 	}
 	// F-115: record the counter only after every other check passed.
-	return p.AcceptSoftware(pkg, &pin.CounterStore{})
+	return p.AcceptSoftware(pkg, pin.Counters())
 }
 
 func (e *Enforcer) sleep(d time.Duration) {
