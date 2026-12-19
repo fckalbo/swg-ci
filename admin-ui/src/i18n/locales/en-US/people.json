@@ -207,6 +207,8 @@
       "ldapUrl": "LDAP URL",
       "bindDn": "Bind DN",
       "usersDn": "Search base",
+      "groupsDn": "Groups search base",
+      "groupsDnHint": "Where sign-in looks up a user's Active Directory groups, for console role mapping. Leave blank to search the whole domain. Direct membership only: groups inside groups are not followed.",
       "userClass": "User object class",
       "usernameAttr": "Username attribute",
       "startTls": "StartTLS (non-LDAPS URLs)",
@@ -235,6 +237,8 @@
       "ssoOffDirectoryBody": "Turn on SWG_SSO_ENABLED and restart the stack before connecting Active Directory here.",
       "reSaveAfterUpgradeTitle": "No directory is connected",
       "reSaveAfterUpgradeBody": "No directory is connected: nobody can sign in with SSO until a directory is saved here.",
+      "groupsMissingTitle": "Directory groups are not imported yet",
+      "groupsMissingBody": "Save this form once so that sign-in carries each user's Active Directory groups. Until then, a console role mapped to a directory group gives nobody that role.",
       "ssoRestartImpact": "Changing this setting restarts the appliance’s sign-in services. Console sessions end and admins must sign in again. Proxy browsing may pause briefly. Ask your installer if you need company SSO turned on or off."
     },
     "windowsLogin": {

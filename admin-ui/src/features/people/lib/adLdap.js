@@ -76,3 +76,19 @@ export function parseAdLdap(data) {
     dcHost: hostFromUrl(data?.connection_url || ''),
   }
 }
+
+/**
+ * Default groups search base for console role mapping (F4): the domain root above the users DN (its
+ * trailing DC= parts), else the users DN. Same rule as the appliance (default_groups_dn), which needs no
+ * directory read for it.
+ * @param {string} usersDn
+ */
+export function defaultGroupsDn(usersDn) {
+  const parts = String(usersDn || '')
+    .split(',')
+    .map((part) => part.trim())
+    .filter(Boolean)
+  const dcs = []
+  for (let i = parts.length - 1; i >= 0 && /^DC=/i.test(parts[i]); i -= 1) dcs.unshift(parts[i])
+  return dcs.length ? dcs.join(',') : String(usersDn || '').trim()
+}

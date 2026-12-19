@@ -579,76 +579,315 @@ def _ldap_list_computers_sync(
             pass
 
 
-# W4-R: Admin UI client protocol mapper so access tokens carry directory groups.
-GROUPS_CLAIM_MAPPER_NAME = "groups"
+# F4: the console role map (identity/console_role_map.py) reads directory groups from the ``groups``
+# claim. Two Keycloak pieces make that claim: a group-ldap-mapper on the LDAP provider (AD groups reach
+# Keycloak; created here, on save) and a ``groups`` protocol mapper on the admin-ui client (created by
+# keycloak-init as the master admin: the directory client has no view-clients and must not get it, it
+# could read client secrets; Keycloak 25.0.6 answers its client lookup with 200 [] on lab1).
 GROUPS_CLAIM_NAME = "groups"
+LDAP_MAPPER_TYPE = "org.keycloak.storage.ldap.mappers.LDAPStorageMapper"
+GROUP_MAPPER_PROVIDER = "group-ldap-mapper"
+GROUP_MAPPER_NAME = "ai-swg-groups"
+
+GROUPS_CLAIM_UNVERIFIED_DETAIL = (
+    "The admin-ui 'groups' claim is set up by keycloak-init (SSO start). The directory client cannot read "
+    "client settings, so this save cannot check it; a directory user's sign-in token shows it."
+)
 
 
-async def ensure_groups_claim_mapper(client: httpx.AsyncClient, token: str) -> dict[str, Any]:
-    """Ensure the Admin UI OIDC client has a group-membership mapper named ``groups``.
-
-    Claim name proved for console role mapping: ``groups`` (access token + ID token).
-    """
+def groups_claim_mapper_status() -> dict[str, Any]:
+    """What the sidecar can say about the admin-ui ``groups`` claim: not checked (a check that cannot
+    verify must not report ok)."""
     client_id = (config.OIDC_CLIENT_ID or "admin-ui").strip() or "admin-ui"
+    return {
+        "ok": False,
+        "verified": False,
+        "status": "not_verifiable_from_directory_client",
+        "claim": GROUPS_CLAIM_NAME,
+        "client_id": client_id,
+        "owner": "keycloak-init",
+        "detail": GROUPS_CLAIM_UNVERIFIED_DETAIL,
+    }
+
+
+def default_groups_dn(users_dn: str) -> str:
+    """Default groups search base: the domain root (DC= parts) of the users DN, else the users DN.
+
+    AD keeps built-in groups in CN=Users and custom ones in OUs; Keycloak searches the groups DN with the
+    provider's scope, subtree when unset (LDAPConfig.getSearchScope, Keycloak 25).
+    """
+    parts = [part.strip() for part in (users_dn or "").split(",") if part.strip()]
+    dcs: list[str] = []
+    for part in reversed(parts):  # the trailing DC= run: an ancestor of the users DN, so it exists with it
+        if not part.upper().startswith("DC="):
+            break
+        dcs.insert(0, part)
+    if dcs:
+        return ",".join(dcs)
+    return (users_dn or "").strip()
+
+
+# Live on lab1 (Keycloak 25.0.6): a group mapper whose groups DN does not exist makes the token endpoint
+# answer 500 to every directory sign-in. A custom groups search base is therefore read in the directory
+# before anything is saved; the default (an ancestor of the users DN) needs no read.
+GROUPS_DN_NOT_FOUND_DETAIL = (
+    "Not saved: the groups search base {dn} was not found in the directory. With it, every directory "
+    "sign-in would fail. Correct it, or leave it blank to search the whole domain."
+)
+GROUPS_DN_NO_PASSWORD_DETAIL = (
+    "Not saved: a custom groups search base is checked in the directory first. Enter the bind password and "
+    "save again (the stored one is used only with the server and account it was saved for), or leave the "
+    "groups search base blank."
+)
+GROUPS_DN_UNCHECKED_DETAIL = (
+    "Not saved: the groups search base could not be checked in the directory ({why}). A wrong one makes "
+    "every directory sign-in fail. Test the connection and save again, or leave it blank to search the "
+    "whole domain."
+)
+
+
+def _dn_key(dn: str) -> str:
+    return ",".join(part.strip().lower() for part in (dn or "").split(",") if part.strip())
+
+
+def _url_key(url: str) -> str:
+    return (url or "").strip().rstrip("/").lower()
+
+
+def _groups_dn_lookup_sync(
+    *,
+    connection_url: str,
+    bind_dn: str,
+    bind_password: str,
+    use_start_tls: bool,
+    groups_dn: str,
+) -> str:
+    """One base-scope read of the groups search base with the settings being saved (thread pool).
+
+    Returns ``found``, ``not_found`` (no such object, a referral out of this directory, or hidden from the
+    bind account, which Keycloak uses too), or why it could not be checked: ``bind_failed``,
+    ``search_failed``, ``ldap_connection_failed``, ``ldap3_missing``. No attribute value is read.
+    """
+    try:
+        import ldap3
+    except ImportError:
+        return "ldap3_missing"
+
+    url = connection_url.strip()
+    use_ssl = url.lower().startswith("ldaps://")
+    conn = None
+    try:
+        server = ldap3.Server(url, get_info=ldap3.NONE, connect_timeout=8)
+        conn = ldap3.Connection(
+            server,
+            user=bind_dn.strip(),
+            password=bind_password,
+            authentication=ldap3.SIMPLE,
+            auto_bind=False,
+            auto_referrals=False,
+            receive_timeout=15,
+        )
+        conn.open()
+        if use_start_tls and not use_ssl:
+            conn.start_tls(read_server_info=False)
+        if not conn.bind():
+            return "bind_failed"
+        conn.search(
+            search_base=groups_dn,
+            search_filter="(objectClass=*)",
+            search_scope=ldap3.BASE,
+            attributes=["1.1"],
+            size_limit=1,
+            time_limit=5,
+        )
+        result = conn.result if isinstance(conn.result, dict) else {}
+        code = result.get("result")
+        entries = [e for e in (conn.response or []) if isinstance(e, dict) and e.get("type") == "searchResEntry"]
+        if code == 0:
+            return "found" if entries else "not_found"
+        if code == 10 or _is_no_such_object(conn):
+            return "not_found"
+        return "search_failed"
+    except Exception:
+        logger.info("LDAP groups search base check failed", exc_info=True)
+        return "ldap_connection_failed"
+    finally:
+        if conn is not None:
+            try:
+                conn.unbind()
+            except Exception:
+                pass
+
+
+async def _check_custom_groups_dn(req: LdapFederationRequest, existing: dict[str, Any] | None) -> None:
+    """Refuse (before any Keycloak write) a custom groups search base the directory does not confirm."""
+    if not req.groups_dn or _dn_key(req.groups_dn) == _dn_key(default_groups_dn(req.users_dn)):
+        return
+    password = req.bind_password if (req.bind_password or "").strip() else ""
+    if not password:
+        # The stored password (env or Redis cache) is only ever sent to the server and account it was saved
+        # with; a new server or account needs the password typed in this request (review P2).
+        cfg = (existing or {}).get("config") or {}
+        same_server = bool(existing) and _url_key(_cfg_first(cfg, "connectionUrl")) == _url_key(req.connection_url)
+        same_account = bool(existing) and _dn_key(_cfg_first(cfg, "bindDn")) == _dn_key(req.bind_dn)
+        if not (same_server and same_account):
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=GROUPS_DN_NO_PASSWORD_DETAIL)
+        password = await _resolve_ldap_bind_password(cfg)
+    if not password:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=GROUPS_DN_NO_PASSWORD_DETAIL)
+    outcome = await run_blocking(
+        _groups_dn_lookup_sync,
+        connection_url=req.connection_url,
+        bind_dn=req.bind_dn,
+        bind_password=password,
+        use_start_tls=bool(req.use_start_tls),
+        groups_dn=req.groups_dn,
+    )
+    if outcome == "found":
+        return
+    if outcome == "not_found":
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=GROUPS_DN_NOT_FOUND_DETAIL.format(dn=req.groups_dn),
+        )
+    raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=GROUPS_DN_UNCHECKED_DETAIL.format(why=outcome))
+
+
+def _group_mapper_config(groups_dn: str, username_attr: str) -> dict[str, list[str]]:
+    """READ_ONLY AD group mapper (property names and options from Keycloak 25.0.6 sub-component metadata)."""
+    return {
+        "groups.dn": [groups_dn],
+        "group.name.ldap.attribute": ["cn"],
+        "group.object.classes": ["group"],
+        "membership.ldap.attribute": ["member"],
+        "membership.attribute.type": ["DN"],
+        "membership.user.ldap.attribute": [(username_attr or "sAMAccountName").strip() or "sAMAccountName"],
+        "mode": ["READ_ONLY"],
+        "user.roles.retrieve.strategy": ["LOAD_GROUPS_BY_MEMBER_ATTRIBUTE"],
+        "memberof.ldap.attribute": ["memberOf"],
+        # Keycloak's default (true) syncs every group under the DN when a user has an unknown one;
+        # false creates only that user's groups, by name, at sign-in.
+        "preserve.group.inheritance": ["false"],
+        "ignore.missing.groups": ["false"],
+        "drop.non.existing.groups.during.sync": ["false"],
+        "groups.path": ["/"],
+    }
+
+
+async def _list_ldap_mappers(client: httpx.AsyncClient, token: str, provider_id: str) -> list[dict[str, Any]]:
+    """Mappers under the LDAP provider (realm components with parent = provider)."""
     try:
         r = await client.get(
-            f"{config.KEYCLOAK_ADMIN_URL}/admin/realms/{config.KEYCLOAK_REALM}/clients",
-            params={"clientId": client_id},
+            f"{config.KEYCLOAK_ADMIN_URL}/admin/realms/{config.KEYCLOAK_REALM}/components",
+            params={"parent": provider_id, "type": LDAP_MAPPER_TYPE},
             headers={"Authorization": f"Bearer {token}"},
             timeout=20.0,
         )
     except httpx.TransportError as exc:
         raise keycloak_unreachable(exc) from exc
     if r.status_code >= 400:
-        logger.warning("Keycloak list clients for groups mapper failed: %s", r.status_code)
-        return {"ok": False, "detail": "client_lookup_failed", "claim": GROUPS_CLAIM_NAME}
-    clients = r.json() if isinstance(r.json(), list) else []
-    if not clients:
-        return {"ok": False, "detail": "client_not_found", "claim": GROUPS_CLAIM_NAME}
-    internal_id = str(clients[0].get("id") or "")
-    if not internal_id:
-        return {"ok": False, "detail": "client_id_missing", "claim": GROUPS_CLAIM_NAME}
+        logger.warning("Keycloak list LDAP mappers failed: %s %s", r.status_code, r.text[:300])
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Keycloak list directory mappers failed")
+    data = r.json()
+    return [m for m in data if isinstance(m, dict)] if isinstance(data, list) else []
 
-    try:
-        mr = await client.get(
-            f"{config.KEYCLOAK_ADMIN_URL}/admin/realms/{config.KEYCLOAK_REALM}/clients/{internal_id}/protocol-mappers/models",
-            headers={"Authorization": f"Bearer {token}"},
-            timeout=20.0,
-        )
-    except httpx.TransportError as exc:
-        raise keycloak_unreachable(exc) from exc
-    if mr.status_code >= 400:
-        return {"ok": False, "detail": "mapper_list_failed", "claim": GROUPS_CLAIM_NAME}
-    mappers = mr.json() if isinstance(mr.json(), list) else []
-    if any(m.get("name") == GROUPS_CLAIM_MAPPER_NAME for m in mappers):
-        return {"ok": True, "detail": "already_present", "claim": GROUPS_CLAIM_NAME, "client_id": client_id}
 
-    payload = {
-        "name": GROUPS_CLAIM_MAPPER_NAME,
-        "protocol": "openid-connect",
-        "protocolMapper": "oidc-group-membership-mapper",
-        "consentRequired": False,
-        "config": {
-            "full.path": "false",
-            "id.token.claim": "true",
-            "access.token.claim": "true",
-            "claim.name": GROUPS_CLAIM_NAME,
-            "userinfo.token.claim": "true",
-        },
+def _pick_group_mapper(mappers: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """Ours by name, else any group mapper (an operator's own)."""
+    groups = [m for m in mappers if m.get("providerId") == GROUP_MAPPER_PROVIDER]
+    for m in groups:
+        if m.get("name") == GROUP_MAPPER_NAME:
+            return m
+    return groups[0] if groups else None
+
+
+GROUPS_MAPPER_REFUSED_DETAIL = (
+    "Directory settings saved, but Keycloak refused the directory groups mapper: Active Directory groups "
+    "cannot be mapped to console roles until a save succeeds."
+)
+
+
+async def _ensure_group_mapper(
+    client: httpx.AsyncClient,
+    token: str,
+    *,
+    provider_id: str,
+    groups_dn: str,
+    username_attr: str,
+) -> dict[str, Any]:
+    """Create or update our READ_ONLY group-ldap-mapper; an operator's own group mapper is kept."""
+    mappers = await _list_ldap_mappers(client, token, provider_id)
+    current = _pick_group_mapper(mappers)
+    if current is not None and current.get("name") != GROUP_MAPPER_NAME:
+        return {
+            "status": "kept_existing",
+            "name": current.get("name"),
+            "groups_dn": _cfg_first(current.get("config") or {}, "groups.dn"),
+            "checked": False,
+            "detail": "A directory group mapper set up in Keycloak was kept as it is; the appliance does not "
+            "check or change it (its groups search base included).",
+        }
+    want = _group_mapper_config(groups_dn, username_attr)
+    if current is not None:
+        cur_cfg = current.get("config") or {}
+        if all(cur_cfg.get(k) == v for k, v in want.items()):
+            return {"status": "unchanged", "name": GROUP_MAPPER_NAME, "groups_dn": groups_dn}
+    body: dict[str, Any] = {
+        "name": GROUP_MAPPER_NAME,
+        "providerId": GROUP_MAPPER_PROVIDER,
+        "providerType": LDAP_MAPPER_TYPE,
+        "parentId": provider_id,
+        "config": {**((current or {}).get("config") or {}), **want},
     }
+    url = f"{config.KEYCLOAK_ADMIN_URL}/admin/realms/{config.KEYCLOAK_REALM}/components"
     try:
-        cr = await client.post(
-            f"{config.KEYCLOAK_ADMIN_URL}/admin/realms/{config.KEYCLOAK_REALM}/clients/{internal_id}/protocol-mappers/models",
-            json=payload,
-            headers={"Authorization": f"Bearer {token}"},
-            timeout=20.0,
-        )
+        if current is not None and current.get("id"):
+            body["id"] = current["id"]
+            r = await client.put(f"{url}/{current['id']}", json=body,
+                                 headers={"Authorization": f"Bearer {token}"}, timeout=30.0)
+            outcome = "updated"
+        else:
+            r = await client.post(url, json=body, headers={"Authorization": f"Bearer {token}"}, timeout=30.0)
+            outcome = "created"
     except httpx.TransportError as exc:
         raise keycloak_unreachable(exc) from exc
-    if cr.status_code >= 400:
-        logger.warning("Keycloak groups mapper create failed: %s %s", cr.status_code, cr.text[:300])
-        return {"ok": False, "detail": "mapper_create_failed", "claim": GROUPS_CLAIM_NAME}
-    return {"ok": True, "detail": "created", "claim": GROUPS_CLAIM_NAME, "client_id": client_id}
+    if r.status_code >= 400:
+        logger.warning("Keycloak directory groups mapper save failed: %s %s", r.status_code, r.text[:300])
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=GROUPS_MAPPER_REFUSED_DETAIL)
+    return {"status": outcome, "name": GROUP_MAPPER_NAME, "groups_dn": groups_dn}
+
+
+# F4: how long Keycloak may keep a directory user (groups included) before reading the directory again. Keycloak
+# 25.0.6 CacheableStorageProviderModel: cachePolicy + maxLifespan (ms), checked on every cache hit. With no policy
+# the user is kept with no expiry (seen live on lab1): a user added to an AD group got no groups claim, and one
+# removed from a group mapped to a console role would keep that role until Keycloak restarts.
+DIRECTORY_CACHE_POLICY = "MAX_LIFESPAN"
+DIRECTORY_CACHE_MAX_LIFESPAN_MS = 300_000
+
+
+def _directory_cache_config(existing_cfg: dict[str, Any]) -> tuple[dict[str, list[str]], dict[str, Any]]:
+    """Cache settings for the provider save: ours (5 minutes), or an operator's stricter one sent back as it is."""
+    policy = _cfg_first(existing_cfg, "cachePolicy").strip().upper()
+    if policy == "NO_CACHE":
+        return {"cachePolicy": ["NO_CACHE"]}, {"policy": "NO_CACHE", "max_lifespan_ms": 0, "status": "kept_stricter"}
+    if policy == "MAX_LIFESPAN":
+        raw = _cfg_first(existing_cfg, "maxLifespan").strip()
+        if not raw:
+            # Unset: Keycloak reads -1 and invalidates on every read, stricter than ours (review3 P2).
+            return {"cachePolicy": ["MAX_LIFESPAN"]}, {"policy": "MAX_LIFESPAN", "max_lifespan_ms": 0, "status": "kept_stricter"}
+        try:
+            ms = int(raw)
+        except ValueError:
+            ms = None  # Keycloak cannot parse it (Long.valueOf): repaired below
+        if ms is not None and ms < DIRECTORY_CACHE_MAX_LIFESPAN_MS:
+            return (
+                {"cachePolicy": ["MAX_LIFESPAN"], "maxLifespan": [raw]},
+                {"policy": "MAX_LIFESPAN", "max_lifespan_ms": max(ms, 0), "status": "kept_stricter"},
+            )
+    return (
+        {"cachePolicy": [DIRECTORY_CACHE_POLICY], "maxLifespan": [str(DIRECTORY_CACHE_MAX_LIFESPAN_MS)]},
+        {"policy": DIRECTORY_CACHE_POLICY, "max_lifespan_ms": DIRECTORY_CACHE_MAX_LIFESPAN_MS, "status": "set"},
+    )
 
 
 def _ldap_component_payload(
@@ -714,6 +953,8 @@ def _serialize_ldap_public(comp: dict[str, Any] | None) -> dict[str, Any]:
             "username_ldap_attribute": "uid",
             "use_start_tls": False,
             "last_sync": None,
+            "groups_dn": "",
+            "groups_mapper": "missing",
         }
     cfg = comp.get("config") or {}
     if not isinstance(cfg, dict):
@@ -732,6 +973,8 @@ def _serialize_ldap_public(comp: dict[str, Any] | None) -> dict[str, Any]:
         "username_ldap_attribute": _cfg_first(cfg, "usernameLDAPAttribute") or "uid",
         "use_start_tls": _cfg_first(cfg, "startTls").lower() in ("true", "1", "yes"),
         "last_sync": _last_sync_iso_from_component(comp),
+        "groups_dn": "",
+        "groups_mapper": "missing",
     }
 
 
@@ -776,7 +1019,21 @@ async def ldap_federation_get(principal: Identity = Depends(require_role("admin"
             token = await _master_token(client)
             comps = await _list_user_storage_components(client, token)
             ldap = _pick_ldap_component(comps)
+            group_mapper: dict[str, Any] | None = None
+            groups_state = "missing"
+            if ldap and ldap.get("id"):
+                try:
+                    group_mapper = _pick_group_mapper(await _list_ldap_mappers(client, token, str(ldap["id"])))
+                    groups_state = "present" if group_mapper else "missing"
+                except HTTPException as exc:
+                    if isinstance(exc, KeycloakUnreachable):
+                        raise
+                    groups_state = "unknown"
         out = _serialize_ldap_public(ldap)
+        out["groups_mapper"] = groups_state
+        if group_mapper:
+            out["groups_dn"] = _cfg_first(group_mapper.get("config") or {}, "groups.dn")
+            out["groups_mapper_name"] = group_mapper.get("name")
         return _enrich_ldap_honesty(
             out,
             keycloak_admin_ok=True,
@@ -818,7 +1075,10 @@ async def ldap_federation_save(
         parent_id = await _realm_internal_id(client, token)
         comps = await _list_user_storage_components(client, token)
         existing = _pick_ldap_component(comps)
+        await _check_custom_groups_dn(req, existing)
         body = _ldap_component_payload(parent_id, req, component_id=(existing or {}).get("id"))
+        cache_cfg, directory_cache = _directory_cache_config((existing or {}).get("config") or {})
+        body["config"].update(cache_cfg)
 
         try:
             if existing and existing.get("id"):
@@ -841,9 +1101,31 @@ async def ldap_federation_save(
             logger.warning("Keycloak LDAP save failed: %s %s", r.status_code, r.text[:500])
             raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Keycloak rejected LDAP configuration")
 
-        # W4-R: ensure access tokens carry directory groups for console role mapping.
-        groups_mapper = await ensure_groups_claim_mapper(client, token)
+        # F4: AD groups reach Keycloak (and from there the admin-ui 'groups' claim) only through a group
+        # mapper on the provider. The provider is saved by now; a refused mapper is still a failed save.
+        provider_id = str((existing or {}).get("id") or "")
+        if not provider_id:
+            saved = _pick_ldap_component(await _list_user_storage_components(client, token))
+            provider_id = str((saved or {}).get("id") or "")
+        groups_dn = req.groups_dn or default_groups_dn(req.users_dn)
+        mapper_error: HTTPException | None = None
+        if not provider_id:
+            mapper_error = HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=GROUPS_MAPPER_REFUSED_DETAIL)
+            groups_mapper: dict[str, Any] = {"status": "failed", "groups_dn": groups_dn, "detail": "provider_not_found"}
+        else:
+            try:
+                groups_mapper = await _ensure_group_mapper(
+                    client,
+                    token,
+                    provider_id=provider_id,
+                    groups_dn=groups_dn,
+                    username_attr=req.username_ldap_attribute,
+                )
+            except HTTPException as exc:
+                mapper_error = exc
+                groups_mapper = {"status": "failed", "groups_dn": groups_dn, "detail": str(exc.detail)}
 
+    groups_claim = groups_claim_mapper_status()
     bind_pw = (req.bind_password or "").strip()
     if bind_pw:
         await _cache_ldap_bind_password(bind_pw)
@@ -858,14 +1140,20 @@ async def ldap_federation_save(
             "realm": config.KEYCLOAK_REALM,
             "component_name": config.KEYCLOAK_LDAP_COMPONENT_NAME,
             "connection_url": req.connection_url.strip(),
-            "groups_claim_mapper": groups_mapper,
+            "groups_mapper": groups_mapper,
+            "groups_claim_mapper": {k: groups_claim[k] for k in ("verified", "status", "claim")},
+            "directory_cache": directory_cache,
         },
     )
+    if mapper_error is not None:
+        raise mapper_error
     return {
         "status": "saved",
         "realm": config.KEYCLOAK_REALM,
         "groups_claim": GROUPS_CLAIM_NAME,
-        "groups_claim_mapper": groups_mapper,
+        "groups_mapper": groups_mapper,
+        "groups_claim_mapper": groups_claim,
+        "directory_cache": directory_cache,
     }
 
 

@@ -125,6 +125,21 @@ class LdapFederationRequest(BaseModel):
     user_object_class: str = Field(default="inetOrgPerson", max_length=256)
     username_ldap_attribute: str = Field(default="uid", max_length=128)
     use_start_tls: bool = False
+    # Where Keycloak looks for the directory groups that console roles can be mapped to (F4).
+    # Empty = the domain root of users_dn (admin_keycloak_ldap.default_groups_dn).
+    groups_dn: str = Field("", max_length=1024)
+
+    @field_validator("groups_dn")
+    @classmethod
+    def _groups_dn_single_line_dn(cls, v: str) -> str:
+        v = (v or "").strip()
+        if not v:
+            return ""
+        if any(ord(ch) < 32 or ord(ch) == 127 for ch in v):
+            raise ValueError("groups_dn must be a single line")
+        if "=" not in v:
+            raise ValueError("groups_dn must be a distinguished name such as OU=Groups,DC=corp,DC=example")
+        return v
 
 
 class LdapTestRequest(BaseModel):

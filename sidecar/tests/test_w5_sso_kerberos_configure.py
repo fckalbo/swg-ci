@@ -242,10 +242,9 @@ def test_configure_rejects_admin_ui_host_mismatch(cfg_box, monkeypatch):
         json={"spn": "HTTP/admin.corp.example@CORP.EXAMPLE", "kerberos_realm": "CORP.EXAMPLE"},
     )
     assert r.status_code == 400
-    assert _FakeKC.calls == [] or all("openid-connect/token" not in c[1] for c in _FakeKC.calls) or True
-    # Must not have written Kerberos config with wrong principal
-    puts = [c for c in _FakeKC.calls if c[0] == "PUT" and "components" in c[1]]
-    assert puts == []
+    assert "must equal the Keycloak browser host" in r.json()["detail"], r.text[:300]
+    # The host check runs before anything else: Keycloak is never contacted (no token, no read, no write).
+    assert _FakeKC.calls == []
 
 
 def test_configure_keeps_an_operator_set_principal_attribute(cfg_box, monkeypatch):
