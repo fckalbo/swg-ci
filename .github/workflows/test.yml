@@ -310,6 +310,10 @@ jobs:
       - name: SWG agent downgrade gates (pwsh)
         run: pwsh -NoProfile -File tests/pilot/test_swg_agent_downgrade.ps1
 
+      # B9: the installer stops the service, tray and CLI before copying (stand-ins, no Windows).
+      - name: SWG agent installer stops a running agent (pwsh)
+        run: pwsh -NoProfile -File tests/pilot/test_swg_agent_install_stops_agent.ps1
+
       - name: SWG agent package version resolution
         run: bash tests/pilot/test_swg_agent_version.sh
 

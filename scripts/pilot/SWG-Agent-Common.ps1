@@ -206,6 +206,42 @@ function Set-SWGServiceFailureActions {
     & sc.exe failure $Name reset= 86400 actions= restart/5000/restart/5000/restart/60000 | Out-Null
 }
 
+function Stop-SWGAgentBeforeCopy {
+    # B9: copying over a running agent fails (files in use) and leaves a half-copied install.
+    # Stop the service through the service manager first: a clean stop is not a failure, so the
+    # restart actions above do not fire (a force-killed service would be restarted in 5 s). Then
+    # stop the tray and CLI. Copy nothing while any of them still runs.
+    param([int]$TimeoutSeconds = 30)
+    $name = $script:SWGServiceName
+    $svc = Get-Service -Name $name -ErrorAction SilentlyContinue
+    if ($svc -and "$($svc.Status)" -ne 'Stopped') {
+        & sc.exe stop $name | Out-Null
+        $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+        $status = "$($svc.Status)"
+        while ($true) {
+            $now = Get-Service -Name $name -ErrorAction SilentlyContinue
+            $status = if ($now) { "$($now.Status)" } else { 'Stopped' }
+            if ($status -eq 'Stopped' -or (Get-Date) -ge $deadline) { break }
+            Start-Sleep -Milliseconds 500
+        }
+        if ($status -ne 'Stopped') {
+            throw "Service $name did not stop within $TimeoutSeconds s (status $status); nothing was copied. Stop it, then run the installer again."
+        }
+    }
+    $ui = @('SWG-Agent', 'SWG-Agent-CLI', 'pilot-tray')
+    $all = $ui + @('SWG-Agent-Service')
+    Get-Process -Name $ui -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+    while ((Get-Process -Name $all -ErrorAction SilentlyContinue) -and (Get-Date) -lt $deadline) {
+        Start-Sleep -Milliseconds 500
+    }
+    $left = @(Get-Process -Name $all -ErrorAction SilentlyContinue)
+    if ($left.Count -gt 0) {
+        $names = ($left | ForEach-Object { '{0} (pid {1})' -f $_.ProcessName, $_.Id }) -join ', '
+        throw "Still running: $names; nothing was copied. Close them, then run the installer again."
+    }
+}
+
 function Register-SWGTrayLogonTask {
     param([Parameter(Mandatory = $true)][string]$AgentExe)
     $task = 'SWG Agent'

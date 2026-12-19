@@ -37,6 +37,10 @@ $files = @(
 # F-117: refuse installing an older package over a newer install (SWG-Agent.version).
 Assert-SWGAgentNotDowngrade -IncomingDir $Source -InstalledDir $dir
 
+# B9: over a running agent the copy fails (files in use). Stop the service, tray and CLI first;
+# refuse before copying anything if one of them will not stop. The service starts again below.
+Stop-SWGAgentBeforeCopy
+
 New-Item -ItemType Directory -Force -Path $dir, $stateDir | Out-Null
 foreach ($f in $files) {
   $src = Join-Path $Source $f
