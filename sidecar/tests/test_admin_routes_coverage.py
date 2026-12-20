@@ -592,6 +592,7 @@ def test_admin_audit_verify_route(monkeypatch: pytest.MonkeyPatch, tmp_path) -> 
     # F-098 (W3-S2): verify is read-only for auditor and above (was admin-only).
     tok_aud = _mint_bearer(monkeypatch, tmp_path, roles=["auditor"])
     tok_adm = _mint_bearer(monkeypatch, tmp_path, roles=["admin"])
+    monkeypatch.setattr(config_mod, "AUDIT_CHAIN_SIGNING_KEY", "k" * 44)
     with TestClient(app_main.app) as client:
         r_aud = client.get("/admin/audit/verify", headers={"Authorization": f"Bearer {tok_aud}"})
     assert r_aud.status_code == 200
@@ -600,7 +601,14 @@ def test_admin_audit_verify_route(monkeypatch: pytest.MonkeyPatch, tmp_path) -> 
     assert r200.status_code == 200
     body = r200.json()
     assert body["ok"] is True
+    assert body["status"] == "empty"
     assert [i for i in body["issues"] if i.get("reason") not in ("_status", "message")] == []
+    # W6-R (ruling L3141): without a usable signing key the trail cannot be verified.
+    monkeypatch.setattr(config_mod, "AUDIT_CHAIN_SIGNING_KEY", "")
+    with TestClient(app_main.app) as client:
+        r_nokey = client.get("/admin/audit/verify", headers={"Authorization": f"Bearer {tok_adm}"})
+    assert r_nokey.status_code == 200
+    assert (r_nokey.json()["ok"], r_nokey.json()["status"]) == (False, "unsigned")
 
 
 def test_admin_traffic_log_delete_uses_authenticated_collection(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:

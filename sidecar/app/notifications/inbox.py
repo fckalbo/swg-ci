@@ -166,11 +166,11 @@ GUIDANCE: dict[str, tuple[str, str]] = {
     ),
     "audit.trail_unsigned": (
         "Admin Changes trail is not signed",
-        "This appliance has no signing key yet. Restart the appliance's services from the console's System page; the start adds a missing signing key by itself. If the warning stays, contact support.",
+        "This appliance has no usable signing key. Restart the appliance: on start it adds a missing signing key by itself. A key that is set but shorter than 32 characters is kept by a restart. Setup makes a long key, so a short one means the stack .env was edited by hand: in a dev or lab checkout, put a key of at least 32 characters there and restart; on an appliance, contact Amastan support.",
     ),
     "audit.trail_key_missing": (
         "Admin Changes trail signing key is missing",
-        "Signing had started, then the key disappeared. Restart the appliance's services from the console's System page; the start adds a missing signing key by itself. If the warning stays, contact support.",
+        "Rows signed with the original key cannot be checked until that key is back in the stack .env. In a dev or lab checkout, put it back there and restart; on an appliance, contact Amastan support. A restart adds a new key, and rows signed with the old one then stay unverifiable.",
     ),
     "audit.trail_intact": (
         "Admin Changes trail looks intact",
@@ -186,7 +186,7 @@ GUIDANCE: dict[str, tuple[str, str]] = {
     ),
     "audit.trail_other_key": (
         "Admin Changes trail rows were signed with another key",
-        "Signing stopped for some rows, or another key was used. Restart the appliance's services from the console's System page; if the warning stays, contact support.",
+        "This appliance's key is not the one that signed the trail. Rows signed with the original key cannot be checked until it is back in the stack .env: in a dev or lab checkout, put it back there and restart; on an appliance, contact Amastan support.",
     ),
     "audit.trail_incomplete": (
         "Admin Changes trail has incomplete entries",
@@ -230,6 +230,9 @@ _AUDIT_STATUS_GUIDANCE = {
 _AUDIT_BANNER_STATUSES = frozenset(
     {"unsigned", "key_missing", "head_lagging", "tampered", "other_key", "incomplete"}
 )
+# W6-R (founder ruling 2026-12-20, L3141): without a usable signing key nobody can prove the admin
+# trail was not edited, so unsigned and key_missing are as critical as a failed check.
+_AUDIT_CRITICAL_STATUSES = frozenset({"unsigned", "key_missing", "tampered"})
 
 # Alertmanager alertname → module id (edition filter). Explicit label wins.
 _ALERT_MODULE = {
@@ -605,7 +608,7 @@ async def sync_audit_trail() -> None:
                 key,
                 source="audit_trail",
                 name=_AUDIT_STATUS_GUIDANCE[name],
-                severity="warning" if status != "tampered" else "critical",
+                severity="critical" if status in _AUDIT_CRITICAL_STATUSES else "warning",
                 summary=summary,
                 labels={"status": status},
             )

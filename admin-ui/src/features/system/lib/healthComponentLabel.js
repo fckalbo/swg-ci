@@ -21,3 +21,20 @@ export function healthComponentLabel(id, status, t) {
   }
   return t(`healthPage.components.${labelId}`, t('healthPage.components._other', { id }))
 }
+
+/**
+ * Plain words under a row's state chip, or null.
+ * W6-R (ruling L3141): the red "Admin trail signing" row says which case it is.
+ * @param {{ id?: string, status?: string, reason?: string, detail?: string } | undefined} row
+ * @param {(key: string, options?: object | string) => string} t
+ */
+export function healthRowNote(row, t) {
+  if (!row) return null
+  if (row.id === 'audit_signing' && row.status === 'unhealthy') {
+    if (row.reason === 'missing') return t('healthPage.auditSigningMissing')
+    if (row.reason === 'too_short') return t('healthPage.auditSigningTooShort')
+    return row.detail ? String(row.detail) : null
+  }
+  if (row.status === 'unknown' && row.detail) return t('healthPage.unknownReason', { reason: row.detail })
+  return null
+}

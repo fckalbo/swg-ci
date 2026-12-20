@@ -9,7 +9,7 @@
 /** @type {Record<string, ApiFixture>} */
 export const API_RESPONSE_FIXTURES = {
   'noc.gateways': {
-    responseCite: 'sidecar/app/metrics_api.py:2538',
+    responseCite: 'sidecar/app/metrics_api.py:2563',
     keys: [
       'checked_at',
       'edge_ready',
@@ -48,7 +48,7 @@ export const API_RESPONSE_FIXTURES = {
     },
   },
   'noc.traffic': {
-    responseCite: 'sidecar/app/metrics_api.py:1121',
+    responseCite: 'sidecar/app/metrics_api.py:1122',
     keys: [
       'window_hours',
       'since_install',
@@ -69,7 +69,7 @@ export const API_RESPONSE_FIXTURES = {
     },
   },
   'noc.errors': {
-    responseCite: 'sidecar/app/metrics_api.py:2742',
+    responseCite: 'sidecar/app/metrics_api.py:2767',
     keys: [
       'swg_unhandled_errors_total',
       'swg_redis_errors_total',
@@ -86,7 +86,7 @@ export const API_RESPONSE_FIXTURES = {
     },
   },
   'noc.latency': {
-    responseCite: 'sidecar/app/metrics_api.py:2538',
+    responseCite: 'sidecar/app/metrics_api.py:2563',
     keys: [
       'checked_at',
       'edge_ready',
@@ -274,7 +274,7 @@ export const API_RESPONSE_FIXTURES = {
     },
   },
   'noc.alerts': {
-    responseCite: 'sidecar/app/notifications/inbox.py:457',
+    responseCite: 'sidecar/app/notifications/inbox.py:460',
     keys: ['items', 'counts', 'available'],
     sample: {
       items: [],
@@ -311,7 +311,7 @@ export const API_RESPONSE_FIXTURES = {
     },
   },
   'soc.blocks': {
-    responseCite: 'sidecar/app/metrics_api.py:779',
+    responseCite: 'sidecar/app/metrics_api.py:780',
     keys: ['items', 'has_more', 'next_after_id', 'hours', 'limit', 'total', 'noise_filter'],
     sample: {
       items: [{ id: '1' }],
@@ -368,7 +368,7 @@ export const API_RESPONSE_FIXTURES = {
     },
   },
   'systems.services': {
-    responseCite: 'sidecar/app/metrics_api.py:2538',
+    responseCite: 'sidecar/app/metrics_api.py:2563',
     keys: [
       'checked_at',
       'edge_ready',
@@ -406,8 +406,8 @@ export const API_RESPONSE_FIXTURES = {
     },
   },
   'systems.details': {
-    // Dynamic topology map; always includes these core probes (metrics_api.py:1264–1278 → return out:1360).
-    responseCite: 'sidecar/app/metrics_api.py:1408',
+    // Dynamic topology map; always includes these core probes (metrics_api.py:1265–1278 → return out:1360).
+    responseCite: 'sidecar/app/metrics_api.py:1409',
     keys: ['envoy-a', 'haproxy', 'proxy'],
     sample: {
       'envoy-a': { healthy: true },
@@ -586,7 +586,7 @@ export const API_RESPONSE_FIXTURES = {
   },
   'manager.blocks': {
     // Literal keys at :401; ondemand keys come from _ondemand_rbi_counts (:257).
-    responseCite: 'sidecar/app/metrics_api.py:401',
+    responseCite: 'sidecar/app/metrics_api.py:402',
     relatedFiles: ['sidecar/app/metrics_api.py'],
     keys: [
       'allow',
@@ -610,7 +610,7 @@ export const API_RESPONSE_FIXTURES = {
     },
   },
   'manager.topBlocked': {
-    responseCite: 'sidecar/app/metrics_api.py:976',
+    responseCite: 'sidecar/app/metrics_api.py:977',
     keys: ['items', 'hours', 'limit', 'sample_limit', 'total_blocked_in_sample'],
     sample: {
       items: [{ domain: 'evil.example', count: 3 }],

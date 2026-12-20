@@ -38,11 +38,11 @@
       },
       "unsigned": {
         "title": "El registro Admin Changes no está firmado",
-        "todo": "Este aparato aún no tiene clave de firma. Pida al instalador que la configure y vuelva a Salud."
+        "todo": "Este aparato no tiene una clave de firma utilizable. Reinicie el aparato: al arrancar añade por sí solo una clave de firma que falte. Una clave definida pero de menos de 32 caracteres se conserva al reiniciar. Setup crea una clave larga, así que una corta significa que el .env de la pila se editó a mano: en una copia de desarrollo o de laboratorio, ponga ahí una clave de al menos 32 caracteres y reinicie; en un aparato, contacte con el soporte de Amastan."
       },
       "key_missing": {
         "title": "Falta la clave de firma del registro Admin Changes",
-        "todo": "La firma había empezado y luego desapareció la clave. Restáurela desde la copia de secretos y vuelva a Salud."
+        "todo": "Las filas firmadas con la clave original no se pueden comprobar hasta que esa clave vuelva al .env de la pila. En una copia de desarrollo o de laboratorio, vuelva a ponerla ahí y reinicie; en un aparato, contacte con el soporte de Amastan. Un reinicio añade una clave nueva, y las filas firmadas con la antigua quedan entonces sin poder verificarse."
       },
       "intact": {
         "title": "El registro Admin Changes está intacto",
@@ -58,7 +58,7 @@
       },
       "other_key": {
         "title": "Filas del registro firmadas con otra clave",
-        "todo": "La firma se detuvo en algunas filas, o se usó otra clave. Restaure la clave original y vuelva a Salud."
+        "todo": "La clave de este aparato no es la que firmó el registro. Las filas firmadas con la clave original no se pueden comprobar hasta que vuelva al .env de la pila: en una copia de desarrollo o de laboratorio, vuelva a ponerla ahí y reinicie; en un aparato, contacte con el soporte de Amastan."
       },
       "incomplete": {
         "title": "El registro Admin Changes tiene entradas incompletas",
@@ -263,10 +263,13 @@
       "proxy": "Proxy (Envoy)",
       "notInEdition": "{{label}} — no está en esta edición",
       "haproxy": "HAProxy",
-      "kerberos": "Inicio de sesión de Windows"
+      "kerberos": "Inicio de sesión de Windows",
+      "audit_signing": "Firma del registro de cambios de administración"
     },
     "settingsWarningsTitle": "La configuración del appliance necesita atención",
     "unknownReason": "Motivo: {{reason}}",
+    "auditSigningMissing": "No hay clave de firma: los cambios de administración se registran, pero sin firmar, y nadie puede demostrar que no se editaron. Reinicie el aparato: al arrancar añade por sí solo una clave de firma que falte. Si sigue igual, contacte con soporte.",
+    "auditSigningTooShort": "La clave de firma tiene menos de 32 caracteres: los cambios de administración se registran, pero sin firmar, y nadie puede demostrar que no se editaron. Un reinicio conserva una clave ya definida. Setup crea una clave larga, así que una corta significa que el .env de la pila se editó a mano: en una copia de desarrollo o de laboratorio, ponga ahí una clave de al menos 32 caracteres y reinicie; en un aparato, contacte con el soporte de Amastan.",
     "auditTrail": {
       "listTitle": "Cambios incompletos",
       "entryLine": "Entrada {{seq}} · {{action}} · {{when}}",

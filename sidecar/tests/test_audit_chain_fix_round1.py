@@ -81,7 +81,7 @@ async def test_verify_reports_unsigned_not_intact_without_key(monkeypatch: pytes
     rep = await audit_chain.verify_chain_report(coll, meta_coll=meta)
     assert rep["status"] == "unsigned"
     assert rep["status"] != "intact"
-    assert any("no signing key" in str(m).lower() for m in rep.get("messages", []))
+    assert any("no usable signing key" in str(m).lower() for m in rep.get("messages", []))
 
 
 @pytest.mark.asyncio

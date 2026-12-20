@@ -91,6 +91,8 @@ def health(monkeypatch):
     monkeypatch.setattr(
         metrics_mod, "_system_health_probe_host_agent", AsyncMock(return_value=("healthy", 1.0, "uds"))
     )
+    # A healthy box has its admin-trail signing key (W6-R: without one "Admin trail signing" is red).
+    monkeypatch.setattr(config_mod, "AUDIT_CHAIN_SIGNING_KEY", "k" * 44)
     for flag in ("FF_FILE_SCAN_ENABLED", "FF_DNS_BLOCKING_ENABLED", "FF_OPA_ENABLED", "FF_ZTNA_ENABLED",
                  "FF_MAIL_PACK", "FF_URLVET_PACK", "DLP_ENGINE_CLASSIFY", "DLP_WORKER_EXTERNAL"):
         monkeypatch.setattr(config_mod, flag, False)

@@ -23,6 +23,7 @@ from prometheus_client import Gauge
 
 from . import classifier, config, database
 from .admin_identity import get_admin_identity
+from .audit_chain import SIGNING_KEY_MIN_LENGTH, signing_key_problem
 from .auth import Identity, get_tenant_key
 from .rbi import engine as rbi_engine
 from .policy.source_identity import (
@@ -1621,6 +1622,28 @@ async def _system_health_probe_loki(client: httpx.AsyncClient, url: str) -> tupl
         return "unhealthy", (time.perf_counter() - t0) * 1000.0
 
 
+_AUDIT_SIGNING_UNSIGNED = (
+    "admin changes are still recorded, but not signed, so nobody can prove they were not edited afterwards."
+)
+_AUDIT_SIGNING_DETAIL = {
+    "missing": "The signing key is missing: " + _AUDIT_SIGNING_UNSIGNED,
+    "too_short": f"The signing key is shorter than {SIGNING_KEY_MIN_LENGTH} characters: " + _AUDIT_SIGNING_UNSIGNED,
+}
+
+
+def _audit_signing_row() -> dict[str, Any]:
+    """W6-R (founder ruling 2026-12-20, L3141): "Admin trail signing" from the configured key only.
+
+    Verify reads every trail row, too slow for this page, so it is not run here. Red (unhealthy) without
+    a usable key, naming the case; never the key. No latency: nothing is probed. Never gates edge_ready.
+    """
+    row: dict[str, Any] = {"name": "Admin trail signing", "id": "audit_signing"}
+    problem = signing_key_problem()
+    if problem is None:
+        return {**row, "status": "healthy", "detail": "Admin changes are signed."}
+    return {**row, "status": "unhealthy", "reason": problem, "detail": _AUDIT_SIGNING_DETAIL[problem]}
+
+
 def _record_system_health_metrics(component: str, status: str, latency_ms: float) -> None:
     """Update Prometheus gauges for the last system-health probe (best-effort).
 
@@ -2489,6 +2512,8 @@ async def dashboard_system_health(principal: Identity = Depends(get_admin_identi
         mv_st = "healthy" if mv_ok else "unhealthy"
         components.append({"name": "Milvus", "id": "milvus", "status": mv_st, "latency_ms": round(mv_ms, 2)})
         _record_system_health_metrics("milvus", mv_st, mv_ms)
+
+    components.append(_audit_signing_row())
 
     unknown_mods = unknown_modules_in_settings()
     settings_warnings = [

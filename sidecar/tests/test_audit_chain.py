@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 from bson import ObjectId
 
+from sidecar.app import config as config_mod
 from sidecar.app.audit_chain import compute_entry_hash, verify_chain, write_audit_entry
 
 
@@ -150,8 +151,12 @@ async def test_write_audit_entry_computes_entry_hash_and_nonce() -> None:
     ],
     ids=["empty", "single", "multi", "tampered_entry", "missing_first"],
 )
-async def test_verify_chain_parametrized(n_rows: int, tamper: str | None) -> None:
+@pytest.mark.parametrize("signed", [True, False], ids=["key", "no_key"])
+async def test_verify_chain_parametrized(
+    n_rows: int, tamper: str | None, signed: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Verify verify chain parametrized."""
+    monkeypatch.setattr(config_mod, "AUDIT_CHAIN_SIGNING_KEY", "k" * 44 if signed else "")
     coll = MemoryColl()
     meta = _FakeMeta()
     for i in range(n_rows):
@@ -174,10 +179,11 @@ async def test_verify_chain_parametrized(n_rows: int, tamper: str | None) -> Non
     def _hard(iss):
         return [i for i in iss if i.get("reason") not in ("_status", "message")]
 
-    if n_rows == 0:
-        assert ok and _hard(issues) == []
-    elif tamper is None:
-        assert ok and _hard(issues) == []
+    if tamper is None:
+        # W6-R (ruling L3141): the links hold either way, but only a signed trail (or an empty one
+        # with a key) is ok; nobody can prove unsigned rows were not edited.
+        assert _hard(issues) == []
+        assert ok is signed
     else:
         assert not ok
         assert issues

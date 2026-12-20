@@ -37,6 +37,28 @@ export function mapAuditVerifyFailure(err) {
 }
 
 /**
+ * Trail status from verify JSON: top-level ``status``, else the ``_status`` issue, else from ``ok``.
+ * @param {Record<string, unknown>} data
+ */
+function auditVerifyStatus(data) {
+  const issues = Array.isArray(data.issues) ? data.issues : []
+  const statusFromIssues = issues.find((i) => i && typeof i === 'object' && i.reason === '_status')
+  return String(data.status || statusFromIssues?.status || (data.ok ? 'intact' : 'tampered'))
+}
+
+/**
+ * W6-R (ruling L3141): only an intact or empty trail is OK. Unsigned, key_missing and every other status
+ * are not, even when an older sidecar answered ok: true. Admin Changes, Audit evidence and the
+ * auditor.evidence tile all use this one rule.
+ * @param {Record<string, unknown> | null | undefined} data
+ */
+export function auditVerifyOk(data) {
+  if (!data || typeof data !== 'object') return false
+  const status = auditVerifyStatus(data)
+  return data.ok === true && (status === 'intact' || status === 'empty')
+}
+
+/**
  * Normalise S2 verify JSON for the Admin changes "Check the trail" card (F-098).
  * Accepts top-level fields when present; also reads ``status`` from issues ``_status``.
  * @param {Record<string, unknown> | null | undefined} data
@@ -45,9 +67,7 @@ export function summariseAuditVerify(data) {
   if (!data || typeof data !== 'object') {
     return { ok: false, status: 'unknown', checkpointAt: null, unsignedBeforeSeq: null, entryCount: null }
   }
-  const issues = Array.isArray(data.issues) ? data.issues : []
-  const statusFromIssues = issues.find((i) => i && typeof i === 'object' && i.reason === '_status')
-  const status = String(data.status || statusFromIssues?.status || (data.ok ? 'intact' : 'tampered'))
+  const status = auditVerifyStatus(data)
   const lastCp = data.last_checkpoint && typeof data.last_checkpoint === 'object' ? data.last_checkpoint : null
   const checkpointAt =
     data.checked_at ||
@@ -60,7 +80,7 @@ export function summariseAuditVerify(data) {
     data.unsigned_before ??
     null
   return {
-    ok: data.ok === true,
+    ok: auditVerifyOk(data),
     status,
     checkpointAt: checkpointAt ? String(checkpointAt) : null,
     unsignedBeforeSeq: unsignedBefore == null || unsignedBefore === '' ? null : Number(unsignedBefore),

@@ -95,13 +95,15 @@ async def test_other_key_raises_banner(signing_key: str, monkeypatch: pytest.Mon
 
 
 @pytest.mark.asyncio
-async def test_pilot_enroll_invalid_code_writes_no_trail(
+async def test_pilot_enroll_invalid_code_writes_one_refused_row(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """Wrong code must not touch the signed admin trail (data-network :8010)."""
+    """Wrong code (data-network :8010): no started/failed pair, one refused row without the code
+    (W6-R, ruling L3141); the refusal metric still counts it."""
     trail = MemColl()
+    meta = MemMeta()
     monkeypatch.setattr(database_mod, "admin_audit_collection", trail)
-    monkeypatch.setattr(database_mod, "admin_audit_meta_collection", MemMeta())
+    monkeypatch.setattr(database_mod, "admin_audit_meta_collection", meta)
     monkeypatch.setattr(pilot_routes, "enforce_pilot_license", AsyncMock())
     monkeypatch.setattr(pilot_routes.store, "enforce_enroll_rate_limit", AsyncMock())
     monkeypatch.setattr(
@@ -117,7 +119,12 @@ async def test_pilot_enroll_invalid_code_writes_no_trail(
                 pilot_routes.EnrollBody(code="badcode99", hostname="attacker-pc", os="windows"),
             )
     assert exc.value.status_code == 400
-    assert trail.rows == []
+    assert exc.value.detail == "invalid or expired enrollment code"
+    assert [r["action"] for r in trail.rows] == ["endpoint_enroll_refused"]
+    details = trail.rows[0]["details"]
+    assert details["hostname"] == "attacker-pc"
+    assert "state" not in details
+    assert "badcode99" not in repr(trail.rows) and "badcode99" not in repr(meta.doc)
     assert pilot_store.enroll_auth_failures_total() == before + 1
 
 

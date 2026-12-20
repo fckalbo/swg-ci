@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Any
 
@@ -9,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 
 from .. import config, database
-from ..admin_audit_chain import guarded_admin_change
+from ..admin_audit_chain import guarded_admin_change, record_admin_change
 from ..auth import get_tenant_id
 from ..jwt_support import decode_local_service_jwt
 from ..jwt_tokens import issue_pilot_device_token
@@ -87,7 +88,49 @@ async def get_pilot_device(request: Request) -> dict[str, Any]:
     return {"device_id": device_id, "tenant_id": tenant_id}
 
 
+async def _record_refusal_list_row(
+    *, tenant_id: str, reason: str, hostname: str, source_ip: str, code_id: str | None
+) -> None:
+    try:
+        await store.record_enroll_refusal(
+            tenant_id=tenant_id,
+            reason=reason,
+            hostname=hostname,
+            source_ip=source_ip,
+            code_id=code_id,
+        )
+    except Exception:
+        logger.warning("pilot enroll refusal record failed", exc_info=True)
+
+
+async def _record_refusal_trail_row(
+    request: Request | None, *, tenant_id: str, reason: str, hostname: str, source_ip: str, code_id: str | None
+) -> None:
+    """W6-R (founder ruling 2026-12-20, L3141): one admin-trail row, rate-limited (store.refusal_trail_slot).
+    Never the code or a token; never a started/failed pair. The caller is not authenticated: actor unknown."""
+    try:
+        slot = await store.refusal_trail_slot(source_ip=source_ip, reason=reason)
+        if slot is None:
+            return
+        if slot["kind"] == "suppressed":
+            action = "endpoint_enroll_refused_suppressed"
+            details: dict[str, Any] = {
+                "cap_per_hour": slot["cap_per_hour"],
+                "hour_start": slot["hour_start"],
+                "limiter": slot["limiter"],
+            }
+        else:
+            action = "endpoint_enroll_refused"
+            details = {"reason": reason, "hostname": store.sanitize_refusal_hostname(hostname)}
+            if code_id:
+                details["code_id"] = str(code_id)[:64]
+        await record_admin_change(request, user_id="unknown", tenant_id=tenant_id, action=action, details=details)
+    except Exception:
+        logger.warning("pilot enroll refusal trail row not written", exc_info=True)
+
+
 async def _record_refusal_safe(
+    request: Request | None,
     *,
     tenant_id: str,
     reason: str | None,
@@ -95,17 +138,24 @@ async def _record_refusal_safe(
     source_ip: str,
     raw_code: str | None = None,
 ) -> None:
-    """Best-effort refusal row. A write failure must never change the enrol answer."""
-    try:
-        await store.record_enroll_refusal(
-            tenant_id=tenant_id,
-            reason=reason,
-            hostname=hostname,
-            source_ip=source_ip,
-            raw_code=raw_code,
-        )
-    except Exception:
-        logger.warning("pilot enroll refusal record failed", exc_info=True)
+    """Best-effort refusal records: the refused-enrolment list and one rate-limited admin-trail row.
+    A write failure must never change the enrol answer. The two writes run side by side so a slow
+    store does not add its wait twice to the answer."""
+    code_id: str | None = None
+    if reason is None:
+        try:
+            reason, code_id = await store.classify_enrollment_refusal(raw_code=raw_code, tenant_id=tenant_id)
+        except Exception:
+            logger.warning("pilot enroll refusal classify failed", exc_info=True)
+            reason = "store_down"
+    kwargs = {
+        "tenant_id": tenant_id,
+        "reason": reason,
+        "hostname": hostname,
+        "source_ip": source_ip,
+        "code_id": code_id,
+    }
+    await asyncio.gather(_record_refusal_list_row(**kwargs), _record_refusal_trail_row(request, **kwargs))
 
 
 @router.post("/enroll")
@@ -118,6 +168,7 @@ async def pilot_enroll(request: Request, body: EnrollBody) -> dict[str, Any]:
         await enforce_pilot_license()
     except HTTPException as exc:
         await _record_refusal_safe(
+            request,
             tenant_id=tenant_id,
             reason="licence",
             hostname=hostname,
@@ -128,18 +179,21 @@ async def pilot_enroll(request: Request, body: EnrollBody) -> dict[str, Any]:
         await store.enforce_enroll_rate_limit(client_ip)
     except PermissionError as exc:
         await _record_refusal_safe(
+            request,
             tenant_id=tenant_id,
             reason="rate_limited",
             hostname=hostname,
             source_ip=client_ip,
         )
         raise HTTPException(status_code=429, detail=str(exc)) from exc
-    # Authorise the code before any trail write: a wrong guess must not pollute the signed trail.
+    # Authorise the code before the guarded change: a wrong guess writes no started/failed pair, only the
+    # rate-limited refused row (W6-R).
     try:
         await store.assert_enrollment_code_usable(body.code.strip(), tenant_id)
     except ValueError as exc:
         store.record_enroll_auth_failure(reason=str(exc), hostname=hostname)
         await _record_refusal_safe(
+            request,
             tenant_id=tenant_id,
             reason=None,
             hostname=hostname,
@@ -149,6 +203,7 @@ async def pilot_enroll(request: Request, body: EnrollBody) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except RuntimeError as exc:
         await _record_refusal_safe(
+            request,
             tenant_id=tenant_id,
             reason="store_down",
             hostname=hostname,
@@ -167,6 +222,7 @@ async def pilot_enroll(request: Request, body: EnrollBody) -> dict[str, Any]:
             )
         except PermissionError as exc:
             await _record_refusal_safe(
+                request,
                 tenant_id=tenant_id,
                 reason="no_seats",
                 hostname=hostname,
@@ -179,6 +235,7 @@ async def pilot_enroll(request: Request, body: EnrollBody) -> dict[str, Any]:
         except ValueError as exc:
             # Code was usable at the pre-check; a race (last use taken) is still a 400, with trail.
             await _record_refusal_safe(
+                request,
                 tenant_id=tenant_id,
                 reason=None,
                 hostname=hostname,
@@ -188,6 +245,7 @@ async def pilot_enroll(request: Request, body: EnrollBody) -> dict[str, Any]:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         except RuntimeError as exc:
             await _record_refusal_safe(
+                request,
                 tenant_id=tenant_id,
                 reason="store_down",
                 hostname=hostname,

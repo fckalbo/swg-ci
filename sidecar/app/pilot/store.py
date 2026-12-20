@@ -15,6 +15,7 @@ from prometheus_client import Counter
 
 from .. import config, database
 from ..licensing.store import resolve_license_context
+from ..redis_call import RedisUnavailableError, redis_call
 from ..util.timezone import utc_aware, utc_now
 from .hostname_match import normalize_hostname
 
@@ -29,7 +30,7 @@ _ENROLL_RL_PREFIX = "pilot_enroll_rl:"
 
 swg_pilot_enroll_auth_failures_total = Counter(
     "swg_pilot_enroll_auth_failures_total",
-    "Pilot enroll requests rejected before the admin trail (bad/expired/unusable code)",
+    "Pilot enroll requests refused for a bad, expired or unusable code",
 )
 _enroll_auth_failures = 0
 _in_process_enroll_hits: dict[str, list[float]] = {}
@@ -52,7 +53,7 @@ def record_enroll_auth_failure(*, reason: str, hostname: str | None = None) -> N
     # The hostname comes from an unauthenticated body: %r keeps control characters from
     # starting a second log line.
     logger.warning(
-        "pilot enroll rejected before trail reason=%s hostname=%r",
+        "pilot enroll code refused reason=%s hostname=%r",
         reason,
         (hostname or "")[:255],
     )
@@ -831,6 +832,105 @@ async def record_enroll_refusal(
         await coll.insert_one(doc)
 
     await _prune_enroll_refusals(coll, tenant_id=tenant_id, now=now)
+
+
+# --- W6-R: one admin-trail row per refused enrolment, rate-limited (founder ruling 2026-12-20, L3141) ---
+
+# With Redis up: at most this many endpoint_enroll_refused rows a clock hour on the appliance (the count
+# is shared in Redis), then one endpoint_enroll_refused_suppressed row for that hour, so a flood from many
+# addresses adds at most 51 trail rows an hour. 50 is the smallest Business pack: a whole 50-PC roll-out
+# with a wrong code is still one row per PC, a larger one leaves a readable sample.
+# With Redis down (degraded, still bounded): each gunicorn worker process counts on its own, cap //
+# GUNICORN_WORKERS rows plus one suppressed row a clock hour (at least one row), and so does each worker in
+# every sidecar container. A container then adds at most GUNICORN_WORKERS x (max(1, 50 // GUNICORN_WORKERS)
+# + 1) rows an hour (2 workers: 52; 6 workers: 54), an HA pair twice that, on top of the rows Redis allowed
+# earlier in the hour; a restarted worker starts a fresh count. Every refusal stays in
+# pilot_enroll_refusals and the metric.
+ENROLL_REFUSAL_TRAIL_CAP_PER_HOUR = 50
+_REFUSAL_TRAIL_PAIR_PREFIX = "pilot_enroll_refused_trail:"
+_REFUSAL_TRAIL_HOUR_PREFIX = "pilot_enroll_refused_trail_hour:"
+_REFUSAL_TRAIL_PAIR_SECONDS = 3600
+# Redis down: per-process memory. Pairs are kept only when a row is written, so the table holds at
+# most two clock hours of rows (2 x (share + 1)); the hour count keeps the current hour only.
+_in_process_refusal_trail_pairs: dict[str, float] = {}
+_in_process_refusal_trail_hour: dict[str, int] = {}
+_in_process_refusal_trail_lock = threading.Lock()
+
+
+def _reset_in_process_refusal_trail_for_tests() -> None:
+    with _in_process_refusal_trail_lock:
+        _in_process_refusal_trail_pairs.clear()
+        _in_process_refusal_trail_hour.clear()
+
+
+def _refusal_trail_kind(n: int, cap: int) -> str | None:
+    if n <= cap:
+        return "row"
+    return "suppressed" if n == cap + 1 else None
+
+
+def _refusal_trail_slot_in_process(pair: str, hour: str, cap: int) -> str | None:
+    now = time.monotonic()
+    with _in_process_refusal_trail_lock:
+        pairs = _in_process_refusal_trail_pairs
+        for stale in [k for k, t in pairs.items() if now - t >= _REFUSAL_TRAIL_PAIR_SECONDS]:
+            del pairs[stale]
+        if pair in pairs:
+            return None
+        counts = _in_process_refusal_trail_hour
+        for old in [h for h in counts if h != hour]:
+            del counts[old]
+        n = counts.get(hour, 0) + 1
+        kind = _refusal_trail_kind(n, cap)
+        if kind is None:
+            return None
+        counts[hour] = n
+        pairs[pair] = now
+        return kind
+
+
+async def _refusal_trail_slot_redis(pair: str, hour: str, cap: int) -> str | None:
+    client = database.redis_client
+    if client is None:
+        raise RedisUnavailableError("Redis client not initialized")
+    pair_key = _REFUSAL_TRAIL_PAIR_PREFIX + pair
+    if not await redis_call(client.set, pair_key, "1", nx=True, ex=_REFUSAL_TRAIL_PAIR_SECONDS):
+        return None
+    hour_key = _REFUSAL_TRAIL_HOUR_PREFIX + hour
+    n = int(await redis_call(client.incr, hour_key))
+    if n == 1:
+        await redis_call(client.expire, hour_key, 2 * _REFUSAL_TRAIL_PAIR_SECONDS)
+    return _refusal_trail_kind(n, cap)
+
+
+async def refusal_trail_slot(*, source_ip: str | None, reason: str) -> dict[str, Any] | None:
+    """May this refusal write an admin-trail row? None, or ``kind`` row | suppressed.
+
+    One row per (source address, reason) per hour (Redis ``SET NX EX 3600``), at most
+    ENROLL_REFUSAL_TRAIL_CAP_PER_HOUR rows a clock hour, then one suppressed row. Redis down: the same
+    rule in this process with its share of the cap (cap // GUNICORN_WORKERS, at least one), so the trail
+    stays bounded per process; see the bound per container above ENROLL_REFUSAL_TRAIL_CAP_PER_HOUR.
+    """
+    ip = (source_ip or "unknown").strip()[:64] or "unknown"
+    pair = f"{reason}:{ip}"
+    hour_start = _hour_bucket(utc_now())
+    hour = hour_start.strftime("%Y%m%d%H")
+    cap = ENROLL_REFUSAL_TRAIL_CAP_PER_HOUR
+    limiter = "redis"
+    try:
+        kind = await _refusal_trail_slot_redis(pair, hour, cap)
+    except Exception:
+        limiter = "in_process"
+        workers = max(1, int(getattr(config, "GUNICORN_WORKERS", 1) or 1))
+        cap = max(1, ENROLL_REFUSAL_TRAIL_CAP_PER_HOUR // workers)
+        logger.warning(
+            "Pilot enroll refusal trail: Redis unavailable; using the in-process share %s rows an hour", cap,
+            exc_info=database.redis_client is not None,
+        )
+        kind = _refusal_trail_slot_in_process(pair, hour, cap)
+    if kind is None:
+        return None
+    return {"kind": kind, "cap_per_hour": cap, "limiter": limiter, "hour_start": hour_start.isoformat()}
 
 
 async def latest_refusals_by_hostname(*, tenant_id: str = "global") -> dict[str, dict[str, Any]]:
