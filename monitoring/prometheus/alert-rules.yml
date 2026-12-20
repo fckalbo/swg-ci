@@ -386,14 +386,10 @@ groups:
           summary: "Inspection TLS certificate missing or unreadable"
           description: "cert-rotator cannot read the inspection leaf (TARGET_CERT) at two checks in a row, so its expiry is unknown and it is not renewed. Check certs/envoy and the cert-rotator logs; see System › Certificates."
 
-      - alert: CertRotationFailed
-        expr: increase(swg_cert_rotation_failure_total[5m]) > 0
-        for: 1m
-        labels:
-          severity: warning
-        annotations:
-          summary: "Certificate rotation failure observed"
-          description: "swg_cert_rotation_failure_total increased in the last 5 minutes. Inspect swg-cert-rotator logs and consider rollback per RUNBOOK."
+      # W6R-CERT: CertRotationFailed (increase(swg_cert_rotation_failure_total[5m]) > 0) is replaced
+      # by CertRenewalFailing in alert-rules-w6r-cert.yml. On a 30-minute check it fired ~4 min after
+      # each failed check and resolved ~25 min later; kept beside the new rule it would be a second
+      # inbox row for the same failure. The counter is still exported.
 
   - name: mongo_replica_set
     rules:

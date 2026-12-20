@@ -459,6 +459,26 @@ jobs:
       - name: Goblin session cap unit tests
         run: python -m pytest tests/scripts/test_goblin_max_sessions.py -q -p no:cacheprovider -o addopts=
 
+      # W6R-CERT: no step ran the Prometheus rule unit tests (tests/prometheus/*.test.yml). promtool
+      # comes from the image the stack pins (same digest the runner reads from docker-compose.yml);
+      # AMASTAN_REQUIRE_LIVE=1 makes a missing Docker or image a failure, never a skip.
+      - name: Prometheus alert rule unit tests (promtool)
+        run: |
+          image=$(grep -m1 -oE 'prom/prometheus:[^[:space:]#]+@sha256:[0-9a-f]{64}' docker-compose.yml)
+          [ -n "$image" ] || { echo "no digest-pinned prom/prometheus image in docker-compose.yml" >&2; exit 1; }
+          docker pull -q "$image"
+          AMASTAN_REQUIRE_LIVE=1 python -m pytest tests/scripts/test_alert_rules_promtool_live.py -q -p no:cacheprovider -o addopts=
+
+      # W6R-CERT round 3: a stack start (prep_tls) re-issues the data :8443 certificate once less
+      # than 30 % of its lifetime is left. The test runs prep_tls with a stub compose, so
+      # tls-bootstrap.py runs on this Python: cryptography at the cert-rotator image's pin
+      # (Dockerfile.cert-rotator). The file has no skips; missing openssl/date/cryptography fail.
+      - name: Install cryptography (cert-rotator image pin)
+        run: python -m pip install -q 'cryptography==42.0.8'
+
+      - name: ":8443 certificate re-issue at stack start (prep_tls)"
+        run: python -m pytest tests/scripts/test_w6r_cert_8443_reissue_at_start.py -q -p no:cacheprovider -o addopts=
+
       - name: Goblin compose lock tests (Docker)
         run: |
           chmod +x scripts/goblin/test-compose-locks.sh scripts/goblin/render-appliance-env.sh

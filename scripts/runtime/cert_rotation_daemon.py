@@ -69,6 +69,35 @@ CA_LIFETIME_DAYS = Gauge(
 # critical). A missing inspection leaf has its own rule (InspectionCertificateUnreadable).
 DAYS_UNKNOWN = -1.0
 ADMIN_UI_DAYS_UNKNOWN = DAYS_UNKNOWN
+# W6R-CERT (founder ruling L3141): a failed renewal raises its own alert (CertRenewalFailing,
+# alert-rules-w6r-cert.yml). Set by every check of a certificate: 1 after a failed renewal (stays 1
+# until one works), 0 after a renewal or when none is due, -1 unknown (the inspection leaf could not
+# be read: InspectionCertificateUnreadable's state, not counted twice). Labelled, so a fresh or
+# restarted process has no sample before its first check: it never says "not failing" unchecked.
+RENEWAL_FAILING = Gauge(
+    "swg_cert_renewal_failing",
+    "1 = the last renewal check of this certificate failed (until one works), 0 = renewed or not due, "
+    "-1 = unknown (certificate unreadable); no sample before this process's first check",
+    ["cert"],
+)
+CERT_INSPECTION = "inspection"
+CERT_ADMIN_UI = "admin_ui"
+# W6R-CERT Part B: certs/sidecar-8443.pem, HAProxy's data :8443 certificate (control plane of every
+# enrolled Windows PC). Watched only: re-issued by a CA activation or a stack start (once less
+# than 30 % of its lifetime is left), never while the stack runs. Round 2: its lifetime gives the
+# alerts the bands of a certificate nobody renews (30 % / 10 % of it, with the auto floors).
+DEVICE_CP_DAYS_TO_EXPIRY = Gauge(
+    "swg_device_control_plane_cert_days_to_expiry",
+    "Days until certs/sidecar-8443.pem (data :8443 device control plane) notAfter (fractional, "
+    "0 once expired); -1 = unknown (missing, unreadable, or not checked yet). Not auto-renewed",
+)
+DEVICE_CP_DAYS_TO_EXPIRY.set(DAYS_UNKNOWN)
+DEVICE_CP_LIFETIME_DAYS = Gauge(
+    "swg_device_control_plane_cert_lifetime_days",
+    "Lifetime of certs/sidecar-8443.pem in days (notAfter - notBefore); -1 = unknown (missing, "
+    "unreadable, or not checked yet)",
+)
+DEVICE_CP_LIFETIME_DAYS.set(DAYS_UNKNOWN)
 LAST_ROTATION_TS = Gauge(
     "swg_cert_last_rotation_timestamp_seconds",
     "Unix time of last successful rotation (0 if never)",
@@ -158,18 +187,30 @@ def _should_force_rotate(cfg: dict) -> bool:
     return False
 
 
+def _set_renewal(cert: str, *, failed: bool) -> None:
+    RENEWAL_FAILING.labels(cert=cert).set(1 if failed else 0)
+
+
 def _run_rotation(cfg: dict, leaf_opts: dict | None = None) -> bool:
+    """Inspection leaf renewal (30-min check and console rotate): sets its renewal state."""
+
     def _ok() -> None:
         ROTATION_SUCCESS.inc()
         LAST_ROTATION_TS.set(time.time())
 
-    return run_leaf_rotation(
-        cfg,
-        None,
-        leaf_opts=leaf_opts,
-        on_success=_ok,
-        on_failure=lambda: ROTATION_FAILURE.inc(),
-    )
+    try:
+        ok = run_leaf_rotation(
+            cfg,
+            None,
+            leaf_opts=leaf_opts,
+            on_success=_ok,
+            on_failure=lambda: ROTATION_FAILURE.inc(),
+        )
+    except Exception:
+        _set_renewal(CERT_INSPECTION, failed=True)
+        raise
+    _set_renewal(CERT_INSPECTION, failed=not ok)
+    return ok
 
 
 def _admin_ui_days_value(cfg: dict) -> float:
@@ -211,13 +252,40 @@ def _refresh_ca_days(cfg: dict) -> None:
     CA_DAYS_TO_EXPIRY.set(max(0.0, crl.days_to_expiry(not_after)))
 
 
+def _refresh_device_cp_days(cfg: dict) -> None:
+    """W6R-CERT Part B: swg_device_control_plane_cert_days_to_expiry and _lifetime_days (same file
+    as ca_lifecycle)."""
+    path = cfg["ca_cert"].parent / ca_lifecycle.SIDECAR_8443
+    try:
+        leaf = crl.load_first_leaf_cert(path)
+        not_after = crl.certificate_not_after_utc(leaf)
+        not_before = getattr(leaf, "not_valid_before_utc", None)
+        if not_before is None:
+            naive = leaf.not_valid_before
+            not_before = naive if naive.tzinfo is not None else naive.replace(tzinfo=not_after.tzinfo)
+        lifetime = (not_after - not_before).total_seconds() / 86400.0
+    except Exception as exc:
+        LOG.warning("Device control plane certificate %s unreadable; exporting unknown (-1): %s", path, exc)
+        DEVICE_CP_DAYS_TO_EXPIRY.set(DAYS_UNKNOWN)
+        DEVICE_CP_LIFETIME_DAYS.set(DAYS_UNKNOWN)
+        return
+    # A leaf whose notAfter is not after its notBefore has no usable lifetime: unknown, so the
+    # alerts fall back to the auto floors instead of a 0-day band.
+    DEVICE_CP_LIFETIME_DAYS.set(lifetime if lifetime > 0 else DAYS_UNKNOWN)
+    # Expired stays an alarm: clamp to 0 so it is never read as the -1 "unknown".
+    DEVICE_CP_DAYS_TO_EXPIRY.set(max(0.0, crl.days_to_expiry(not_after)))
+
+
 def _tick(cfg: dict) -> None:
+    # First: the :8443 watch must not depend on the inspection leaf being readable.
+    _refresh_device_cp_days(cfg)
     target_cert = cfg["target_cert"]
     try:
         leaf = crl.load_first_leaf_cert(target_cert)
     except Exception as e:
         LOG.error("Cannot read TARGET_CERT: %s", e)
         DAYS_TO_EXPIRY.set(DAYS_UNKNOWN)
+        RENEWAL_FAILING.labels(cert=CERT_INSPECTION).set(DAYS_UNKNOWN)
         ROTATION_FAILURE.inc()
         return
 
@@ -240,6 +308,7 @@ def _tick(cfg: dict) -> None:
     force = _should_force_rotate(cfg)
     if not force and days_left > cfg["rotate_before_days"]:
         LOG.info("Skip rotation: %.2f days to expiry (threshold %s)", days_left, cfg["rotate_before_days"])
+        _set_renewal(CERT_INSPECTION, failed=False)
         return
 
     LOG.info(
@@ -254,6 +323,7 @@ def _tick(cfg: dict) -> None:
     except Exception:
         LOG.exception("Rotation aborted")
         ROTATION_FAILURE.inc()
+        _set_renewal(CERT_INSPECTION, failed=True)
 
 
 def _serve_http(cfg: dict) -> None:
@@ -328,14 +398,19 @@ def main() -> None:
         except Exception:
             LOG.exception("Unexpected error in tick")
             ROTATION_FAILURE.inc()
+            # A check that could not finish cannot say "not failing".
+            _set_renewal(CERT_INSPECTION, failed=True)
         if cfg["admin_ui_scheme"] == "https":
             try:
                 with ROTATE_LOCK:
-                    if not run_admin_ui_leaf_rotation(cfg, None):
+                    admin_ui_ok = run_admin_ui_leaf_rotation(cfg, None)
+                    if not admin_ui_ok:
                         ROTATION_FAILURE.inc()
+                _set_renewal(CERT_ADMIN_UI, failed=not admin_ui_ok)
             except Exception:
                 LOG.exception("Admin UI certificate rotation aborted")
                 ROTATION_FAILURE.inc()
+                _set_renewal(CERT_ADMIN_UI, failed=True)
             finally:
                 # W2-PF7: a fresh box issues the certificate after the first check; export it now.
                 _refresh_admin_ui_days(cfg)

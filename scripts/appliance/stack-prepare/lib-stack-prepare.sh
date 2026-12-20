@@ -416,16 +416,43 @@ for name, svc in sorted((doc.get("services") or {}).items()):
 
 # --- TLS (cert-rotator image, one-off container) -------------------------------------
 
+# W6R-CERT round 2 (CTO ruling): nothing renews certs/sidecar-8443.pem while the stack runs, and
+# its alerts (monitoring/prometheus/alert-rules-w6r-cert.yml) tell the operator to restart the
+# appliance. So a stack start re-issues it as soon as its warning can fire: less than 30 % of its
+# lifetime (notAfter - notBefore) left, never later than the warning's floor (6.979 days =
+# 603000 s, which also covers the last day). Prints the seconds for `openssl x509 -checkend`;
+# dates it cannot read give the floor.
+PREP_8443_RENEW_FLOOR_S=603000
+prep_8443_renew_seconds() {
+  local nb na b="" a="" share=0
+  nb=$(openssl x509 -in "$1" -noout -startdate 2>/dev/null) || nb=""
+  na=$(openssl x509 -in "$1" -noout -enddate 2>/dev/null) || na=""
+  nb=${nb#notBefore=} na=${na#notAfter=}
+  # `date -d ""` is today's midnight: only a date that is there is read.
+  [[ -n $nb ]] && b=$(date -u -d "$nb" +%s 2>/dev/null) || b=""
+  [[ -n $na ]] && a=$(date -u -d "$na" +%s 2>/dev/null) || a=""
+  if [[ $b =~ ^[0-9]+$ && $a =~ ^[0-9]+$ ]] && ((a > b)); then
+    share=$(((a - b) * 3 / 10))
+  fi
+  if ((share > PREP_8443_RENEW_FLOOR_S)); then
+    printf '%s' "$share"
+  else
+    printf '%s' "$PREP_8443_RENEW_FLOOR_S"
+  fi
+}
+
 prep_tls() {
-  local c="$ROOT/certs" reissue=() chk
+  local c="$ROOT/certs" reissue=() chk renew_s
   if [[ -s $c/sidecar-8443.pem && -s $c/ca.crt ]] && command -v openssl >/dev/null 2>&1; then
-    # Re-issue :8443 near its expiry, and (W2-PF11) when it does not verify against the live CA:
-    # a CA activation re-issues it, but a box that missed that (an older release, a failed step)
-    # would keep serving a leaf its enrolled PCs no longer accept. Read without following a
-    # link (certs/ is the certificate manager's).
+    # Re-issue :8443 once its expiry warning can fire (prep_8443_renew_seconds), and (W2-PF11)
+    # when it does not verify against the live CA: a CA activation re-issues it, but a box that
+    # missed that (an older release, a failed step) would keep serving a leaf its enrolled PCs no
+    # longer accept. The same CA signs it, so enrolled PCs (which trust the appliance CA, not the
+    # leaf) keep connecting. Read without following a link (certs/ is the certificate manager's).
     chk=$(mktemp -d "${TMPDIR:-/tmp}/amastan-8443.XXXXXX") || die "cannot create a temporary folder"
     if prep_safe_read "$c" sidecar-8443.pem >"$chk/leaf.pem" && prep_safe_read "$c" ca.crt >"$chk/ca.crt"; then
-      if ! openssl x509 -in "$chk/leaf.pem" -noout -checkend 86400 >/dev/null 2>&1 ||
+      renew_s=$(prep_8443_renew_seconds "$chk/leaf.pem")
+      if ! openssl x509 -in "$chk/leaf.pem" -noout -checkend "$renew_s" >/dev/null 2>&1 ||
         ! openssl verify -CAfile "$chk/ca.crt" "$chk/leaf.pem" >/dev/null 2>&1; then
         reissue=(--reissue-8443)
       fi

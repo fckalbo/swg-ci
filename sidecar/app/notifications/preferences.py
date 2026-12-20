@@ -40,7 +40,9 @@ _NAME_CATEGORY: dict[str, str] = {
             "NoHealthySidecar", "SidecarDown", "EnvoyDown", "EnvoyRestarted", "EdgePolicyChangeLag",
             "SyntheticGatewayDown", "HighTritonTimeoutRate",
 
-            "CircuitBreakerOpen", "CertificateExpiryCritical", "CertRotationFailed",
+            "CircuitBreakerOpen", "CertificateExpiryCritical", "CertRenewalFailing", "CertRotatorDown",
+            "DeviceControlPlaneCertificateExpiryWarning", "DeviceControlPlaneCertificateExpiryCritical",
+            "DeviceControlPlaneCertificateUnreadable",
             "InspectionCertificateUnreadable", "cert.leaf_unreadable", "Goblin hopUnreachable",
             "BlockyDown", "ClamAVDown", "dataplane.envoy_not_ready", "cert.leaf_critical",
             "rbi.unavailable", "licence.expired", "licence.invalid", "identity.sync_held",

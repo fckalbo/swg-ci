@@ -76,7 +76,27 @@ GUIDANCE: dict[str, tuple[str, str]] = {
     "CircuitBreakerOpen": ("Database cache circuit open", "Redis is failing; degraded verdicts apply. Check the redis containers."),
     "CertificateExpiryCritical": ("TLS certificate about to expire", "Renew now: System › Certificates."),
     "CertificateExpiryWarning": ("TLS certificate expiring soon", "Plan a renewal: System › Certificates."),
-    "CertRotationFailed": ("Certificate rotation failed", "Open System › Certificates and the cert-rotator logs."),
+    # W6R-CERT: one row per certificate while its renewal keeps failing (replaces CertRotationFailed).
+    "CertRenewalFailing": (
+        "A certificate did not renew",
+        "The appliance could not renew one of its own certificates (HTTPS inspection or console; the alert names which). It retries every 30 minutes and this stays until a renewal works; left alone the certificate expires within about a week. Open System › Certificates and the cert-rotator logs.",
+    ),
+    "CertRotatorDown": (
+        "Certificate manager is not running",
+        "The appliance's certificate manager (cert-rotator) has not reported for 35 minutes: certificates are not renewed and their expiry is not watched. Check the cert-rotator container on Health and its logs; restart the appliance's services if it stays down.",
+    ),
+    "DeviceControlPlaneCertificateExpiryWarning": (
+        "Windows PC connection certificate is running out",
+        "Enrolled Windows PCs reach the appliance over this certificate (data address, port 8443). Less than 30 % of its life is left and it is not renewed while the appliance runs. Restart the appliance: its start re-issues the certificate from the same CA.",
+    ),
+    "DeviceControlPlaneCertificateExpiryCritical": (
+        "Windows PC connection certificate about to expire",
+        "When it expires, enrolled Windows PCs lose their connection to the appliance. Restart the appliance: its start re-issues the certificate from the same CA.",
+    ),
+    "DeviceControlPlaneCertificateUnreadable": (
+        "Windows PC connection certificate cannot be checked",
+        "The certificate manager cannot read the port 8443 certificate, so its expiry is not watched. Restart the appliance: its start re-issues the certificate from the same CA. A missing or damaged file is re-created and the file is given back to the certificate manager; contact Amastan support if this stays.",
+    ),
     "InspectionCertificateUnreadable": ("TLS inspection certificate missing or unreadable", "HTTPS inspection cannot renew it. Open System › Certificates (issue a new gateway certificate) and check the cert-rotator logs."),
     "Goblin hopUnreachable": ("Remote browser unavailable", "Sites set to 'open safely' cannot open. Check the Goblin hop container."),
     "BlockyDown": ("DNS blocking is down", "DNS blocking is on but Blocky is not answering. Check the blocky container."),
