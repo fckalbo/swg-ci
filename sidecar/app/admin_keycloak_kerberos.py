@@ -7,6 +7,8 @@ Gateway keytab / ext_authz is step (b) — out of scope.
 
 from __future__ import annotations
 
+import base64
+import binascii
 import json
 import logging
 from datetime import datetime, timezone
@@ -612,6 +614,66 @@ def _spnego_probe_redirect_uri() -> str | None:
     return f"{origin}/callback"
 
 
+# GSS-API mechanism OIDs as DER TLVs (tag 06, length, value).
+_GSS_KRB5_OID_TLV = bytes.fromhex("06092a864886f712010202")  # 1.2.840.113554.1.2.2 Kerberos V5
+_GSS_SPNEGO_OID_TLV = bytes.fromhex("06062b0601050502")  # 1.3.6.1.5.5.2 SPNEGO
+
+
+def _der_tlv(tag: int, body: bytes) -> bytes:
+    n = len(body)
+    if n < 0x80:
+        length = bytes([n])
+    else:
+        octets = n.to_bytes((n.bit_length() + 7) // 8, "big")
+        length = bytes([0x80 | len(octets)]) + octets
+    return bytes([tag]) + length + body
+
+
+def _gss_initial_token_oid(raw: bytes) -> bytes | None:
+    """Mechanism OID TLV of a GSS-API InitialContextToken (``[APPLICATION 0]``), else None.
+
+    Only reads the framing: the outer length must cover the whole token exactly.
+    """
+    if len(raw) < 4 or raw[0] != 0x60:
+        return None
+    first, pos = raw[1], 2
+    if first & 0x80:
+        n = first & 0x7F
+        if not 1 <= n <= 4 or len(raw) < pos + n:
+            return None
+        length = int.from_bytes(raw[pos : pos + n], "big")
+        pos += n
+    else:
+        length = first
+    if pos + length != len(raw) or len(raw) < pos + 2 or raw[pos] != 0x06 or raw[pos + 1] & 0x80:
+        return None
+    end = pos + 2 + raw[pos + 1]
+    return raw[pos:end] if end <= len(raw) else None
+
+
+def _negotiate_token_for_keycloak(token: str) -> tuple[str | None, str | None]:
+    """Return ``(token_to_send, refusal_detail)`` for a base64 Negotiate token.
+
+    Keycloak's SPNEGO authenticator needs SPNEGO (RFC 4178), the form browsers send. A bare Kerberos
+    GSS token (what a Kerberos-only client library produces) made it throw (live, lab1), which the
+    probe then read as ``login_form``. Such a token is wrapped in a NegTokenInit that offers Kerberos
+    and carries the token unchanged; Keycloak still checks the ticket. NTLM cannot be accepted and
+    means the PC did not use Kerberos. Everything else is sent as given and Keycloak decides.
+    """
+    try:
+        raw = base64.b64decode("".join(token.split()), validate=True)
+    except (binascii.Error, ValueError):
+        return token, None
+    if raw.startswith(b"NTLMSSP\x00"):
+        return None, "ntlm_not_kerberos"
+    if _gss_initial_token_oid(raw) == _GSS_KRB5_OID_TLV:
+        mech_types = _der_tlv(0xA0, _der_tlv(0x30, _GSS_KRB5_OID_TLV))
+        mech_token = _der_tlv(0xA2, _der_tlv(0x04, raw))
+        neg_token_init = _der_tlv(0xA0, _der_tlv(0x30, mech_types + mech_token))
+        return base64.b64encode(_der_tlv(0x60, _GSS_SPNEGO_OID_TLV + neg_token_init)).decode("ascii"), None
+    return token, None
+
+
 async def _run_spnego_probe_against_keycloak(*, authorization: str, **_kwargs: Any) -> dict[str, Any]:
     """Prove Keycloak authenticated a user through Kerberos (OIDC auth code redirect).
 
@@ -635,6 +697,9 @@ async def _run_spnego_probe_against_keycloak(*, authorization: str, **_kwargs: A
     # Refuse obvious non-Negotiate material.
     if token.lower() in {"password-not-negotiate", "password", "bearer"}:
         return {"ok": False, "detail": "negotiate_required"}
+    token, refusal = _negotiate_token_for_keycloak(token)
+    if refusal or not token:
+        return {"ok": False, "detail": refusal or "negotiate_required"}
 
     client_id = (config.OIDC_CLIENT_ID or "admin-ui").strip() or "admin-ui"
     redirect_uri = _spnego_probe_redirect_uri()
