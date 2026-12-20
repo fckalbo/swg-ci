@@ -1660,6 +1660,10 @@ services:
       - SLACK_WEBHOOK_URL=${SLACK_WEBHOOK_URL:-}
       # S9: empty default = Alertmanager UI only; deploy sets the lab sink only when it runs.
       - ALERT_WEBHOOK_URL=${ALERT_WEBHOOK_URL:-}
+      # W6F-LABA-ALERTS (LABA-02): MongoDBDown goes straight to the mail engine (the bell and
+      # dispatch need MongoDB). render-config.sh writes it to a 0600 file and unsets it before
+      # Alertmanager starts. Only this token: never the mail engine's env_file (database password).
+      - MAIL_ENGINE_TOKEN=${MAIL_ENGINE_TOKEN:-}
     volumes:
       - ./monitoring/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
       - ./monitoring/alertmanager/alertmanager.slack.yml.tpl:/etc/alertmanager/alertmanager.slack.yml.tpl:ro
@@ -1700,6 +1704,7 @@ services:
       - ./monitoring/prometheus/alert-rules-w3p-redis.yml:/etc/prometheus/alert-rules-w3p-redis.yml:ro
       # W6R-CERT: only the configs that scrape cert-rotator load it (absent() rule).
       - ./monitoring/prometheus/alert-rules-w6r-cert.yml:/etc/prometheus/alert-rules-w6r-cert.yml:ro
+      - ./monitoring/prometheus/alert-rules-w6f-outage.yml:/etc/prometheus/alert-rules-w6f-outage.yml:ro
       - ./monitoring/prometheus/secrets:/etc/prometheus/secrets:ro
     depends_on:
       alertmanager:

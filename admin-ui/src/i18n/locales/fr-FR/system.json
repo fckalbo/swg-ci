@@ -71,6 +71,8 @@
     },
     "modelsNotLoadedTitle": "Modèles de classification non chargés",
     "modelsNotLoadedDetail": "Sidecar /ready n'est pas prêt (poids Triton manquants ou SWG_ML_DISABLED). La classification web échoue en mode fermé. Le processus /health peut rester ok.",
+    "aiServiceDownTitle": "Le service d'IA ne répond pas",
+    "aiServiceDownDetail": "Le service d'IA (Triton) ne répond pas. Les règles d'autorisation, de blocage et de navigation à distance s'appliquent toujours ; les sites que vos règles ne couvrent pas reçoivent la décision de repli jusqu'à son retour. Vérifiez le conteneur triton.",
     "notificationsTitle": "Notifications",
     "notificationsHint": "Read-only catalog view. Alertmanager on management :9093 is the pager — this list does not ack or regroup alerts.",
     "notificationsLoadError": "Could not load notifications",

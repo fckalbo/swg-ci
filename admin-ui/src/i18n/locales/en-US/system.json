@@ -14,6 +14,8 @@
     "refreshNote": "Refreshes automatically every 30 seconds. Last service check:",
     "modelsNotLoadedTitle": "Classification models are not loaded",
     "modelsNotLoadedDetail": "Sidecar /ready is not ready (missing Triton weights or SWG_ML_DISABLED). Browsing classify will fail closed. Process /health can still be ok.",
+    "aiServiceDownTitle": "The AI service is not answering",
+    "aiServiceDownDetail": "The AI service (Triton) does not answer. Allow, block and remote-browser rules still apply; sites your rules do not cover get the fallback decision until it is back. Check the triton container.",
     "loadError": "Some health data could not be loaded",
     "servicesError": "Services",
     "jobsError": "Background jobs",

@@ -2429,17 +2429,13 @@ async def dashboard_system_health(principal: Identity = Depends(get_admin_identi
             ),
         ):
             if cid == "grafana" and _swg_layout() == "lite":
-                components.append(
-                    {
-                        "name": name,
-                        "id": cid,
-                        "status": "not_configured",
-                        "latency_ms": 0.0,
-                        "group": "ops",
-                        "honesty": "Grafana is off on lite (Prometheus + Alertmanager stay).",
-                        "detail": "layout=lite",
-                    }
+                # W6F-LABA-ALERTS (LABA-18): plain words on a Community box ("off on lite" was jargon).
+                row = _not_in_edition_row(name, cid, group="ops")
+                row["honesty"] = (
+                    "The extra charts tool (Grafana) is not part of this edition: not a problem. "
+                    "Health and alerts keep working."
                 )
+                components.append(row)
                 continue
             st, ms = await _system_health_probe_http(client, url, ok_if_status_lt=400)
             components.append(
@@ -2523,6 +2519,13 @@ async def dashboard_system_health(principal: Identity = Depends(get_admin_identi
     proxy_down = not envoy_up
     edge_ready = not proxy_down
     models_ready, models_detail, models_state = _models_health()
+    # W6F-LABA-ALERTS (LABA-07): the models flag never asks Triton; with AI in the edition the Triton
+    # row (probed above) decides too. A stopped Triton is "not_ready", never "ready".
+    triton_row = next((c for c in components if c.get("id") == "triton"), None)
+    if models_ready and triton_row is not None and triton_row.get("status") == "unhealthy":
+        models_ready, models_detail = False, "ai_service_unreachable"
+        if models_state == "ready":
+            models_state = "not_ready"
 
     # W4-OBS: applied signal, node facts, ready-since / images, NIC link alerts.
     try:
@@ -2682,28 +2685,56 @@ async def collect_stack_readiness(*, edge_ready: bool) -> dict[str, Any]:
     }
 
 
-async def _ensure_ready_since(*, edge_ready: bool) -> str | None:
-    """Remember the first time the stack was edge_ready; ``not_known`` → None when never ready.
+def _boot_id() -> str | None:
+    """This boot of the host (the kernel's boot id is the host's, also inside a container)."""
+    try:
+        with open("/proc/sys/kernel/random/boot_id", encoding="ascii") as fh:
+            return fh.read().strip() or None
+    except OSError:
+        return None
 
-    The stamp is persisted in Redis. When Redis is absent or the stamp cannot be
-    read/persisted, return ``None`` (UI: not known) — never synthesise ``now()``.
+
+def _ready_since_of_this_boot(raw: Any, boot: str) -> str | None:
+    if raw is None:
+        return None
+    text = raw.decode() if isinstance(raw, (bytes, bytearray)) else str(raw)
+    try:
+        doc = json.loads(text)
+    except ValueError:
+        return None  # a stamp from before W6F (no boot id): another boot as far as we know
+    if not isinstance(doc, dict) or doc.get("boot") != boot or not doc.get("since"):
+        return None
+    return str(doc["since"])
+
+
+async def _ensure_ready_since(*, edge_ready: bool) -> str | None:
+    """Since when the proxy has been ready without a break seen on this boot; None = not known.
+
+    W6F-LABA-ALERTS (LABA-15): the stamp never moved (a power cut left the first boot's time). It is
+    now kept per host boot (``{"boot": <boot id>, "since": <iso>}``) and dropped whenever Health
+    sees the proxy not ready, so it starts again after a reboot or an outage. Not ready now, no
+    boot id, no Redis, or a stamp that cannot be read/persisted: ``None`` (UI: not known), never
+    a synthesised ``now()`` and never another boot's stamp.
     """
     client = getattr(database, "redis_client", None)
     if client is None:
         return None
-    try:
-        existing = await redis_call_or_none(client.get, _READY_SINCE_REDIS_KEY)
-        if existing:
-            return existing.decode() if isinstance(existing, (bytes, bytearray)) else str(existing)
-        if not edge_ready:
-            return None
-        stamp = datetime.now(timezone.utc).isoformat()
-        await redis_call_or_none(client.set, _READY_SINCE_REDIS_KEY, stamp, nx=True)
-        again = await redis_call_or_none(client.get, _READY_SINCE_REDIS_KEY)
-        if again:
-            return again.decode() if isinstance(again, (bytes, bytearray)) else str(again)
-        # Set/get failed soft (circuit open / unavailable) — do not invent a stamp.
+    boot = _boot_id()
+    if not boot:
         return None
+    try:
+        if not edge_ready:
+            await redis_call_or_none(client.delete, _READY_SINCE_REDIS_KEY)
+            return None
+        existing = _ready_since_of_this_boot(await redis_call_or_none(client.get, _READY_SINCE_REDIS_KEY), boot)
+        if existing:
+            return existing
+        stamp = json.dumps({"boot": boot, "since": datetime.now(timezone.utc).isoformat()})
+        # Not NX: an older boot's (or pre-W6F) stamp is replaced. Two workers racing write stamps
+        # milliseconds apart; the last one wins for both.
+        await redis_call_or_none(client.set, _READY_SINCE_REDIS_KEY, stamp)
+        # Set/get failed soft (circuit open / unavailable): None, never an invented stamp.
+        return _ready_since_of_this_boot(await redis_call_or_none(client.get, _READY_SINCE_REDIS_KEY), boot)
     except Exception:
         logger.warning("ready_since redis failed", exc_info=True)
         return None

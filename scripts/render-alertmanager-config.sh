@@ -27,6 +27,14 @@ else
   cp "$LOCAL" "$OUT"
 fi
 
+# W6F-LABA-ALERTS (LABA-02): every config sends delivery="direct" alerts (MongoDBDown) to the mail
+# engine with this token as a Bearer credentials_file. Written 0600, then dropped from the
+# environment so Alertmanager never runs with it. Empty when the mail engine is off: the post is then
+# refused and Alertmanager counts a failed notification (never a silent success).
+TOKEN_FILE=/etc/alertmanager/mail-engine.token
+( umask 077 && printf '%s' "${MAIL_ENGINE_TOKEN:-}" > "$TOKEN_FILE" )
+unset MAIL_ENGINE_TOKEN
+
 exec /bin/alertmanager \
   --config.file="$OUT" \
   --storage.path=/alertmanager \

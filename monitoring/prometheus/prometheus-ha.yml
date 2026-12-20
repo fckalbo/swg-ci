@@ -2,6 +2,15 @@ global:
   scrape_interval: 15s
   evaluation_interval: 15s
 
+# W6F-LABA-ALERTS (LABA-13): after the clock was set back 20 minutes Prometheus refused every reading
+# older than the newest one stored (~15 min with no data, no alert). Readings up to 2 h behind the
+# newest one are now kept; ApplianceClockSetBack (alert-rules-w6f-outage.yml) holds the alerts that
+# compare readings over time while old and new readings overlap. A step back of more than 2 h still
+# stores nothing: MonitoringNotRecording says so.
+storage:
+  tsdb:
+    out_of_order_time_window: 2h
+
 rule_files:
   - /etc/prometheus/alert-rules.yml
   - /etc/prometheus/alert-rules-w3k-ca.yml
@@ -9,6 +18,9 @@ rule_files:
   # W6R-CERT: certificate renewal / cert-rotator down / :8443 expiry. Only configs with the
   # cert-rotator scrape job load it (CertRotatorDown uses absent()).
   - /etc/prometheus/alert-rules-w6r-cert.yml
+  # W6F-LABA-ALERTS: MongoDB / single sign-on down, appliance restarted, clock set back, monitoring not
+  # recording. Reads the sidecar, node-exporter and Prometheus's own jobs (all scraped here).
+  - /etc/prometheus/alert-rules-w6f-outage.yml
 
 alerting:
   alertmanagers:

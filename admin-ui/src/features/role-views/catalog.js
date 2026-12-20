@@ -86,7 +86,7 @@ export const ROLE_VIEWS = {
         href: '/health',
         api: {
           route: 'GET /api/dashboard/runtime-errors',
-          cite: 'sidecar/app/metrics_api.py:2748',
+          cite: 'sidecar/app/metrics_api.py:2779',
           gate: 'auditor',
         },
       },
@@ -150,7 +150,7 @@ export const ROLE_VIEWS = {
         api: {
           route: 'GET /admin/notifications/inbox',
           // Response body built in inbox.list_items (severity→count for state=open).
-          cite: 'sidecar/app/notifications/inbox.py:460',
+          cite: 'sidecar/app/notifications/inbox.py:484',
           gate: 'auditor',
         },
       },

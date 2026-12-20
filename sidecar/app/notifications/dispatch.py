@@ -546,7 +546,9 @@ async def run_once(holder: str, now: datetime | None = None) -> dict[str, int]:
             channels = []
         if channels:
             cstate = await db[_STATE].find_one({"_id": CHAT_STATE_ID})
-            posts, cst = chat_plan(cstate, [dict(i) for i in items], now)
+            # W6F-LABA-ALERTS: delivery=direct alerts (MongoDBDown) reach chat from Alertmanager through
+            # the mail engine, open and cleared; posting them here too would post them twice.
+            posts, cst = chat_plan(cstate, [dict(i) for i in items if (i.get("labels") or {}).get("delivery") != "direct"], now)
             for ptx in posts:
                 mark = ptx.pop("mark")
                 await _fence_dispatch_lease(holder)

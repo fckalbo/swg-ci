@@ -67,7 +67,7 @@ describe('formatTileValue — real API shapes (W4-VIEWS r2)', () => {
     expect(formatTileValue('soc.dlp', { violations_intercepted: 3 }, t)).toContain('3')
   })
 
-  it('noc.alerts sums open counts over all severities like the Bell (inbox.py:457-460)', () => {
+  it('noc.alerts sums open counts over all severities like the Bell (inbox.py:481-484)', () => {
     const v = formatTileValue('noc.alerts', { counts: { critical: 1, warning: 2, info: 3 }, available: true }, t)
     expect(v).toMatch(/alertsCritical.*"count":1/)
     const openOnly = formatTileValue('noc.alerts', { counts: { warning: 2, info: 3 }, available: true }, t)

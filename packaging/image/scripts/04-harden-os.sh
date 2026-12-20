@@ -77,6 +77,10 @@ install -m 0644 "$FILES_DIR/systemd-apt-daily.service.d-amastan-timeout.conf" \
   /etc/systemd/system/apt-daily.service.d/amastan-timeout.conf
 install -m 0644 "$FILES_DIR/systemd-apt-daily-upgrade.service.d-amastan-timeout.conf" \
   /etc/systemd/system/apt-daily-upgrade.service.d/amastan-timeout.conf
+# W6F-LABA-ALERTS (LABA-16): explicit cap and free-space floor for the system journal on /var/log.
+install -d -m 0755 /etc/systemd/journald.conf.d
+install -m 0644 "$FILES_DIR/journald.conf.d-90-amastan-log-cap.conf" \
+  /etc/systemd/journald.conf.d/90-amastan-log-cap.conf
 
 # Apply sysctl now so the build VM matches the shipped baseline (best-effort in chroot-less build).
 if command -v sysctl >/dev/null 2>&1; then

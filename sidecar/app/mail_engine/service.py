@@ -16,7 +16,7 @@ from fastapi.responses import JSONResponse
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
 from .. import database
-from . import chat, inbound, outbound, snmp, sync_graph
+from . import chat, direct_alerts, inbound, outbound, snmp, sync_graph
 from . import settings as mail_settings
 from ..validation_errors import register_validation_error_handler
 
@@ -35,14 +35,60 @@ async def require_token(x_swg_internal_token: str | None = Header(default=None, 
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "invalid internal token")
 
 
+# W6F-LABA-ALERTS round 2: how long the start waits for MongoDB before serving anyway, and how
+# often it tries again. The direct Alertmanager path (MongoDBDown) needs no database.
+MONGO_FIRST_TRY_SECONDS = 5.0
+MONGO_RETRY_SECONDS = 15.0
+
+
+async def _start_with_mongo(tasks: list[asyncio.Task]) -> None:
+    """Connect to MongoDB (retrying until it answers), then the parts of the start that need it."""
+    tries = 0
+    while True:
+        try:
+            if tries == 0 or database.mongo_client is None:
+                await database.init_mongo_worker()
+            else:
+                await database.mongo_client.admin.command("ping")  # the client reconnects by itself
+            await outbound.ensure_indexes()
+            break
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            tries += 1
+            logger.warning("MongoDB not answering (%s); mail engine tries again in %.0f s (attempt %d)",
+                           type(exc).__name__, MONGO_RETRY_SECONDS, tries)
+            await asyncio.sleep(MONGO_RETRY_SECONDS)
+    try:
+        # W6F-LABA-ALERTS (LABA-02): refresh the chat channel copy MongoDBDown is posted from.
+        await chat.load()
+    except Exception:  # noqa: BLE001
+        logger.warning("chat channel copy not refreshed at start", exc_info=True)
+    tasks.extend(inbound.start(asyncio.create_task))
+    logger.info("mail-engine started (outbound on; inbound %s)", "on" if tasks else "off")
+
+
+def _log_late_start_failure(task: asyncio.Task) -> None:
+    if not task.cancelled() and task.exception() is not None:
+        logger.error("mail engine start failed after MongoDB answered", exc_info=task.exception())
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    await database.init_mongo_worker()
-    await outbound.ensure_indexes()
     mail_settings._fernet()  # create the appliance key on first start, fail loud if the volume is read-only
-    tasks = inbound.start(asyncio.create_task)
-    logger.info("mail-engine started (outbound on; inbound %s)", "on" if tasks else "off")
+    # W6F-LABA-ALERTS round 2 (review P3): with MongoDB down (power loss, full disk) the engine used
+    # to crash here, so MongoDBDown could not reach chat. When MongoDB has not answered within
+    # MONGO_FIRST_TRY_SECONDS it now serves anyway and keeps trying in the background.
+    tasks: list[asyncio.Task] = []
+    starter = asyncio.create_task(_start_with_mongo(tasks), name="mail_engine_mongo_start")
+    done, _ = await asyncio.wait({starter}, timeout=MONGO_FIRST_TRY_SECONDS)
+    if starter in done:
+        starter.result()  # a start failure other than MongoDB itself stays loud, as before
+    else:
+        logger.warning("mail engine serving without MongoDB: only the direct Alertmanager path works until it answers")
+        starter.add_done_callback(_log_late_start_failure)
     yield
+    starter.cancel()
     for t in tasks:
         t.cancel()
     if database.mongo_client is not None:
@@ -167,6 +213,23 @@ async def chat_notify(body: dict = Body(...)) -> dict[str, Any]:
     if not title:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "title is required")
     return await chat.notify(title=title, body=text, idempotency_key=body.get("idempotency_key") or None)
+
+
+async def require_alertmanager_token(authorization: str | None = Header(default=None)) -> None:
+    """Alertmanager's webhook sends the engine token as ``Authorization: Bearer`` (credentials_file)."""
+    expected = _expected_token()
+    if not expected:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "MAIL_ENGINE_TOKEN not configured")
+    scheme, _, given = (authorization or "").partition(" ")
+    if scheme.lower() != "bearer" or not hmac.compare_digest(given.strip(), expected):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "invalid internal token")
+
+
+@app.post("/v1/alertmanager", dependencies=[Depends(require_alertmanager_token)])
+async def alertmanager_direct(body: dict = Body(...)) -> Response:
+    """W6F-LABA-ALERTS (LABA-02): delivery="direct" alerts (MongoDBDown) to chat, no database needed."""
+    code, out = await direct_alerts.deliver(body)
+    return JSONResponse(out, status_code=code)
 
 
 @app.get("/v1/snmp", dependencies=[Depends(require_token)])

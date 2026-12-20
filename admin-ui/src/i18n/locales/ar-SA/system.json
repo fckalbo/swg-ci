@@ -33,6 +33,8 @@
     "grafanaEmbedNote": "تستخدم عمليات تضمين Grafana مسار الإدارة من نفس الأصل. افتراضيات وكيل المطورين هي المنفذ 3002 (ملف تعريف واحد)؛ HA Grafana موجود على 3001 — قم بالتجاوز باستخدام VITE_GRAFANA_PROXY_TARGET.",
     "modelsNotLoadedTitle": "نماذج التصنيف غير محمّلة",
     "modelsNotLoadedDetail": "Sidecar /ready غير جاهز (أوزان Triton ناقصة أو SWG_ML_DISABLED). تصنيف التصفح يفشل مغلقًا. قد يبقى /health سليمًا.",
+    "aiServiceDownTitle": "خدمة الذكاء الاصطناعي لا تستجيب",
+    "aiServiceDownDetail": "خدمة الذكاء الاصطناعي (Triton) لا تستجيب. ما زالت قواعد السماح والحظر والتصفح عن بُعد مطبّقة؛ أما المواقع التي لا تغطيها قواعدك فتحصل على القرار الاحتياطي إلى أن تعود الخدمة. تحقّق من حاوية triton.",
     "notificationsTitle": "Notifications",
     "notificationsHint": "Read-only catalog view. Alertmanager on management :9093 is the pager — this list does not ack or regroup alerts.",
     "notificationsLoadError": "Could not load notifications",

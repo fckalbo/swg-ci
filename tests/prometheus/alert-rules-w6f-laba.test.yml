@@ -1,0 +1,166 @@
+# promtool unit tests for W6F-LABA-ALERTS on the rules in alert-rules.yml:
+# - LABA-16: /var/log at 90-100 % raised nothing (the disk rules watched mountpoint="/" only).
+# - LABA-13: after the clock was set back Prometheus stored nothing for ~15 min and the absent()
+#   rule ModuleEditionGaugesAbsent fired a false "Appliance is not reporting which modules it has".
+# Run by tests/scripts/test_alert_rules_promtool_live.py (or: promtool test rules this-file).
+rule_files:
+  - alert-rules.yml
+evaluation_interval: 15s
+tests:
+  # --- LABA-16: every real filesystem, not only "/" --------------------------------------------
+  - name: /var/log at 90 % raises the disk warning for /var/log
+    interval: 1m
+    input_series:
+      - series: 'node_filesystem_size_bytes{instance="node-exporter:9100",job="node-exporter",device="/dev/mapper/vg0-varlog",fstype="ext4",mountpoint="/var/log"}'
+        values: '100x20'
+      - series: 'node_filesystem_avail_bytes{instance="node-exporter:9100",job="node-exporter",device="/dev/mapper/vg0-varlog",fstype="ext4",mountpoint="/var/log"}'
+        values: '10x20'
+      - series: 'node_filesystem_size_bytes{instance="node-exporter:9100",job="node-exporter",device="/dev/mapper/vg0-root",fstype="ext4",mountpoint="/"}'
+        values: '100x20'
+      - series: 'node_filesystem_avail_bytes{instance="node-exporter:9100",job="node-exporter",device="/dev/mapper/vg0-root",fstype="ext4",mountpoint="/"}'
+        values: '65x20'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="HostDiskSpaceLow",alertstate="firing",mountpoint="/var/log"})
+        eval_time: 12m
+        exp_samples: [{labels: '{}', value: 1}]
+      - expr: count(ALERTS{alertname="HostDiskSpaceLow",alertstate="firing",mountpoint="/"}) or vector(0)
+        eval_time: 12m
+        exp_samples: [{labels: '{}', value: 0}]
+
+  - name: /var/log full (S46) raises the critical disk alert naming /var/log within 3 minutes
+    interval: 1m
+    input_series:
+      - series: 'node_filesystem_size_bytes{instance="node-exporter:9100",job="node-exporter",device="/dev/mapper/vg0-varlog",fstype="ext4",mountpoint="/var/log"}'
+        values: '100x10'
+      - series: 'node_filesystem_avail_bytes{instance="node-exporter:9100",job="node-exporter",device="/dev/mapper/vg0-varlog",fstype="ext4",mountpoint="/var/log"}'
+        values: '0x10'
+    alert_rule_test:
+      - alertname: HostDiskSpaceCritical
+        eval_time: 3m
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              instance: node-exporter:9100
+              job: node-exporter
+              device: /dev/mapper/vg0-varlog
+              fstype: ext4
+              mountpoint: /var/log
+            exp_annotations:
+              summary: "Appliance disk almost full: /var/log"
+              description: "/var/log is 100% full. When it reaches 100% the appliance stops saving what is written there. Free space now."
+
+  - name: /var/lib/docker (databases, monitoring, container logs) at 95 % raises the critical alert
+    interval: 1m
+    input_series:
+      - series: 'node_filesystem_size_bytes{instance="node-exporter:9100",job="node-exporter",device="/dev/mapper/vg0-docker",fstype="ext4",mountpoint="/var/lib/docker"}'
+        values: '100x10'
+      - series: 'node_filesystem_avail_bytes{instance="node-exporter:9100",job="node-exporter",device="/dev/mapper/vg0-docker",fstype="ext4",mountpoint="/var/lib/docker"}'
+        values: '5x10'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="HostDiskSpaceCritical",alertstate="firing",mountpoint="/var/lib/docker"})
+        eval_time: 3m
+        exp_samples: [{labels: '{}', value: 1}]
+
+  - name: tmpfs, overlay and other in-memory or container filesystems never raise a disk alert
+    interval: 1m
+    input_series:
+      - series: 'node_filesystem_size_bytes{instance="node-exporter:9100",job="node-exporter",device="tmpfs",fstype="tmpfs",mountpoint="/run"}'
+        values: '100x20'
+      - series: 'node_filesystem_avail_bytes{instance="node-exporter:9100",job="node-exporter",device="tmpfs",fstype="tmpfs",mountpoint="/run"}'
+        values: '0x20'
+      - series: 'node_filesystem_size_bytes{instance="node-exporter:9100",job="node-exporter",device="overlay",fstype="overlay",mountpoint="/var/lib/docker/rootfs/overlayfs/abc"}'
+        values: '100x20'
+      - series: 'node_filesystem_avail_bytes{instance="node-exporter:9100",job="node-exporter",device="overlay",fstype="overlay",mountpoint="/var/lib/docker/rootfs/overlayfs/abc"}'
+        values: '0x20'
+      - series: 'node_filesystem_size_bytes{instance="node-exporter:9100",job="node-exporter",device="/dev/loop0",fstype="squashfs",mountpoint="/snap/core/1"}'
+        values: '100x20'
+      - series: 'node_filesystem_avail_bytes{instance="node-exporter:9100",job="node-exporter",device="/dev/loop0",fstype="squashfs",mountpoint="/snap/core/1"}'
+        values: '0x20'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname=~"HostDiskSpace.*",alertstate="firing"}) or vector(0)
+        eval_time: 15m
+        exp_samples: [{labels: '{}', value: 0}]
+
+  # Round 2 (review P3): the EFI system partition belongs to the firmware; /boot keeps its own hint.
+  - name: the EFI system partition (vfat, /boot/efi) never raises a disk alert, full or filling
+    interval: 1m
+    input_series:
+      - series: 'node_filesystem_size_bytes{instance="node-exporter:9100",job="node-exporter",device="/dev/vda1",fstype="vfat",mountpoint="/boot/efi"}'
+        values: '100x150'
+      - series: 'node_filesystem_avail_bytes{instance="node-exporter:9100",job="node-exporter",device="/dev/vda1",fstype="vfat",mountpoint="/boot/efi"}'
+        values: '30-0.2x150'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname=~"HostDisk.*",alertstate="firing"}) or vector(0)
+        eval_time: 2h30m
+        exp_samples: [{labels: '{}', value: 0}]
+
+  - name: /boot at 90 % raises the warning with its own hint (old kernels)
+    interval: 1m
+    input_series:
+      - series: 'node_filesystem_size_bytes{instance="node-exporter:9100",job="node-exporter",device="/dev/vda2",fstype="ext4",mountpoint="/boot"}'
+        values: '100x20'
+      - series: 'node_filesystem_avail_bytes{instance="node-exporter:9100",job="node-exporter",device="/dev/vda2",fstype="ext4",mountpoint="/boot"}'
+        values: '10x20'
+    alert_rule_test:
+      - alertname: HostDiskSpaceLow
+        eval_time: 12m
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              instance: node-exporter:9100
+              job: node-exporter
+              device: /dev/vda2
+              fstype: ext4
+              mountpoint: /boot
+            exp_annotations:
+              summary: "Appliance disk above 85%: /boot"
+              description: "/boot is 90% full. It holds the system kernels: remove old kernels before it reaches 93%, where the critical alert comes."
+
+  - name: /boot full raises the critical alert with its own hint (old kernels)
+    interval: 1m
+    input_series:
+      - series: 'node_filesystem_size_bytes{instance="node-exporter:9100",job="node-exporter",device="/dev/vda2",fstype="ext4",mountpoint="/boot"}'
+        values: '100x10'
+      - series: 'node_filesystem_avail_bytes{instance="node-exporter:9100",job="node-exporter",device="/dev/vda2",fstype="ext4",mountpoint="/boot"}'
+        values: '2x10'
+    alert_rule_test:
+      - alertname: HostDiskSpaceCritical
+        eval_time: 3m
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              instance: node-exporter:9100
+              job: node-exporter
+              device: /dev/vda2
+              fstype: ext4
+              mountpoint: /boot
+            exp_annotations:
+              summary: "Appliance disk almost full: /boot"
+              description: "/boot is 98% full. It holds the system kernels: when it is full, a system update cannot install a new kernel. Remove old kernels now."
+
+  - name: /var/log filling at its current rate warns 6 hours ahead
+    interval: 5m
+    input_series:
+      - series: 'node_filesystem_avail_bytes{instance="node-exporter:9100",job="node-exporter",device="/dev/mapper/vg0-varlog",fstype="ext4",mountpoint="/var/log"}'
+        # 1 GiB free, losing ~25 MiB every 5 min: empty in ~3.4 h.
+        values: '1073741824-26214400x40'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="HostDiskWillFillIn6h",alertstate="firing",mountpoint="/var/log"})
+        eval_time: 2h30m
+        exp_samples: [{labels: '{}', value: 1}]
+
+  # --- LABA-13: a gap in what Prometheus stored is not "the appliance is not reporting" ---------
+  - name: nothing stored for 15 minutes (clock set back) does not raise ModuleEditionGaugesAbsent
+    interval: 1m
+    input_series:
+      # Stored for 5 minutes, then nothing (every sample refused after the clock was set back).
+      - series: 'up{instance="sc:8000",job="sidecar"}'
+        values: '1x4 _x15'
+      - series: 'amastan_ai_module_enabled{instance="sc:8000",job="sidecar"}'
+        values: '1x4 _x15'
+      - series: 'amastan_filescan_module_enabled{instance="sc:8000",job="sidecar"}'
+        values: '1x4 _x15'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="ModuleEditionGaugesAbsent",alertstate="firing"}) or vector(0)
+        eval_time: 18m
+        exp_samples: [{labels: '{}', value: 0}]
