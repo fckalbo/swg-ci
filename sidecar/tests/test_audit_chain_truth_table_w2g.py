@@ -156,12 +156,13 @@ def _append_unsigned_after_signed(coll: MemColl, meta: MemMeta) -> None:
     "case_id,setup,expect_status,expect_ok,expect_banner,msg_substr",
     [
         (
+            # W6-R (ruling L3141): no usable key and no row is still a trail nobody can verify.
             "empty_no_key",
             "empty_no_key",
-            "empty",
-            True,
+            "unsigned",
             False,
-            None,
+            True,
+            "no usable signing key",
         ),
         (
             "empty_with_key",
@@ -172,12 +173,13 @@ def _append_unsigned_after_signed(coll: MemColl, meta: MemMeta) -> None:
             None,
         ),
         (
+            # W6-R (ruling L3141): unsigned rows cannot be verified, so the trail is not ok.
             "no_key_never_signed",
             "no_key_never_signed",
             "unsigned",
+            False,
             True,
-            True,
-            "no signing key",
+            "no usable signing key",
         ),
         (
             "no_key_signed_rows",

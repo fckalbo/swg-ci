@@ -85,11 +85,11 @@
       },
       "unsigned": {
         "title": "Admin Changes trail is not signed",
-        "todo": "This appliance has no signing key yet. Restart the appliance's services from the console's System page; the start adds a missing signing key by itself. If the warning stays, contact support."
+        "todo": "This appliance has no usable signing key. Restart the appliance: on start it adds a missing signing key by itself. A key that is set but shorter than 32 characters is kept by a restart. Setup makes a long key, so a short one means the stack .env was edited by hand: in a dev or lab checkout, put a key of at least 32 characters there and restart; on an appliance, contact Amastan support."
       },
       "key_missing": {
         "title": "Admin Changes trail signing key is missing",
-        "todo": "Signing had started, then the key disappeared. Restart the appliance's services from the console's System page; the start adds a missing signing key by itself. If the warning stays, contact support."
+        "todo": "Rows signed with the original key cannot be checked until that key is back in the stack .env. In a dev or lab checkout, put it back there and restart; on an appliance, contact Amastan support. A restart adds a new key, and rows signed with the old one then stay unverifiable."
       },
       "intact": {
         "title": "Admin Changes trail looks intact",
@@ -105,7 +105,7 @@
       },
       "other_key": {
         "title": "Admin Changes trail rows were signed with another key",
-        "todo": "Signing stopped for some rows, or another key was used. Restart the appliance's services from the console's System page; if the warning stays, contact support."
+        "todo": "This appliance's key is not the one that signed the trail. Rows signed with the original key cannot be checked until it is back in the stack .env: in a dev or lab checkout, put it back there and restart; on an appliance, contact Amastan support."
       },
       "incomplete": {
         "title": "Admin Changes trail has incomplete entries",
@@ -487,12 +487,15 @@
       "rbi": "Safe browser",
       "_other": "Service {{id}}",
       "proxy": "Proxy (Envoy)",
-      "notInEdition": "{{label}} — not in this edition"
+      "notInEdition": "{{label}} — not in this edition",
+      "audit_signing": "Admin trail signing"
     },
     "ssoUnknownTitle": "SSO switch has an unknown value",
     "ssoUnknownBody": "The SSO switch has an unknown value and is treated as off. Set SWG_SSO_ENABLED to 0 or 1 on the appliance.",
     "settingsWarningsTitle": "Appliance settings need attention",
     "unknownReason": "Reason: {{reason}}",
+    "auditSigningMissing": "No signing key is set, so admin changes are recorded but not signed: nobody can prove they were not edited. Restart the appliance: on start it adds a missing signing key by itself. If this stays, contact support.",
+    "auditSigningTooShort": "The signing key is shorter than 32 characters, so admin changes are recorded but not signed: nobody can prove they were not edited. A restart keeps a key that is set. Setup makes a long key, so a short one means the stack .env was edited by hand: in a dev or lab checkout, put a key of at least 32 characters there and restart; on an appliance, contact Amastan support.",
     "auditTrail": {
       "listTitle": "Unfinished changes",
       "entryLine": "Entry {{seq}} · {{action}} · {{when}}",

@@ -4,7 +4,41 @@ import {
   AUDIT_VERIFY_PATH,
   buildAuditVerifyRequest,
   mapAuditVerifyFailure,
+  summariseAuditVerify,
 } from './auditVerify.js'
+
+// W6-R item 1 (founder ruling 2026-12-20, ledger L3141): an unsigned trail cannot be verified.
+describe('summariseAuditVerify: an unsigned trail is never ok', () => {
+  it('reports the sidecar answer for an unsigned trail as not ok, with its status', () => {
+    expect(summariseAuditVerify({ ok: false, status: 'unsigned', issues: [] })).toMatchObject({
+      ok: false,
+      status: 'unsigned',
+    })
+  })
+
+  it('never turns unsigned into ok, even when an older sidecar said ok: true', () => {
+    expect(summariseAuditVerify({ ok: true, status: 'unsigned' })).toMatchObject({ ok: false, status: 'unsigned' })
+    expect(
+      summariseAuditVerify({ ok: true, issues: [{ reason: '_status', status: 'unsigned' }] }),
+    ).toMatchObject({ ok: false, status: 'unsigned' })
+  })
+
+  it('keeps intact and empty ok (a box with a key)', () => {
+    expect(summariseAuditVerify({ ok: true, status: 'intact' })).toMatchObject({ ok: true, status: 'intact' })
+    expect(summariseAuditVerify({ ok: true, status: 'empty' })).toMatchObject({ ok: true, status: 'empty' })
+    expect(
+      summariseAuditVerify({ ok: true, issues: [{ reason: '_status', status: 'intact' }] }),
+    ).toMatchObject({ ok: true, status: 'intact' })
+  })
+
+  it('keeps every failing status not ok, and an answer it cannot read not ok', () => {
+    for (const status of ['key_missing', 'tampered', 'other_key', 'head_lagging', 'incomplete']) {
+      expect(summariseAuditVerify({ ok: false, status }).ok, status).toBe(false)
+    }
+    expect(summariseAuditVerify(null).ok).toBe(false)
+    expect(summariseAuditVerify({ ok: 'yes', status: 'intact' }).ok).toBe(false)
+  })
+})
 
 describe('buildAuditVerifyRequest', () => {
   it('routes a signed-in admin to GET /admin/audit/verify', () => {

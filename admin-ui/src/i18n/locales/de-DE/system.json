@@ -38,11 +38,11 @@
       },
       "unsigned": {
         "title": "Admin-Änderungsprotokoll ist nicht signiert",
-        "todo": "Dieses Gerät hat noch keinen Signaturschlüssel. Bitten Sie den Installateur, den Schlüssel zu setzen, und prüfen Sie danach Gesundheit."
+        "todo": "Dieses Gerät hat keinen verwendbaren Signaturschlüssel. Starten Sie das Gerät neu: Beim Start ergänzt es einen fehlenden Signaturschlüssel selbst. Einen gesetzten Schlüssel mit weniger als 32 Zeichen behält ein Neustart. Setup erzeugt einen langen Schlüssel, ein kurzer heißt also, dass die .env des Stacks von Hand bearbeitet wurde: In einem Entwicklungs- oder Laborstand tragen Sie dort einen Schlüssel mit mindestens 32 Zeichen ein und starten neu; auf einem Gerät wenden Sie sich an den Amastan-Support."
       },
       "key_missing": {
         "title": "Signaturschlüssel für das Admin-Änderungsprotokoll fehlt",
-        "todo": "Die Signierung hatte begonnen, dann fehlte der Schlüssel. Stellen Sie den Schlüssel aus Ihrer Geheimnis-Sicherung wieder her und prüfen Sie Gesundheit."
+        "todo": "Zeilen, die mit dem Originalschlüssel signiert wurden, lassen sich erst prüfen, wenn dieser Schlüssel wieder in der .env des Stacks steht. In einem Entwicklungs- oder Laborstand tragen Sie ihn dort wieder ein und starten neu; auf einem Gerät wenden Sie sich an den Amastan-Support. Ein Neustart erzeugt einen neuen Schlüssel, und Zeilen, die mit dem alten signiert wurden, bleiben dann unprüfbar."
       },
       "intact": {
         "title": "Admin-Änderungsprotokoll ist intakt",
@@ -58,7 +58,7 @@
       },
       "other_key": {
         "title": "Protokollzeilen wurden mit einem anderen Schlüssel signiert",
-        "todo": "Die Signierung stoppte für einige Zeilen, oder ein anderer Schlüssel wurde verwendet. Originalschlüssel wiederherstellen und Gesundheit prüfen."
+        "todo": "Der Schlüssel dieses Geräts ist nicht der, der das Protokoll signiert hat. Zeilen, die mit dem Originalschlüssel signiert wurden, lassen sich erst prüfen, wenn er wieder in der .env des Stacks steht: In einem Entwicklungs- oder Laborstand tragen Sie ihn dort wieder ein und starten neu; auf einem Gerät wenden Sie sich an den Amastan-Support."
       },
       "incomplete": {
         "title": "Admin-Änderungsprotokoll hat unvollständige Einträge",
@@ -263,10 +263,13 @@
       "proxy": "Proxy (Envoy)",
       "notInEdition": "{{label}} — nicht in dieser Edition",
       "haproxy": "HAProxy",
-      "kerberos": "Windows-Anmeldung"
+      "kerberos": "Windows-Anmeldung",
+      "audit_signing": "Signierung des Admin-Änderungsprotokolls"
     },
     "settingsWarningsTitle": "Appliance-Einstellungen brauchen Aufmerksamkeit",
     "unknownReason": "Grund: {{reason}}",
+    "auditSigningMissing": "Es ist kein Signaturschlüssel gesetzt: Admin-Änderungen werden aufgezeichnet, aber nicht signiert, und niemand kann beweisen, dass sie nicht bearbeitet wurden. Starten Sie das Gerät neu: Beim Start ergänzt es einen fehlenden Signaturschlüssel selbst. Bleibt der Hinweis, wenden Sie sich an den Support.",
+    "auditSigningTooShort": "Der Signaturschlüssel ist kürzer als 32 Zeichen: Admin-Änderungen werden aufgezeichnet, aber nicht signiert, und niemand kann beweisen, dass sie nicht bearbeitet wurden. Ein Neustart behält einen gesetzten Schlüssel. Setup erzeugt einen langen Schlüssel, ein kurzer heißt also, dass die .env des Stacks von Hand bearbeitet wurde: In einem Entwicklungs- oder Laborstand tragen Sie dort einen Schlüssel mit mindestens 32 Zeichen ein und starten neu; auf einem Gerät wenden Sie sich an den Amastan-Support.",
     "auditTrail": {
       "listTitle": "Unvollständige Änderungen",
       "entryLine": "Eintrag {{seq}} · {{action}} · {{when}}",

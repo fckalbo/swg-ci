@@ -184,6 +184,34 @@ def _log_password_list_problem() -> None:
 
 _log_password_list_problem()
 
+
+def _log_audit_signing_key_problem() -> None:
+    """Say once at start (module load, preloaded in the gunicorn master) when the admin trail has no
+    usable signing key (W6-R, founder ruling 2026-12-20, L3141). The sidecar still starts; Health shows
+    "Admin trail signing" red and the inbox carries a critical item. Names the case, never the key."""
+    from .audit_chain import SHORT_KEY_GUIDANCE, SIGNING_KEY_MIN_LENGTH, signing_key_problem
+
+    problem = signing_key_problem()
+    if problem is None:
+        return
+    # The appliance start (amastan-stack.service -> stack prepare) adds a missing key and never changes a set
+    # one. A release image has no shell and the SSH gate refuses stack-restart, so name only the appliance restart.
+    if problem == "missing":
+        why = "missing"
+        fix = "Restart the appliance: on start it adds a missing signing key by itself."
+    else:
+        why = f"shorter than {SIGNING_KEY_MIN_LENGTH} characters"
+        fix = SHORT_KEY_GUIDANCE  # a restart keeps it; never "support replaces it"
+    logger.critical(
+        "AUDIT_CHAIN_SIGNING_KEY is %s: admin changes are recorded but not signed, so nobody can prove "
+        "they were not edited. %s",
+        why,
+        fix,
+    )
+
+
+_log_audit_signing_key_problem()
+
 # Tracked task names started only while this worker holds the background leader lock.
 _LEADER_BACKGROUND_TASK_NAMES = frozenset(
     {

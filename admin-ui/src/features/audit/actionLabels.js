@@ -10,6 +10,8 @@ const LABELS = {
   endpoint_delete: 'Removed a computer',
   endpoint_revoke: 'Revoked a computer',
   endpoint_enroll: 'Enrolled a computer',
+  endpoint_enroll_refused: 'Refused a computer enrolment',
+  endpoint_enroll_refused_suppressed: 'Refused more enrolments this hour (not listed one by one)',
   enrollment_code_create: 'Created an enrolment code',
   enrollment_code_revoke: 'Revoked an enrolment code',
   admin_user_create: 'Created a console account',

@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 
 import pytest
 
+from sidecar.app import config as config_mod
 from sidecar.app.admin_audit_chain import list_recent_audit_entries, verify_audit_chain
 from sidecar.app.audit_chain import canonical_json_for_hash, compute_entry_hash
 
@@ -49,8 +50,8 @@ def test_compute_entry_hash_prefix_and_nonce() -> None:
 
 
 @pytest.mark.asyncio
-async def test_verify_audit_chain_empty() -> None:
-    """Verify verify audit chain empty."""
+async def test_verify_audit_chain_empty(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify verify audit chain empty: ok with a signing key, unsigned (not ok) without one (W6-R)."""
     class FakeCursor:
         def __init__(self, rows):
             self._rows = rows
@@ -68,9 +69,16 @@ async def test_verify_audit_chain_empty() -> None:
         def find(self, _q):
             return FakeCursor([])
 
+    monkeypatch.setattr(config_mod, "AUDIT_CHAIN_SIGNING_KEY", "k" * 44)
     ok, issues = await verify_audit_chain(FakeColl())
     assert ok
     assert [i for i in issues if i.get("reason") not in ("_status", "message")] == []
+    assert issues[0] == {"reason": "_status", "status": "empty"}
+
+    monkeypatch.setattr(config_mod, "AUDIT_CHAIN_SIGNING_KEY", "")
+    ok, issues = await verify_audit_chain(FakeColl())
+    assert ok is False
+    assert issues[0] == {"reason": "_status", "status": "unsigned"}
 
 
 @pytest.mark.asyncio

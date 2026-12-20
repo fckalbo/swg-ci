@@ -262,8 +262,9 @@ def test_pilot_enroll_body_validation_writes_no_trail() -> None:
 
 
 @pytest.mark.asyncio
-async def test_pilot_enroll_invalid_code_writes_no_trail(monkeypatch) -> None:
-    """Wrong code is rejected before started; the signed trail stays untouched."""
+async def test_pilot_enroll_invalid_code_writes_one_refused_row(monkeypatch) -> None:
+    """Wrong code is rejected before started: no started/failed pair, but one refused row (W6-R,
+    ruling L3141) that never carries the code."""
     trail = MemColl()
     meta = MemMeta()
     monkeypatch.setattr(database_mod, "admin_audit_collection", trail)
@@ -282,7 +283,12 @@ async def test_pilot_enroll_invalid_code_writes_no_trail(monkeypatch) -> None:
             pilot_routes.EnrollBody(code="badcode99", hostname="pc", os="windows"),
         )
     assert exc.value.status_code == 400
-    assert trail.rows == []
+    assert exc.value.detail == "invalid or expired enrollment code"
+    assert [r["action"] for r in trail.rows] == ["endpoint_enroll_refused"]
+    row = trail.rows[0]
+    assert row["user_id"] == "unknown"
+    assert "state" not in row["details"]
+    assert "badcode99" not in repr(trail.rows) and "badcode99" not in repr(meta.doc)
 
 
 @pytest.fixture

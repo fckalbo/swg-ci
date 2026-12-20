@@ -44,6 +44,8 @@ _PROGRAMME_HEALTH_IDS = {
     "dlp_engine",
     "rspamd",
     "urlvet",
+    # W6-R (ruling L3141): added after ea79bd13, independent of SSO (the admin trail's signing key).
+    "audit_signing",
 }
 _PROGRAMME_CATALOG = {
     "cert.leaf_expiring",

@@ -26,7 +26,18 @@ export const PLAIN_HEALTH_GROUPS = [
   },
   {
     id: 'console',
-    componentIds: ['mongodb', 'redis', 'keycloak', 'kerberos', 'loki', 'prometheus', 'alertmanager', 'grafana'],
+    // audit_signing: the admin trail's signing key (W6-R), red when changes are not signed.
+    componentIds: [
+      'mongodb',
+      'redis',
+      'keycloak',
+      'kerberos',
+      'loki',
+      'prometheus',
+      'alertmanager',
+      'grafana',
+      'audit_signing',
+    ],
   },
   {
     id: 'extras',

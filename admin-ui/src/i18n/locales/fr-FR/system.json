@@ -85,11 +85,11 @@
       },
       "unsigned": {
         "title": "La piste Admin Changes n’est pas signée",
-        "todo": "Cet appareil n’a pas encore de clé de signature. Demandez à l’installateur de la configurer, puis rouvrez Santé."
+        "todo": "Cet appareil n’a pas de clé de signature utilisable. Redémarrez l’appareil : au démarrage, il ajoute de lui-même une clé de signature manquante. Une clé définie mais de moins de 32 caractères est gardée par un redémarrage. Setup crée une clé longue : une clé courte signifie donc que le .env de la pile a été modifié à la main. Dans une copie de dev ou de labo, mettez-y une clé d’au moins 32 caractères puis redémarrez ; sur un appareil, contactez le support Amastan."
       },
       "key_missing": {
         "title": "La clé de signature de la piste Admin Changes manque",
-        "todo": "La signature avait commencé, puis la clé a disparu. Restaurez la clé depuis votre sauvegarde de secrets, puis rouvrez Santé."
+        "todo": "Les lignes signées avec la clé d’origine ne peuvent pas être vérifiées tant que cette clé n’est pas revenue dans le .env de la pile. Dans une copie de dev ou de labo, remettez-la là puis redémarrez ; sur un appareil, contactez le support Amastan. Un redémarrage ajoute une nouvelle clé, et les lignes signées avec l’ancienne restent alors invérifiables."
       },
       "intact": {
         "title": "La piste Admin Changes est intacte",
@@ -105,7 +105,7 @@
       },
       "other_key": {
         "title": "Des lignes de la piste ont été signées avec une autre clé",
-        "todo": "La signature s’est arrêtée pour certaines lignes, ou une autre clé a été utilisée. Restaurez la clé d’origine, puis rouvrez Santé."
+        "todo": "La clé de cet appareil n’est pas celle qui a signé la piste. Les lignes signées avec la clé d’origine ne peuvent pas être vérifiées tant qu’elle n’est pas revenue dans le .env de la pile : dans une copie de dev ou de labo, remettez-la là puis redémarrez ; sur un appareil, contactez le support Amastan."
       },
       "incomplete": {
         "title": "La piste Admin Changes a des entrées incomplètes",
@@ -503,12 +503,15 @@
       "rbi": "Navigateur sécurisé",
       "_other": "Composant {{id}}",
       "proxy": "Proxy (Envoy)",
-      "notInEdition": "{{label}} — pas dans cette édition"
+      "notInEdition": "{{label}} — pas dans cette édition",
+      "audit_signing": "Signature du journal des admins"
     },
     "ssoUnknownTitle": "Valeur inconnue pour le commutateur SSO",
     "ssoUnknownBody": "Le commutateur SSO a une valeur inconnue et est traité comme désactivé. Définissez SWG_SSO_ENABLED sur 0 ou 1 sur l’appliance.",
     "settingsWarningsTitle": "Les réglages de l'appliance demandent attention",
     "unknownReason": "Raison : {{reason}}",
+    "auditSigningMissing": "Aucune clé de signature n’est définie : les changements des admins sont enregistrés mais non signés, et personne ne peut prouver qu’ils n’ont pas été modifiés. Redémarrez l’appareil : au démarrage, il ajoute de lui-même une clé de signature manquante. Si cela continue, contactez le support.",
+    "auditSigningTooShort": "La clé de signature fait moins de 32 caractères : les changements des admins sont enregistrés mais non signés, et personne ne peut prouver qu’ils n’ont pas été modifiés. Un redémarrage garde une clé déjà définie. Setup crée une clé longue : une clé courte signifie donc que le .env de la pile a été modifié à la main. Dans une copie de dev ou de labo, mettez-y une clé d’au moins 32 caractères puis redémarrez ; sur un appareil, contactez le support Amastan.",
     "auditTrail": {
       "listTitle": "Changements non terminés",
       "entryLine": "Entrée {{seq}} · {{action}} · {{when}}",

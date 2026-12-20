@@ -20,7 +20,7 @@ import { loadSignInOptions } from '@/shared/config/oidc.js'
 import { formatApiError } from '@/shared/lib/formatApiError.js'
 import { api } from '@/shared/lib/api.js'
 import { gatewayRedundancy, groupHealthComponents } from '../lib/healthPlainGroups.js'
-import { healthComponentLabel } from '../lib/healthComponentLabel.js'
+import { healthComponentLabel, healthRowNote } from '../lib/healthComponentLabel.js'
 import { DISK_CATEGORIES, diskUsageView } from '../lib/diskUsageView.js'
 
 /** @param {string | undefined} status */
@@ -620,10 +620,8 @@ export default function HealthPage() {
                           <TableCell>
                             <div className="flex flex-col gap-1">
                               <Chip tone={rowChip(row.status)}>{t(`healthPage.status.${row.status || 'unknown'}`)}</Chip>
-                              {row.status === 'unknown' && row.detail ? (
-                                <span className="text-xs text-ink-slate">
-                                  {t('healthPage.unknownReason', { reason: row.detail })}
-                                </span>
+                              {healthRowNote(row, t) ? (
+                                <span className="text-xs text-ink-slate">{healthRowNote(row, t)}</span>
                               ) : null}
                               {checkedAt ? (
                                 <span className="text-xs text-ink-slate">

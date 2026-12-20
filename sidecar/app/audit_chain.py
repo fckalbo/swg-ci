@@ -35,6 +35,13 @@ from . import config
 logger = logging.getLogger(__name__)
 
 SIGNING_KEY_MIN_LENGTH = 32
+# W6-R round 5: a restart keeps a key that is set (a blank one counts as missing) and no support action can edit
+# secrets, so a short key is never "replaced by support". Never the key or its length.
+SHORT_KEY_GUIDANCE = (
+    f"A key that is set but shorter than {SIGNING_KEY_MIN_LENGTH} characters is kept by a restart. Setup makes a "
+    "long key, so a short one means the stack .env was edited by hand: in a dev or lab checkout, put a key of at "
+    f"least {SIGNING_KEY_MIN_LENGTH} characters there and restart; on an appliance, contact Amastan support."
+)
 CHECKPOINT_EVERY_ROWS = 1000
 CHECKPOINT_EVERY = timedelta(hours=1)
 INCOMPLETE_STARTED_AGE = timedelta(minutes=1)
@@ -51,12 +58,22 @@ def audit_head_repairs_total() -> int:
     return _head_repair_events
 
 
+def signing_key_problem() -> str | None:
+    """Why there is no usable signing key: ``missing`` (unset or blank), ``too_short`` (under
+    SIGNING_KEY_MIN_LENGTH characters after strip), or None when the key is usable. Never the key."""
+    raw = (getattr(config, "AUDIT_CHAIN_SIGNING_KEY", None) or "").strip()
+    if not raw:
+        return "missing"
+    if len(raw) < SIGNING_KEY_MIN_LENGTH:
+        return "too_short"
+    return None
+
+
 def _signing_key() -> bytes | None:
     """HMAC key from AUDIT_CHAIN_SIGNING_KEY. Without it rows stay hash-linked and explicitly unsigned."""
-    raw = (getattr(config, "AUDIT_CHAIN_SIGNING_KEY", None) or "").strip()
-    if len(raw) < SIGNING_KEY_MIN_LENGTH:
+    if signing_key_problem() is not None:
         return None
-    return raw.encode("utf-8")
+    return (getattr(config, "AUDIT_CHAIN_SIGNING_KEY", None) or "").strip().encode("utf-8")
 
 
 def signing_key_id() -> str | None:
@@ -923,12 +940,22 @@ async def verify_chain_report(
         ):
             unsigned_after = signed_end
 
+    # W6-R round 2 guidance: the appliance start (stack prepare) adds a missing key and never changes a set
+    # one. Never the key or its length.
+    if signing_key_problem() == "too_short":
+        add_key_hint = SHORT_KEY_GUIDANCE
+    else:
+        add_key_hint = (
+            "Restart the appliance: on start it adds a missing signing key. "
+            "(A dev or lab checkout may add AUDIT_CHAIN_SIGNING_KEY to the stack .env.)"
+        )
     if rows and not key and not signing_had_begun:
         lo, hi = rows[0].get("seq"), rows[-1].get("seq")
+        messages.append(f"Rows {lo} to {hi} are not signed: the appliance has no usable signing key. " + add_key_hint)
+    elif not rows and not key and not signing_had_begun:
         messages.append(
-            f"Rows {lo} to {hi} are not signed: the appliance has no signing key. "
-            "Add AUDIT_CHAIN_SIGNING_KEY to the stack .env (generated on first setup by appliance-cli "
-            "GenerateSecrets; on upgrade run stack-dotenv-merge-missing when available, or add the key manually)."
+            "The admin trail has no rows yet and the appliance has no usable signing key: new rows will be "
+            "recorded but not signed. " + add_key_hint
         )
     elif key is None and signing_had_begun:
         last_signed = max((int(r["seq"]) for r in rows if r.get("entry_signature")), default=0)
@@ -1025,11 +1052,13 @@ async def verify_chain_report(
     elif incomplete_count:
         status = "incomplete"
         ok = False
+    elif key is None and not saw_signed:
+        # W6-R (founder ruling 2026-12-20, L3141): nobody can prove unsigned rows were not edited, so
+        # the trail is not ok; with no usable key an empty trail is unsigned too, not "empty".
+        status = "unsigned"
+        ok = False
     elif not rows:
         status = "empty"
-        ok = True
-    elif key is None and not saw_signed:
-        status = "unsigned"
         ok = True
     elif key and rows and not saw_signed:
         status = "tampered"

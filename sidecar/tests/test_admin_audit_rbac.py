@@ -109,8 +109,10 @@ class _FakeAuditColl:
 
 
 @pytest.mark.asyncio
-async def test_append_admin_audit_entry_chain_verifies():
-    """Verify append admin audit entry chain verifies."""
+@pytest.mark.parametrize("signed", [True, False], ids=["key", "no_key"])
+async def test_append_admin_audit_entry_chain_verifies(signed: bool, monkeypatch: pytest.MonkeyPatch):
+    """Verify append admin audit entry chain verifies (W6-R: only when signed; unsigned is not ok)."""
+    monkeypatch.setattr(config_mod, "AUDIT_CHAIN_SIGNING_KEY", "k" * 44 if signed else "")
     meta = _FakeMetaColl()
     coll = _FakeAuditColl()
     await append_admin_audit_entry(
@@ -130,7 +132,8 @@ async def test_append_admin_audit_entry_chain_verifies():
         details={"domain": "b.com"},
     )
     ok, issues = await verify_audit_chain(coll)
-    assert ok, issues
+    assert ok is signed, issues
+    assert issues[0] == {"reason": "_status", "status": "intact" if signed else "unsigned"}
     hard = [i for i in issues if i.get("reason") not in ("_status", "message")]
     assert hard == []
     assert len(coll.rows) == 2

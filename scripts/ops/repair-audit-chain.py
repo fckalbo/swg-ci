@@ -17,23 +17,42 @@ import argparse
 import asyncio
 import sys
 
-from app.audit_chain import compute_entry_hash, verify_chain
+from app.audit_chain import (
+    SHORT_KEY_GUIDANCE,
+    SIGNING_KEY_MIN_LENGTH,
+    compute_entry_hash,
+    signing_key_problem,
+    verify_chain,
+    verify_chain_report,
+)
 from app import database
 
 _META_SINGLETON_ID = "singleton"
+# Issues that only say the key is absent; any other reason means the links are not proven sound.
+_KEY_ABSENT_REASONS = frozenset({"signing_key_unavailable", "head_signature_without_key"})
+_KEY_MISSING_LINE = (
+    "Links OK; signing key missing: rows signed with it cannot be checked until the original key is put back "
+    "(a restart adds a new key; earlier signed rows then stay unverifiable)"
+)
 
 
 def _record_from_doc(doc: dict, prev_hash: str | None) -> dict:
-    return {
-        "seq": int(doc["seq"]),
-        "timestamp": doc["timestamp"],
-        "user_id": doc["user_id"],
-        "tenant_id": doc["tenant_id"],
-        "action": doc["action"],
-        "details": dict(doc.get("details") or {}),
-        "prev_hash": prev_hash,
-        "nonce": doc["nonce"],
-    }
+    # Hash every stored field, as verify does (signing_state / signing_key_id included since W2-G);
+    # compute_entry_hash leaves out _id, entry_hash and entry_signature itself.
+    return {**doc, "prev_hash": prev_hash}
+
+
+def _unsigned_line() -> str:
+    """Links are sound and only the signature is missing: say so, still not ok (W6-R, ruling L3141)."""
+    if signing_key_problem() == "too_short":
+        return (
+            f"Links OK; trail not signed: AUDIT_CHAIN_SIGNING_KEY is shorter than {SIGNING_KEY_MIN_LENGTH} "
+            "characters. " + SHORT_KEY_GUIDANCE
+        )
+    return (
+        "Links OK; trail not signed: no usable AUDIT_CHAIN_SIGNING_KEY "
+        "(restart the appliance to add a missing key)"
+    )
 
 
 async def repair(*, dry_run: bool) -> int:
@@ -78,11 +97,18 @@ async def repair(*, dry_run: bool) -> int:
         upsert=True,
     )
 
-    ok_after, issues_after = await verify_chain(coll)
+    report = await verify_chain_report(coll)
+    ok_after, issues_after = report["ok"], report["issues"]
     print(f"After: ok={ok_after} updated={updates} issues={len(issues_after)}")
     if not ok_after:
         for issue in issues_after[:5]:
             print(f"  issue: {issue}")
+        if report.get("status") == "unsigned" and not issues_after:
+            print(_unsigned_line())
+        elif report.get("status") == "key_missing" and all(
+            i.get("reason") in _KEY_ABSENT_REASONS for i in issues_after
+        ):
+            print(_KEY_MISSING_LINE)
         return 1
     print("OK: audit chain repaired")
     return 0

@@ -1,4 +1,5 @@
 import { gatewaySyncState } from '@/app/gatewaySync.js'
+import { auditVerifyOk } from '@/features/audit/auditVerify.js'
 
 /**
  * Turn a raw API payload into a short display value for a tile.
@@ -89,7 +90,7 @@ export function formatTileValue(tileId, data, t, opts = {}) {
   }
 
   if (tileId === 'noc.alerts') {
-    // inbox.py:454-457 — counts is {severity: n} for state=open; Bell sums all severities.
+    // inbox.py:457-460 — counts is {severity: n} for state=open; Bell sums all severities.
     const counts = d.counts && typeof d.counts === 'object' ? d.counts : {}
     const open = Object.values(counts).reduce((a, b) => a + Number(b || 0), 0)
     const critical = Number(counts.critical || 0)
@@ -158,9 +159,9 @@ export function formatTileValue(tileId, data, t, opts = {}) {
   }
 
   if (tileId === 'auditor.evidence') {
-    if (d.ok === true) return t('tileValue.auditOk')
-    if (d.ok === false) return t('tileValue.auditBroken')
-    return null
+    // W6-R: same status-aware rule as Admin Changes; unsigned / key_missing never read "intact".
+    if (typeof d.ok !== 'boolean') return null
+    return auditVerifyOk(d) ? t('tileValue.auditOk') : t('tileValue.auditBroken')
   }
 
   if (tileId === 'technician.appeals') {

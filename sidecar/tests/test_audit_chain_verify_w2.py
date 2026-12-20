@@ -353,7 +353,8 @@ async def test_a_chain_nobody_signed_is_reported_as_unsigned(monkeypatch: pytest
     monkeypatch.setattr(config_mod, "AUDIT_CHAIN_SIGNING_KEY", "")
     await _write(coll, meta, 3)
     rep = await _report(coll, meta)
-    assert rep["ok"] is True
+    # W6-R (ruling L3141): rows nobody signed cannot be verified, so the trail is not ok.
+    assert rep["ok"] is False
     assert rep["status"] == "unsigned"
     assert rep["unsigned_before_seq"] == 4
 

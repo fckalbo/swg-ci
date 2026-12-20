@@ -70,7 +70,9 @@ def test_rejected_enrol_hostname_cannot_forge_a_log_line(caplog: pytest.LogCaptu
             reason="invalid or expired enrollment code",
             hostname="evil\nCRITICAL forged=1\r\x1b[31m",
         )
-    lines = [r.getMessage() for r in caplog.records if "rejected before trail" in r.getMessage()]
+    # W6-R (ruling L3141): a refused code now leaves one admin-trail row, so the line no longer says
+    # "before trail"; it still names the refusal and cannot forge a second line.
+    lines = [r.getMessage() for r in caplog.records if "pilot enroll code refused" in r.getMessage()]
     assert len(lines) == 1
     assert "\n" not in lines[0] and "\r" not in lines[0] and "\x1b" not in lines[0]
     assert "evil" in lines[0]

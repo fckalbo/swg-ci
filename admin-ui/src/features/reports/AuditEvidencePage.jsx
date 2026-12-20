@@ -9,7 +9,7 @@ import { Notice } from '@/components/ksar/Notice.jsx'
 import { StandardPage } from '@/components/ksar/StandardPage.jsx'
 import { State } from '@/components/ksar/State.jsx'
 import { useToast } from '@/components/ksar/ToastProvider.jsx'
-import { AUDIT_VERIFY_PATH, mapAuditVerifyFailure } from '@/features/audit/auditVerify.js'
+import { AUDIT_VERIFY_PATH, auditVerifyOk, mapAuditVerifyFailure } from '@/features/audit/auditVerify.js'
 import { REPORTS_PATHS } from '@/features/reports/lib/redirects.js'
 
 export default function AuditEvidencePage() {
@@ -59,10 +59,13 @@ export default function AuditEvidencePage() {
   const counts = preview?.counts || summary.case_counts || {}
   const policySizes = preview?.policy_sizes || {}
 
-  const verifyOk = verifyQ.data?.ok === true
+  // W6-R: same status-aware rule as Admin Changes (an unsigned or key_missing trail is never "Intact").
+  const verifyOk = auditVerifyOk(verifyQ.data)
   const verifyIssues = verifyQ.isError
     ? mapAuditVerifyFailure(verifyQ.error).issues
     : verifyQ.data?.issues || []
+  // Verify sends its plain messages as { reason: 'message', text }; show those, not blank bullets.
+  const verifyLines = verifyIssues.map((issue) => issue?.message || issue?.text).filter(Boolean)
 
   return (
     <StandardPage
@@ -177,10 +180,10 @@ export default function AuditEvidencePage() {
                 )}
               </p>
             ) : null}
-            {verifyIssues.length ? (
+            {verifyLines.length ? (
               <ul className="mt-2 list-inside list-disc text-xs text-ink-slate">
-                {verifyIssues.map((issue, i) => (
-                  <li key={i}>{issue.message}</li>
+                {verifyLines.map((line, i) => (
+                  <li key={i}>{line}</li>
                 ))}
               </ul>
             ) : null}

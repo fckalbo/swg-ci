@@ -38,11 +38,11 @@
       },
       "unsigned": {
         "title": "O registro Admin Changes não está assinado",
-        "todo": "Este aparelho ainda não tem chave de assinatura. Peça ao instalador para a configurar e volte a Saúde."
+        "todo": "Este aparelho não tem uma chave de assinatura utilizável. Reinicie o aparelho: na inicialização ele adiciona sozinho uma chave de assinatura ausente. Uma chave definida, mas com menos de 32 caracteres, é mantida pela reinicialização. O Setup cria uma chave longa, então uma curta significa que o .env da pilha foi editado à mão: em uma cópia de desenvolvimento ou de laboratório, coloque ali uma chave de pelo menos 32 caracteres e reinicie; em um aparelho, contate o suporte da Amastan."
       },
       "key_missing": {
         "title": "Falta a chave de assinatura do registro Admin Changes",
-        "todo": "A assinatura tinha começado e a chave desapareceu. Restaure a chave a partir da cópia de segredos e volte a Saúde."
+        "todo": "As linhas assinadas com a chave original não podem ser verificadas até que essa chave volte ao .env da pilha. Em uma cópia de desenvolvimento ou de laboratório, coloque-a de volta ali e reinicie; em um aparelho, contate o suporte da Amastan. Uma reinicialização adiciona uma chave nova, e as linhas assinadas com a antiga continuam sem poder ser verificadas."
       },
       "intact": {
         "title": "O registro Admin Changes está intacto",
@@ -58,7 +58,7 @@
       },
       "other_key": {
         "title": "Linhas do registro assinadas com outra chave",
-        "todo": "A assinatura parou em algumas linhas, ou foi usada outra chave. Restaure a chave original e volte a Saúde."
+        "todo": "A chave deste aparelho não é a que assinou o registro. As linhas assinadas com a chave original não podem ser verificadas até que ela volte ao .env da pilha: em uma cópia de desenvolvimento ou de laboratório, coloque-a de volta ali e reinicie; em um aparelho, contate o suporte da Amastan."
       },
       "incomplete": {
         "title": "O registro Admin Changes tem entradas incompletas",
@@ -263,10 +263,13 @@
       "proxy": "Proxy (Envoy)",
       "notInEdition": "{{label}} — não está nesta edição",
       "haproxy": "HAProxy",
-      "kerberos": "Login do Windows"
+      "kerberos": "Login do Windows",
+      "audit_signing": "Assinatura do registro de alterações de administração"
     },
     "settingsWarningsTitle": "As definições do appliance precisam de atenção",
     "unknownReason": "Motivo: {{reason}}",
+    "auditSigningMissing": "Não há chave de assinatura: as alterações de administração são registradas, mas sem assinatura, e ninguém pode provar que não foram editadas. Reinicie o aparelho: na inicialização ele adiciona sozinho uma chave de assinatura ausente. Se continuar, contate o suporte.",
+    "auditSigningTooShort": "A chave de assinatura tem menos de 32 caracteres: as alterações de administração são registradas, mas sem assinatura, e ninguém pode provar que não foram editadas. Uma reinicialização mantém uma chave já definida. O Setup cria uma chave longa, então uma curta significa que o .env da pilha foi editado à mão: em uma cópia de desenvolvimento ou de laboratório, coloque ali uma chave de pelo menos 32 caracteres e reinicie; em um aparelho, contate o suporte da Amastan.",
     "auditTrail": {
       "listTitle": "Alterações incompletas",
       "entryLine": "Entrada {{seq}} · {{action}} · {{when}}",

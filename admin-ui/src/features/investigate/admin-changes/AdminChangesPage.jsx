@@ -127,13 +127,16 @@ export default function AdminChangesPage() {
             formatApiError(verifyQ.error)
           ) : (
             <span data-testid="admin-changes-verify">
-              {verifySummary.ok
-                ? t('adminChanges.verifyIntact', {
-                    time: verifySummary.checkpointAt
-                      ? formatTs(verifySummary.checkpointAt, i18n.language)
-                      : t('adminChanges.verifyNoCheckpoint'),
-                  })
-                : t('adminChanges.verifyBroken', { status: verifySummary.status })}
+              {/* W6-R (ruling L3141): an unsigned trail is "Not signed", never "Intact". */}
+              {verifySummary.status === 'unsigned'
+                ? `${t('adminChanges.verifyUnsigned')} ${t('adminChanges.verifyUnsignedTodo')}`
+                : verifySummary.ok
+                  ? t('adminChanges.verifyIntact', {
+                      time: verifySummary.checkpointAt
+                        ? formatTs(verifySummary.checkpointAt, i18n.language)
+                        : t('adminChanges.verifyNoCheckpoint'),
+                    })
+                  : t('adminChanges.verifyBroken', { status: verifySummary.status })}
               {verifySummary.unsignedBeforeSeq != null && Number.isFinite(verifySummary.unsignedBeforeSeq) ? (
                 <>
                   {' '}

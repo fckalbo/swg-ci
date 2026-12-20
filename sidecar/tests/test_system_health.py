@@ -59,9 +59,11 @@ _EXPECTED_SENSORS = {
     "rspamd",
     "urlvet",
 }
+# W6-R (ruling L3141): the admin trail's signing key, read from config (red without a usable key).
+_EXPECTED_TRAIL = {"audit_signing"}
 # Base ids from programme/r1.1.0 @ ea79bd13. Kerberos is added only when SSO is on
 # (conftest defaults SWG_SSO_ENABLED=True; SSO-off exact surface is test_w5_sso_off_surface.py).
-_EXPECTED_IDS_SSO_OFF = _EXPECTED_CORE | _EXPECTED_OPS | _EXPECTED_SENSORS
+_EXPECTED_IDS_SSO_OFF = _EXPECTED_CORE | _EXPECTED_OPS | _EXPECTED_SENSORS | _EXPECTED_TRAIL
 _EXPECTED_IDS = _EXPECTED_IDS_SSO_OFF | {"kerberos"}
 
 
