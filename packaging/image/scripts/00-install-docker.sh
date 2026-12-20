@@ -13,6 +13,9 @@ export DEBIAN_FRONTEND=noninteractive
 
 if command -v docker >/dev/null 2>&1; then
   echo "00-install-docker: docker already present"
+  # W6R-ENVOY-REACH: a re-run, or a base image with Docker, still gets the address pools (the pools only;
+  # Docker restarts only if daemon.json changed). See lib-provision.sh.
+  amastan_docker_pin_address_pools
   amastan_ensure_docker_running
   exit 0
 fi
@@ -95,6 +98,8 @@ cat >/etc/docker/daemon.json <<'EOF'
   }
 }
 EOF
+# W6R-ENVOY-REACH: Docker's address pools inside 172.16.0.0/12 (lib-provision.sh); Docker restarts once, below.
+amastan_docker_pin_address_pools --no-restart
 
 systemctl enable docker.service 2>/dev/null || true
 systemctl restart docker.service 2>/dev/null || amastan_ensure_docker_running

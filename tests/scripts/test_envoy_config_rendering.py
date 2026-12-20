@@ -557,7 +557,7 @@ def run_entrypoint(config_text: str, routes: str, extra_env: dict | None = None,
             assert found is None or found.startswith(str(bin_dir)), f"a real {tool} is on the test PATH: {found}"
         # Strip SWG_DATA_IP so a host .env cannot trip the r8 stale-marker check; tests set it explicitly.
         env = {k: v for k, v in os.environ.items()
-               if k not in ("AMASTAN_E2E_UNGUARDED_SUBNETS", "PATH", "SWG_DATA_IP")}
+               if k not in ("AMASTAN_E2E_UNGUARDED_SUBNETS", ACCEPT, "PATH", "SWG_DATA_IP")}
         env.update({"PATH": path, "AMASTAN_ENVOY_ROUTE_FILE": str(root / "route"), "FAKE_LOG": str(root / "log"),
                     "AMASTAN_ENVOY_SDS_LEAF": str(tls / "leaf.yaml"), "AMASTAN_ENVOY_CERTS_DIR": str(tls / "certs"),
                     "FAKE_RULES": str(root / "rules"), "FAKE_NFT_LISTING": str(root / "listing"), **(extra_env or {})})
@@ -578,6 +578,44 @@ ROUTES_172 = (ROUTES_HEAD
               + "eth1\t00021FAC\t00000000\t0001\t0\t0\t0\tF8FFFFFF\t0\t0\t0\n")
 # The same container when Docker put swg-network on 192.168.16.0/20 (review P2-3).
 ROUTES_192 = ROUTES_172.replace("000012AC\t00000000\t0001\t0\t0\t0\t0000FFFF", "0010A8C0\t00000000\t0001\t0\t0\t0\t00F0FFFF")
+# W6R: ... and also attached to 10.5.0.0/16 (eth2): two networks outside the deny list.
+ROUTES_192_AND_10 = ROUTES_192 + "eth2\t0000050A\t00000000\t0001\t0\t0\t0\t0000FFFF\t0\t0\t0\n"
+# W6R: the docker ranges, plus a route to 192.168.16.0/20 through the gateway 172.18.0.1 (flags UG): not attached.
+ROUTES_172_GW_192 = ROUTES_172 + "eth0\t0010A8C0\t010012AC\t0003\t0\t0\t0\t00F0FFFF\t0\t0\t0\n"
+# W6R (founder ruling 2026-12-20, item 6): the operator setting that accepts an attached network outside the
+# proxy guard's deny list (not the e2e knob, not the intranet allowlist).
+ACCEPT = "AMASTAN_ENVOY_ACCEPT_ATTACHED_SUBNETS"
+# W6R round 2: the values runtime-set and the entrypoint are both held to (Go: priv/w6r_envoy_accept_subnets_test.go).
+ACCEPT_VALUES = json.loads((ROOT / "tests/scripts/fixtures/w6r_envoy_accept_values.json").read_text(encoding="utf-8"))
+
+
+# W6R round 4 (finding W6R-ENVOY-REACH): the one sentence about support that customer text may carry.
+SUPPORT_WINDOW = "open a support window on the appliance console (Support) so Amastan support can set it"
+
+
+def assert_tells_how_to_accept(tc: unittest.TestCase, line: str, value: str | None) -> None:
+    """W6R round 4 (customer text): on a release image the customer cannot set it, so: open a support window on
+    the appliance console (Support) so Amastan support can set it (to the whole value, when the entrypoint knows
+    it); new images keep Docker's networks inside 172.16.0.0/12. Then a lab or dev checkout: the stack .env, or
+    the SSH gate's `runtime-set`. Never SSH for a release image, never `stack-restart` (the SSH gate refuses it)
+    or the break-glass `restart-stack`, and no other mention of support."""
+    v = "" if value is None else value
+    end = "" if value is None else "'"
+    release = "on a release image, " + SUPPORT_WINDOW
+    to_value = f"{SUPPORT_WINDOW} to '{v}{end}"
+    new_images = "new images keep Docker's networks inside 172.16.0.0/12, so a new install should not hit this"
+    checkout = "in a lab or dev checkout"
+    dotenv = "in the stack .env" if value is None else f"{ACCEPT}={value} in the stack .env"
+    ssh_gate = f"the SSH gate's 'runtime-set {ACCEPT}={v}{end}"
+    for want in (release, to_value, new_images, checkout, dotenv, "restart the stack", ssh_gate):
+        tc.assertIn(want, line)
+    order = [line.index(s) for s in (release, new_images, checkout, dotenv, ssh_gate)]
+    tc.assertEqual(order, sorted(order), line)
+    tc.assertNotIn("SSH", line[:line.index(checkout)], "never send a release-image customer to SSH")
+    for never in ("stack-restart", "restart-stack", "/opt/amastan/.env", "as user amastan"):
+        tc.assertNotIn(never, line)
+    tc.assertNotRegex(line.replace(SUPPORT_WINDOW, "", 1), r"(?i)\bsupport\b",
+                      "customer text mentions support only in the support-window sentence")
 
 
 class EntrypointSubnetTests(unittest.TestCase):
@@ -608,12 +646,19 @@ class EntrypointSubnetTests(unittest.TestCase):
         self.assertIn("fake envoy -c", r.stdout)
 
     def test_an_uncovered_network_is_named_and_refused(self):
+        """W6R (founder ruling 2026-12-20): an attached network outside the deny list refuses the start again
+        (Wave 2 had made it warn and continue). One ERROR line in plain words: the subnet, why, the fix, and
+        the setting that accepts it. Nothing is installed and Envoy never runs."""
         r = self._run(GUARDED_CONFIG, ROUTES_192)
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertIn("WARNING", r.stderr)
-        self.assertIn("192.168.16.0/20", r.stderr)
-        self.assertIn("nftables egress rules deny this attached subnet", r.stderr)
-        self.assertIn("fake envoy", r.stdout)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        errors = [ln for ln in r.stderr.splitlines() if ln.startswith("ERROR")]
+        self.assertEqual(len(errors), 1, r.stderr)
+        for want in ("192.168.16.0/20 (eth0)", "outside the proxy guard's deny list", "172.16.0.0/12"):
+            self.assertIn(want, errors[0])
+        assert_tells_how_to_accept(self, errors[0], "192.168.16.0/20")
+        self.assertNotIn("continuing", r.stderr)
+        self.assertNotIn("fake envoy", r.stdout)
+        self.assertFalse([ln for ln in r.log if ln.startswith(("envoy ", "nft "))], r.log)
 
     def test_a_config_without_resolved_deny_rules_is_refused(self):
         r = self._run(DFP_CLUSTERS, ROUTES_172)   # marked, so the P2-3 check is reached
@@ -629,9 +674,12 @@ class EntrypointSubnetTests(unittest.TestCase):
         r = self._run(GUARDED_CONFIG, ROUTES_192, {"AMASTAN_E2E_UNGUARDED_SUBNETS": "192.168.16.0/20"})
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("WARNING", r.stderr)
+        # W6R: a wrong value exempts nothing, and nothing else lets the uncovered attached subnet through.
         r = self._run(GUARDED_CONFIG, ROUTES_192, {"AMASTAN_E2E_UNGUARDED_SUBNETS": "192.168.0.0/16"})
-        self.assertEqual(r.returncode, 0, "attached subnet is covered by nft even when the e2e knob is wrong")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
         self.assertNotIn("AMASTAN_E2E_UNGUARDED_SUBNETS names it", r.stderr)
+        self.assertIn("192.168.16.0/20", r.stderr)
+        self.assertNotIn("fake envoy", r.stdout)
 
     def test_product_files_never_set_the_test_knobs(self):
         out = subprocess.run(["git", "-C", str(ROOT), "grep", "-l", "-e", "AMASTAN_E2E_UNGUARDED_SUBNETS",
@@ -647,6 +695,151 @@ class EntrypointSubnetTests(unittest.TestCase):
         self.assertEqual(r.returncode, 1)
         self.assertIn("proxy guard refused", r.stderr)
         self.assertIn("no IPv4 DNS server required here", r.stderr)
+
+
+class EntrypointAcceptAttachedSubnetTests(unittest.TestCase):
+    """W6R (founder ruling 2026-12-20, item 6): AMASTAN_ENVOY_ACCEPT_ATTACHED_SUBNETS, an operator setting, lets
+    Envoy start on an attached network the proxy guard's deny list does not cover. Exact subnets only (comma-
+    separated IPv4 CIDRs, each as Python's ipaddress.ip_network reads it strictly: no host bits, no leading
+    zeros), attached routes only; a malformed entry refuses the start. An accepted subnet is still denied at
+    connect time (nft internal4) and is named, with the setting, in a WARNING at every start."""
+
+    def assert_refused(self, r: EntrypointRun, *expect: str):
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        errors = [ln for ln in r.stderr.splitlines() if ln.startswith("ERROR")]
+        self.assertEqual(len(errors), 1, r.stderr)
+        for e in expect:
+            self.assertIn(e, errors[0])
+        self.assertNotIn("fake envoy", r.stdout)
+        self.assertFalse([ln for ln in r.log if ln.startswith("envoy ")], r.log)
+
+    def accepted_warnings(self, r: EntrypointRun, subnet: str) -> list[str]:
+        return [ln for ln in r.stderr.splitlines() if ln.startswith("WARNING") and subnet in ln and ACCEPT in ln]
+
+    def test_the_exact_subnet_is_accepted_with_a_warning_naming_it_and_the_setting(self):
+        for value in ("192.168.16.0/20", " 192.168.16.0/20 ", "10.9.0.0/16, 192.168.16.0/20"):
+            with self.subTest(value=value):
+                r = run_entrypoint(GUARDED_CONFIG, ROUTES_192, {ACCEPT: value})
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertIn("fake envoy -c", r.stdout)
+                self.assertNotIn("ERROR", r.stderr)
+                self.assertEqual(len(self.accepted_warnings(r, "192.168.16.0/20")), 1, r.stderr)
+
+    def test_the_empty_default_accepts_nothing(self):
+        for value in ("", "  "):
+            with self.subTest(value=value):
+                self.assert_refused(run_entrypoint(GUARDED_CONFIG, ROUTES_192, {ACCEPT: value}),
+                                    "192.168.16.0/20", ACCEPT)
+                r = run_entrypoint(GUARDED_CONFIG, ROUTES_172, {ACCEPT: value})
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertNotIn("WARNING", r.stderr)
+
+    def test_a_covering_narrower_wider_or_other_subnet_is_not_accepted(self):
+        for value in ("192.168.0.0/16", "192.168.0.0/19", "10.0.0.0/8", "192.168.16.0/21", "192.168.24.0/21",
+                      "192.168.16.0/24", "192.168.32.0/20", "172.16.0.0/12"):
+            with self.subTest(value=value):
+                r = run_entrypoint(GUARDED_CONFIG, ROUTES_192, {ACCEPT: value})
+                self.assert_refused(r, "192.168.16.0/20", ACCEPT)
+                self.assertEqual(self.accepted_warnings(r, "192.168.16.0/20"), [], r.stderr)
+
+    def test_accepting_one_network_does_not_accept_another(self):
+        r = run_entrypoint(GUARDED_CONFIG, ROUTES_192_AND_10, {ACCEPT: "192.168.16.0/20"})
+        self.assert_refused(r, "10.5.0.0/16 (eth2)")
+        # W6R round 2: runtime-set replaces the value, so the refusal gives the whole list to set.
+        assert_tells_how_to_accept(self, r.stderr, "192.168.16.0/20,10.5.0.0/16")
+        r = run_entrypoint(GUARDED_CONFIG, ROUTES_192_AND_10, {ACCEPT: "192.168.16.0/20,10.5.0.0/16"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        for subnet in ("192.168.16.0/20", "10.5.0.0/16"):
+            self.assertEqual(len(self.accepted_warnings(r, subnet)), 1, r.stderr)
+
+    def test_a_malformed_entry_refuses_the_start_even_when_every_network_is_covered(self):
+        bad = ("192.168.16.0", "192.168.16.0/", "/20", "192.168.16.0/33", "192.168.16.0/0", "0.0.0.0/0",
+               "192.168.16.1/20", "192.168.016.0/20", "192.168.16.0/020", "256.168.16.0/20", "192.168.16/20",
+               "192.168.16.0.0/20", "fd00::/64", "x", "-1.0.0.0/8", "192.168.16.0/20;10.0.0.0/8",
+               "192.168.16.0/20 10.0.0.0/8", "192.168.16.0/20,,10.0.0.0/8", "192.168.16.0/20,", ",192.168.16.0/20",
+               "192.168.16.0/20\n10.0.0.0/8")
+        for value in bad:
+            for label, routes in (("covered", ROUTES_172), ("uncovered", ROUTES_192)):
+                with self.subTest(value=value, routes=label):
+                    r = run_entrypoint(GUARDED_CONFIG, routes, {ACCEPT: value})
+                    self.assert_refused(r, ACCEPT)
+                    assert_tells_how_to_accept(self, r.stderr, None)
+                    self.assertFalse([ln for ln in r.log if ln.startswith("nft ")], r.log)
+
+    def test_the_value_table_shared_with_runtime_set(self):
+        """W6R round 2: amastan-priv runtime-set is held to the same table
+        (appliance-cli/internal/priv/w6r_envoy_accept_subnets_test.go). What runtime-set writes, the entrypoint
+        takes; what the entrypoint refuses, runtime-set refuses; runtime-set is stricter only about blanks."""
+        for group, refused in (("both_accept", False), ("go_refuses_entrypoint_accepts", False),
+                               ("both_refuse", True), ("unicode_refuse", True)):
+            values = ACCEPT_VALUES[group]
+            self.assertTrue(values, group)
+            for value in values:
+                with self.subTest(group=group, value=value):
+                    r = run_entrypoint(GUARDED_CONFIG, ROUTES_172, {ACCEPT: value})
+                    if refused:
+                        self.assert_refused(r, ACCEPT)
+                    else:
+                        self.assertEqual(r.returncode, 0, r.stderr)
+                        self.assertIn("fake envoy -c", r.stdout)
+
+    def test_the_list_is_bounded_as_runtime_set_bounds_it(self):
+        """Round 5 (P3): at most max_subnets subnets and max_length characters (the shared table's bounds, the
+        same numbers as runtime-set); the bound itself is accepted."""
+        b = ACCEPT_VALUES["bounds"]
+        self.assertEqual(len(b["too_many"].split(",")), b["max_subnets"] + 1)
+        self.assertGreater(len(b["too_long"]), b["max_length"])
+        for value, want in ((b["too_many"], f"at most {b['max_subnets']} subnets"),
+                            (b["too_long"], f"at most {b['max_length']} characters")):
+            for label, routes in (("covered", ROUTES_172), ("uncovered", ROUTES_192)):
+                with self.subTest(want=want, routes=label):
+                    r = run_entrypoint(GUARDED_CONFIG, routes, {ACCEPT: value})
+                    self.assert_refused(r, ACCEPT, want)
+                    assert_tells_how_to_accept(self, r.stderr, None)
+                    self.assertFalse([ln for ln in r.log if ln.startswith("nft ")], r.log)
+        longest = ",".join(f"255.255.255.{240 + i}/32" for i in range(b["max_subnets"]))
+        self.assertLessEqual(len(longest), b["max_length"])
+        self.assertEqual(run_entrypoint(GUARDED_CONFIG, ROUTES_172, {ACCEPT: longest}).returncode, 0)
+
+    def test_metacharacters_and_unicode_are_refused_in_any_locale(self):
+        """Round 5 (P4): the grammar is ASCII whatever the locale (a UTF-8 locale counts U+3000 as a blank, and in
+        en_US.UTF-8 [0-9] also takes U+0660; where a locale is missing bash falls back to C, which still refuses)."""
+        meta = [v for v in ACCEPT_VALUES["both_refuse"] if any(c in v for c in "$`|&;'\"\\#~*?{}<>\r")]
+        self.assertGreaterEqual(len(meta), 12, meta)
+        for value in [*meta, *ACCEPT_VALUES["unicode_refuse"]]:
+            for loc in ("C", "C.UTF-8", "en_US.UTF-8"):
+                for label, routes in (("covered", ROUTES_172), ("uncovered", ROUTES_192)):
+                    with self.subTest(value=value, locale=loc, routes=label):
+                        r = run_entrypoint(GUARDED_CONFIG, routes, {ACCEPT: value, "LC_ALL": loc})
+                        self.assert_refused(r, ACCEPT)
+
+    def test_a_route_through_a_gateway_is_never_accepted(self):
+        self.assert_refused(run_entrypoint(GUARDED_CONFIG, ROUTES_172_GW_192), "192.168.16.0/20")
+        r = run_entrypoint(GUARDED_CONFIG, ROUTES_172_GW_192, {ACCEPT: "192.168.16.0/20"})
+        self.assert_refused(r, "192.168.16.0/20", f"{ACCEPT} accepts attached networks only")
+        self.assertEqual(self.accepted_warnings(r, "192.168.16.0/20"), [], r.stderr)
+        # The e2e knob is unchanged: harnesses only, never compose (test_product_files_never_set_the_test_knobs).
+
+    def test_an_accepted_subnet_is_still_denied_at_connect_time(self):
+        r = run_entrypoint(GUARDED_CONFIG, ROUTES_192, {ACCEPT: "192.168.16.0/20"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        elements = re.search(r"elements = \{ ([^}]*) \}", r.rules).group(1).split(", ")
+        self.assertIn("192.168.16.0/20", elements)
+        self.assertTrue({*FIVE, "10.0.2.15/32", "172.31.2.0/29"} <= set(elements), elements)
+        self.assertIn("ip daddr @internal4 meta l4proto tcp counter reject with tcp reset", r.rules)
+        self.assertIn("nft list set inet amastan_egress internal4", r.log)
+        # ... and verified there: a set that lost it refuses the start.
+        r = run_entrypoint(GUARDED_CONFIG, ROUTES_192, {ACCEPT: "192.168.16.0/20",
+                                                        "FAKE_NFT_SET_DROP": "192.168.16.0/20"})
+        self.assert_refused(r, "verify", "192.168.16.0/20")
+
+    def test_the_setting_is_its_own_name(self):
+        """Not the e2e knob, not the intranet allowlist (those open different things)."""
+        text = (ROOT / "scripts/runtime/envoy-entrypoint.sh").read_text(encoding="utf-8")
+        self.assertIn(f"${{{ACCEPT}:-}}", text)
+        # An intranet allowlist marker naming the subnet accepts nothing here.
+        r = run_entrypoint("# amastan-intranet-allowlist v1 192.168.16.0/20\n" + GUARDED_CONFIG, ROUTES_192)
+        self.assert_refused(r, "192.168.16.0/20", ACCEPT)
 
 
 FIVE = ("0.0.0.0/8", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12", "224.0.0.0/3")

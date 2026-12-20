@@ -46,6 +46,8 @@ func (m *Menu) printMenu() {
 			name += " <container>"
 		case ArgUnit:
 			name += " <unit>"
+		case ArgEnvoyAcceptList:
+			name += " <list>"
 		}
 		fmt.Fprintf(m.Out, " %2d  %-24s %s\n", i+1, name, a.Help)
 	}

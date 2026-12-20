@@ -14,6 +14,66 @@ var ipv4RuntimeRe = regexp.MustCompile(`^((25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)
 // ValidateRuntimeValue checks allowlisted values per runtime key.
 var moduleListRe = regexp.MustCompile(`^(none|[a-z0-9_-]{1,32}(,[a-z0-9_-]{1,32}){0,31})$`)
 
+// envoyAcceptCIDRRe is one entry of AMASTAN_ENVOY_ACCEPT_ATTACHED_SUBNETS, as scripts/runtime/envoy-entrypoint.sh
+// reads it: dotted decimal without leading zeros, prefix 1-32 (octets <= 255 and host bits are checked after).
+var envoyAcceptCIDRRe = regexp.MustCompile(`^(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})/([1-9]|[12][0-9]|3[0-2])$`)
+
+// EnvoyAcceptAttachedSubnetsKey is the runtime key Amastan support sets with the break-glass action
+// envoy-accept-subnets (internal/support), through runtime-set (W6R-ENVOY-REACH).
+const EnvoyAcceptAttachedSubnetsKey = "AMASTAN_ENVOY_ACCEPT_ATTACHED_SUBNETS"
+
+// The accept list's bounds, the same numbers as scripts/runtime/envoy-entrypoint.sh (ACCEPT_MAX_SUBNETS,
+// ACCEPT_MAX_LENGTH) and the shared table's "bounds". 16 subnets of the longest form take 303 characters.
+const (
+	EnvoyAcceptMaxSubnets = 16
+	EnvoyAcceptMaxLength  = 320
+)
+
+// validateEnvoyAcceptSubnets is the Envoy entrypoint's grammar in canonical form (W6R): empty (clears), or
+// at most EnvoyAcceptMaxSubnets comma-separated IPv4 CIDRs (at most EnvoyAcceptMaxLength characters) with no
+// blanks, no empty entry, no leading zero, prefix 1-32 and no host bits. The entrypoint also trims blanks
+// around entries; runtime-set stores only the canonical form, so it never writes a value the entrypoint
+// refuses (shared table: tests/scripts/fixtures/w6r_envoy_accept_values.json).
+func validateEnvoyAcceptSubnets(value string) error {
+	const key = EnvoyAcceptAttachedSubnetsKey
+	if value == "" {
+		return nil
+	}
+	if len(value) > EnvoyAcceptMaxLength {
+		return fmt.Errorf("priv: %s: %d characters; at most %d characters are allowed", key, len(value), EnvoyAcceptMaxLength)
+	}
+	items := strings.Split(value, ",")
+	if len(items) > EnvoyAcceptMaxSubnets {
+		return fmt.Errorf("priv: %s: %d subnets; at most %d subnets are allowed", key, len(items), EnvoyAcceptMaxSubnets)
+	}
+	for _, item := range items {
+		m := envoyAcceptCIDRRe.FindStringSubmatch(item)
+		bad := m == nil
+		var addr uint32
+		if !bad {
+			for _, o := range m[1:5] {
+				n, err := strconv.Atoi(o)
+				if err != nil || n > 255 {
+					bad = true
+					break
+				}
+				addr = addr<<8 | uint32(n)
+			}
+		}
+		if bad {
+			return fmt.Errorf("priv: %s: %q is not an IPv4 subnet in CIDR form (like 192.168.16.0/20; comma-separated, no blanks, no empty entry, no leading zeros, prefix 1-32)", key, item)
+		}
+		plen, _ := strconv.Atoi(m[5])
+		mask := ^uint32(0) << (32 - plen)
+		if addr&^mask != 0 {
+			n := addr & mask
+			return fmt.Errorf("priv: %s: %s has host bits set (the network is %d.%d.%d.%d/%d)", key, item,
+				n>>24, n>>16&255, n>>8&255, n&255, plen)
+		}
+	}
+	return nil
+}
+
 func ValidateRuntimeValue(key, value string) error {
 	v := strings.TrimSpace(value)
 	switch key {
@@ -123,6 +183,9 @@ func ValidateRuntimeValue(key, value string) error {
 		default:
 			return fmt.Errorf("priv: PILOT_HTTP_STRICT must be 0 or 1")
 		}
+	case "AMASTAN_ENVOY_ACCEPT_ATTACHED_SUBNETS":
+		// W6R: exact value (no trim); empty clears the accepted list.
+		return validateEnvoyAcceptSubnets(value)
 	case "PILOT_HTTP_VALVE_DEVICES":
 		// Comma-separated device ids (or a single id); length bound only.
 		if len(v) > 4096 {
