@@ -103,7 +103,8 @@ func buildCRL(ca *CA, now time.Time) (*signedCRL, error) {
 }
 
 // CRL returns the DER CRL for an escaped request path. ok is false when path
-// is not the current CA's CRL path, the CRL is off, or the CA cannot sign it.
+// is not the current CA's CRL path, the CRL is off, or the CA was replaced
+// while signing; err is set when the CA cannot sign it.
 func (m *Minter) CRL(path string) (der []byte, ok bool, err error) {
 	now := m.now()
 	m.mu.Lock()
@@ -121,10 +122,14 @@ func (m *Minter) CRL(path string) (der []byte, ok bool, err error) {
 		return nil, true, err
 	}
 	m.mu.Lock()
-	if gen == m.caGen { // a CRL of a replaced CA is never cached
+	current := gen == m.caGen
+	if current {
 		m.crl = c
 	}
 	m.mu.Unlock()
+	if !current { // the CA was replaced while signing: neither cached nor served
+		return nil, false, nil
+	}
 	return c.der, true, nil
 }
 

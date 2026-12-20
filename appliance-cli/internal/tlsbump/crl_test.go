@@ -516,12 +516,27 @@ func TestReloadCADuringCRLSignNeverCachesOldCRL(t *testing.T) {
 	m := newCRLMinter(t, hooked, testCRLHost, io.Discard)
 	hooked.Signer = &reloadOnSign{Signer: oldTC.ca.Signer, onSign: func() { m.ReloadCA(newTC.ca) }}
 
-	serveHealth(m, http.MethodGet, wantCRLPath(oldTC.ca)) // reload lands during this signature
+	// The reload lands during this signature: the raced old-CA CRL is not served either.
+	if rec := serveHealth(m, http.MethodGet, wantCRLPath(oldTC.ca)); rec.Code != http.StatusNotFound {
+		t.Fatalf("old CA CRL served by the request the reload raced: %d", rec.Code)
+	}
 	if rec := serveHealth(m, http.MethodGet, wantCRLPath(oldTC.ca)); rec.Code != http.StatusNotFound {
 		t.Fatalf("old CA CRL still served after the reload: %d", rec.Code)
 	}
 	if err := fetchCRL(t, m, wantCRLPath(newTC.ca)).CheckSignatureFrom(newTC.ca.Cert); err != nil {
 		t.Fatalf("new CA CRL: %v", err)
+	}
+}
+
+// A minter always has a logger, so a ReloadCA that logs never needs EnableCRL first.
+func TestNewMinterHasLogger(t *testing.T) {
+	tc := newTestCA(t, ecPKCS8, time.Now().Add(testCADays*24*time.Hour))
+	m, err := NewMinter(tc.ca, 7, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.log == nil {
+		t.Fatal("NewMinter left the logger nil")
 	}
 }
 
@@ -586,6 +601,11 @@ func TestCRLHandler(t *testing.T) {
 		"/amastan/pki/" + id + ".CRL",
 		"/amastan/pki/",
 		"/amastan/pki//" + id + ".crl",
+		// A query string is refused here too, as by the Envoy :path match and Wasm.
+		path + "?x",
+		path + "?",
+		path + "?a=b",
+		path + "?" + id,
 	} {
 		if rec := serveHealth(m, http.MethodGet, target); rec.Code != http.StatusNotFound {
 			t.Fatalf("GET %s: %d, want 404", target, rec.Code)

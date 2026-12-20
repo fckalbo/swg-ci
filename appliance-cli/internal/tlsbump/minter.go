@@ -75,6 +75,7 @@ func NewMinter(ca *CA, leafDays, cacheSize int) (*Minter, error) {
 		now:      time.Now,
 		lru:      list.New(),
 		items:    make(map[string]*list.Element),
+		log:      log.Default(),
 	}, nil
 }
 

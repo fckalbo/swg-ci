@@ -376,6 +376,11 @@ func serveCRL(w http.ResponseWriter, r *http.Request, m *Minter) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
+	// A query string is refused, as by the Envoy :path match and the Wasm.
+	if r.URL.RawQuery != "" || r.URL.ForceQuery {
+		http.NotFound(w, r)
+		return
+	}
 	der, ok, err := m.CRL(r.URL.EscapedPath())
 	if !ok {
 		http.NotFound(w, r)
