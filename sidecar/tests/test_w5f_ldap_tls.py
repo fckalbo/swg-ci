@@ -25,6 +25,7 @@ from fastapi import HTTPException
 
 from sidecar.app import admin_keycloak_ldap as ldap_mod
 from sidecar.app.directory_sync import ldap_browse
+from sidecar.app.ldap_connect import LDAP_TLS_UNVERIFIED_DETAIL
 from sidecar.app.models import LdapTestRequest
 
 BIND_DN = "CN=svc-amastan,OU=Service,DC=corp,DC=example"
@@ -274,7 +275,10 @@ def _ldap_test(url: str, start_tls: bool) -> str:
     req = LdapTestRequest(connection_url=url, bind_dn=BIND_DN, bind_password=PW, users_dn=USERS_DN,
                           use_start_tls=start_tls)
     out = ldap_mod._ldap_federation_test_sync(req)
-    return "ok" if out["ok"] else str(out["detail"])
+    if out["ok"]:
+        return "ok"
+    detail = str(out["detail"])
+    return UNVERIFIED if detail == LDAP_TLS_UNVERIFIED_DETAIL else detail  # the page shows the sentence
 
 
 def _groups_dn_check(url: str, start_tls: bool) -> str:
@@ -378,6 +382,17 @@ def test_an_ip_address_url_is_matched_only_where_the_runtime_can(transport, pki,
 
 
 # --- what the routes say ------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("transport", TRANSPORTS)
+def test_the_connection_test_says_why_in_words(transport, pki, trusted, served):
+    """POST /admin/identity/ldap/test: the Directory page and the Setup wizard print ``detail`` as is."""
+    d = served(pki["untrusted_ca"], ldaps=transport == "ldaps")
+    req = LdapTestRequest(connection_url=d.url(), bind_dn=BIND_DN, bind_password=PW, users_dn=USERS_DN,
+                          use_start_tls=transport == "starttls")
+    out = ldap_mod._ldap_federation_test_sync(req)
+    assert out == {"ok": False, "detail": LDAP_TLS_UNVERIFIED_DETAIL}
+    assert UNVERIFIED in LDAP_TLS_UNVERIFIED_DETAIL and "bind" not in d.events
 
 
 @pytest.mark.asyncio
@@ -509,7 +524,8 @@ def test_every_connection_requires_a_verified_certificate_from_the_system_bundle
     monkeypatch.setitem(sys.modules, "ldap3", fake)
     assert CALL_SITES[site](_url(transport), transport == "starttls") == "ok"
     # CERT_REQUIRED; no CA file (= system bundle); no valid_names (ldap3 matches the URL host after the
-    # handshake, core/tls.py:239-240); no protocol pin (create_default_context: TLS 1.2 minimum)
+    # handshake, core/tls.py:239-240); no protocol pin here: open_ldap refuses a socket below TLS 1.2 after the
+    # handshake (test_tls_below_1_2_or_not_up_is_refused_before_the_bind)
     assert fake.seen["tls"] == {"validate": ssl.CERT_REQUIRED}
     assert fake.seen["server"]["tls"] is not None
 

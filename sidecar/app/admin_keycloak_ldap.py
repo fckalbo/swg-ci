@@ -19,7 +19,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 
 from . import config, database
 from .async_runtime import run_blocking
-from .ldap_connect import LDAP_TLS_UNVERIFIED, LdapTlsUnverified, ldap_server, open_ldap
+from .ldap_connect import LDAP_TLS_UNVERIFIED, LDAP_TLS_UNVERIFIED_DETAIL, LdapTlsUnverified, ldap_server, open_ldap
 from .admin_audit_chain import append_admin_audit_entry
 from .auth import Identity, require_role
 from .models import LdapFederationRequest, LdapLoginSmokeRequest, LdapTestRequest
@@ -1183,7 +1183,8 @@ def _ldap_federation_test_sync(req: LdapTestRequest) -> dict[str, object]:
         return {"ok": True, "detail": "bind and sample search succeeded"}
     except LdapTlsUnverified:
         logger.info("LDAP test: directory certificate did not verify", exc_info=True)
-        return {"ok": False, "detail": LDAP_TLS_UNVERIFIED}
+        # The Directory page and the Setup wizard show this detail as is: the sentence (it names the code).
+        return {"ok": False, "detail": LDAP_TLS_UNVERIFIED_DETAIL}
     except Exception as exc:
         logger.info("LDAP test failed: %s", exc, exc_info=True)
         return {"ok": False, "detail": "ldap_connection_failed"}
