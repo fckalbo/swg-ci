@@ -26,6 +26,12 @@ _console_proxy_cache: dict[str, Any] = {}
 _PEER_DNS_TTL_SECONDS = 30.0
 _PEER_DNS_MISS_TTL_SECONDS = 5.0
 _PEER_DNS_CACHE: dict[str, tuple[float, frozenset[str]]] = {}
+# The paths HAProxy fe_sidecar_tls (data :8443) sends to classify :8000 instead of the TLS pilot
+# listener (pf15-B): `acl is_appeal path_beg /appeal` + `use_backend be_sidecar_classify if is_appeal`,
+# config/haproxy.cfg:104-105 and config/haproxy/haproxy-standard.cfg:99-100. path_beg is a
+# case-sensitive prefix of the raw path, query excluded: /appeal, /appeal/..., /appeals, /appealx
+# match; /Appeal, /%61ppeal do not. test_w6r_xff_haproxy_appeal_only.py keeps both equal (W6R-XFF).
+HAPROXY_CLASSIFY_PATH_PREFIXES: tuple[str, ...] = ("/appeal",)
 
 
 def _parse_ip(value: str) -> str | None:
@@ -107,6 +113,20 @@ def _listener_port(request: Request) -> int | None:
         return None
 
 
+def _haproxy_sends_path_to_classify(request: Request) -> bool:
+    """Whether HAProxy's ACL sends this path to classify :8000 (``HAPROXY_CLASSIFY_PATH_PREFIXES``).
+
+    HAProxy matches the raw path (not decoded, up to ``?``): the ASGI ``raw_path`` (uvicorn:
+    undecoded, no query string); the decoded ``path`` only when the server gives no ``raw_path``.
+    """
+    raw = request.scope.get("raw_path")
+    if isinstance(raw, (bytes, bytearray)):
+        path = bytes(raw).split(b"?", 1)[0].decode("latin-1")
+    else:
+        path = str(request.scope.get("path") or "")
+    return path.startswith(HAPROXY_CLASSIFY_PATH_PREFIXES)
+
+
 def _xff_rightmost_client_ip(xfwd: str) -> str | None:
     """Use rightmost valid IP in X-Forwarded-For (client cannot append after the proxy)."""
     parts = [p.strip() for p in xfwd.split(",") if p.strip()]
@@ -121,13 +141,15 @@ def client_ip_for_rate_limit(request: Request) -> str:
     """Client IP for rate limiting — not spoofable via XFF unless peer is a trusted proxy.
 
     Default (``TRUST_PROXY_CLIENT_IP=false``): uses the TCP peer only.
-    When proxy trust is enabled (W3-R1 r4 / pf15-B): HAProxy (``TRUSTED_TLS_PROXY_IPS``) is
-    trusted on any local port it reaches (full-pilot ``SIDECAR_PILOT_TLS_PORT`` or classify
-    ``:8000`` for ``/appeal*``) and overwrites ``X-Forwarded-For`` with its TCP source; the
-    enrolment listener (``SIDECAR_DATA_PLANE_PORT``, reached directly) trusts nobody; the
-    full-pilot port trusts only HAProxy (not Envoy); elsewhere Envoy (``TRUSTED_PROXY_IPS``),
-    whose ``/appeal*`` routes overwrite it with the downstream address. Then
-    ``x-envoy-external-address`` (Envoy peers only) or the rightmost ``X-Forwarded-For`` hop.
+    When proxy trust is enabled, the immediate peer must be the proxy of the listener the request
+    arrived on (W3-R1 r4, restored by W6R-XFF): HAProxy (``TRUSTED_TLS_PROXY_IPS``), which
+    overwrites ``X-Forwarded-For`` with its TCP source, for any path on the full-pilot port
+    (``SIDECAR_PILOT_TLS_PORT``) and, on any other port, only for the paths its ACL sends to
+    classify ``:8000`` (``HAPROXY_CLASSIFY_PATH_PREFIXES``, pf15-B); the enrolment listener
+    (``SIDECAR_DATA_PLANE_PORT``, reached directly) trusts nobody; the full-pilot port trusts
+    only HAProxy (not Envoy); elsewhere Envoy (``TRUSTED_PROXY_IPS``), whose ``/appeal*`` routes
+    overwrite it with the downstream address. Then ``x-envoy-external-address`` (Envoy peers
+    only) or the rightmost ``X-Forwarded-For`` hop.
     """
     peer = ""
     try:
@@ -144,15 +166,19 @@ def client_ip_for_rate_limit(request: Request) -> str:
     port = _listener_port(request)
     if port is not None and port == config.SIDECAR_DATA_PLANE_PORT:
         return peer_ip[:64]
-    # HAProxy may forward /appeal* to classify :8000 as well as /pilot/* to :8002 (pf15-B).
+    pilot_tls = port is not None and port == config.SIDECAR_PILOT_TLS_PORT
     tls_peers = _trusted_tls_proxy_peers()
     if tls_peers and peer_ip in tls_peers:
+        # HAProxy sends any path to the full-pilot port and only its /appeal* ACL paths to
+        # classify :8000 (pf15-B): anything else from that peer did not come through that ACL.
+        if not pilot_tls and not _haproxy_sends_path_to_classify(request):
+            return peer_ip[:64]
         # HAProxy never sets x-envoy-external-address: only the entry it wrote counts.
         xfwd = request.headers.get("x-forwarded-for") or ""
         ip = _xff_rightmost_client_ip(xfwd) if xfwd else None
         return (ip or peer_ip)[:64]
     # Full-pilot listener: only HAProxy is a valid proxy on this port.
-    if port is not None and port == config.SIDECAR_PILOT_TLS_PORT:
+    if pilot_tls:
         return peer_ip[:64]
 
     trusted = _trusted_proxy_peers()
