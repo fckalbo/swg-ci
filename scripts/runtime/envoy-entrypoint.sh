@@ -114,6 +114,16 @@ require_envoy_tls_inputs() {
 # then every service on it would be reachable through the proxy. Refuse to start when a network this
 # container is attached to (its connected IPv4 routes) is not inside a resolved-address deny prefix of
 # this config. Not in --check-only: that validates a file, not this container's networks.
+# W6R (founder ruling 2026-12-20): the one way past it is the operator's AMASTAN_ENVOY_ACCEPT_ATTACHED_SUBNETS
+# (compose passes it from the stack .env, empty by default): comma-separated IPv4 subnets, each read as
+# Python's ipaddress.ip_network reads it strictly (no host bits, no leading zeros; prefix 1-32), matched
+# exactly. A malformed entry refuses the start. Only an attached route can be accepted, and it stays in the
+# nftables internal4 set below (denied at connect time). Not the e2e knob, not the intranet allowlist.
+# On a release image the customer cannot set it (W6R-ENVOY-REACH): in a support window Amastan support runs the
+# break-glass action envoy-accept-subnets (appliance-cli/internal/support: runtime-set's rules into runtime.env,
+# then a stack restart), and new images keep Docker's networks inside 172.16.0.0/12 (default-address-pools,
+# packaging/image/scripts/00-install-docker.sh). In a lab or dev checkout: the stack .env, or the SSH gate's
+# runtime-set. This container cannot tell the two apart, so a refusal names both, release image first.
 route_file=${AMASTAN_ENVOY_ROUTE_FILE:-/proc/net/route}
 mapfile -t denied < <(sed -n 's/.*upstream_ip: { address_prefix: "\([0-9.]*\)", prefix_len: \([0-9]*\) }.*/\1 \2/p' "$CONFIG" | sort -u)
 ((${#denied[@]})) || refuse "$CONFIG has no resolved-address deny rules (proxy guard missing)"
@@ -122,6 +132,44 @@ ip2int() { local IFS=.; set -- $1; echo $((($1 << 24) | ($2 << 16) | ($3 << 8) |
 le2int() { local h=$1; echo $((0x${h:6:2} << 24 | 0x${h:4:2} << 16 | 0x${h:2:2} << 8 | 0x${h:0:2})); }
 int2ip() { echo "$(($1 >> 24 & 255)).$(($1 >> 16 & 255)).$(($1 >> 8 & 255)).$(($1 & 255))"; }
 read -r -a exempt <<<"${AMASTAN_E2E_UNGUARDED_SUBNETS:-}"   # e2e harnesses only; never set by compose
+ACCEPT_KEY=AMASTAN_ENVOY_ACCEPT_ATTACHED_SUBNETS
+# The same bounds as runtime-set (appliance-cli/internal/priv EnvoyAcceptMaxSubnets, EnvoyAcceptMaxLength).
+ACCEPT_MAX_SUBNETS=16 ACCEPT_MAX_LENGTH=320
+accept_howto() {   # $1: the value to set (the whole list: it replaces the previous one)
+  echo "on a release image, open a support window on the appliance console (Support) so Amastan support can set it to '$1' (new images keep Docker's networks inside 172.16.0.0/12, so a new install should not hit this); in a lab or dev checkout set $ACCEPT_KEY=$1 in the stack .env and restart the stack, or use the SSH gate's 'runtime-set $ACCEPT_KEY=$1' and restart the appliance"
+}
+accept_raw=${AMASTAN_ENVOY_ACCEPT_ATTACHED_SUBNETS:-}
+accept_bad() {
+  refuse "$ACCEPT_KEY has $1, which is not an IPv4 subnet in CIDR form (like 192.168.16.0/20; comma-separated, no host bits, no leading zeros, prefix 1-32). Correct or clear it: $(accept_howto '<exact subnets, or nothing to clear it>')"
+}
+accepted=()
+# ASCII only, whatever the locale: in a UTF-8 locale [:space:] and [:blank:] also take U+3000 and others.
+accept_blank=$' \t' accept_nonblank_re=$'[^ \t\n\r\v\f]' accept_chars_re=$'^[0123456789./, \t]*$'
+if [[ $accept_raw =~ $accept_nonblank_re ]]; then
+  ((${#accept_raw} <= ACCEPT_MAX_LENGTH)) ||
+    refuse "$ACCEPT_KEY is ${#accept_raw} characters long; at most $ACCEPT_MAX_LENGTH characters are allowed. Correct or clear it: $(accept_howto '<exact subnets, or nothing to clear it>')"
+  [[ $accept_raw =~ $accept_chars_re ]] || accept_bad "'${accept_raw//[^[:print:]]/?}'"
+  rest=$accept_raw
+  while :; do
+    item=${rest%%,*}
+    item="${item#"${item%%[!$accept_blank]*}"}"
+    item="${item%"${item##*[!$accept_blank]}"}"
+    [[ -n $item ]] || accept_bad "an empty entry (two commas, or one at the start or the end)"
+    [[ $item =~ ^(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})/([1-9]|[12][0-9]|3[0-2])$ ]] ||
+      accept_bad "'$item'"
+    for o in 1 2 3 4; do ((BASH_REMATCH[o] <= 255)) || accept_bad "'$item'"; done
+    a=$(ip2int "${item%/*}") l=${item#*/}
+    am=$(((0xFFFFFFFF << (32 - l)) & 0xFFFFFFFF))
+    if ((a & ~am & 0xFFFFFFFF)); then
+      refuse "$ACCEPT_KEY has '$item', which has host bits set (its network is $(int2ip $((a & am)))/$l). Name each subnet exactly as the refusal printed it: $(accept_howto '<exact subnets>')"
+    fi
+    accepted+=("$item")
+    [[ $rest == *,* ]] || break
+    rest=${rest#*,}
+  done
+  ((${#accepted[@]} <= ACCEPT_MAX_SUBNETS)) ||
+    refuse "$ACCEPT_KEY has ${#accepted[@]} subnets; at most $ACCEPT_MAX_SUBNETS subnets are allowed. Correct or clear it: $(accept_howto '<exact subnets, or nothing to clear it>')"
+fi
 attached=()
 while read -r iface dest _gw flags _ref _use _metric mask _rest; do
   [[ $iface == Iface || -z $mask ]] && continue
@@ -146,9 +194,21 @@ while read -r iface dest _gw flags _ref _use _metric mask _rest; do
       fi
     done
   fi
-  if ((!covered)) && ((is_attached)); then
-    echo "WARNING: $subnet ($iface) is outside the proxy guard's resolved-address deny list, but the nftables egress rules deny this attached subnet; continuing (Wave 2)" >&2
+  is_accepted=0
+  for s in "${accepted[@]}"; do
+    if [[ $s == "$subnet" ]]; then is_accepted=1; fi
+  done
+  if ((!covered && is_attached && is_accepted)); then
+    echo "WARNING: $subnet ($iface) is outside the proxy guard's deny list; Envoy starts only because $ACCEPT_KEY accepts it (operator setting). The guard's address check does not cover this network; the nftables egress rules still block connections to it" >&2
     covered=1
+  fi
+  if ((!covered && is_attached)); then
+    suggest=$subnet
+    if ((${#accepted[@]})); then suggest="$(IFS=,; echo "${accepted[*]}"),$subnet"; fi
+    refuse "this container is attached to $subnet ($iface), which is outside the proxy guard's deny list: the guard's address check would let requests through to every service on that network (only the egress rules would still stop them). Put swg-network inside 172.16.0.0/12 (pin its subnet, or Docker's default-address-pools). Or, to accept this network on purpose (exact subnets, comma-separated): $(accept_howto "$suggest")"
+  fi
+  if ((!covered && is_accepted)); then
+    refuse "this container has a route to $subnet through a gateway ($iface), which the proxy guard does not deny: every service there would be reachable through the proxy. $ACCEPT_KEY accepts attached networks only, not one reached through a gateway: remove that route from the Envoy container"
   fi
   ((covered)) || refuse "this container is attached to $subnet ($iface), which the proxy guard does not deny: every service on it would be reachable through the proxy. Put swg-network inside 172.16.0.0/12 (pin its subnet, or Docker's default-address-pools)"
 done <"$route_file"

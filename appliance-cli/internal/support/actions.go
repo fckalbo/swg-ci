@@ -26,11 +26,15 @@ import (
 type ArgKind int
 
 const (
-	ArgNone      ArgKind = iota
-	ArgContainer         // a container of the Amastan compose project
-	ArgUnit              // a systemd unit from unitAllowed
-	ArgPlaneCIDR         // IPv4 CIDR for change-mgmt-address / change-data-address (F-110)
+	ArgNone            ArgKind = iota
+	ArgContainer               // a container of the Amastan compose project
+	ArgUnit                    // a systemd unit from unitAllowed
+	ArgPlaneCIDR               // IPv4 CIDR for change-mgmt-address / change-data-address (F-110)
+	ArgEnvoyAcceptList         // AMASTAN_ENVOY_ACCEPT_ATTACHED_SUBNETS value, or EnvoyAcceptClear (W6R-ENVOY-REACH)
 )
+
+// EnvoyAcceptClear is the envoy-accept-subnets argument that clears the list (an empty word cannot be typed).
+const EnvoyAcceptClear = "-"
 
 // Action is one support menu entry.
 type Action struct {
@@ -55,6 +59,9 @@ var Actions = []Action{
 	{Name: "restart-stack", Changes: true, Timeout: 20 * time.Minute, Help: "Restart all Amastan containers"},
 	{Name: "change-mgmt-address", Arg: ArgPlaneCIDR, Changes: true, Timeout: 5 * time.Minute, Help: "Change the management address (IPv4 CIDR; netplan try)"},
 	{Name: "change-data-address", Arg: ArgPlaneCIDR, Changes: true, Timeout: 25 * time.Minute, Help: "Change the data address (IPv4 CIDR; netplan try + stack restart)"},
+	// W6R-ENVOY-REACH: on a release image only support can accept an attached network outside the Envoy
+	// proxy guard's deny list (runtime-set's rules, then the restart-stack sequence).
+	{Name: "envoy-accept-subnets", Arg: ArgEnvoyAcceptList, Changes: true, Timeout: 20 * time.Minute, Help: "Set the Envoy accepted attached subnets (exact CIDRs, comma-separated; - clears), then restart all Amastan containers"},
 }
 
 // Lookup returns the action called name.
@@ -122,6 +129,16 @@ func Validate(words []string) (Action, string, error) {
 		if err := priv.RefusePlaneAddressChange(plane, arg); err != nil {
 			return Action{}, "", err
 		}
+	case ArgEnvoyAcceptList:
+		// runtime-set's own check, before the window, the audit line or any program (W6R-ENVOY-REACH).
+		if arg == "" {
+			return Action{}, "", fmt.Errorf("%s needs %s", a.Name, argName(a.Arg))
+		}
+		if arg != EnvoyAcceptClear {
+			if err := priv.ValidateRuntimeValue(priv.EnvoyAcceptAttachedSubnetsKey, arg); err != nil {
+				return Action{}, "", err
+			}
+		}
 	}
 	return a, arg, nil
 }
@@ -134,6 +151,8 @@ func argName(k ArgKind) string {
 		return "unit name, e.g. amastan-stack.service"
 	case ArgPlaneCIDR:
 		return "IPv4 CIDR, e.g. 192.0.2.10/24"
+	case ArgEnvoyAcceptList:
+		return "subnet list, e.g. 192.168.16.0/20 (exact subnets, comma-separated; - clears)"
 	}
 	return "argument"
 }

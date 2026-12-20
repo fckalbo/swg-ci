@@ -132,6 +132,12 @@ var runtimeKeys = map[string]struct{}{
 	"SWG_ML_DISABLED": {},
 	// F-109: break-glass for old agent bundles (amastan-priv runtime-set then stack-restart).
 	"PILOT_HTTP_STRICT": {}, "PILOT_HTTP_VALVE_DEVICES": {},
+	// W6R: the operator accepts an attached network outside the Envoy proxy guard's deny list
+	// (scripts/runtime/envoy-entrypoint.sh). amastan-stack.service reads runtime.env as its
+	// EnvironmentFile, so compose interpolates it into the Envoy services at the next start of the
+	// appliance (the stack unit starts at boot; stack-restart is not on the SSH gate). On a release image
+	// Amastan support sets it with the break-glass action envoy-accept-subnets (internal/support).
+	"AMASTAN_ENVOY_ACCEPT_ATTACHED_SUBNETS": {},
 }
 
 // AdminNameClear is the admin-name-set argument that removes the Admin UI name.
@@ -180,8 +186,10 @@ func Parse(verb string, args []string) error {
 			return fmt.Errorf("priv: runtime key %s not allowed", k)
 		}
 		// Empty values are refused for every key except SWG_ML_DISABLED, where an
-		// explicit empty clears a prior AI-off (W4-HW-a round 4).
-		if strings.TrimSpace(v) == "" && k != "SWG_ML_DISABLED" {
+		// explicit empty clears a prior AI-off (W4-HW-a round 4), and
+		// AMASTAN_ENVOY_ACCEPT_ATTACHED_SUBNETS, where it clears the accepted list (W6R).
+		// Their value checks below still refuse a blank-only value.
+		if strings.TrimSpace(v) == "" && k != "SWG_ML_DISABLED" && k != "AMASTAN_ENVOY_ACCEPT_ATTACHED_SUBNETS" {
 			return fmt.Errorf("priv: empty value")
 		}
 		if err := ValidateRuntimeValue(k, v); err != nil {

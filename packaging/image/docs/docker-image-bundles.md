@@ -56,10 +56,37 @@ exists; it still runs `amastan_verify_docker_images_present` and
 - Set `/etc/docker/daemon.json`:
 
   ```json
-  { "features": { "containerd-snapshotter": true } }
+  {
+    "features": {
+      "containerd-snapshotter": true
+    },
+    "default-address-pools": [
+      {"base": "172.17.0.0/16", "size": 16},
+      {"base": "172.18.0.0/15", "size": 16},
+      {"base": "172.20.0.0/14", "size": 16},
+      {"base": "172.24.0.0/14", "size": 16},
+      {"base": "172.28.0.0/15", "size": 16},
+      {"base": "172.30.128.0/17", "size": 20},
+      {"base": "172.31.128.0/17", "size": 20}
+    ]
+  }
   ```
 
   before relying on preloaded images (restart `docker` after write).
+- `default-address-pools` (finding W6R-ENVOY-REACH): every Docker network the appliance creates comes from
+  inside `172.16.0.0/12`, which the proxy guard denies. Docker's built-in list ends with `192.168.0.0/16`;
+  once its 172 pools are used up, a network such as swg-network (no fixed subnet) would land there, outside
+  the deny list, and Envoy refuses to start. The pools keep Docker's usual first choices (`172.17.0.0/16`,
+  then `172.18`-`172.29` as `/16`s), then `/20`s from `172.30.128.0/17` and `172.31.128.0/17`: 29 networks,
+  more than the 15 of Docker's default 172 pools, and clear of every fixed compose subnet (`172.30.0.0/24`
+  goblin sessions, `172.31.1.0/28` goblin hop, `172.31.2.0/29` tls-bump, `172.31.3.0/29` ai-guard;
+  `10.213.80.0/24` Keycloak is outside the range). One function sets them, `amastan_docker_pin_address_pools`
+  in `scripts/lib-provision.sh`, on both paths of `00-install-docker.sh`: a fresh install (before its one Docker
+  restart), and Docker already present (a re-run, or a base image with Docker), where it changes the pools
+  only, restarts Docker only if the file changed, and stops the build on a daemon.json that is not a JSON
+  object. `00b-install-runsc.sh` merges `runtimes` into the file and keeps them. Docker applies them to
+  networks it creates afterwards: new images, not the networks of a box
+  that already runs. Checked by `tests/scripts/test_w6r_envoy_reach_docker_pools_static.py`.
 
 ## Export policy
 

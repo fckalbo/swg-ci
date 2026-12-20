@@ -505,6 +505,12 @@ services:
     logging: *amastan-logging
     entrypoint: ["/bin/bash", "/usr/local/bin/amastan-envoy-entrypoint.sh"]
     command: ["envoy", "-c", "/etc/envoy/envoy.yaml", "--disable-hot-restart"]
+    # W6R: the entrypoint refuses a network outside the proxy guard's deny list unless the operator names it
+    # here (exact subnets; empty by default, see .env.example). On an appliance the value comes from
+    # runtime.env (amastan-priv runtime-set; amastan-stack.service's EnvironmentFile), else from .env.
+    # The egress rules still block it.
+    environment:
+      - AMASTAN_ENVOY_ACCEPT_ATTACHED_SUBNETS=${AMASTAN_ENVOY_ACCEPT_ATTACHED_SUBNETS:-}
     ports:
       - "8080:80"
       - "${ENVOY_HTTPS_PORT:-9443}:443"
@@ -709,6 +715,12 @@ services:
     # bridge network — not one of this container's own addresses) and refuses a stale marker.
     environment:
       - SWG_DATA_IP=${SWG_DATA_IP:-}
+      # W6R: the entrypoint refuses a network outside the proxy guard's deny list unless the operator names
+      # it here (exact subnets; empty by default, see .env.example). On an appliance the value comes from
+      # runtime.env (amastan-priv runtime-set; amastan-stack.service's EnvironmentFile), else from .env.
+      # The egress rules still block it.
+      # Standard, Lite and Community run this Envoy only; their overlays merge into this list.
+      - AMASTAN_ENVOY_ACCEPT_ATTACHED_SUBNETS=${AMASTAN_ENVOY_ACCEPT_ATTACHED_SUBNETS:-}
     ports:
       # Host loopback only. Admin YAML binds 0.0.0.0 inside the container so
       # sidecar-a can probe GET /ready on the compose network (edge_ready).
@@ -770,6 +782,8 @@ services:
     # W3-R1 r8: same as envoy-a — SWG_DATA_IP for the appeal-TLS marker stale check.
     environment:
       - SWG_DATA_IP=${SWG_DATA_IP:-}
+      # W6R: same as envoy-a (operator acceptance of a network outside the proxy guard's deny list).
+      - AMASTAN_ENVOY_ACCEPT_ATTACHED_SUBNETS=${AMASTAN_ENVOY_ACCEPT_ATTACHED_SUBNETS:-}
     ports:
       # Host loopback only (see envoy-a). Admin YAML binds 0.0.0.0 in-container.
       - "127.0.0.1:9902:9901"

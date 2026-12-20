@@ -252,6 +252,18 @@ func (r *Root) run(ctx context.Context, a Action, arg string, out io.Writer) err
 			return err
 		}
 		return x(binSystemctl, "restart", "amastan-stack.service")
+	case "envoy-accept-subnets":
+		// Validate checked the value with runtime-set's rules; amastan-priv checks it again before writing.
+		value := arg
+		if arg == EnvoyAcceptClear {
+			value = ""
+		}
+		if err := x(binAmastanPriv, "runtime-set", priv.EnvoyAcceptAttachedSubnetsKey+"="+value); err != nil {
+			return err
+		}
+		// Then exactly what restart-stack runs.
+		restart, _ := Lookup("restart-stack")
+		return r.run(ctx, restart, "", out)
 	case "change-mgmt-address":
 		return x(binAmastanPriv, "change-mgmt-address", arg)
 	case "change-data-address":

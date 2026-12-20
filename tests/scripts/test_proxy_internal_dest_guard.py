@@ -1918,11 +1918,14 @@ class EgressGuardLiveTests(unittest.TestCase):
             raise
 
     @classmethod
-    def _envoy_args(cls, image: str, config_dir: Path, *, cap: bool = True, knob: bool = True) -> list[str]:
+    def _envoy_args(cls, image: str, config_dir: Path, *, cap: bool = True, knob: bool = True,
+                    accept: str | None = None) -> list[str]:
         # compose's entrypoint argv; the 10.x test network is outside 172.16/12, so the P2-3 subnet check
-        # needs the e2e exemption (logged as a WARNING) unless the test is that check.
+        # needs the e2e exemption (logged as a WARNING) unless the test is that check (W6R: then nothing, or the
+        # operator setting AMASTAN_ENVOY_ACCEPT_ATTACHED_SUBNETS as compose passes it from .env).
         return [*(["--cap-add", "NET_ADMIN"] if cap else []),
                 *(["-e", f"AMASTAN_E2E_UNGUARDED_SUBNETS={cls.A}.0/24"] if knob else []),
+                *(["-e", f"AMASTAN_ENVOY_ACCEPT_ATTACHED_SUBNETS={accept}"] if accept is not None else []),
                 "--network", cls.net_a, "--pull", "never", "--memory", "512m",
                 "-v", f"{config_dir}:/etc/envoy:ro",
                 "-v", f"{ROOT}/scripts/runtime/envoy-entrypoint.sh:/usr/local/bin/amastan-envoy-entrypoint.sh:ro",
@@ -1987,8 +1990,13 @@ class EgressGuardLiveTests(unittest.TestCase):
             "no NET_ADMIN": cls._refused(cls._envoy_args(DERIVED_ENVOY_IMAGE, cls.std, cap=False)),
             "no mark": cls._refused(cls._envoy_args(DERIVED_ENVOY_IMAGE, cls.nomark)),
             "no nft": cls._refused(cls._envoy_args(ENVOY_IMAGE, cls.std)),
+            # W6R: the attached 10.x network is outside the resolved-address deny. Without the e2e knob it refuses
+            # the start, also when the operator setting names a wider network instead of the exact subnet.
+            "attached subnet not accepted": cls._refused(cls._envoy_args(DERIVED_ENVOY_IMAGE, cls.std, knob=False)),
+            "attached subnet, wider accept": cls._refused(cls._envoy_args(
+                DERIVED_ENVOY_IMAGE, cls.std, knob=False, accept=".".join(A.split(".")[:2]) + ".0.0/16")),
         }
-        cls.attached_subnet_warn_start = cls._attached_subnet_warn_start()
+        cls.accepted_attached_start = cls._accepted_attached_start()
         for label, rnd in (("first start", cls.first), ("after docker restart", cls.after_restart)):
             print(f"\nW1-F {label}: probes", json.dumps(rnd["probes"], indent=1))
             print(f"W1-F {label}: unmarked controls", json.dumps(rnd["controls"], indent=1))
@@ -2087,12 +2095,13 @@ class EgressGuardLiveTests(unittest.TestCase):
         return got
 
     @classmethod
-    def _attached_subnet_warn_start(cls) -> dict:
-        """Envoy on 10.213.111.0/24 without the e2e exemption: WARN at entrypoint, nft denies the attached subnet."""
-        A, run, name = cls.A, cls.docker, f"{cls.p}-p23-warn"
+    def _accepted_attached_start(cls) -> dict:
+        """W6R: Envoy on 10.213.111.0/24 without the e2e exemption, the operator setting naming exactly that
+        subnet: it starts with a WARNING, and nft still denies the attached subnet."""
+        A, run, name = cls.A, cls.docker, f"{cls.p}-p23-accept"
         try:
             r = run("run", "-d", "--name", name, "--ip", f"{A}.22",
-                    *cls._envoy_args(DERIVED_ENVOY_IMAGE, cls.std, knob=False))
+                    *cls._envoy_args(DERIVED_ENVOY_IMAGE, cls.std, knob=False, accept=f"{A}.0/24"))
             if r.returncode:
                 raise AssertionError(f"container did not start: {r.stderr}")
             deadline, logs = time.time() + 60, ""
@@ -2281,14 +2290,31 @@ class EgressGuardLiveTests(unittest.TestCase):
     def test_refuses_an_image_without_nft(self):
         self._assert_refused("no nft", "nft")
 
-    def test_attached_subnet_outside_resolved_deny_warns_nft_refuses_neighbour(self):
-        """Review P2-3 / Wave 2: attached 10.x outside resolved deny logs WARNING; Envoy starts; nft still blocks it."""
+    def test_attached_subnet_outside_resolved_deny_refuses_unless_the_operator_accepts_it(self):
+        """Review P2-3, W6R (founder ruling 2026-12-20; Wave 2 had made it warn and continue): the attached 10.x
+        network outside the resolved-address deny refuses the start, with one ERROR naming the subnet and the
+        setting; a wider network in the setting is not enough. The exact subnet in
+        AMASTAN_ENVOY_ACCEPT_ATTACHED_SUBNETS starts Envoy with a WARNING naming both, and nft still blocks it."""
         A = self.A
-        rnd = self.attached_subnet_warn_start
+        wider = ".".join(A.split(".")[:2]) + ".0.0/16"
+        # W6R round 4: a release image first (a support window so Amastan support can set the whole value), then a
+        # lab or dev checkout (the stack .env, or the SSH gate's runtime-set). Never stack-restart or restart-stack.
+        window = "open a support window on the appliance console (Support) so Amastan support can set it"
+        for label, value in (("attached subnet not accepted", f"{A}.0/24"),
+                             ("attached subnet, wider accept", f"{wider},{A}.0/24")):
+            self._assert_refused(label, f"{A}.0/24")
+            self._assert_refused(label, f"on a release image, {window} to '{value}'")
+            self._assert_refused(label, f"AMASTAN_ENVOY_ACCEPT_ATTACHED_SUBNETS={value} in the stack .env")
+            self._assert_refused(label, f"the SSH gate's 'runtime-set AMASTAN_ENVOY_ACCEPT_ATTACHED_SUBNETS={value}'")
+            for never in ("stack-restart", "restart-stack"):
+                self.assertNotIn(never, self.refusals[label][1], label)
+            self.assertNotRegex(self.refusals[label][1].replace(window, ""), r"(?i)\bsupport\b", label)
+        rnd = self.accepted_attached_start
         logs = rnd["logs"]
-        self.assertIn("WARNING", logs)
-        self.assertIn(f"{A}.0/24", logs)
-        self.assertIn("nftables egress rules deny this attached subnet", logs)
+        warn = [ln for ln in logs.splitlines() if ln.startswith("WARNING") and f"{A}.0/24" in ln]
+        self.assertEqual(len(warn), 1, logs[-3000:])
+        self.assertIn("AMASTAN_ENVOY_ACCEPT_ATTACHED_SUBNETS", warn[0])
+        self.assertFalse([ln for ln in logs.splitlines() if ln.startswith("ERROR")], logs[-3000:])
         self.assertIn("starting main dispatch loop", logs)
         self.assertTrue(rnd["neighbour_in_set"], (rnd["chain"], "nft must list the neighbour in internal4"))
         self.assertIn("meta mark != 0x46303031 accept", rnd["chain"])
