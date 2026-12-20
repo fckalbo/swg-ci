@@ -2795,6 +2795,7 @@ impl HttpContext for MyFilter {
             http_ports: &self.http_ports,
             enforce: self.enforce,
             appeal_bypass_host: &self.appeal_bypass_host,
+            appeal_tls_connect_ip: &self.appeal_tls_connect_ip,
             saas_rbi_hosts: &self.saas_rbi_hosts,
             now_ms: verdict_cache::now_ms(),
         };
@@ -2852,7 +2853,7 @@ impl HttpContext for MyFilter {
 
         match plan.decision {
             Decision::Exception => {
-                info!("Appeal POST or lab benchmark exception: {} {}", method, url);
+                info!("Appeal POST, inspection CRL or lab benchmark exception: {} {}", method, url);
                 Action::Continue
             }
             Decision::RefusePort => {

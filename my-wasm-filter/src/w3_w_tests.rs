@@ -52,6 +52,7 @@ fn edge<'a>(snap: &'a PolicySnapshot) -> EdgePolicy<'a> {
         http_ports: &DEFAULT_HTTP_PORTS,
         enforce: true,
         appeal_bypass_host: "192.0.2.10",
+        appeal_tls_connect_ip: "192.0.2.10",
         saas_rbi_hosts: "",
         now_ms: 0,
     }

@@ -10,6 +10,7 @@ import (
 	"crypto/x509/pkix"
 	"errors"
 	"fmt"
+	"log"
 	"math/big"
 	"net/netip"
 	"strings"
@@ -37,6 +38,13 @@ type Minter struct {
 	caGen uint64
 	lru   *list.List // front = most recently used; values are *cacheEntry
 	items map[string]*list.Element
+
+	// CRL (crl.go). crlHost "" = no CDP and no CRL. cdp is the CDP URL for
+	// ca, "" when ca cannot sign the CRL. crl is ca's last signed CRL.
+	crlHost string
+	cdp     string
+	crl     *signedCRL
+	log     *log.Logger
 }
 
 type cacheEntry struct {
@@ -92,12 +100,12 @@ func (m *Minter) Certificate(serverName string) (*tls.Certificate, error) {
 				return e.cert, nil
 			}
 		}
-		ca, gen := m.ca, m.caGen
+		ca, gen, cdp := m.ca, m.caGen, m.cdp
 		m.mu.Unlock()
 
 		// Mint outside the lock: an RSA-4096 signature is slow and names are
 		// independent. Two racing mints for one name are harmless; last one wins.
-		cert, err := m.mint(ca, name, now)
+		cert, err := m.mint(ca, name, now, cdp)
 		if err != nil {
 			return nil, err
 		}
@@ -132,14 +140,18 @@ func (m *Minter) storeLocked(name string, cert *tls.Certificate) {
 	}
 }
 
-// ReloadCA swaps the signing CA and drops cached leaves (no process restart).
+// ReloadCA swaps the signing CA and drops cached leaves and the cached CRL
+// (no process restart).
 func (m *Minter) ReloadCA(ca *CA) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	m.ca = ca
 	m.caGen++
 	m.lru.Init()
 	m.items = make(map[string]*list.Element)
+	err := m.resetCRLLocked()
+	cdp := m.cdp
+	m.mu.Unlock()
+	m.logCRL(cdp, err)
 }
 
 // CacheLen reports the number of cached leaves.
@@ -149,7 +161,8 @@ func (m *Minter) CacheLen() int {
 	return m.lru.Len()
 }
 
-func (m *Minter) mint(ca *CA, name string, now time.Time) (*tls.Certificate, error) {
+// mint signs a leaf for name; cdp "" gives no CRL Distribution Point.
+func (m *Minter) mint(ca *CA, name string, now time.Time, cdp string) (*tls.Certificate, error) {
 	caCert := ca.Cert
 	notAfter := now.Add(m.validity)
 	if caCert.NotAfter.Before(notAfter) {
@@ -177,6 +190,9 @@ func (m *Minter) mint(ca *CA, name string, now time.Time) (*tls.Certificate, err
 		BasicConstraintsValid: true,
 		IsCA:                  false,
 		AuthorityKeyId:        ca.KeyID,
+	}
+	if cdp != "" {
+		tmpl.CRLDistributionPoints = []string{cdp}
 	}
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, caCert, &m.leafKey.PublicKey, ca.Signer)
 	if err != nil {

@@ -378,7 +378,7 @@ func TestUpstreamDown502(t *testing.T) {
 }
 
 func TestHealthHandler(t *testing.T) {
-	srv := httptest.NewServer(HealthHandler())
+	srv := httptest.NewServer(HealthHandler(nil))
 	defer srv.Close()
 	resp, err := http.Get(srv.URL + "/healthz")
 	if err != nil {
@@ -416,6 +416,57 @@ func TestConfigFromEnv(t *testing.T) {
 		env["BUMP_UPSTREAM"] = bad
 		if _, err := ConfigFromEnv(get); err == nil {
 			t.Fatalf("BUMP_UPSTREAM=%q accepted", bad)
+		}
+	}
+}
+
+// Test 10. BUMP_CRL / BUMP_CRL_HOST: off or no host = today's leaves; a host
+// that is not a usable data address refuses start, like BUMP_LEAF_DAYS.
+func TestConfigCRL(t *testing.T) {
+	env := map[string]string{}
+	get := func(k string) string { return env[k] }
+	cfg, err := ConfigFromEnv(get)
+	if err != nil || cfg.CRLHost != "" {
+		t.Fatalf("no CRL env: host %q err %v, want disabled", cfg.CRLHost, err)
+	}
+	for _, on := range []string{"", "on", "ON", " on "} {
+		env["BUMP_CRL"], env["BUMP_CRL_HOST"] = on, "192.0.2.10"
+		if cfg, err := ConfigFromEnv(get); err != nil || cfg.CRLHost != "192.0.2.10" {
+			t.Fatalf("BUMP_CRL=%q: host %q err %v", on, cfg.CRLHost, err)
+		}
+	}
+	env["BUMP_CRL_HOST"] = " 198.51.100.7 "
+	if cfg, err := ConfigFromEnv(get); err != nil || cfg.CRLHost != "198.51.100.7" {
+		t.Fatalf("trimmed host: %q %v", cfg.CRLHost, err)
+	}
+	env["BUMP_CRL_HOST"] = ""
+	if cfg, err := ConfigFromEnv(get); err != nil || cfg.CRLHost != "" {
+		t.Fatalf("empty host: %q %v, want disabled", cfg.CRLHost, err)
+	}
+	// The kill switch gives back today's leaves whatever the host says.
+	for _, host := range []string{"192.0.2.10", "127.0.0.1", "not-an-ip"} {
+		env["BUMP_CRL"], env["BUMP_CRL_HOST"] = "off", host
+		if cfg, err := ConfigFromEnv(get); err != nil || cfg.CRLHost != "" {
+			t.Fatalf("BUMP_CRL=off host %q: %q %v, want disabled", host, cfg.CRLHost, err)
+		}
+	}
+	env["BUMP_CRL_HOST"] = "192.0.2.10"
+	for _, bad := range []string{"0", "1", "false", "true", "yes", "of", "disabled"} {
+		env["BUMP_CRL"] = bad
+		if _, err := ConfigFromEnv(get); err == nil || !strings.Contains(err.Error(), "BUMP_CRL") {
+			t.Fatalf("BUMP_CRL=%q accepted (%v)", bad, err)
+		}
+	}
+	env["BUMP_CRL"] = "on"
+	for _, bad := range []string{
+		"127.0.0.1", "127.1.2.3", "0.0.0.0", // loopback, unspecified
+		"::1", "::", "2001:db8::1", "::ffff:192.0.2.10", "[192.0.2.10]", // not IPv4
+		"192.0.2.10:80", "http://192.0.2.10", "192.0.2.10/24", "192.0.2.10.", // not a bare literal
+		"192.0.2.010", "192.0.2", "192.0.2.256", "pki.example", "localhost",
+	} {
+		env["BUMP_CRL_HOST"] = bad
+		if _, err := ConfigFromEnv(get); err == nil || !strings.Contains(err.Error(), "BUMP_CRL_HOST") {
+			t.Fatalf("BUMP_CRL_HOST=%q accepted (%v)", bad, err)
 		}
 	}
 }

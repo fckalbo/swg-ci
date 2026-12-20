@@ -8,6 +8,9 @@
 //	amastan-tls-bump -healthcheck  GET /healthz on the BUMP_HEALTH_LISTEN port
 //	                               (127.0.0.1, 3 s timeout); exit 0 on 200, else 1
 //
+// With BUMP_CRL_HOST set (and BUMP_CRL not off), leaves carry a CRL
+// Distribution Point and the health listener serves that empty CRL.
+//
 // The service writes nothing to disk; it only reads the CA files.
 package main
 
@@ -68,6 +71,9 @@ func run(ctx context.Context, getenv func(string) string, logw io.Writer, ready 
 	if err != nil {
 		return err
 	}
+	if err := minter.EnableCRL(cfg.CRLHost, logger); err != nil {
+		return fmt.Errorf("refusing to start: %w", err)
+	}
 	srv, err := tlsbump.NewServer(cfg, minter, logger)
 	if err != nil {
 		return err
@@ -83,7 +89,7 @@ func run(ctx context.Context, getenv func(string) string, logw io.Writer, ready 
 		return fmt.Errorf("listen %s: %w", cfg.HealthListen, err)
 	}
 	health := &http.Server{
-		Handler:           tlsbump.HealthHandler(),
+		Handler:           tlsbump.HealthHandler(minter),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      10 * time.Second,

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/netip"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -341,8 +342,10 @@ func (q *connQueue) Addr() net.Addr {
 	return q.addr
 }
 
-// HealthHandler serves GET /healthz -> 200 "ok".
-func HealthHandler() http.Handler {
+// HealthHandler serves GET /healthz -> 200 "ok" and, when m is not nil,
+// GET/HEAD of m's current CRL at its exact path (crl.go); any other path under
+// CRLPathPrefix is 404.
+func HealthHandler(m *Minter) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -353,5 +356,41 @@ func HealthHandler() http.Handler {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		io.WriteString(w, "ok")
 	})
-	return mux
+	if m == nil {
+		return mux
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Ahead of the mux, which would redirect a path with "." or ".."
+		// segments to its clean form instead of refusing it.
+		if strings.HasPrefix(r.URL.Path, CRLPathPrefix) {
+			serveCRL(w, r, m)
+			return
+		}
+		mux.ServeHTTP(w, r)
+	})
+}
+
+func serveCRL(w http.ResponseWriter, r *http.Request, m *Minter) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		w.Header().Set("Allow", "GET, HEAD")
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	der, ok, err := m.CRL(r.URL.EscapedPath())
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil {
+		m.log.Printf("tls-bump: ERROR CRL unavailable: %v", err)
+		http.Error(w, "CRL unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	// Required: the Envoy download scan (pr15_response_scan.lua) also scans
+	// a response with no Content-Type; application/pkix-crl is not scanned.
+	w.Header().Set("Content-Type", "application/pkix-crl")
+	w.Header().Set("Content-Length", strconv.Itoa(len(der)))
+	if r.Method == http.MethodGet {
+		w.Write(der)
+	}
 }

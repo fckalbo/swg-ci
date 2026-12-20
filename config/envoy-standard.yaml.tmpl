@@ -110,6 +110,11 @@ static_resources:
                             upgrade_configs:
                               - upgrade_type: CONNECT
                                 connect_config: {}
+                        # 1b. W5F-REV (B10): with the data address known, render-envoy-configs.py emits
+                        #     GET/HEAD /amastan/pki/<CA key id>.crl on <SWG_DATA_IP>[:80] → tls_bump_crl_cluster
+                        #     (the always-empty CRL named in every inspected leaf). The same block sits in
+                        #     appeal_host below; never in inspected_listener. No data address: nothing.
+                        # __AMASTAN_INSPECTION_CRL_ROUTE__
                         # __AMASTAN_AI_GUARD_ROUTES_HTTP__
                         # 2. Standard match for regular HTTP requests
                         - match: { prefix: "/" }
@@ -122,6 +127,8 @@ static_resources:
                     - name: appeal_host
                       domains: ["__AMASTAN_APPEAL_HOST__"]
                       routes:
+                        # W5F-REV (B10): the CRL route, the same block as in backend (whichever vhost the Host lands in).
+                        # __AMASTAN_INSPECTION_CRL_ROUTE__
                         # POST /appeal (the block page form) -> static sidecar_cluster, never the forward proxy: no
                         # destination guard on this exact path (the form posts to APPEAL_BASE_URL: the data address on an appliance, loopback on a developer machine).
                         - match:
@@ -519,6 +526,23 @@ static_resources:
             name: envoy.transport_sockets.raw_buffer
             typed_config:
               "@type": type.googleapis.com/envoy.extensions.transport_sockets.raw_buffer.v3.RawBuffer
+
+    # W5F-REV (B10): the bump's always-empty CRL on its internal plain-HTTP health listener (no PROXY
+    # header). Only the http_listener CRL route uses it; 1 s, so a bump that hangs fails fast.
+    - name: tls_bump_crl_cluster
+      connect_timeout: 1s
+      type: STRICT_DNS
+      lb_policy: ROUND_ROBIN
+      dns_refresh_rate: 2s
+      load_assignment:
+        cluster_name: tls_bump_crl_cluster
+        endpoints:
+          - lb_endpoints:
+              - endpoint:
+                  address:
+                    socket_address:
+                      address: tls-bump
+                      port_value: 8445
 
     # HTTPS inspection: re-encrypt to the real site. The certificate is verified against
     # the system CA bundle and the requested name (auto SNI + SAN check).

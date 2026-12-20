@@ -2,7 +2,8 @@
 //! W2-A review P3-4). Pure, so host-side tests run it; the HTTP context gathers the facts and carries
 //! the decision out.
 //!
-//! 1. The appeal POST on the appeal vhost and the lab benchmark hosts: passed, as before.
+//! 1. The appeal POST on the appeal vhost and the lab benchmark hosts: passed, as before. The bump's CRL
+//!    GET/HEAD on the data address (W5F-REV): passed, Envoy routes it to the bump's fixed cluster.
 //! 2. A port outside the bundle's list (80, 443 and the admin's ports): 403 `port_not_allowed`, for
 //!    plain HTTP (Envoy's forward proxy connects to the `:authority` port whether the request came in
 //!    absolute form or with a `Host` header) and for every upgrade. Inside an inspected tunnel the
@@ -14,8 +15,8 @@
 //!    its headers until the sidecar answers (a bypass is not a verdict).
 
 use crate::policy_snapshot::{
-    appeal_path_bypass, honour_cached_verdict, host_matches_saas_rbi, is_bump_host, normalize_host,
-    L1HitKind, LocalVerdict, PolicySnapshot,
+    appeal_path_bypass, honour_cached_verdict, host_matches_saas_rbi, inspection_crl_bypass, is_bump_host,
+    normalize_host, L1HitKind, LocalVerdict, PolicySnapshot,
 };
 use proxy_wasm::types::Action;
 
@@ -37,7 +38,7 @@ const STATIC_EXTENSIONS: [&str; 18] = [
 /// What the filter does with a plain request (B2 maps these to the Activity log's `decided_by`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Decision {
-    /// Appeal POST on the appeal vhost, lab benchmark: not inspected (unchanged exceptions).
+    /// Appeal POST on the appeal vhost, lab benchmark, the bump's CRL GET on the data address: not inspected.
     Exception,
     /// The authority's port is not in the list: refused before classification.
     RefusePort,
@@ -78,6 +79,8 @@ pub struct EdgePolicy<'a> {
     pub http_ports: &'a [u16],
     pub enforce: bool,
     pub appeal_bypass_host: &'a str,
+    /// The appliance data IPv4 (`SWG_DATA_IP`, plugin config): the inspection CRL GET (W5F-REV). Empty: none.
+    pub appeal_tls_connect_ip: &'a str,
     pub saas_rbi_hosts: &'a str,
     /// Proxy-Wasm host clock (unix ms) for timed ``allow_expires`` (W4-H).
     pub now_ms: u64,
@@ -98,6 +101,9 @@ pub fn plan_plain_request(
 ) -> Plan {
     let plan = |decision, l1| Plan { decision, l1 };
     if appeal_path_bypass(req.method, req.path, req.authority, edge.appeal_bypass_host) {
+        return plan(Decision::Exception, None);
+    }
+    if inspection_crl_bypass(req.method, req.path, req.authority, edge.appeal_tls_connect_ip) {
         return plan(Decision::Exception, None);
     }
     if !port_allowed(authority_port(req.authority, req.scheme), edge.http_ports) {

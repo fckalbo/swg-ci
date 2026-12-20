@@ -9,6 +9,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/hex"
 	"encoding/pem"
 	"errors"
 	"io"
@@ -47,7 +48,7 @@ func writeCA(t *testing.T, dir string) (certPath, keyPath string, pool *x509.Cer
 		NotAfter:              time.Now().Add(30 * 24 * time.Hour),
 		IsCA:                  true,
 		BasicConstraintsValid: true,
-		KeyUsage:              x509.KeyUsageCertSign,
+		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
 	}
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &k.PublicKey, k)
 	if err != nil {
@@ -167,6 +168,9 @@ func TestRunServesAndHealthcheck(t *testing.T) {
 	if err := tc.Handshake(); err != nil {
 		t.Fatal(err)
 	}
+	if cdp := tc.ConnectionState().PeerCertificates[0].CRLDistributionPoints; len(cdp) != 0 {
+		t.Fatalf("no BUMP_CRL_HOST must mean no CDP, got %q", cdp)
+	}
 	io.WriteString(tc, "GET / HTTP/1.1\r\nHost: example.com\r\nConnection: close\r\n\r\n")
 	body, _ := io.ReadAll(tc)
 	tc.Close()
@@ -229,5 +233,108 @@ func TestHealthcheckArgs(t *testing.T) {
 	var ee *exec.ExitError
 	if err := cmd.Run(); !errors.As(err, &ee) || ee.ExitCode() != 2 {
 		t.Fatalf("unknown flag: want exit 2, got %v", err)
+	}
+}
+
+// Test 11. With BUMP_CRL_HOST set, the running health listener serves the
+// CRL that the leaves on the bump listener name.
+func TestRunServesCRL(t *testing.T) {
+	dir := t.TempDir()
+	certPath, keyPath, pool := writeCA(t, dir)
+	pemBytes, err := os.ReadFile(certPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	blk, _ := pem.Decode(pemBytes)
+	caCert, err := x509.ParseCertificate(blk.Bytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	crlPath := "/amastan/pki/" + hex.EncodeToString(caCert.SubjectKeyId) + ".crl"
+
+	env := map[string]string{
+		"BUMP_CA_CERT":       certPath,
+		"BUMP_CA_KEY":        keyPath,
+		"BUMP_LISTEN":        "127.0.0.1:0",
+		"BUMP_HEALTH_LISTEN": "127.0.0.1:0",
+		"BUMP_UPSTREAM":      "http://127.0.0.1:1",
+		"BUMP_CRL":           "on",
+		"BUMP_CRL_HOST":      "192.0.2.10",
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	addrs := make(chan [2]net.Addr, 1)
+	done := make(chan error, 1)
+	go func() {
+		done <- run(ctx, envFunc(env), io.Discard, func(b, h net.Addr) { addrs <- [2]net.Addr{b, h} })
+	}()
+	var a [2]net.Addr
+	select {
+	case a = <-addrs:
+	case err := <-done:
+		t.Fatalf("run exited early: %v", err)
+	case <-time.After(10 * time.Second):
+		t.Fatal("run did not become ready")
+	}
+
+	client := &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{Proxy: nil}}
+	resp, err := client.Get("http://" + a[1].String() + crlPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Type") != "application/pkix-crl" {
+		t.Fatalf("GET %s: %d %q", crlPath, resp.StatusCode, resp.Header.Get("Content-Type"))
+	}
+	crl, err := x509.ParseRevocationList(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := crl.CheckSignatureFrom(caCert); err != nil {
+		t.Fatalf("CRL signature: %v", err)
+	}
+	if len(crl.RevokedCertificateEntries) != 0 || !bytes.Equal(crl.AuthorityKeyId, caCert.SubjectKeyId) {
+		t.Fatal("CRL must be empty and name the CA key id")
+	}
+	if resp, err = client.Get("http://" + a[1].String() + "/healthz"); err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("healthz with CRL on: %v", err)
+	}
+	resp.Body.Close()
+
+	c, err := net.Dial("tcp", a[0].String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	io.WriteString(c, "PROXY TCP4 198.51.100.7 192.0.2.10 40000 443\r\n")
+	tc := tls.Client(c, &tls.Config{RootCAs: pool, ServerName: "example.com"})
+	if err := tc.Handshake(); err != nil {
+		t.Fatal(err)
+	}
+	cdp := tc.ConnectionState().PeerCertificates[0].CRLDistributionPoints
+	tc.Close()
+	if want := "http://192.0.2.10" + crlPath; len(cdp) != 1 || cdp[0] != want {
+		t.Fatalf("leaf CDP %q, want [%q]", cdp, want)
+	}
+
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("run returned %v", err)
+		}
+	case <-time.After(25 * time.Second):
+		t.Fatal("graceful shutdown hung")
+	}
+
+	// A CRL host that is not a usable data address refuses start.
+	// Bounded, so a regression that accepts the host fails instead of serving forever.
+	for _, bad := range []string{"127.0.0.1", "0.0.0.0", "2001:db8::1", "data.example"} {
+		env["BUMP_CRL_HOST"] = bad
+		rctx, rcancel := context.WithTimeout(context.Background(), 2*time.Second)
+		err := run(rctx, envFunc(env), io.Discard, nil)
+		rcancel()
+		if err == nil || !strings.Contains(err.Error(), "BUMP_CRL_HOST") {
+			t.Fatalf("BUMP_CRL_HOST=%q: want refusal, got %v", bad, err)
+		}
 	}
 }

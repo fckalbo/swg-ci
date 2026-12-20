@@ -20,7 +20,7 @@ jobs:
         run: python3 scripts/security/check-tracked-config-secrets.py
 
       - name: Test Envoy config rendering and secret guard
-        run: python3 -m unittest tests/scripts/test_envoy_config_rendering.py -v
+        run: python3 -m unittest tests/scripts/test_envoy_config_rendering.py tests/scripts/test_w5f_rev_crl_path_drift.py tests/scripts/test_w5f_rev_tls_bump_crl_compose_static.py -v
 
       - name: Static checks for the public website
         run: python3 -m unittest tests/scripts/test_website_static.py -v
