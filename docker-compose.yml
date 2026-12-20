@@ -1684,6 +1684,8 @@ services:
       - ./monitoring/prometheus/alert-rules.yml:/etc/prometheus/alert-rules.yml:ro
       - ./monitoring/prometheus/alert-rules-w3k-ca.yml:/etc/prometheus/alert-rules-w3k-ca.yml:ro
       - ./monitoring/prometheus/alert-rules-w3p-redis.yml:/etc/prometheus/alert-rules-w3p-redis.yml:ro
+      # W6R-CERT: only the configs that scrape cert-rotator load it (absent() rule).
+      - ./monitoring/prometheus/alert-rules-w6r-cert.yml:/etc/prometheus/alert-rules-w6r-cert.yml:ro
       - ./monitoring/prometheus/secrets:/etc/prometheus/secrets:ro
     depends_on:
       alertmanager:

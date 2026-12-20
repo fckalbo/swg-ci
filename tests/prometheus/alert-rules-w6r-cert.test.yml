@@ -1,0 +1,394 @@
+# promtool unit tests for W6R-CERT (founder ruling 2026-12-20, L3141): a failed certificate renewal
+# raises its own alert that holds while the failure lasts, the certificate manager being down raises
+# one, and the data :8443 certificate (certs/sidecar-8443.pem) has expiry alerts.
+# Run by tests/scripts/test_alert_rules_promtool_live.py (promtool from the pinned Prometheus image,
+# no network). Labels are the real ones: the certificate manager is scrape job "cert-rotator" at
+# cert-rotator:9099 (prometheus-ha.yml, prometheus-standard.yml). It checks every 30 minutes
+# (CHECK_INTERVAL_SECONDS=1800); Prometheus scrapes it every 15 s, so between two checks a gauge
+# keeps the last check's value. One step below is one minute.
+rule_files:
+  - alert-rules.yml
+  - ../../monitoring/prometheus/alert-rules-w6r-cert.yml
+evaluation_interval: 1m
+tests:
+  # --- CertRenewalFailing -----------------------------------------------------------------------
+  - name: a renewal that keeps failing stays firing across three checks, and through a rotator restart
+    interval: 1m
+    input_series:
+      # Checks at 0, 30, 60, 90 min all fail. The certificate manager restarts at 51 min: one failed
+      # scrape, then no sample until its first check (54 min) fails again.
+      - series: 'swg_cert_renewal_failing{cert="inspection",instance="cert-rotator:9099",job="cert-rotator"}'
+        values: '1x50 stale _ _ 1x65'
+      - series: 'up{instance="cert-rotator:9099",job="cert-rotator"}'
+        values: '1x50 0 1x67'
+      # The old counter still rises once per failed check (CertRotationFailed must not be back).
+      - series: 'swg_cert_rotation_failure_total{instance="cert-rotator:9099",job="cert-rotator"}'
+        values: '1x29 2x21 0 0 0 1x6 2x29 3x29'
+    promql_expr_test:
+      - expr: ALERTS{alertname="CertRenewalFailing",alertstate="firing"}
+        eval_time: 35m
+        exp_samples:
+          - labels: '{__name__="ALERTS",alertname="CertRenewalFailing",alertstate="firing",cert="inspection",instance="cert-rotator:9099",job="cert-rotator",severity="warning"}'
+            value: 1
+      - expr: ALERTS{alertname="CertRenewalFailing",alertstate="firing"}
+        eval_time: 52m
+        exp_samples:
+          - labels: '{__name__="ALERTS",alertname="CertRenewalFailing",alertstate="firing",cert="inspection",instance="cert-rotator:9099",job="cert-rotator",severity="warning"}'
+            value: 1
+      - expr: ALERTS{alertname="CertRenewalFailing",alertstate="firing"}
+        eval_time: 65m
+        exp_samples:
+          - labels: '{__name__="ALERTS",alertname="CertRenewalFailing",alertstate="firing",cert="inspection",instance="cert-rotator:9099",job="cert-rotator",severity="warning"}'
+            value: 1
+      - expr: ALERTS{alertname="CertRenewalFailing",alertstate="firing"}
+        eval_time: 95m
+        exp_samples:
+          - labels: '{__name__="ALERTS",alertname="CertRenewalFailing",alertstate="firing",cert="inspection",instance="cert-rotator:9099",job="cert-rotator",severity="warning"}'
+            value: 1
+      # Right after a check (the old rule's firing window) there is still exactly one alert: one inbox row.
+      - expr: count(ALERTS{alertname=~"Cert.*",alertstate="firing"})
+        eval_time: 33m
+        exp_samples: [{labels: '{}', value: 1}]
+      - expr: count(ALERTS{alertname=~"Cert.*",alertstate="firing"})
+        eval_time: 93m
+        exp_samples: [{labels: '{}', value: 1}]
+
+  - name: a renewal that works resolves it at once
+    interval: 1m
+    input_series:
+      - series: 'swg_cert_renewal_failing{cert="inspection",instance="cert-rotator:9099",job="cert-rotator"}'
+        values: '1x59 0x30'
+      - series: 'up{instance="cert-rotator:9099",job="cert-rotator"}'
+        values: '1x89'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="CertRenewalFailing",alertstate="firing"}) or vector(0)
+        eval_time: 59m
+        exp_samples: [{labels: '{}', value: 1}]
+      - expr: count(ALERTS{alertname="CertRenewalFailing"}) or vector(0)
+        eval_time: 61m
+        exp_samples: [{labels: '{}', value: 0}]
+      - expr: count(ALERTS{alertname="CertRenewalFailing"}) or vector(0)
+        eval_time: 89m
+        exp_samples: [{labels: '{}', value: 0}]
+
+  - name: one alert per certificate - an Admin UI renewal failure names the Admin UI certificate only
+    interval: 1m
+    input_series:
+      - series: 'swg_cert_renewal_failing{cert="inspection",instance="cert-rotator:9099",job="cert-rotator"}'
+        values: '0x40'
+      - series: 'swg_cert_renewal_failing{cert="admin_ui",instance="cert-rotator:9099",job="cert-rotator"}'
+        values: '1x40'
+      - series: 'up{instance="cert-rotator:9099",job="cert-rotator"}'
+        values: '1x40'
+    promql_expr_test:
+      - expr: ALERTS{alertname=~"Cert.*|.*Certificate.*",alertstate="firing"}
+        eval_time: 40m
+        exp_samples:
+          - labels: '{__name__="ALERTS",alertname="CertRenewalFailing",alertstate="firing",cert="admin_ui",instance="cert-rotator:9099",job="cert-rotator",severity="warning"}'
+            value: 1
+
+  - name: an unreadable inspection leaf (-1, unknown) is InspectionCertificateUnreadable's, not a second row
+    interval: 1m
+    input_series:
+      - series: 'swg_cert_renewal_failing{cert="inspection",instance="cert-rotator:9099",job="cert-rotator"}'
+        values: '-1x60'
+      - series: 'swg_cert_days_to_expiry{instance="cert-rotator:9099",job="cert-rotator"}'
+        values: '-1x60'
+      - series: 'up{instance="cert-rotator:9099",job="cert-rotator"}'
+        values: '1x60'
+    promql_expr_test:
+      - expr: ALERTS{alertname=~"Cert.*|.*Certificate.*",alertstate="firing"}
+        eval_time: 50m
+        exp_samples:
+          - labels: '{__name__="ALERTS",alertname="InspectionCertificateUnreadable",alertstate="firing",instance="cert-rotator:9099",job="cert-rotator",severity="critical"}'
+            value: 1
+
+  # --- CertRotatorDown ----------------------------------------------------------------------------
+  - name: certificate manager down (scrape fails) fires after 35 minutes, as one alert
+    interval: 1m
+    input_series:
+      - series: 'up{instance="cert-rotator:9099",job="cert-rotator"}'
+        values: '0x60'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="CertRotatorDown",alertstate="firing"}) or vector(0)
+        eval_time: 34m
+        exp_samples: [{labels: '{}', value: 0}]
+      - expr: ALERTS{alertname=~"Cert.*|.*Certificate.*",alertstate="firing"}
+        eval_time: 36m
+        exp_samples:
+          - labels: '{__name__="ALERTS",alertname="CertRotatorDown",alertstate="firing",severity="warning"}'
+            value: 1
+
+  - name: no cert-rotator target at all (scrape job missing) fires
+    interval: 1m
+    input_series:
+      - series: 'up{instance="sidecar-a:8000",job="sidecar"}'
+        values: '1x60'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="CertRotatorDown",alertstate="firing"}) or vector(0)
+        eval_time: 36m
+        exp_samples: [{labels: '{}', value: 1}]
+
+  - name: certificate manager answers but reports no renewal state (older code still running) fires
+    interval: 1m
+    input_series:
+      - series: 'up{instance="cert-rotator:9099",job="cert-rotator"}'
+        values: '1x60'
+      - series: 'swg_cert_days_to_expiry{instance="cert-rotator:9099",job="cert-rotator"}'
+        values: '25x60'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="CertRotatorDown",alertstate="firing"}) or vector(0)
+        eval_time: 36m
+        exp_samples: [{labels: '{}', value: 1}]
+
+  - name: a fresh certificate manager (first scrape refused, state after its first check) is quiet
+    interval: 1m
+    input_series:
+      - series: 'up{instance="cert-rotator:9099",job="cert-rotator"}'
+        values: '0 1x59'
+      - series: 'swg_cert_renewal_failing{cert="inspection",instance="cert-rotator:9099",job="cert-rotator"}'
+        values: '_ _ _ 0x57'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname=~"Cert.*|.*Certificate.*"}) or vector(0)
+        eval_time: 59m
+        exp_samples: [{labels: '{}', value: 0}]
+
+  - name: dies while a renewal is failing - CertRenewalFailing holds until CertRotatorDown takes over
+    interval: 1m
+    input_series:
+      - series: 'swg_cert_renewal_failing{cert="inspection",instance="cert-rotator:9099",job="cert-rotator"}'
+        values: '1x30 stale'
+      - series: 'up{instance="cert-rotator:9099",job="cert-rotator"}'
+        values: '1x30 0x60'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="CertRenewalFailing",alertstate="firing"}) or vector(0)
+        eval_time: 50m
+        exp_samples: [{labels: '{}', value: 1}]
+      # From the death to the hand-over there is always at least one firing alert.
+      - expr: count(ALERTS{alertname=~"CertRenewalFailing|CertRotatorDown",alertstate="firing"})
+        eval_time: 65m
+        exp_samples: [{labels: '{}', value: 1}]
+      - expr: count(ALERTS{alertname=~"CertRenewalFailing|CertRotatorDown",alertstate="firing"})
+        eval_time: 66m
+        exp_samples: [{labels: '{}', value: 1}]
+      - expr: ALERTS{alertname=~"Cert.*|.*Certificate.*",alertstate="firing"}
+        eval_time: 80m
+        exp_samples:
+          - labels: '{__name__="ALERTS",alertname="CertRotatorDown",alertstate="firing",severity="warning"}'
+            value: 1
+
+  # --- healthy box ----------------------------------------------------------------------------------
+  - name: a healthy appliance fires nothing
+    interval: 1m
+    input_series:
+      - series: 'up{instance="cert-rotator:9099",job="cert-rotator"}'
+        values: '1x60'
+      - series: 'swg_cert_renewal_failing{cert="inspection",instance="cert-rotator:9099",job="cert-rotator"}'
+        values: '0x60'
+      - series: 'swg_cert_renewal_failing{cert="admin_ui",instance="cert-rotator:9099",job="cert-rotator"}'
+        values: '0x60'
+      - series: 'swg_cert_rotation_failure_total{instance="cert-rotator:9099",job="cert-rotator"}'
+        values: '0x60'
+      - series: 'swg_cert_days_to_expiry{instance="cert-rotator:9099",job="cert-rotator"}'
+        values: '25x60'
+      - series: 'swg_admin_ui_cert_days_to_expiry{instance="cert-rotator:9099",job="cert-rotator"}'
+        values: '300x60'
+      - series: 'swg_device_control_plane_cert_days_to_expiry{instance="cert-rotator:9099",job="cert-rotator"}'
+        values: '300x60'
+      - series: 'swg_device_control_plane_cert_lifetime_days{instance="cert-rotator:9099",job="cert-rotator"}'
+        values: '365x60'
+      - series: 'amastan_admin_ui_cert_auto_renewed{instance="sidecar-a:8000",job="sidecar"}'
+        values: '1x60'
+      - series: 'amastan_admin_ui_cert_lifetime_days{instance="sidecar-a:8000",job="sidecar"}'
+        values: '397x60'
+      - series: 'amastan_ai_module_enabled{instance="sidecar-a:8000",job="sidecar"}'
+        values: '0x60'
+      - series: 'amastan_filescan_module_enabled{instance="sidecar-a:8000",job="sidecar"}'
+        values: '0x60'
+      - series: 'up{instance="sidecar-a:8000",job="sidecar"}'
+        values: '1x60'
+      - series: 'up{instance="envoy-a:9901",job="envoy"}'
+        values: '1x60'
+    promql_expr_test:
+      - expr: count(ALERTS) or vector(0)
+        eval_time: 60m
+        exp_samples: [{labels: '{}', value: 0}]
+
+  # --- Part B: the data :8443 certificate (certs/sidecar-8443.pem) ----------------------------------
+  # Nothing renews it while the stack runs (CTO ruling, round 2): the bands of a certificate nobody
+  # renews, warning below 30 % of its lifetime left and critical at or below 10 %, never looser than
+  # the auto-renew floors (warning < 6.979 d, critical <= 3 d). Lifetime = notAfter - notBefore (days).
+  - name: 365-day :8443 leaf - warning below 109.5 days, critical at or below 36.5
+    interval: 1m
+    input_series:
+      - series: 'swg_device_control_plane_cert_days_to_expiry{instance="a",job="cert-rotator"}'
+        values: '120x20'
+      - series: 'swg_device_control_plane_cert_lifetime_days{instance="a",job="cert-rotator"}'
+        values: '365x20'
+      - series: 'swg_device_control_plane_cert_days_to_expiry{instance="b",job="cert-rotator"}'
+        values: '109x20'
+      - series: 'swg_device_control_plane_cert_lifetime_days{instance="b",job="cert-rotator"}'
+        values: '365x20'
+      - series: 'swg_device_control_plane_cert_days_to_expiry{instance="c",job="cert-rotator"}'
+        values: '40x20'
+      - series: 'swg_device_control_plane_cert_lifetime_days{instance="c",job="cert-rotator"}'
+        values: '365x20'
+      - series: 'swg_device_control_plane_cert_days_to_expiry{instance="d",job="cert-rotator"}'
+        values: '36x20'
+      - series: 'swg_device_control_plane_cert_lifetime_days{instance="d",job="cert-rotator"}'
+        values: '365x20'
+    promql_expr_test:
+      - expr: count by (instance) (ALERTS{alertname="DeviceControlPlaneCertificateExpiryWarning",alertstate="firing"})
+        eval_time: 15m
+        exp_samples:
+          - labels: '{instance="b"}'
+            value: 1
+          - labels: '{instance="c"}'
+            value: 1
+          - labels: '{instance="d"}'
+            value: 1
+      - expr: count by (instance) (ALERTS{alertname="DeviceControlPlaneCertificateExpiryCritical",alertstate="firing"})
+        eval_time: 15m
+        exp_samples:
+          - labels: '{instance="d"}'
+            value: 1
+
+  - name: 30-day :8443 leaf (the lab copy of the inspection leaf) - warning below 9 days, critical at or below 3
+    interval: 1m
+    input_series:
+      - series: 'swg_device_control_plane_cert_days_to_expiry{instance="a",job="cert-rotator"}'
+        values: '9.5x20'
+      - series: 'swg_device_control_plane_cert_lifetime_days{instance="a",job="cert-rotator"}'
+        values: '30x20'
+      - series: 'swg_device_control_plane_cert_days_to_expiry{instance="b",job="cert-rotator"}'
+        values: '8.5x20'
+      - series: 'swg_device_control_plane_cert_lifetime_days{instance="b",job="cert-rotator"}'
+        values: '30x20'
+      - series: 'swg_device_control_plane_cert_days_to_expiry{instance="c",job="cert-rotator"}'
+        values: '3.5x20'
+      - series: 'swg_device_control_plane_cert_lifetime_days{instance="c",job="cert-rotator"}'
+        values: '30x20'
+      - series: 'swg_device_control_plane_cert_days_to_expiry{instance="d",job="cert-rotator"}'
+        values: '3x20'
+      - series: 'swg_device_control_plane_cert_lifetime_days{instance="d",job="cert-rotator"}'
+        values: '30x20'
+    promql_expr_test:
+      - expr: count by (instance) (ALERTS{alertname="DeviceControlPlaneCertificateExpiryWarning",alertstate="firing"})
+        eval_time: 15m
+        exp_samples:
+          - labels: '{instance="b"}'
+            value: 1
+          - labels: '{instance="c"}'
+            value: 1
+          - labels: '{instance="d"}'
+            value: 1
+      - expr: count by (instance) (ALERTS{alertname="DeviceControlPlaneCertificateExpiryCritical",alertstate="firing"})
+        eval_time: 15m
+        exp_samples:
+          - labels: '{instance="d"}'
+            value: 1
+
+  - name: 10-day :8443 leaf - the auto floors are the minimum (warning < 6.979 d, critical <= 3 d)
+    interval: 1m
+    input_series:
+      - series: 'swg_device_control_plane_cert_days_to_expiry{instance="a",job="cert-rotator"}'
+        values: '7.5x20'
+      - series: 'swg_device_control_plane_cert_lifetime_days{instance="a",job="cert-rotator"}'
+        values: '10x20'
+      - series: 'swg_device_control_plane_cert_days_to_expiry{instance="b",job="cert-rotator"}'
+        values: '6.5x20'
+      - series: 'swg_device_control_plane_cert_lifetime_days{instance="b",job="cert-rotator"}'
+        values: '10x20'
+      - series: 'swg_device_control_plane_cert_days_to_expiry{instance="c",job="cert-rotator"}'
+        values: '2.5x20'
+      - series: 'swg_device_control_plane_cert_lifetime_days{instance="c",job="cert-rotator"}'
+        values: '10x20'
+      - series: 'swg_device_control_plane_cert_days_to_expiry{instance="d",job="cert-rotator"}'
+        values: '3.2x20'
+      - series: 'swg_device_control_plane_cert_lifetime_days{instance="d",job="cert-rotator"}'
+        values: '10x20'
+    promql_expr_test:
+      - expr: count by (instance) (ALERTS{alertname="DeviceControlPlaneCertificateExpiryWarning",alertstate="firing"})
+        eval_time: 15m
+        exp_samples:
+          - labels: '{instance="b"}'
+            value: 1
+          - labels: '{instance="c"}'
+            value: 1
+          - labels: '{instance="d"}'
+            value: 1
+      - expr: count by (instance) (ALERTS{alertname="DeviceControlPlaneCertificateExpiryCritical",alertstate="firing"})
+        eval_time: 15m
+        exp_samples:
+          - labels: '{instance="c"}'
+            value: 1
+
+  - name: lifetime unknown (-1) or not exported - the auto floors still apply, never silent
+    interval: 1m
+    input_series:
+      - series: 'swg_device_control_plane_cert_days_to_expiry{instance="a",job="cert-rotator"}'
+        values: '50x20'
+      - series: 'swg_device_control_plane_cert_lifetime_days{instance="a",job="cert-rotator"}'
+        values: '-1x20'
+      - series: 'swg_device_control_plane_cert_days_to_expiry{instance="b",job="cert-rotator"}'
+        values: '6.5x20'
+      - series: 'swg_device_control_plane_cert_lifetime_days{instance="b",job="cert-rotator"}'
+        values: '-1x20'
+      - series: 'swg_device_control_plane_cert_days_to_expiry{instance="c",job="cert-rotator"}'
+        values: '2.5x20'
+      - series: 'swg_device_control_plane_cert_lifetime_days{instance="c",job="cert-rotator"}'
+        values: '-1x20'
+      - series: 'swg_device_control_plane_cert_days_to_expiry{instance="d",job="cert-rotator"}'
+        values: '6.5x20'
+    promql_expr_test:
+      - expr: count by (instance) (ALERTS{alertname="DeviceControlPlaneCertificateExpiryWarning",alertstate="firing"})
+        eval_time: 15m
+        exp_samples:
+          - labels: '{instance="b"}'
+            value: 1
+          - labels: '{instance="c"}'
+            value: 1
+          - labels: '{instance="d"}'
+            value: 1
+      - expr: count by (instance) (ALERTS{alertname="DeviceControlPlaneCertificateExpiryCritical",alertstate="firing"})
+        eval_time: 15m
+        exp_samples:
+          - labels: '{instance="c"}'
+            value: 1
+
+  - name: an expired :8443 certificate (exported 0) is critical and warning
+    interval: 1m
+    input_series:
+      - series: 'swg_device_control_plane_cert_days_to_expiry{instance="a",job="cert-rotator"}'
+        values: '0x20'
+      - series: 'swg_device_control_plane_cert_lifetime_days{instance="a",job="cert-rotator"}'
+        values: '365x20'
+    promql_expr_test:
+      - expr: count by (instance) (ALERTS{alertname="DeviceControlPlaneCertificateExpiryWarning",alertstate="firing"})
+        eval_time: 15m
+        exp_samples:
+          - labels: '{instance="a"}'
+            value: 1
+      - expr: count by (instance) (ALERTS{alertname="DeviceControlPlaneCertificateExpiryCritical",alertstate="firing"})
+        eval_time: 15m
+        exp_samples:
+          - labels: '{instance="a"}'
+            value: 1
+
+  - name: device control plane certificate unknown (-1) - no expiry alert, Unreadable after two checks
+    interval: 1m
+    input_series:
+      - series: 'swg_device_control_plane_cert_days_to_expiry{instance="cert-rotator:9099",job="cert-rotator"}'
+        values: '-1x60'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname=~"DeviceControlPlaneCertificateExpiry.*"}) or vector(0)
+        eval_time: 50m
+        exp_samples: [{labels: '{}', value: 0}]
+      - expr: count(ALERTS{alertname="DeviceControlPlaneCertificateUnreadable",alertstate="firing"}) or vector(0)
+        eval_time: 30m
+        exp_samples: [{labels: '{}', value: 0}]
+      - expr: ALERTS{alertname="DeviceControlPlaneCertificateUnreadable",alertstate="firing"}
+        eval_time: 50m
+        exp_samples:
+          - labels: '{__name__="ALERTS",alertname="DeviceControlPlaneCertificateUnreadable",alertstate="firing",instance="cert-rotator:9099",job="cert-rotator",severity="warning"}'
+            value: 1

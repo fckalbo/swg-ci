@@ -1,0 +1,101 @@
+# W6R-CERT (founder ruling 2026-12-20, ledger L3141): the auto-renewed certificates keep their
+# ~7-day warning (CertificateExpiryWarning < 6.979 d) only because a failed renewal raises its own
+# alert. Rules on what the certificate manager (cert-rotator) exports.
+#
+# Loaded ONLY by the Prometheus configurations that scrape the certificate manager
+# (prometheus-ha.yml, prometheus-standard.yml; mounted by docker-compose.yml prometheus_ha and
+# compose/layout/standard.yml). CertRotatorDown uses absent(): on a layout without the certificate
+# manager (obs-lite prometheus.yml, deploy/k8s) it would fire for ever, so those do not load it.
+# promtool: tests/prometheus/alert-rules-w6r-cert.test.yml.
+groups:
+  - name: amastan-cert-renewal
+    rules:
+      - alert: CertRenewalFailing
+        # Replaces CertRotationFailed (increase(swg_cert_rotation_failure_total[5m]) > 0): with one
+        # check every 30 min it fired ~4 min after each failed check and resolved ~25 min later.
+        # swg_cert_renewal_failing{cert="inspection"|"admin_ui"} is set by every check of that
+        # certificate: 1 after a failed renewal, 0 after a renewal or when none is due, -1 unknown
+        # (inspection leaf unreadable: InspectionCertificateUnreadable's). A restarted certificate
+        # manager has no sample until its first check: last_over_time keeps the last verdict over
+        # that gap, so a restart does not resolve and re-open the alert; a 0 resolves it at once.
+        # 36m = CertRotatorDown's 35m plus one minute: if the certificate manager dies while a
+        # renewal is failing, this holds until CertRotatorDown takes over (no gap).
+        expr: last_over_time(swg_cert_renewal_failing[36m]) == 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Certificate renewal is failing ({{ $labels.cert }})"
+          description: "The certificate manager could not renew the {{ $labels.cert }} certificate at its last check. It retries every 30 minutes; this alert stays until a renewal works. Renewal starts 7 days before expiry. Open System › Certificates and the cert-rotator logs."
+
+      - alert: CertRotatorDown
+        # No renewal state from the certificate manager for 35 min (more than one 30-min check):
+        # no cert-rotator target in Prometheus (absent up), the scrape fails (up == 0), or it
+        # answers without a renewal state (first check never finished, or a process still running
+        # code older than this rule). While it is down nothing renews and every certificate
+        # expiry gauge is stale, so no expiry alert can fire. absent() of the whole expression
+        # gives one series without labels: one inbox row whatever the cause.
+        expr: |
+          absent(
+            up{job="cert-rotator"} == 1
+            and on(instance, job)
+            swg_cert_renewal_failing{cert="inspection"}
+          )
+        for: 35m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Certificate manager (cert-rotator) not reporting"
+          description: "Prometheus has had no renewal state from cert-rotator for 35 minutes (down, unreachable, or not finishing its checks). Certificates are not renewed and their expiry is not watched. Check the cert-rotator container and its logs."
+
+      # Part B: certs/sidecar-8443.pem, HAProxy's data :8443 certificate, the control plane of
+      # every enrolled Windows PC. Issued for 365 days (the lab's ensure-sidecar-8443-cert.sh can
+      # copy the 30-day inspection leaf). Nothing renews it while the stack runs: a CA activation
+      # (certmgmt/ca_lifecycle.py) and a stack start (lib-stack-prepare.sh prep_tls, once less than
+      # 30 % of its lifetime is left or it no longer verifies against the CA) re-issue it.
+      # CTO ruling (round 2): the bands of a certificate nobody renews (as the imported Admin UI
+      # certificate in alert-rules.yml): warning below 30 % of its lifetime left, critical at or
+      # below 10 %, never looser than the auto-renew floors (CertificateExpiryWarning < 6.979 d,
+      # CertificateExpiryCritical <= 3 d). Lifetime = notAfter - notBefore from the same check;
+      # unknown (-1) or not exported leaves the floors. Days: -1 = unknown, 0 = expired.
+      - alert: DeviceControlPlaneCertificateExpiryWarning
+        expr: |
+          swg_device_control_plane_cert_days_to_expiry >= 0
+          and
+          (
+            swg_device_control_plane_cert_days_to_expiry < 6.979166666666667
+            or
+            swg_device_control_plane_cert_days_to_expiry < swg_device_control_plane_cert_lifetime_days * 0.30
+          )
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Windows PC control certificate (data :8443) has less than 30 % of its life left"
+          description: "certs/sidecar-8443.pem has less than 30 % of its lifetime left (at least 7 days' notice) and is not renewed while the appliance runs. Every enrolled Windows PC reaches the appliance over it. Restart the appliance: its start re-issues the certificate from the same CA."
+
+      - alert: DeviceControlPlaneCertificateExpiryCritical
+        expr: |
+          swg_device_control_plane_cert_days_to_expiry >= 0
+          and
+          (
+            swg_device_control_plane_cert_days_to_expiry <= 3
+            or
+            swg_device_control_plane_cert_days_to_expiry <= swg_device_control_plane_cert_lifetime_days * 0.10
+          )
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Windows PC control certificate (data :8443) expiry critical"
+          description: "certs/sidecar-8443.pem has 10 % of its lifetime or less left (at least 3 days' notice; 0 = expired). When it expires, enrolled Windows PCs lose their control connection. Restart the appliance: its start re-issues the certificate from the same CA."
+
+      - alert: DeviceControlPlaneCertificateUnreadable
+        # Two checks in a row (same window as InspectionCertificateUnreadable).
+        expr: swg_device_control_plane_cert_days_to_expiry < 0
+        for: 35m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Windows PC control certificate (data :8443) missing or unreadable"
+          description: "cert-rotator cannot read certs/sidecar-8443.pem at two checks in a row, so its expiry is not watched. Restart the appliance: its start re-issues the certificate from the same CA. A missing or damaged file is re-created and the file is given back to the certificate manager."

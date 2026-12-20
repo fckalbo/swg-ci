@@ -6,6 +6,9 @@ rule_files:
   - /etc/prometheus/alert-rules.yml
   - /etc/prometheus/alert-rules-w3k-ca.yml
   - /etc/prometheus/alert-rules-w3p-redis.yml
+  # W6R-CERT: certificate renewal / cert-rotator down / :8443 expiry. Only configs with the
+  # cert-rotator scrape job load it (CertRotatorDown uses absent()).
+  - /etc/prometheus/alert-rules-w6r-cert.yml
 
 alerting:
   alertmanagers:
