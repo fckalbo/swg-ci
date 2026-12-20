@@ -217,7 +217,9 @@ prep_root_owner() {
 # compose command: amastan-community on Lite and Community, swg-project on the HA lab) and any
 # `name:`. A process is ours when its service sets `user:` to the sidecar or rotator uid, or runs
 # the sidecar / rotator image without a `user:` line (the image's USER applies: the Community
-# mail and SaaS-posture workers). Keycloak's database volume keeps uid 999 (as before).
+# mail and SaaS-posture workers). Keycloak's database volume is not ours: the Postgres image's
+# entrypoint gives PGDATA to its own user at every container start, and changing its owner here
+# while the database runs cuts Postgres off its own files (W5F-PG).
 # One line per volume: "<real name> <uid> <service>:<target>", or "CONFLICT <real name> <text>"
 # when two of our processes with different uids write the same volume.
 prep_nonroot_volumes() {
@@ -246,8 +248,8 @@ for name, svc in sorted((model.get("services") or {}).items()):
         key = v.get("source")
         if v.get("type") != "volume" or v.get("read_only") or not key:
             continue
-        uid = "999" if key == "keycloak_pgdata" else uid_of(svc)
-        if uid not in (side, rot, "999"):
+        uid = uid_of(svc)
+        if uid not in (side, rot):
             continue
         real = str((volumes.get(key) or {}).get("name") or (project + "_" + key if project else key))
         where = name + ":" + str(v.get("target"))

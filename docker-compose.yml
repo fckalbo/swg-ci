@@ -149,7 +149,8 @@ services:
   # does not need it). Production mode on Postgres (founder OK); pin by digest.
   keycloak-db:
     profiles: ["sso"]
-    # Official image entrypoint must start as root to chown the data dir, then drops to uid 999.
+    # Official image entrypoint starts as root, gives the data dir to the image's postgres user
+    # (uid 70 on Alpine), then drops to it. The stack start never changes this volume's owner.
     image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
     labels:
       ai.swg.logs: "swg-keycloak-db"
