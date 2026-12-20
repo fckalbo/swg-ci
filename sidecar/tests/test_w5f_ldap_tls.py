@@ -198,7 +198,9 @@ class _Directory:
         self._thread = threading.Thread(target=self._serve, daemon=True)
         self._thread.start()
 
-    def url(self, host: str = "127.0.0.1") -> str:
+    def url(self, host: str = "localhost") -> str:
+        # A DNS name: ldap3 2.9.1 matches it on every Python. An IP host is matched only where ssl.match_hostname
+        # exists (Python < 3.12); see test_an_ip_address_url_is_matched_only_where_the_runtime_can.
         return f"{'ldaps' if self.ldaps else 'ldap'}://{host}:{self.port}"
 
     def close(self) -> None:
@@ -360,6 +362,19 @@ def test_the_certificate_must_name_the_host_in_the_url(transport, pki, trusted, 
     other = served(pki["wrong_host"], ldaps=transport == "ldaps")
     assert _ldap_test(other.url("localhost"), transport == "starttls") == UNVERIFIED
     assert "bind" not in other.events
+
+
+@pytest.mark.parametrize("transport", TRANSPORTS)
+def test_an_ip_address_url_is_matched_only_where_the_runtime_can(transport, pki, trusted, served):
+    """ldap3 2.9.1 checks the URL host with ssl.match_hostname, which accepts an IP address SAN; Python 3.12 removed
+    it and ldap3's fallback (utils/tls_backport.py) matches DNS names only. The sidecar image runs Python 3.11 today,
+    so ldaps://<IP> works when the certificate lists that IP; on 3.12+ it is refused and the password is not sent."""
+    d = served(pki["good"], ldaps=transport == "ldaps")  # the good leaf lists IP 127.0.0.1
+    got = _ldap_test(d.url("127.0.0.1"), transport == "starttls")
+    if hasattr(ssl, "match_hostname"):
+        assert got == "ok" and "bind" in d.events
+    else:
+        assert got == UNVERIFIED and "bind" not in d.events
 
 
 # --- what the routes say ------------------------------------------------------------------------
