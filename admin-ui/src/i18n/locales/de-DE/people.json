@@ -442,6 +442,7 @@
     "superadminHint": "Eine Verzeichnisgruppe auf Superadmin zu mappen erfordert eine ausdrückliche zweite Bestätigung.",
     "superadminEmpty": "Keine Gruppe ist auf Superadmin gemappt.",
     "groupPlaceholder": "z. B. SOC-Analysts",
+    "nameHint": "Gruppen werden nur über ihren Namen zugeordnet. Wer in Active Directory eine Gruppe mit diesem Namen anlegen oder ihre Mitglieder ändern kann, erhält diese Rolle. Ordnen Sie nur Gruppennamen zu, die Ihre Verzeichnisadministratoren reservieren, und legen Sie die Suchbasis für Gruppen auf eine OU, die nur diese ändern können.",
     "confirmSuperadmin": "Ich bestätige, diese Gruppe auf Superadmin zu mappen.",
     "confirmSuperadminTitle": "Gruppe auf Superadmin mappen?",
     "confirmSuperadminBody": "Allen Mitgliedern der Gruppe {{group}} über die Verzeichniszuordnung die volle Konsolen-Superadmin-Rolle geben.",

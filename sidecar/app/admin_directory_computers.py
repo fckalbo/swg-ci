@@ -26,6 +26,7 @@ from .admin_keycloak_ldap import (
 )
 from .async_runtime import run_blocking
 from .auth import Identity, require_role
+from .ldap_connect import LDAP_TLS_UNVERIFIED_DETAIL, LdapTlsUnverified
 from .licensing.store import resolve_license_context
 from .pilot import store
 from .pilot.hostname_match import index_endpoints_by_hostname, normalize_hostname
@@ -153,15 +154,18 @@ async def _fetch_ldap_computers(*, search: str = "") -> tuple[LdapComputerSearch
                 detail="LDAP bind password unavailable — re-save LDAP settings with bind password.",
             )
         users_dn = _cfg_first(cfg, "usersDn")
-        query = await run_blocking(
-            _ldap_list_computers_sync,
-            connection_url=_cfg_first(cfg, "connectionUrl"),
-            bind_dn=_cfg_first(cfg, "bindDn"),
-            bind_password=bind_pw,
-            users_dn=users_dn,
-            use_start_tls=_cfg_first(cfg, "startTls").lower() in ("true", "1", "yes"),
-            search=search,
-        )
+        try:
+            query = await run_blocking(
+                _ldap_list_computers_sync,
+                connection_url=_cfg_first(cfg, "connectionUrl"),
+                bind_dn=_cfg_first(cfg, "bindDn"),
+                bind_password=bind_pw,
+                users_dn=users_dn,
+                use_start_tls=_cfg_first(cfg, "startTls").lower() in ("true", "1", "yes"),
+                search=search,
+            )
+        except LdapTlsUnverified as exc:
+            raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=LDAP_TLS_UNVERIFIED_DETAIL) from exc
         last_sync = _last_sync_iso_from_component(ldap)
     return query, last_sync
 

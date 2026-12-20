@@ -121,4 +121,19 @@ describe('Directory form: directory groups (F4)', () => {
     expect(vi.mocked(postLdapFederation).mock.calls[1][0].groups_dn).toBe('DC=branch,DC=example')
     cleanup()
   })
+
+  it('says next to the groups search base that roles go by group name (W5F-DIR)', async () => {
+    vi.mocked(getLdapFederation).mockResolvedValue({ ...SERVER, groups_dn: '', groups_mapper: 'present' })
+    const { container, cleanup } = await renderPanel()
+    const advanced = [...container.querySelectorAll('button')].find((b) => /advanced ldap/i.test(b.textContent || ''))
+    await act(async () => {
+      advanced.click()
+    })
+    const input = container.querySelector('#groups-dn')
+    const hint = container.querySelector(`#${input.getAttribute('aria-describedby')}`)
+    expect(hint.textContent).toMatch(/Leave blank to search the whole domain/)
+    expect(hint.textContent).toMatch(/by group name/i)
+    expect(hint.textContent).toMatch(/only your directory admins can change/i)
+    cleanup()
+  })
 })

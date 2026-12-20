@@ -378,7 +378,7 @@ export default function ConnectionPanel() {
                 mono
                 value={groupsDn}
                 placeholder={defaultGroupsDn(usersDn || derived.users_dn) || 'DC=corp,DC=example'}
-                hint={t('identity.ldap.groupsDnHint')}
+                hint={`${t('identity.ldap.groupsDnHint')} ${t('identity.ldap.groupsDnTrustHint')}`}
                 onChange={(e) => { setGroupsDn(e.target.value); setAdvancedDirty(true); markDirty() }}
               />
               <Field id="uoc" label={t('identity.ldap.userClass')} value={userObjectClass} onChange={(e) => { setUserObjectClass(e.target.value); setAdvancedDirty(true); markDirty() }} />

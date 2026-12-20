@@ -42,6 +42,7 @@ def _patch_ldap(monkeypatch, conn: _FakeConn) -> None:
     mod.SUBTREE = 2
     mod.NONE = 0
     mod.SIMPLE = "SIMPLE"
+    mod.Tls = lambda **kwargs: SimpleNamespace(**kwargs)
     mod.Server = lambda *args, **kwargs: object()
     mod.Connection = lambda *args, **kwargs: conn
     utils = types.ModuleType("ldap3.utils")

@@ -62,4 +62,25 @@ describe('ConsoleRolesPanel', () => {
     expect(host.textContent).toContain('SOC-Analysts')
     expect(host.textContent).toContain('BreakGlass')
   })
+
+  it('says next to the group field that groups are matched by name (W5F-DIR)', async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={qc}>
+          <ConsoleRolesPanel />
+        </QueryClientProvider>,
+      )
+    })
+    for (let i = 0; i < 20; i += 1) {
+      if (host.querySelector('#console-role-group')) break
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 10))
+      })
+    }
+    const input = host.querySelector('#console-role-group')
+    const hint = host.querySelector(`#${input.getAttribute('aria-describedby')}`)
+    expect(hint.textContent).toMatch(/matched by name only/i)
+    expect(hint.textContent).toMatch(/directory admins reserve/i)
+  })
 })

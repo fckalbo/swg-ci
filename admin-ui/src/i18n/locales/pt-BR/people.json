@@ -442,6 +442,7 @@
     "superadminHint": "Mapear um grupo do diretório para superadmin exige uma segunda confirmação explícita.",
     "superadminEmpty": "Nenhum grupo está mapeado para superadmin.",
     "groupPlaceholder": "ex.: SOC-Analysts",
+    "nameHint": "Os grupos são reconhecidos apenas pelo nome. Quem puder criar um grupo com esse nome no Active Directory, ou alterar os membros dele, recebe essa função. Mapeie apenas nomes de grupo reservados pelos administradores do diretório e aponte a base de pesquisa de grupos para uma OU que só eles possam alterar.",
     "confirmSuperadmin": "Confirmo o mapeamento deste grupo para superadmin.",
     "confirmSuperadminTitle": "Mapear grupo para superadmin?",
     "confirmSuperadminBody": "Conceder a função completa de superadmin do console a todos em {{group}} via mapeamento do diretório.",
