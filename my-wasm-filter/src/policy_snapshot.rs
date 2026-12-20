@@ -1265,6 +1265,49 @@ fn is_appeal_rbi_launch_path(path: &str) -> bool {
         && (tail.is_empty() || tail == "status")
 }
 
+/// The TLS bump's CRL path (W5F-REV, B10): ``/amastan/pki/`` + 16 or more lowercase hex (the CA key id) + ``.crl``.
+/// No upper bound: Envoy 1.30 refuses a bounded ``{16,128}`` at its default RE2 program-size limit, and a longer id
+/// only reaches the bump's fixed cluster, which 404s any id but the current CA's. Same values as Go
+/// ``tlsbump.CRLPathPrefix`` / ``CRLPathSuffix`` / ``CRLKeyIDHexMin`` and
+/// the renderer's ``INSPECTION_CRL_PATH_REGEX`` (``^/amastan/pki/[0-9a-f]{16,}\.crl$``).
+pub const INSPECTION_CRL_PATH_PREFIX: &str = "/amastan/pki/";
+pub const INSPECTION_CRL_PATH_SUFFIX: &str = ".crl";
+pub const INSPECTION_CRL_HEX_MIN: usize = 16;
+
+/// GET/HEAD of the bump's CRL on the appliance data address, the CDP of every bump leaf (W5F-REV, B10).
+/// Envoy's route sends exactly this to the fixed ``tls_bump_crl_cluster``, never the forward proxy. The
+/// authority is a string match on the literal set Envoy's route accepts (``<data ip>`` or ``<data ip>:80``):
+/// no trailing dot, no IPv4-mapped IPv6, no ``:080`` or empty port. The whole ``:path`` must match, so a
+/// query string is refused. An empty, non-IPv4, loopback or unspecified ``appeal_tls_connect_ip`` disables it.
+pub fn inspection_crl_bypass(method: &str, path: &str, authority: &str, appeal_tls_connect_ip: &str) -> bool {
+    if !matches!(method, "GET" | "HEAD") || !is_inspection_crl_path(path) {
+        return false;
+    }
+    let host = match authority.split_once(':') {
+        None => authority,
+        Some((host, "80")) => host,
+        Some(_) => return false,
+    };
+    if host != appeal_tls_connect_ip {
+        return false;
+    }
+    appeal_tls_connect_ip
+        .parse::<std::net::Ipv4Addr>()
+        .is_ok_and(|v4| !v4.is_loopback() && !v4.is_unspecified())
+}
+
+/// ``/amastan/pki/<16 or more lowercase hex>.crl`` and nothing else.
+fn is_inspection_crl_path(path: &str) -> bool {
+    let Some(id) = path
+        .strip_prefix(INSPECTION_CRL_PATH_PREFIX)
+        .and_then(|rest| rest.strip_suffix(INSPECTION_CRL_PATH_SUFFIX))
+    else {
+        return false;
+    };
+    id.len() >= INSPECTION_CRL_HEX_MIN
+        && id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
 /// CONNECT to the appliance data TLS listener (``appeal_tls_connect_ip`` / ``SWG_DATA_IP``, port 8443).
 /// Rejects empty, non-IPv4, loopback (``127.0.0.0/8``), and unspecified (``0.0.0.0``). Host names and
 /// every other port stay refused. ``appeal_bypass_host`` is for path bypass only (W3-R1 r5/r8).
@@ -2354,6 +2397,7 @@ mod tests {
                 http_ports: &DEFAULT_HTTP_PORTS,
                 enforce: true,
                 appeal_bypass_host: "",
+                appeal_tls_connect_ip: "",
                 saas_rbi_hosts: "",
                 now_ms: now,
             };

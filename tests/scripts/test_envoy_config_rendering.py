@@ -1352,5 +1352,227 @@ class AiGuardEnvoyTests(unittest.TestCase):
         _envoy_validate(self.render(None))
 
 
+# W5F-REV (B10): the always-empty CRL that inspected leaves name in their CRL Distribution Point
+# (docs/design/w5f-bump-revocation.md §3.5 item 1, §6.1). Test addresses only (RFC 5737).
+CRL_DATA_IP = "192.0.2.79"
+CRL_MGMT_IP = "198.51.100.78"
+CRL_CLUSTER = "tls_bump_crl_cluster"
+CRL_PLACEHOLDER = "__AMASTAN_INSPECTION_CRL_ROUTE__"
+GUARD_DATA = {**GUARD, "appliance_addresses": [CRL_MGMT_IP, CRL_DATA_IP], "appeal_tls_connect_address": CRL_DATA_IP}
+_EXT_PROC_OFF = {"@type": "type.googleapis.com/envoy.extensions.filters.http.ext_proc.v3.ExtProcPerRoute",
+                 "disabled": True}
+_RBAC_OFF = {"@type": "type.googleapis.com/envoy.extensions.filters.http.rbac.v3.RBACPerRoute"}
+
+
+def _vhosts(doc: dict, listener: str) -> dict:
+    return {v["name"]: v for v in _hcm(doc, listener)["route_config"]["virtual_hosts"]}
+
+
+def _to_crl(routes: list) -> list:
+    return [r for r in routes if r.get("route", {}).get("cluster") == CRL_CLUSTER]
+
+
+class InspectionCrlRouteTests(unittest.TestCase):
+    """GET/HEAD /amastan/pki/<key id>.crl on the data address, data :80 only, to the bump's health listener."""
+
+    TEMPLATE = ROOT / "config/envoy-standard.yaml.tmpl"
+    KEY = "0123456789abcdef"
+
+    def render(self, ai=None, guard=GUARD_DATA, name="envoy-standard.yaml", template=None):
+        cfg = {**BASE_PLUGIN_CONFIG, "appeal_bypass_host": CRL_DATA_IP}
+        if ai is not None:
+            cfg["ai_guard"] = ai
+        text = template if template is not None else (ROOT / "config" / f"{name}.tmpl").read_text(encoding="utf-8")
+        return renderer.render_text(ROOT, text, cfg, guard_template=name in renderer.AI_GUARD_TEMPLATES,
+                                    proxy_guard=guard)
+
+    def crl_route(self, out: str, vhost: str) -> dict:
+        routes = _to_crl(_vhosts(_doc(out), "http_listener")[vhost]["routes"])
+        self.assertEqual(len(routes), 1, f"{vhost}: one CRL route")
+        return routes[0]
+
+    def test_path_regex_is_the_shared_constant(self):
+        self.assertEqual(renderer.INSPECTION_CRL_PATH_REGEX, r"^/amastan/pki/[0-9a-f]{16,}\.crl$")
+
+    def test_route_in_both_http_listener_vhosts(self):
+        out = self.render()
+        backend, appeal = self.crl_route(out, "backend"), self.crl_route(out, "appeal_host")
+        self.assertEqual(backend, appeal, "the same block in both vhosts")
+        path_regex = {"regex": renderer.INSPECTION_CRL_PATH_REGEX}
+        self.assertEqual(set(backend["match"]), {"safe_regex", "headers"})
+        self.assertEqual(backend["match"]["safe_regex"], path_regex)
+        self.assertEqual(backend["match"]["headers"], [
+            {"name": ":authority", "string_match": {"safe_regex": {"regex": r"^192\.0\.2\.79(:80)?$"}}},
+            {"name": ":method", "string_match": {"safe_regex": {"regex": "^(GET|HEAD)$"}}},
+            {"name": ":path", "string_match": {"safe_regex": path_regex}},
+        ])
+        # 1 s, no retry_policy, no upgrade, a fixed cluster (never the forward proxy).
+        self.assertEqual(backend["route"], {"cluster": CRL_CLUSTER, "timeout": "1s"})
+        for name, vhost in _vhosts(_doc(out), "http_listener").items():
+            self.assertNotIn("retry_policy", vhost, name)
+
+    def test_cluster_is_the_bump_health_listener(self):
+        clusters = [c for c in _doc(self.render())["static_resources"]["clusters"] if c["name"] == CRL_CLUSTER]
+        self.assertEqual(len(clusters), 1)
+        cluster = clusters[0]
+        self.assertEqual(cluster["connect_timeout"], "1s")
+        self.assertEqual(cluster["type"], "STRICT_DNS")
+        eps = [e["endpoint"]["address"]["socket_address"] for le in cluster["load_assignment"]["endpoints"]
+               for e in le["lb_endpoints"]]
+        self.assertEqual(eps, [{"address": "tls-bump", "port_value": 8445}])
+        # Plain HTTP (no PROXY header, no TLS), not a forward-proxy cluster, no egress mark.
+        for key in ("transport_socket", "cluster_type", "upstream_bind_config"):
+            self.assertNotIn(key, cluster)
+
+    def test_guards_off_on_the_route_and_ai_guard_off_when_on(self):
+        guards = {"amastan.proxy_dest_guard.authority": _RBAC_OFF, "amastan.proxy_dest_guard.resolved": _RBAC_OFF}
+        for ai, expected in ((None, guards),
+                             (AiGuardEnvoyTests.ON, {**guards, "amastan.ai_guard.open": _EXT_PROC_OFF,
+                                                     "amastan.ai_guard.closed": _EXT_PROC_OFF})):
+            out = self.render(ai=ai)
+            filters = {f["name"] for f in _hcm(_doc(out), "http_listener")["http_filters"]}
+            for vhost in ("backend", "appeal_host"):
+                per_filter = self.crl_route(out, vhost)["typed_per_filter_config"]
+                self.assertEqual(per_filter, expected, f"{vhost} ai={ai}")
+                self.assertLessEqual(set(per_filter), filters, "only filters that exist on http_listener")
+            # Wasm and the download scan stay on (F-160 strip; Lua skips application/pkix-crl).
+            self.assertIn("envoy.filters.http.wasm", filters)
+            self.assertIn("envoy.filters.http.lua", filters)
+
+    def test_rendered_match_negatives(self):
+        route = self.crl_route(self.render(), "backend")
+        headers = {h["name"]: h["string_match"]["safe_regex"]["regex"] for h in route["match"]["headers"]}
+        authority, method, path = headers[":authority"], headers[":method"], route["match"]["safe_regex"]["regex"]
+
+        def ok(regex, value):        # Envoy safe_regex is an RE2 full match
+            return re.fullmatch(regex, value) is not None
+
+        for good in (CRL_DATA_IP, f"{CRL_DATA_IP}:80"):
+            self.assertTrue(ok(authority, good), good)
+        for bad in (f"{CRL_DATA_IP}.", f"{CRL_DATA_IP}.:80", f"{CRL_DATA_IP}:8080", f"{CRL_DATA_IP}:080",
+                    f"{CRL_DATA_IP}:", f"{CRL_DATA_IP}:8", f"[::ffff:{CRL_DATA_IP}]", f"[::ffff:{CRL_DATA_IP}]:80",
+                    "192.0.2.7", "192.0.2.790", "192x0x2x79", "192.0.2.80", CRL_MGMT_IP, f"{CRL_MGMT_IP}:80",
+                    "example.com", ""):
+            self.assertFalse(ok(authority, bad), bad)
+        k = self.KEY
+        for good in (f"/amastan/pki/{k}.crl", f"/amastan/pki/{'a' * 128}.crl", f"/amastan/pki/{'a' * 129}.crl",
+                     f"/amastan/pki/{'0' * 16}.crl"):
+            self.assertTrue(ok(path, good), good)
+        for bad in (f"/amastan/pki/../{k}.crl", f"/amastan/pki/{k}/../{k}.crl", f"/amastan/pki/..{k}.crl",
+                    f"/amastan/pki/%2e%2e/{k}.crl", f"/amastan/pki/{k}%2ecrl", f"/amastan/pki/{k.upper()}.crl",
+                    f"/amastan/pki/{k}.CRL", f"/amastan/pki/{k}.crl/x", f"/amastan/pki/{k}.crl/",
+                    f"/amastan/pki/{k}", f"/amastan/pki/{k}.", f"/amastan/pki/{'a' * 15}.crl",
+                    f"//amastan/pki/{k}.crl", f"/x/amastan/pki/{k}.crl",
+                    f"/amastan/pki/{k}.crl\n", "/amastan/pki/.crl", "/"):
+            self.assertFalse(ok(path, bad), bad)
+            self.assertFalse(ok(headers[":path"], bad), bad)
+        for good in ("GET", "HEAD"):
+            self.assertTrue(ok(method, good), good)
+        for bad in ("POST", "PUT", "CONNECT", "DELETE", "OPTIONS", "PATCH", "get", "GETX", "XGET", ""):
+            self.assertFalse(ok(method, bad), bad)
+        dfp = {c["name"] for c in _doc(self.render())["static_resources"]["clusters"] if "cluster_type" in c}
+        self.assertEqual(route["route"]["cluster"], CRL_CLUSTER)
+        self.assertNotIn(CRL_CLUSTER, dfp)
+        self.assertIn("dynamic_forward_proxy_cluster", dfp)
+
+    def test_a_query_string_is_refused(self):
+        """Envoy's path match drops the query; the :path header keeps it. The Wasm exception refuses any
+        query, so the route must too (CTO addition to the brief)."""
+        hex40 = "0123456789abcdef0123456789abcdef01234567"
+        for vhost in ("backend", "appeal_host"):
+            route = self.crl_route(self.render(), vhost)
+            on_path = [h for h in route["match"]["headers"] if h["name"] == ":path"]
+            self.assertEqual(len(on_path), 1, vhost)
+            self.assertNotIn("invert_match", on_path[0])
+            regex = on_path[0]["string_match"]["safe_regex"]["regex"]
+            self.assertEqual(regex, renderer.INSPECTION_CRL_PATH_REGEX)
+            self.assertIsNotNone(re.fullmatch(regex, f"/amastan/pki/{hex40}.crl"))
+            for bad in (f"/amastan/pki/{hex40}.crl?x", f"/amastan/pki/{hex40}.crl?", f"/amastan/pki/{hex40}.crl#x",
+                        f"/amastan/pki/{hex40}.crl?a=b&c"):
+                self.assertIsNone(re.fullmatch(regex, bad), bad)
+
+    def test_no_re2_program_size_override(self):
+        """The shared regex fits Envoy's default RE2 program-size limit, so no deprecated per-regex google_re2 cap and
+        no global re2.max_program_size runtime are rendered (a bounded {16,128} measured 376 > 100 on Envoy 1.30)."""
+        out = self.render(ai=AiGuardEnvoyTests.ON)
+        for word in ("google_re2", "max_program_size", "layered_runtime", "re2.max_program_size"):
+            self.assertNotIn(word, out)
+
+    def test_route_precedes_the_catch_alls_and_nothing_before_it_takes_a_get(self):
+        doc = _doc(self.render(ai=AiGuardEnvoyTests.ON))
+        for name, vhost in _vhosts(doc, "http_listener").items():
+            routes = vhost["routes"]
+            i = routes.index(_to_crl(routes)[0])
+            for earlier in routes[:i]:
+                m = earlier["match"]
+                self.assertTrue("connect_matcher" in m or m.get("path") == "/appeal" or m.get("prefix") == "/appeal",
+                                f"{name}: {m} sits before the CRL route")
+            first_slash = next(j for j, r in enumerate(routes) if r["match"].get("prefix") == "/")
+            self.assertLess(i, first_slash, name)
+
+    def test_route_only_on_http_listener_of_the_bump_template(self):
+        for ai in (None, AiGuardEnvoyTests.ON):
+            doc = _doc(self.render(ai=ai))
+            routes = [r for x in doc["static_resources"]["listeners"] if x["name"] != "http_listener"
+                      for f in x["filter_chains"][0]["filters"] if f["name"].endswith("http_connection_manager")
+                      for v in f["typed_config"].get("route_config", {}).get("virtual_hosts", []) for r in v["routes"]]
+            self.assertEqual(_to_crl(routes), [], "no other listener routes to the bump's CRL")
+            self.assertNotIn("/amastan/pki", json.dumps(_listener(doc, "inspected_listener")))
+            self.assertNotIn(CRL_CLUSTER, json.dumps(_listener(doc, "inspected_listener")))
+        for name in ("envoy.yaml", "envoy-a.yaml", "envoy-b.yaml"):
+            out = self.render(name=name)
+            for word in ("/amastan/pki", CRL_CLUSTER, CRL_PLACEHOLDER):
+                self.assertNotIn(word, out, name)
+
+    def test_no_data_address_renders_no_route(self):
+        bad = ("", "0.0.0.0", "127.0.0.1", "192.0.2.79.", "192.0.2.079", "192.0.2.79/24", "::ffff:192.0.2.79",
+               "192.0.2.79|.*", " ")
+        guards = [GUARD] + [{**GUARD_DATA, "appeal_tls_connect_address": v} for v in bad]
+        for guard in guards:
+            out = self.render(guard=guard)
+            self.assertNotIn(renderer.INSPECTION_CRL_PATH_REGEX, out, guard)     # (the template comment names the path)
+            self.assertNotIn(CRL_PLACEHOLDER, out, guard)
+            for vhost in _vhosts(_doc(out), "http_listener").values():
+                self.assertEqual(_to_crl(vhost["routes"]), [], guard)
+
+    def test_dfp_route_counts_unchanged(self):
+        for ai in (None, AiGuardEnvoyTests.ON):
+            on = _listener_chunks(self.render(ai=ai), ("http_listener", "inspected_listener"))
+            off = _listener_chunks(self.render(ai=ai, guard=GUARD), ("http_listener", "inspected_listener"))
+            for cluster, a, b in zip(("dynamic_forward_proxy_cluster", "dynamic_forward_proxy_https_cluster"), on, off):
+                self.assertEqual(a.count(f"cluster: {cluster}"), b.count(f"cluster: {cluster}"), ai)
+        http, insp = _listener_chunks(self.render(ai=AiGuardEnvoyTests.ON), ("http_listener", "inspected_listener"))
+        self.assertEqual(http.count("cluster: dynamic_forward_proxy_cluster"), 4 + 1 + 1 + 1)
+        self.assertEqual(insp.count("cluster: dynamic_forward_proxy_https_cluster"), 4 + 1 + 1)
+
+    def test_a_placeholder_left_unreplaced_fails_the_render(self):
+        template = self.TEMPLATE.read_text(encoding="utf-8")
+        marker = f"# {CRL_PLACEHOLDER}"
+        self.assertEqual([ln.strip() for ln in template.splitlines()].count(marker), 2, "one per http_listener vhost")
+        broken = {
+            "one lost": template.replace(marker, "#", 1),
+            "both lost": template.replace(marker, "#"),
+            "a third": template.replace(marker, f"{marker}\n                        {marker}", 1),
+            "not alone": template.replace('domains: ["*"]', f'domains: ["*"]  {marker}', 1),
+        }
+        for why, text in broken.items():
+            for guard in (GUARD_DATA, GUARD):
+                with self.assertRaisesRegex(renderer.RenderError, CRL_PLACEHOLDER, msg=why):
+                    self.render(guard=guard, template=text)
+        # A template without the TLS bump must not carry it (the same template renders without the line).
+        cfg = {"classify_jwt": "a.b.c"}
+        renderer.render_text(ROOT, FIXTURE_TEMPLATE, cfg, proxy_guard=GUARD_DATA)
+        no_bump = FIXTURE_TEMPLATE.replace("  clusters:\n", f"  clusters:\n    {marker}\n")
+        with self.assertRaisesRegex(renderer.RenderError, CRL_PLACEHOLDER):
+            renderer.render_text(ROOT, no_bump, cfg, proxy_guard=GUARD_DATA)
+
+    def test_envoy_accepts_the_config_with_the_route(self):
+        for ai in (None, {**AiGuardEnvoyTests.ON, "drill_key": DRILL_KEY_HEX}):
+            out = self.render(ai=ai)
+            self.crl_route(out, "backend")          # not vacuous: the route is there
+            self.crl_route(out, "appeal_host")
+            _envoy_validate(out)
+
+
 if __name__ == "__main__":
     unittest.main()

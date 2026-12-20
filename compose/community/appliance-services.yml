@@ -118,6 +118,11 @@ services:
       - BUMP_UPSTREAM=http://envoy-a:10001
       - BUMP_CA_CERT=/certs/ca.crt
       - BUMP_CA_KEY=/certs/ca.key
+      # W5F-REV (B10): leaves name http://<data address>/amastan/pki/<CA key id>.crl, an always-empty CRL
+      # this service signs; Envoy routes that path on data :80 only. The data address, never management.
+      # Kill switch: SWG_TLS_BUMP_CRL=off gives today's leaves back.
+      - BUMP_CRL_HOST=${SWG_DATA_IP:?set SWG_DATA_IP}
+      - BUMP_CRL=${SWG_TLS_BUMP_CRL:-on}
     volumes:
       # Copy made by amastan-stack-up (lib-stack-prepare.sh prep_tls_bump_ca).
       - ./certs/tls-bump:/certs:ro

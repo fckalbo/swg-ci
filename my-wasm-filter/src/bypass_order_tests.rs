@@ -1,7 +1,10 @@
 //! F-005, F-009, W2-A review P3-2 / P3-4 (W2-B1): the order of checks on a plain request, the held
 //! upload, the port in the L2 key, and the bundle's port list. Host-side: `request_plan` is pure.
 
-use crate::policy_snapshot::{L1HitKind, LocalVerdict, PolicySnapshot};
+use crate::policy_snapshot::{
+    L1HitKind, LocalVerdict, PolicySnapshot, INSPECTION_CRL_HEX_MIN,
+    INSPECTION_CRL_PATH_PREFIX, INSPECTION_CRL_PATH_SUFFIX,
+};
 use crate::request_plan::{
     body_action, parse_http_ports, plan_plain_request, ports_from_shared, ports_to_shared, Decision, EdgePolicy,
     PlainRequest, DEFAULT_HTTP_PORTS, PORT_NOT_ALLOWED, l2_static_method,
@@ -45,6 +48,7 @@ fn edge<'a>(snap: &'a PolicySnapshot, enforce: bool, ports: &'a [u16]) -> EdgePo
         http_ports: ports,
         enforce,
         appeal_bypass_host: "192.0.2.10",
+        appeal_tls_connect_ip: "192.0.2.10",
         saas_rbi_hosts: "",
         now_ms: 0,
     }
@@ -251,6 +255,7 @@ fn the_appeal_exemption_is_for_the_host_the_sidecar_writes_in_the_plugin_config(
         http_ports: &DEFAULT_HTTP_PORTS,
         enforce: true,
         appeal_bypass_host: &cfg.appeal_bypass_host,
+        appeal_tls_connect_ip: "192.0.2.79",
         saas_rbi_hosts: "",
         now_ms: 0,
     };
@@ -273,12 +278,160 @@ fn the_appeal_exemption_is_for_the_host_the_sidecar_writes_in_the_plugin_config(
         http_ports: &DEFAULT_HTTP_PORTS,
         enforce: true,
         appeal_bypass_host: "127.0.0.1",
+        appeal_tls_connect_ip: "",
         saas_rbi_hosts: "",
         now_ms: 0,
     };
     let mut post = get("192.0.2.79", "/appeal");
     post.method = "POST";
     assert_ne!(decide(&post, &old, None, None), Decision::Exception);
+}
+
+/// W5F-REV (B10): the CDP of every bump leaf is `http://<data ip>/amastan/pki/<hex CA key id>.crl`. Envoy's
+/// route sends GET/HEAD of exactly that to the bump's fixed CRL cluster with both guards off; the Wasm
+/// exception is for the same literal set (CTO ruling 6), so the request is not classified.
+const CRL_DATA_IP: &str = "192.0.2.79";
+/// 40 lowercase hex: a SHA-1 key id (SKI or RFC 5280 method 1).
+const CRL_KEY_ID: &str = "0123456789abcdef0123456789abcdef01234567";
+
+fn crl_path(id: &str) -> String {
+    format!("/amastan/pki/{id}.crl")
+}
+
+/// The appliance plugin config: the appeal host and the CONNECT/CRL address are both the data address.
+fn crl_edge<'a>(snap: &'a PolicySnapshot, enforce: bool, data_ip: &'a str) -> EdgePolicy<'a> {
+    EdgePolicy {
+        snapshot: snap,
+        http_ports: &DEFAULT_HTTP_PORTS,
+        enforce,
+        appeal_bypass_host: CRL_DATA_IP,
+        appeal_tls_connect_ip: data_ip,
+        saas_rbi_hosts: "",
+        now_ms: 0,
+    }
+}
+
+/// Not the exception, and planned exactly as with no CRL address in the config (what the filter did before).
+fn planned_as_today(r: &PlainRequest, on: &EdgePolicy, today: &EdgePolicy, why: &str) {
+    let got = decide(r, on, None, None);
+    assert_ne!(got, Decision::Exception, "{why}");
+    assert_eq!(got, decide(r, today, None, None), "{why}: plans exactly as today");
+}
+
+#[test]
+fn the_inspection_crl_path_constants_match_go_and_the_renderer() {
+    assert_eq!(INSPECTION_CRL_PATH_PREFIX, "/amastan/pki/");
+    assert_eq!(INSPECTION_CRL_PATH_SUFFIX, ".crl");
+    assert_eq!(INSPECTION_CRL_HEX_MIN, 16);
+}
+
+#[test]
+fn the_inspection_crl_get_on_the_data_address_is_an_exception() {
+    // The data address is on the block list and the sidecar treats it as SSRF: the exception decides first.
+    let snap = snapshot(&[CRL_DATA_IP], &[]);
+    let ids = [CRL_KEY_ID.to_string(), "0".repeat(16), "f".repeat(128), "a".repeat(129)];
+    for enforce in [true, false] {
+        let e = crl_edge(&snap, enforce, CRL_DATA_IP);
+        for id in &ids {
+            let path = crl_path(id);
+            for authority in ["192.0.2.79", "192.0.2.79:80"] {
+                for method in ["GET", "HEAD"] {
+                    let mut r = get(authority, &path);
+                    r.method = method;
+                    let p = plan_plain_request(&r, &e, || panic!("no L2 lookup"), || panic!("no static L2 lookup"));
+                    assert_eq!((p.decision, p.l1), (Decision::Exception, None), "{method} {authority}{path}");
+                    assert!(!p.decision.holds_request());
+                }
+            }
+        }
+    }
+    // The appeal host moved off the data address (the request then lands in Envoy's `backend` vhost, which
+    // carries the same route): the CRL still follows the data address, not the appeal host.
+    let moved = EdgePolicy { appeal_bypass_host: "appeal.example.test", ..crl_edge(&snap, true, CRL_DATA_IP) };
+    assert_eq!(decide(&get(CRL_DATA_IP, &crl_path(CRL_KEY_ID)), &moved, None, None), Decision::Exception);
+}
+
+#[test]
+fn the_inspection_crl_exception_is_for_the_exact_literals_envoy_routes_and_nothing_else() {
+    let snap = snapshot(&[], &[]);
+    let on = crl_edge(&snap, true, CRL_DATA_IP);
+    // What the filter did before the exception existed: no CRL address in the config.
+    let today = crl_edge(&snap, true, "");
+    let path = crl_path(CRL_KEY_ID);
+    // Authorities: only `<data ip>` and `<data ip>:80`, compared as strings (Envoy's `^<ip>(:80)?$`).
+    for authority in ["192.0.2.79.", "192.0.2.79.:80", "192.0.2.79:080", "192.0.2.79:", "[::ffff:192.0.2.79]",
+                      "[::ffff:192.0.2.79]:80", "[192.0.2.79]", "192.0.2.79:8080", "192.0.2.79:443", "192.0.2.79:80:80",
+                      "user@192.0.2.79", " 192.0.2.79", "192.0.2.79 ", "192.000.002.079", "192.0.2.7", "192.0.2.790",
+                      "192.0.2.78", "198.51.100.79", "crl.example.test", ""] {
+        planned_as_today(&get(authority, &path), &on, &today, &format!("authority {authority:?}"));
+    }
+    // Methods: GET and HEAD only, as Envoy's `:method` match (case-sensitive, RFC 9110).
+    for method in ["POST", "PUT", "PATCH", "DELETE", "OPTIONS", "CONNECT", "get", "Head", " GET"] {
+        for authority in ["192.0.2.79", "192.0.2.79:80"] {
+            let mut r = get(authority, &path);
+            r.method = method;
+            planned_as_today(&r, &on, &today, &format!("method {method:?} {authority}"));
+        }
+    }
+    // Paths: the whole `:path` is `/amastan/pki/` + 16 or more lowercase hex + `.crl`.
+    let upper = CRL_KEY_ID.to_ascii_uppercase();
+    let paths = [
+        format!("/amastan/pki/../{CRL_KEY_ID}.crl"),
+        format!("/amastan/pki/{CRL_KEY_ID}/../{CRL_KEY_ID}.crl"),
+        format!("/amastan/pki/%2e%2e/{CRL_KEY_ID}.crl"),
+        format!("/amastan/pki/{CRL_KEY_ID}%2ecrl"),
+        format!("/amastan/pki/%30{}.crl", &CRL_KEY_ID[1..]),
+        format!("/amastan/pki/{upper}.crl"),
+        format!("/amastan/pki/{}.crl", "0".repeat(15)),
+        format!("/amastan/pki/{}g.crl", &CRL_KEY_ID[1..]),
+        format!("/amastan/pki/{CRL_KEY_ID}.crl/x"),
+        format!("/amastan/pki/{CRL_KEY_ID}.crl/"),
+        format!("/amastan/pki/{CRL_KEY_ID}"),
+        format!("/amastan/pki/{CRL_KEY_ID}.CRL"),
+        format!("/amastan/pki/{CRL_KEY_ID}.crl.crl"),
+        // A query string is refused: Envoy's route regex sees the path without it, but the bump serves no
+        // query and a refused exception only means the request is classified as today.
+        format!("/amastan/pki/{CRL_KEY_ID}.crl?x"),
+        format!("/amastan/pki/{CRL_KEY_ID}.crl?"),
+        format!("/amastan/pki/{CRL_KEY_ID}.crl#x"),
+        format!("/amastan/pki/{CRL_KEY_ID}.crl;x"),
+        format!("/amastan/pki/sub/{CRL_KEY_ID}.crl"),
+        format!("//amastan/pki/{CRL_KEY_ID}.crl"),
+        format!("/amastan//pki/{CRL_KEY_ID}.crl"),
+        format!("/AMASTAN/pki/{CRL_KEY_ID}.crl"),
+        "/amastan/pki/.crl".to_string(),
+        "/amastan/pki/".to_string(),
+        "/".to_string(),
+    ];
+    for p in &paths {
+        for authority in ["192.0.2.79", "192.0.2.79:80"] {
+            planned_as_today(&get(authority, p), &on, &today, &format!("path {p:?} {authority}"));
+        }
+    }
+    // No usable data address in the config: the exception never applies, whatever the authority says.
+    for data_ip in ["", "127.0.0.1", "0.0.0.0", "crl.example.test", "192.0.2.79."] {
+        let e = crl_edge(&snap, true, data_ip);
+        for authority in [data_ip.to_string(), format!("{data_ip}:80"), CRL_DATA_IP.to_string()] {
+            planned_as_today(&get(&authority, &path), &e, &today, &format!("config {data_ip:?} authority {authority:?}"));
+        }
+    }
+}
+
+#[test]
+fn the_appeal_post_is_unchanged_with_the_inspection_crl_exception_on() {
+    let snap = snapshot(&[CRL_DATA_IP], &[]);
+    let e = crl_edge(&snap, true, CRL_DATA_IP);
+    let path = crl_path(CRL_KEY_ID);
+    for authority in ["192.0.2.79", "192.0.2.79:80"] {
+        let mut post = get(authority, "/appeal");
+        post.method = "POST";
+        assert_eq!(decide(&post, &e, None, None), Decision::Exception, "{authority}");
+        assert_ne!(decide(&get(authority, "/appeal"), &e, None, None), Decision::Exception, "{authority}");
+        // The form's POST to the CRL path is not the appeal and not the CRL GET.
+        let mut post_crl = get(authority, &path);
+        post_crl.method = "POST";
+        assert_ne!(decide(&post_crl, &e, None, None), Decision::Exception, "{authority}");
+    }
 }
 
 #[test]

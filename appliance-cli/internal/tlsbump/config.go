@@ -10,6 +10,7 @@ package tlsbump
 
 import (
 	"fmt"
+	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
@@ -42,6 +43,9 @@ type Config struct {
 	CAKeyPath    string   // BUMP_CA_KEY
 	Upstream     *url.URL // BUMP_UPSTREAM
 	LeafDays     int      // BUMP_LEAF_DAYS
+	// CRLHost is BUMP_CRL_HOST (the data address) when BUMP_CRL is on; ""
+	// (unset, or BUMP_CRL=off) means leaves carry no CRL Distribution Point.
+	CRLHost string
 
 	ProxyHeaderTimeout time.Duration
 	HandshakeTimeout   time.Duration
@@ -73,6 +77,19 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 		return Config{}, fmt.Errorf("BUMP_LEAF_DAYS must be an integer 1..%d, got %q", MaxLeafDays, days)
 	}
 	cfg.LeafDays = n
+	switch crl := strings.ToLower(get("BUMP_CRL", "on")); crl {
+	case "off":
+	case "on":
+		host := get("BUMP_CRL_HOST", "")
+		if host != "" {
+			if err := checkCRLHost(host); err != nil {
+				return Config{}, fmt.Errorf("BUMP_CRL_HOST %w", err)
+			}
+		}
+		cfg.CRLHost = host
+	default:
+		return Config{}, fmt.Errorf("BUMP_CRL must be on or off, got %q", crl)
+	}
 	u, err := ParseUpstream(get("BUMP_UPSTREAM", DefaultUpstream))
 	if err != nil {
 		return Config{}, fmt.Errorf("BUMP_UPSTREAM: %w", err)
@@ -98,6 +115,19 @@ func ParseUpstream(raw string) (*url.URL, error) {
 		return nil, fmt.Errorf("must not carry userinfo, query or fragment")
 	}
 	return u, nil
+}
+
+// checkCRLHost accepts only a dotted-quad IPv4 literal that is neither
+// loopback nor unspecified: the data address PCs reach on port 80.
+func checkCRLHost(host string) error {
+	a, err := netip.ParseAddr(host)
+	if err != nil || !a.Is4() || a.String() != host {
+		return fmt.Errorf("must be an IPv4 address literal, got %q", host)
+	}
+	if a.IsLoopback() || a.IsUnspecified() {
+		return fmt.Errorf("must not be a loopback or unspecified address, got %q", host)
+	}
+	return nil
 }
 
 func (c *Config) applyDefaults() {

@@ -327,15 +327,18 @@ class GuardChainAsserts(unittest.TestCase):
         for ip in RESOLVED_ALLOWED:
             self.assertFalse(any(ipaddress.IPv4Address(ip) in n for n in nets), f"{where}: resolved {ip} must pass")
         # The :authority deny is off only on the exact POST target /appeal (static sidecar_cluster; review
-        # P4-1: not a prefix). The resolved deny is off exactly on the routes to a cluster that is not a
-        # dynamic forward proxy (nothing resolved, so nothing to check; its matcher would warn per request)
-        # and on in every route that reaches a DFP cluster.
+        # P4-1: not a prefix) and on the bump's CRL route (W5F-REV, B10: GET/HEAD of one path shape on the data
+        # address or <data>:80, to the fixed tls_bump_crl_cluster). The resolved deny is off exactly on the routes
+        # to a cluster that is not a dynamic forward proxy (nothing resolved, so nothing to check; its matcher
+        # would warn per request) and on in every route that reaches a DFP cluster.
         for vh in hcm["route_config"]["virtual_hosts"]:
             for r in vh["routes"]:
                 per = r.get("typed_per_filter_config", {})
                 cluster = r.get("route", {}).get("cluster")
                 where_r = f"{where}: route {r['match']} -> {cluster}"
-                if guard_mod.AUTHORITY_FILTER in per:
+                if guard_mod.AUTHORITY_FILTER in per and cluster == renderer.INSPECTION_CRL_CLUSTER:
+                    self.assert_crl_route_is_exact(where_r, r, guard)
+                elif guard_mod.AUTHORITY_FILTER in per:
                     self.assertEqual((r["match"], cluster), ({"path": "/appeal"}, "sidecar_cluster"), where_r)
                     self.assertEqual(per[guard_mod.AUTHORITY_FILTER],
                                      {"@type": "type.googleapis.com/envoy.extensions.filters.http.rbac.v3.RBACPerRoute"})
@@ -346,6 +349,30 @@ class GuardChainAsserts(unittest.TestCase):
                                      {"@type": "type.googleapis.com/envoy.extensions.filters.http.rbac.v3.RBACPerRoute"},
                                      f"{where_r}: a non-DFP route must opt out of the resolved deny (warning per request)")
         return auth, resolved
+
+    def assert_crl_route_is_exact(self, where: str, r: dict, guard: dict) -> None:
+        """The one other route with the :authority deny off: exactly the CRL GET/HEAD on the data address."""
+        data = str(guard.get("appeal_tls_connect_address") or "")
+        self.assertTrue(data, f"{where}: a CRL route needs the data address")
+        self.assertNotIn(renderer.INSPECTION_CRL_CLUSTER, DFP_CLUSTERS, where)
+        m = r["match"]
+        self.assertEqual(set(m), {"safe_regex", "headers"}, where)
+        self.assertEqual(m["safe_regex"], {"regex": renderer.INSPECTION_CRL_PATH_REGEX}, where)
+        heads = {h["name"]: h for h in m["headers"]}
+        self.assertEqual([h["name"] for h in m["headers"]], [":authority", ":method", ":path"], where)
+        for h in m["headers"]:
+            self.assertEqual(set(h), {"name", "string_match"}, f"{where}: no invert_match or other matcher")
+        rx = {k: h["string_match"]["safe_regex"]["regex"] for k, h in heads.items()}
+        self.assertEqual(rx[":method"], "^(GET|HEAD)$", where)
+        self.assertEqual(rx[":path"], renderer.INSPECTION_CRL_PATH_REGEX, where)
+        for ok in (data, f"{data}:80"):
+            self.assertIsNotNone(re.fullmatch(rx[":authority"], ok), f"{where}: {ok}")
+        for bad in (f"{data}.", f"{data}:8443", f"{data}:8010", f"{data}:080", f"{data}:", "127.0.0.1", "example.com"):
+            self.assertIsNone(re.fullmatch(rx[":authority"], bad), f"{where}: {bad}")
+        self.assertEqual(r["typed_per_filter_config"][guard_mod.AUTHORITY_FILTER],
+                         {"@type": "type.googleapis.com/envoy.extensions.filters.http.rbac.v3.RBACPerRoute"}, where)
+        self.assertEqual(r["route"].get("timeout"), "1s", where)
+        self.assertNotIn("retry_policy", r["route"], where)
 
 
 class ProxyDnsTests(unittest.TestCase):

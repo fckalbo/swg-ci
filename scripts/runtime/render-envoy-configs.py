@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
+import ipaddress
 import json
 import os
 from pathlib import Path
@@ -81,6 +82,70 @@ def _appeal_tls_connect_tunnel_route(appeal_ip: str) -> str:
     amastan.proxy_dest_guard.resolved:
       "@type": {_RBAC_PER_ROUTE_TYPE}
 """
+
+
+# W5F-REV (B10): inspected leaves name http://<SWG_DATA_IP>/amastan/pki/<hex CA key id>.crl, an always-empty CRL
+# the bump serves on its health listener. Two "# <placeholder>" lines in a template with the bump (the backend and
+# appeal_host virtual hosts of http_listener); the path pattern is shared with the bump (Go) and the Wasm (Rust).
+INSPECTION_CRL_PLACEHOLDER = "__AMASTAN_INSPECTION_CRL_ROUTE__"
+INSPECTION_CRL_CLUSTER = "tls_bump_crl_cluster"
+# No upper bound on the key id: Envoy 1.30 refuses a bounded repetition such as {16,128} at its default RE2
+# program-size limit (376 > 100), and raising it needs a deprecated field. A longer id only reaches the bump's fixed
+# cluster, which serves the current CA's exact id and 404s anything else.
+INSPECTION_CRL_PATH_REGEX = r"^/amastan/pki/[0-9a-f]{16,}\.crl$"
+
+
+def _inspection_crl_address(proxy_guard: dict | None) -> str:
+    """The guard's data address (SWG_DATA_IP) as a LAN IPv4 literal, or empty: no route (fail closed)."""
+    raw = str(proxy_guard.get("appeal_tls_connect_address") or "") if isinstance(proxy_guard, dict) else ""
+    try:
+        addr = ipaddress.IPv4Address(raw)
+    except ValueError:
+        return ""
+    if addr.is_unspecified or addr.is_loopback:
+        return ""
+    return str(addr)
+
+
+def _inspection_crl_route(data_ip: str, ai_guard_on: bool) -> str:
+    """GET/HEAD of the CRL path on ``<data_ip>`` or ``<data_ip>:80`` only (the Wasm exception accepts the same
+    literals: no trailing dot, no other port spelling) → the bump's CRL, 1 s, no retries."""
+    authority = "^" + data_ip.replace(".", r"\.") + "(:80)?$"
+    ai_off = "".join(
+        f'    amastan.ai_guard.{mode}:\n      "@type": {_EXT_PROC}.ExtProcPerRoute\n      disabled: true\n'
+        for mode in ("open", "closed")
+    ) if ai_guard_on else ""
+    return f"""- match:
+    safe_regex:
+      regex: '{INSPECTION_CRL_PATH_REGEX}'
+    headers:
+      - name: ":authority"
+        string_match:
+          safe_regex:
+            regex: '{authority}'
+      - name: ":method"
+        string_match:
+          safe_regex:
+            regex: '^(GET|HEAD)$'
+      # The path match above drops the query string; :path keeps it, so "?x" and "?" are refused here
+      # (the Wasm exception refuses any query).
+      - name: ":path"
+        string_match:
+          safe_regex:
+            regex: '{INSPECTION_CRL_PATH_REGEX}'
+  route:
+    cluster: {INSPECTION_CRL_CLUSTER}
+    timeout: 1s
+  # A fixed internal cluster, never the forward proxy: both guards off here, as on POST /appeal (the
+  # :authority deny refuses the data address on any port). Wasm and the download scan stay on.
+  typed_per_filter_config:
+    amastan.proxy_dest_guard.authority:
+      "@type": {_RBAC_PER_ROUTE_TYPE}
+    amastan.proxy_dest_guard.resolved:
+      "@type": {_RBAC_PER_ROUTE_TYPE}
+{ai_off}"""
+
+
 # Review P2-2: a guard error stops only Envoy. Each generated config becomes this refusal (with the
 # reason); envoy-entrypoint.sh refuses it and logs the reason, the rest of the stack starts.
 REFUSED_PLACEHOLDER = "__AMASTAN_PROXY_GUARD_REFUSED__"
@@ -702,12 +767,9 @@ def render_text(root: Path, template: str, plugin_config: dict[str, object], *, 
             rendered = _indent_block(rendered, placeholder, block, as_comment=True)
             if placeholder in rendered:
                 raise RenderError(f"{placeholder} must sit alone on its line as a '# {placeholder}' comment")
-    return _apply_proxy_guard(
-        root,
-        template,
-        _apply_connect_ip_route(template, rendered, plugin_config, proxy_guard),
-        proxy_guard,
-    )
+    rendered = _apply_connect_ip_route(template, rendered, plugin_config, proxy_guard)
+    rendered = _apply_inspection_crl_route(template, rendered, plugin_config, proxy_guard)
+    return _apply_proxy_guard(root, template, rendered, proxy_guard)
 
 
 def _apply_connect_ip_route(
@@ -740,6 +802,34 @@ def _apply_connect_ip_route(
     rendered = _indent_block(rendered, CONNECT_IP_PLACEHOLDER, block, as_comment=True)
     if CONNECT_IP_PLACEHOLDER in rendered:
         raise RenderError(f"{CONNECT_IP_PLACEHOLDER} must sit alone on its line as a comment")
+    return rendered
+
+
+def _apply_inspection_crl_route(
+    template: str,
+    rendered: str,
+    plugin_config: dict[str, object],
+    proxy_guard: dict | None = None,
+) -> str:
+    """W5F-REV (B10): the CRL route in both http_listener virtual hosts of a template with the bump, when the
+    data address is known; otherwise nothing. A bump template must keep both placeholder lines (the route
+    would go missing silently); a template without the bump (the HA ones) must carry none."""
+    lines = [ln.strip() for ln in template.splitlines()]
+    has_bump = "cluster: tls_bump_cluster" in template
+    n = lines.count(f"# {INSPECTION_CRL_PLACEHOLDER}")
+    if has_bump and n != 2:
+        raise RenderError(f"a template with the TLS bump needs exactly two '# {INSPECTION_CRL_PLACEHOLDER}' lines, "
+                          f"one per http_listener virtual host (found {n})")
+    if not has_bump and n:
+        raise RenderError(f"'# {INSPECTION_CRL_PLACEHOLDER}' in a template without the TLS bump")
+    data_ip = _inspection_crl_address(proxy_guard) if has_bump else ""
+    block = ""
+    if data_ip:
+        ai_on = bool(ai_guard_blocks(plugin_config)["__AMASTAN_AI_GUARD_FILTERS__"])
+        block = _inspection_crl_route(data_ip, ai_on)
+    rendered = _indent_block(rendered, INSPECTION_CRL_PLACEHOLDER, block, as_comment=True)
+    if INSPECTION_CRL_PLACEHOLDER in rendered:
+        raise RenderError(f"{INSPECTION_CRL_PLACEHOLDER} must sit alone on its line as a comment")
     return rendered
 
 
