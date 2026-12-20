@@ -274,7 +274,7 @@ export const API_RESPONSE_FIXTURES = {
     },
   },
   'noc.alerts': {
-    responseCite: 'sidecar/app/notifications/inbox.py:437',
+    responseCite: 'sidecar/app/notifications/inbox.py:457',
     keys: ['items', 'counts', 'available'],
     sample: {
       items: [],
