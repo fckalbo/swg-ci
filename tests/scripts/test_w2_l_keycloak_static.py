@@ -131,7 +131,9 @@ def test_stack_prepare_writes_keycloak_secret_files():
     assert "keycloak.env" in text
     assert "keycloak-db.env" in text
     assert "KEYCLOAK_DB_PASSWORD" in text
-    assert "keycloak_pgdata" in text
+    # W5F-PG: the stack start leaves the database volume to the Postgres image (it used to chown
+    # keycloak_pgdata to uid 999 and cut a running database off its files).
+    assert "keycloak_pgdata" not in text
 
 
 def test_ci_secret_stubs_include_keycloak_files():

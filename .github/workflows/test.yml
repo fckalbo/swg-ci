@@ -273,6 +273,9 @@ jobs:
           done
           echo "== test_export_image_bundle_aggregate.py"
           python3 tests/productization/image/test_export_image_bundle_aggregate.py
+          # W5F-PG: the stack start leaves Keycloak's database volume to its Postgres image.
+          echo "== test_w5f_keycloak_pgdata_owner.py"
+          python3 tests/scripts/test_w5f_keycloak_pgdata_owner.py -v
 
   pilot-connect:
     name: Go pilot connector tests
