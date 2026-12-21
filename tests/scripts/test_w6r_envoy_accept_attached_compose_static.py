@@ -257,6 +257,9 @@ class RuntimeSetReachesEnvoyTests(unittest.TestCase):
         self.assertIn("docker compose -p amastan-community -f docker-compose.yml ", argv)
 
 
+# PUBLIC CI COPY ONLY (fckalbo/swg-ci): docs/ is deliberately not published, so the hardening doc this class
+# reads is absent here. The private tree runs it unchanged (CTO run 2026-12-21).
+@unittest.skip("[public copy: docs/ not published] hardening connect-time guard row cites")
 class HardeningConnectTimeGuardCiteTests(unittest.TestCase):
     """W6F-P4 (W6R envoy review 2, P4): the hardening row for the connect-time guard cites the entrypoint block
     that installs and checks the nftables rules (from its W1-F comment to the end of the set check) and the
