@@ -299,9 +299,10 @@ def test_catalog_auditor_lists_data_leaks_and_cases_r10(env) -> None:
 
 
 def test_catalog_helpdesk_and_soc(env) -> None:
-    assert set(_catalog(["helpdesk"])) == {"gauge.fleet", "appeals.pending", "health.strip"}
+    # alerts.open: GET /admin/notifications/inbox is require_role("console"), scoped per role (W8C-1).
+    assert set(_catalog(["helpdesk"])) == {"gauge.fleet", "appeals.pending", "alerts.open", "health.strip"}
     soc = set(_catalog(["soc_analyst"]))
-    assert soc == {"dlp.flags", "cases.open", "rbi.sessions", "health.strip"}
+    assert soc == {"dlp.flags", "cases.open", "rbi.sessions", "alerts.open", "health.strip"}
 
 
 def test_catalog_never_offers_not_measured(env) -> None:

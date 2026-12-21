@@ -75,15 +75,19 @@ describe('W4-VIEWS access', () => {
     expect(defaultViewForAuth(soc, 'systems')).toBe('soc')
   })
 
-  it('hides admin-gated tiles from soc_analyst but keeps notMeasured honesty tiles', () => {
+  it('hides admin-gated tiles from soc_analyst; scoped alerts are measured; notMeasured tiles stay', () => {
     const tiles = tilesForView(soc, 'soc')
     const ids = tiles.map((t) => t.id)
     expect(ids).toContain('soc.cases')
     expect(ids).toContain('soc.dlp')
     expect(ids).toContain('soc.blocks')
     expect(ids).not.toContain('soc.siem')
+    // W8C-1: the inbox is require_role("console") and scoped to soc's categories on the server.
     expect(ids).toContain('soc.alerts')
-    expect(tiles.find((t) => t.id === 'soc.alerts')?.notMeasured).toBeTruthy()
+    expect(tiles.find((t) => t.id === 'soc.alerts')?.notMeasured).toBeUndefined()
+    expect(tiles.find((t) => t.id === 'soc.alerts')?.api?.gate).toBe('console')
+    expect(ids).toContain('soc.phish')
+    expect(tiles.find((t) => t.id === 'soc.phish')?.notMeasured).toBeTruthy()
   })
 
   it('does not enable auditor-gated NOC traffic for a role that fails the gate', () => {

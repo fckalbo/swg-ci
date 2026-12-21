@@ -48,7 +48,8 @@ export const systemRoutes = (
     <Route element={<RequireRole need="auditor" pageName="About this edition" />}>
       <Route path="/about-edition" element={<AboutEditionPage />} />
     </Route>
-    <Route element={<RequireRole need="auditor" pageName="Alerts" />}>
+    {/* Inbox is require_role("console"), scoped per role on the server (notifications/routes.py:43). */}
+    <Route element={<RequireRole need="console" pageName="Alerts" />}>
       <Route path="/alerts" element={<AlertsPage />} />
       <Route path="/notifications" element={<Navigate to="/alerts" replace />} />
     </Route>

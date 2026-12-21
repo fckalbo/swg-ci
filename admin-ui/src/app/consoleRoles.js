@@ -1,4 +1,24 @@
 /**
+ * Server ``require_role("console")`` (rbac.py): any recognised console role
+ * (auth.CONSOLE_ROLES = superadmin, admin, auditor, policy_editor, soc_analyst, helpdesk).
+ * Takes the flags below, so every caller shares one rule instead of its own role list.
+ *
+ * @param {{ isSuperadmin?: boolean, isAdmin?: boolean, canAuditRead?: boolean, canPolicyEdit?: boolean,
+ *   isSocAnalyst?: boolean, isHelpdesk?: boolean, canHelpdesk?: boolean } | null | undefined} flags
+ */
+export function consoleGate(flags) {
+  return Boolean(
+    flags?.isSuperadmin ||
+      flags?.isAdmin ||
+      flags?.canAuditRead ||
+      flags?.canPolicyEdit ||
+      flags?.isSocAnalyst ||
+      flags?.isHelpdesk ||
+      flags?.canHelpdesk,
+  )
+}
+
+/**
  * Console role flags derived from the session role list.
  * Single source for AuthContext helpers.
  *

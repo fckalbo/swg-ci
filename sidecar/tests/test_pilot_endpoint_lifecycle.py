@@ -346,6 +346,9 @@ async def test_admin_list_rejects_bad_status(monkeypatch: pytest.MonkeyPatch) ->
             skip=0,
             limit=10,
             status="nope",
+            q="",
+            health="",
+            order="heartbeat",
             principal=Identity(tenant_id="global", user_id="a", claims={}, roles=["auditor"]),
         )
     assert exc.value.status_code == 400

@@ -15,7 +15,7 @@
 
 /** @typedef {'noc' | 'soc' | 'systems' | 'auditor' | 'technician' | 'manager'} RoleViewId */
 
-/** @typedef {'session' | 'auditor' | 'audit_reader' | 'admin' | 'superadmin' | 'soc_reader' | 'admin_or_soc'} TileGate */
+/** @typedef {'session' | 'console' | 'auditor' | 'audit_reader' | 'admin' | 'superadmin' | 'soc_reader' | 'admin_or_soc'} TileGate */
 
 /**
  * @typedef {{
@@ -150,8 +150,9 @@ export const ROLE_VIEWS = {
         api: {
           route: 'GET /admin/notifications/inbox',
           // Response body built in inbox.list_items (severity→count for state=open).
+          // require_role("console") (notifications/routes.py:43); auditor and up see every category.
           cite: 'sidecar/app/notifications/inbox.py:557',
-          gate: 'auditor',
+          gate: 'console',
         },
       },
       {
@@ -211,8 +212,13 @@ export const ROLE_VIEWS = {
       {
         id: 'soc.alerts',
         href: '/alerts',
-        notMeasured:
-          'Inbox is require_role("auditor") (notifications/routes.py:36); soc_analyst is refused — no SOC triage queue API yet',
+        api: {
+          route: 'GET /admin/notifications/inbox',
+          // require_role("console") (notifications/routes.py:43); the server scopes rows and counts to
+          // the role's categories (notifications/scope.py: soc_analyst → security + dlp; auditor and up → all).
+          cite: 'sidecar/app/notifications/inbox.py:557',
+          gate: 'console',
+        },
       },
       {
         id: 'soc.phish',

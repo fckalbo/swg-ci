@@ -226,7 +226,7 @@ WIDGETS: list[dict[str, Any]] = [
         "defaultSize": "S",
         "href": "/alerts",
         "route": "GET /admin/notifications/inbox",
-        "gate": "auditor",
+        "gate": "console",
         "module": None,
         "licence": None,
         "source": "database",

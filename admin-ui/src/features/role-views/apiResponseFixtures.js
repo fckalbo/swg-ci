@@ -307,6 +307,15 @@ export const API_RESPONSE_FIXTURES = {
       honesty: 'Cases auto-open on significant events',
     },
   },
+  'soc.alerts': {
+    responseCite: 'sidecar/app/notifications/inbox.py:557',
+    keys: ['items', 'counts', 'available'],
+    sample: {
+      items: [],
+      counts: { warning: 2 },
+      available: true,
+    },
+  },
   'soc.dlp': {
     responseCite: 'sidecar/app/routes/dlp_events.py:703',
     keys: [

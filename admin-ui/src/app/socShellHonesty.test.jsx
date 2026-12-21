@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 /**
- * W4-R R4: soc must not mount auditor-gated shell panels (bell, self-test, about, prefs).
+ * W4-R R4: soc must not mount auditor-gated shell panels (self-test, about, prefs). The bell is
+ * console-gated and server-scoped since W8C-1 (notifications/routes.py:43), so soc polls it.
  * One assertion group per panel; each cites the server gate the panel would hit.
  */
 import { act } from 'react'
@@ -129,12 +130,12 @@ describe('soc_analyst shell panel honesty (W4-R R4)', () => {
     document.body.innerHTML = ''
   })
 
-  it('notificationBell: does not poll inbox for soc (notifications/routes.py:36 auditor)', async () => {
-    expect(SHELL_SURFACE_SERVER.notificationBell.admitsSoc).toBe(false)
+  it('notificationBell: polls the scoped inbox for soc (notifications/routes.py:43 console, W8C-1)', async () => {
+    expect(SHELL_SURFACE_SERVER.notificationBell.admitsSoc).toBe(true)
     const { default: NotificationBell } = await import('@/features/system/alerts/NotificationBell.jsx')
     const { container, cleanup } = await render(<NotificationBell />)
-    expect(container.querySelector('button')).toBeNull()
-    expect(h.apiGet.mock.calls.map((c) => String(c[0]))).not.toEqual(
+    expect(container.querySelector('button')).toBeTruthy()
+    expect(h.apiGet.mock.calls.map((c) => String(c[0]))).toEqual(
       expect.arrayContaining([expect.stringContaining('/admin/notifications/inbox')]),
     )
     cleanup()
