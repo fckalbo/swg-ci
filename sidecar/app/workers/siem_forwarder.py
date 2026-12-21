@@ -5,9 +5,14 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import gzip
+import ipaddress
 import json
 import logging
+import random
+import socket
+import time
 from dataclasses import dataclass
+from urllib.parse import urlsplit, urlunsplit
 from datetime import datetime, timezone
 from typing import Any, Callable
 
@@ -17,8 +22,21 @@ from pymongo.errors import OperationFailure, PyMongoError
 
 from .. import config, database
 from ..async_runtime import create_tracked_task
-from ..integrations.log_export import get_log_export_config, normalize_format, save_log_export_config
-from ..integrations.export_buffer import drain_spill_batch, export_buffer_stats, spill_export_event
+from ..integrations.log_export import (
+    circuit_closed_fields,
+    get_log_export_config,
+    mask_webhook_url,
+    normalize_format,
+    save_log_export_config,
+)
+from ..integrations.export_buffer import (
+    DEST_EPOCH_KEY,
+    drain_spill_batch,
+    export_buffer_stats,
+    requeue_spill_front,
+    spill_export_event,
+    spill_waiting_count,
+)
 from ..integrations.siem_format import format_event_line, syslog_frame
 
 logger = logging.getLogger(__name__)
@@ -494,13 +512,30 @@ def siem_event_from_investigation_case(fd: dict[str, Any]) -> dict[str, Any] | N
 
 
 async def send_syslog_lines(lines: list[str], *, host: str, port: int) -> bool:
-    """UDP syslog send (best-effort). Returns True if all datagrams were queued."""
+    """UDP syslog send (best-effort). Returns True if all datagrams were queued.
+
+    Same guard as the webhook: the host is resolved once, every address is checked
+    (:func:`_refused_reason`) and the datagrams go to the checked address, never to a second lookup."""
     if not host or not lines:
         return False
     try:
+        addrs = await _resolve_all(host, int(port))
+    except (OSError, UnicodeError, ValueError) as exc:
+        logger.warning("syslog not sent: cannot resolve %s (%s)", host, type(exc).__name__)
+        return False
+    if not addrs:
+        logger.warning("syslog not sent: %s has no address", host)
+        return False
+    for addr in addrs:
+        reason = _refused_reason(addr)
+        if reason:
+            logger.warning("syslog not sent: %s resolves to %s address (%s)", host, reason, addr)
+            return False
+    checked_ip = addrs[0].split("%", 1)[0]
+    try:
         loop = asyncio.get_running_loop()
         transport, _protocol = await loop.create_datagram_endpoint(
-            asyncio.DatagramProtocol, remote_addr=(host, int(port))
+            asyncio.DatagramProtocol, remote_addr=(checked_ip, int(port))
         )
         try:
             for line in lines:
@@ -553,30 +588,52 @@ async def _resolve_webhook_url() -> str | None:
     return fallback or None
 
 
+def _wire(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Events as they leave the box: without the internal destination-generation stamp."""
+    return [{k: v for k, v in e.items() if k != DEST_EPOCH_KEY} for e in events]
+
+
+def _for_destination(events: list[dict[str, Any]], epoch: int) -> list[dict[str, Any]]:
+    """Only events queued for destination generation ``epoch``; the rest are dropped (round 5)."""
+    current = [e for e in events if _held_epoch(e) == epoch]
+    if len(current) < len(events):
+        logger.warning("SIEM dropped %s events queued for a previous destination", len(events) - len(current))
+    return current
+
+
 async def _deliver_siem_events(client: httpx.AsyncClient, events: list[dict[str, Any]]) -> bool:
-    """Route batch to syslog (CEF/LEEF/JSON) or webhook based on log-export config."""
+    """Route batch to syslog (CEF/LEEF/JSON) or webhook based on log-export config.
+
+    Events queued for an earlier destination generation (the admin changed the destination
+    since) are dropped, never sent to the current one. Dropping counts as handled (True)."""
     if not events:
         return True
     cfg = await get_log_export_config()
+    try:
+        epoch = int(cfg.get("destination_epoch") or 0)
+    except (TypeError, ValueError):
+        epoch = 0
+    events = _for_destination(events, epoch)
+    if not events:
+        return True
     if cfg.get("enabled") and str(cfg.get("destination_type") or "") == "syslog":
         host = str(cfg.get("syslog_host") or "").strip()
         port = int(cfg.get("syslog_port") or 514)
         fmt = normalize_format(str(cfg.get("format") or "json"))
         if not host:
             return False
-        lines = [format_event_line(e, fmt) for e in events]
+        lines = [format_event_line(e, fmt) for e in _wire(events)]
         ok = await send_syslog_lines(lines, host=host, port=port)
         if ok:
             await _siem_redis_mirror(True, len(events))
-            with contextlib.suppress(Exception):
-                await save_log_export_config({"circuit_state": "closed", "last_error": ""})
+            await _close_circuit()
         else:
             await _siem_redis_mirror(False, len(events))
             for event in events:
                 await spill_export_event(event)
             await _trip_circuit(f"syslog_send_failed:{host}:{port}")
         return ok
-    return await _post_siem_batch(client, events)
+    return await _post_siem_batch(client, events, epoch=epoch)
 
 
 async def _circuit_open() -> bool:
@@ -584,13 +641,73 @@ async def _circuit_open() -> bool:
     return str(cfg.get("circuit_state") or "closed") == "open"
 
 
+def _circuit_backoff_sec(probe_failures: int) -> float:
+    """Wait before the next half-open probe: doubles per failed probe, capped, +/-20 % jitter."""
+    base = float(config.SIEM_CIRCUIT_RETRY_BASE_SEC)
+    cap = max(base, float(config.SIEM_CIRCUIT_RETRY_CAP_SEC))
+    wait = min(cap, base * (2 ** min(max(0, probe_failures), 30)))
+    return wait * random.uniform(0.8, 1.2)
+
+
 async def _trip_circuit(last_error: str) -> None:
+    """Open (or re-open after a failed probe) the circuit and schedule the next half-open probe."""
     try:
+        cfg = await get_log_export_config()
+        was_open = str(cfg.get("circuit_state") or "closed") == "open"
+        failures = int(cfg.get("circuit_probe_failures") or 0) + 1 if was_open else 0
+        opened_at = cfg.get("circuit_opened_at") if was_open else None
         await save_log_export_config(
-            {"circuit_state": "open", "last_error": (last_error or "")[:500]}
+            {
+                "circuit_state": "open",
+                "last_error": (last_error or "")[:500],
+                "circuit_opened_at": opened_at or datetime.now(timezone.utc).isoformat(),
+                "circuit_probe_failures": failures,
+                "circuit_retry_at": time.time() + _circuit_backoff_sec(failures),
+            }
         )
     except Exception:
         logger.warning("SIEM circuit trip persist failed", exc_info=True)
+
+
+async def _close_circuit() -> None:
+    with contextlib.suppress(Exception):
+        await save_log_export_config(circuit_closed_fields())
+
+
+async def _circuit_gate() -> str:
+    """``closed`` (send), ``probe`` (open, one half-open try is due) or ``hold`` (open, wait)."""
+    cfg = await get_log_export_config()
+    if str(cfg.get("circuit_state") or "closed") != "open":
+        return "closed"
+    try:
+        retry_at = float(cfg.get("circuit_retry_at") or 0)
+    except (TypeError, ValueError):
+        retry_at = 0.0
+    # An open circuit saved before half-open existed has no retry time: probe now.
+    return "probe" if time.time() >= retry_at else "hold"
+
+
+async def _should_hold() -> bool:
+    """Hold new events on the box while the circuit is open or older events still wait (order)."""
+    if await _circuit_gate() != "closed":
+        return True
+    return await spill_waiting_count() > 0
+
+
+async def _hold_events(events: list[dict[str, Any]]) -> bool:
+    """Queue events on the box for in-order replay. True when every event was kept."""
+    kept = True
+    for event in events:
+        if not await spill_export_event(event):
+            kept = False
+    return kept
+
+
+async def _deliver_or_hold(http_client: httpx.AsyncClient, events: list[dict[str, Any]]) -> bool:
+    """Send now, or hold behind the circuit / older waiting events. True when delivered or held."""
+    if await _should_hold():
+        return await _hold_events(events)
+    return await _deliver_siem_events(http_client, events)
 
 
 async def _batch_settings() -> tuple[int, float]:
@@ -620,37 +737,131 @@ def _encode_batch_payload(events: list[dict[str, Any]]) -> tuple[bytes, dict[str
     return compressed, headers
 
 
-async def _post_siem_batch(client: httpx.AsyncClient, events: list[dict[str, Any]]) -> bool:
-    """POST a gzip-compressed event batch with retries; spill + circuit on exhaustion."""
-    if not events:
-        return True
-    if await _circuit_open():
-        logger.warning("SIEM batch delivery skipped — log export circuit open")
-        return False
-    if len(events) == 1:
-        return await _post_siem_event(client, events[0])
+# Cloud metadata endpoints (AWS/GCP/Azure IPv4, AWS IPv6). 169.254.169.254 is also link-local.
+_METADATA_ADDRS = frozenset({ipaddress.ip_address("169.254.169.254"), ipaddress.ip_address("fd00:ec2::254")})
 
-    max_a = config.SIEM_WEBHOOK_MAX_ATTEMPTS
+
+async def _resolve_all(host: str, port: int) -> list[str]:
+    """Every address the host resolves to (A and AAAA)."""
+    infos = await asyncio.get_running_loop().getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    return [str(info[4][0]) for info in infos]
+
+
+def _refused_reason(addr: str) -> str | None:
+    """Why a resolved address may not receive SIEM data, or None. RFC1918 stays allowed
+    (an on-prem SIEM is normal); loopback, link-local, metadata, unspecified and multicast are refused."""
+    try:
+        ip = ipaddress.ip_address(addr.split("%", 1)[0])
+    except ValueError:
+        return "an unreadable"
+    if ip.version == 6 and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    if ip in _METADATA_ADDRS:
+        return "a cloud metadata"
+    if ip.is_unspecified:
+        return "an unspecified"
+    if ip.is_loopback:
+        return "a loopback"
+    if ip.is_link_local:
+        return "a link-local"
+    if ip.is_multicast:
+        return "a multicast"
+    return None
+
+
+@dataclass(frozen=True)
+class _Pinned:
+    """Where a webhook POST really goes: the checked address, with the name kept for HTTP and TLS."""
+
+    url: str
+    headers: dict[str, str]
+    extensions: dict[str, Any]
+
+
+async def _pin_destination(url: str) -> tuple[str | None, _Pinned | None]:
+    """Resolve the webhook host once and check every address before any POST (Test, forwarding,
+    replay). Returns (refusal, None) or (None, pinned): the URL rewritten to the first checked
+    address, the original Host header and, for https, the host name as TLS SNI so certificate
+    checks still use the name. httpx never resolves the name again (no DNS rebinding). No switch."""
+    try:
+        parts = urlsplit(url)
+        host = parts.hostname or ""
+        scheme = (parts.scheme or "").lower()
+        explicit_port = parts.port
+    except ValueError:
+        return "destination refused: the webhook URL cannot be read", None
+    if scheme not in ("http", "https"):
+        return f"destination refused: scheme {scheme or '(none)'} is not http or https", None
+    if not host:
+        return "destination refused: the webhook URL has no host", None
+    try:
+        addrs = await _resolve_all(host, explicit_port or (443 if scheme == "https" else 80))
+    except (OSError, UnicodeError) as exc:
+        return f"destination refused: cannot resolve {host} ({type(exc).__name__})", None
+    if not addrs:
+        return f"destination refused: {host} has no address", None
+    for addr in addrs:
+        reason = _refused_reason(addr)
+        if reason:
+            return f"destination refused: {host} resolves to {reason} address ({addr})", None
+    ip = ipaddress.ip_address(addrs[0].split("%", 1)[0])
+    port_s = f":{explicit_port}" if explicit_port else ""
+    userinfo = parts.netloc.rpartition("@")[0] + "@" if "@" in parts.netloc else ""
+    ip_host = f"[{ip}]" if ip.version == 6 else str(ip)
+    pinned_url = urlunsplit((scheme, f"{userinfo}{ip_host}{port_s}", parts.path, parts.query, ""))
+    name_host = f"[{host}]" if ":" in host else host
+    try:
+        ipaddress.ip_address(host)
+        host_is_ip = True
+    except ValueError:
+        host_is_ip = False
+    extensions: dict[str, Any] = {"sni_hostname": host} if scheme == "https" and not host_is_ip else {}
+    return None, _Pinned(url=pinned_url, headers={"Host": f"{name_host}{port_s}"}, extensions=extensions)
+
+
+async def _webhook_post(
+    client: httpx.AsyncClient,
+    url: str,
+    events: list[dict[str, Any]],
+    *,
+    max_attempts: int,
+    timeout: float = 30.0,
+) -> tuple[bool, int | None, str]:
+    """The one webhook wire format: one event = plain JSON object, several = gzip batch envelope.
+
+    Retries with exponential backoff. No side effects: callers decide on spill, DLQ and circuit.
+    Returns (ok, last_http_status, error).
+    """
+    refusal, pinned = await _pin_destination(url)
+    if refusal or pinned is None:
+        refusal = refusal or "destination refused"
+        logger.warning("SIEM webhook not sent: %s", refusal)
+        return False, None, refusal
+    events = _wire(events)
+    max_a = max(1, int(max_attempts))
     base = max(0.05, float(config.SIEM_WEBHOOK_BACKOFF_BASE_SEC))
     cap = max(base, float(config.SIEM_WEBHOOK_BACKOFF_CAP_SEC))
-    url = await _resolve_webhook_url()
-    if not url:
-        return False
-
-    body_bytes, headers = _encode_batch_payload(events)
+    headers: dict[str, str] = dict(pinned.headers)
+    if len(events) == 1:
+        post_kwargs: dict[str, Any] = {"json": events[0]}
+    else:
+        body_bytes, batch_headers = _encode_batch_payload(events)
+        headers.update(batch_headers)
+        post_kwargs = {"content": body_bytes}
+    if headers:
+        post_kwargs["headers"] = headers
+    if pinned.extensions:
+        post_kwargs["extensions"] = pinned.extensions
     last_exc: BaseException | None = None
     last_status: int | None = None
     for attempt in range(max_a):
         try:
-            r = await client.post(url, content=body_bytes, headers=headers, timeout=30.0)
+            r = await client.post(pinned.url, timeout=timeout, **post_kwargs)
             last_status = r.status_code
             if 200 <= r.status_code < 300:
-                await _siem_redis_mirror(True, len(events))
-                with contextlib.suppress(Exception):
-                    await save_log_export_config({"circuit_state": "closed", "last_error": ""})
-                return True
+                return True, last_status, ""
             logger.warning(
-                "SIEM batch webhook non-success attempt=%s/%s status=%s count=%s",
+                "SIEM webhook non-success attempt=%s/%s status=%s count=%s",
                 attempt + 1,
                 max_a,
                 r.status_code,
@@ -659,17 +870,45 @@ async def _post_siem_batch(client: httpx.AsyncClient, events: list[dict[str, Any
         except Exception as exc:  # noqa: BLE001
             last_exc = exc
             logger.warning(
-                "SIEM batch webhook POST failed attempt=%s/%s err=%s count=%s",
+                "SIEM webhook POST failed attempt=%s/%s err=%s count=%s",
                 attempt + 1,
                 max_a,
                 exc,
                 len(events),
             )
         if attempt < max_a - 1:
-            delay = min(cap, base * (2**attempt))
-            await asyncio.sleep(delay)
-
+            await asyncio.sleep(min(cap, base * (2**attempt)))
     err_s = repr(last_exc) if last_exc else f"http_status={last_status}"
+    return False, last_status, err_s
+
+
+async def _post_siem_batch(
+    client: httpx.AsyncClient, events: list[dict[str, Any]], *, epoch: int | None = None
+) -> bool:
+    """POST a gzip-compressed event batch with retries; spill + circuit on exhaustion.
+    With ``epoch``: nothing is sent (True, dropped) when the destination changed since."""
+    if not events:
+        return True
+    if await _circuit_open():
+        logger.warning("SIEM batch delivery skipped — log export circuit open")
+        return False
+    if len(events) == 1:
+        return await _post_siem_event(client, events[0], epoch=epoch)
+
+    max_a = config.SIEM_WEBHOOK_MAX_ATTEMPTS
+    url = await _resolve_webhook_url()
+    if not url:
+        return False
+    # Read after the URL: a save writes both at once, so a new URL always comes with a new epoch.
+    if epoch is not None and await _dest_epoch() != epoch:
+        logger.warning("SIEM dropped %s events: the destination changed mid-send", len(events))
+        return True
+
+    ok, last_status, err_s = await _webhook_post(client, url, events, max_attempts=max_a)
+    if ok:
+        await _siem_redis_mirror(True, len(events))
+        await _close_circuit()
+        return True
     logger.error(
         "SIEM batch webhook exhausted attempts=%s count=%s last_error=%s",
         max_a,
@@ -690,7 +929,7 @@ async def _post_siem_batch(client: httpx.AsyncClient, events: list[dict[str, Any
 
 
 async def _flush_siem_batch(http_client: httpx.AsyncClient, items: list[_SiemWorkItem]) -> None:
-    """Deliver one in-memory batch and advance resume tokens for successful events."""
+    """Deliver (or hold on the box) one in-memory batch; advance resume tokens once delivered or held."""
     if not items:
         return
     deliverable = [it for it in items if not _is_customer_export_noise(it.event)]
@@ -702,7 +941,7 @@ async def _flush_siem_batch(http_client: httpx.AsyncClient, items: list[_SiemWor
         return
 
     events = [it.event for it in deliverable]
-    ok = await _deliver_siem_events(http_client, events)
+    ok = await _deliver_or_hold(http_client, events)
     if ok:
         for it in deliverable:
             await _save_resume_token(it.label, it.resume_token)
@@ -727,58 +966,35 @@ async def _dead_letter_enqueue(
                 "last_status_code": last_status_code,
                 "last_error": (last_error or "")[:4000],
                 "siem_event": siem_event,
-                "webhook_url_host": (config.SIEM_WEBHOOK_URL or "")[:256],
+                # scheme://host[:port] only: the path and query can carry a token.
+                "webhook_url_host": mask_webhook_url(await _resolve_webhook_url()),
             }
         )
     except Exception:
         logger.exception("SIEM dead-letter insert failed")
 
 
-async def _post_siem_event(client: httpx.AsyncClient, body: dict[str, Any]) -> bool:
-    """POST one SIEM event with exponential backoff; mirror metrics and DLQ on failure."""
+async def _post_siem_event(client: httpx.AsyncClient, body: dict[str, Any], *, epoch: int | None = None) -> bool:
+    """POST one SIEM event with exponential backoff; mirror metrics and DLQ on failure.
+    With ``epoch``: nothing is sent (True, dropped) when the destination changed since."""
     if await _circuit_open():
         logger.warning("SIEM delivery skipped — log export circuit open")
         return False
     max_a = config.SIEM_WEBHOOK_MAX_ATTEMPTS
-    base = max(0.05, float(config.SIEM_WEBHOOK_BACKOFF_BASE_SEC))
-    cap = max(base, float(config.SIEM_WEBHOOK_BACKOFF_CAP_SEC))
     url = await _resolve_webhook_url()
     if not url:
         return False
-    last_exc: BaseException | None = None
-    last_status: int | None = None
-    for attempt in range(max_a):
-        try:
-            r = await client.post(url, json=body, timeout=30.0)
-            last_status = r.status_code
-            if 200 <= r.status_code < 300:
-                corr = body.get("audit_seq")
-                if corr is None:
-                    corr = body.get("source", {}).get("mongo_id")
-                await _siem_redis_mirror(True, corr)
-                with contextlib.suppress(Exception):
-                    await save_log_export_config({"circuit_state": "closed", "last_error": ""})
-                return True
-            logger.warning(
-                "SIEM webhook non-success attempt=%s/%s status=%s audit_seq=%s mongo_id=%s",
-                attempt + 1,
-                max_a,
-                r.status_code,
-                body.get("audit_seq"),
-                (body.get("source") or {}).get("mongo_id"),
-            )
-        except Exception as exc:  # noqa: BLE001
-            last_exc = exc
-            logger.warning(
-                "SIEM webhook POST failed attempt=%s/%s err=%s",
-                attempt + 1,
-                max_a,
-                exc,
-            )
-        if attempt < max_a - 1:
-            delay = min(cap, base * (2**attempt))
-            await asyncio.sleep(delay)
-    err_s = repr(last_exc) if last_exc else f"http_status={last_status}"
+    if epoch is not None and await _dest_epoch() != epoch:
+        logger.warning("SIEM dropped 1 event: the destination changed mid-send")
+        return True
+    ok, last_status, err_s = await _webhook_post(client, url, [body], max_attempts=max_a)
+    if ok:
+        corr = body.get("audit_seq")
+        if corr is None:
+            corr = body.get("source", {}).get("mongo_id")
+        await _siem_redis_mirror(True, corr)
+        await _close_circuit()
+        return True
     logger.error(
         "SIEM webhook exhausted attempts=%s last_status=%s last_error=%s",
         max_a,
@@ -798,6 +1014,38 @@ async def _post_siem_event(client: httpx.AsyncClient, body: dict[str, Any]) -> b
     )
     await _trip_circuit(err_s)
     return False
+
+
+async def send_test_events(client: httpx.AsyncClient, sample: dict[str, Any]) -> dict[str, Any]:
+    """Admin "Send test": the two webhook shapes real forwarding sends, through the same encoder.
+
+    One attempt each. No spill, no dead-letter, no circuit trip on failure (a typo in the URL
+    must not pause real forwarding or put the sample in the replay queue). A full success
+    closes the circuit, as the operator just proved the SIEM answers.
+    """
+    url = await _resolve_webhook_url()
+    if not url:
+        return {"ok": False, "error": "webhook URL is not configured", "checks": []}
+    ev = {**sample, "test_event": True}
+    shapes = (
+        ("single_json", [ev]),
+        ("batch_gzip", [{**ev, "test_seq": 1}, {**ev, "test_seq": 2}]),
+    )
+    checks: list[dict[str, Any]] = []
+    for name, events in shapes:
+        ok, status, err = await _webhook_post(client, url, events, max_attempts=1, timeout=10.0)
+        checks.append({"shape": name, "ok": ok, "status_code": status, "error": err})
+        if not ok:
+            break
+    all_ok = len(checks) == len(shapes) and all(c["ok"] for c in checks)
+    if all_ok:
+        await _close_circuit()
+    failed = next((c for c in checks if not c["ok"]), None)
+    return {
+        "ok": all_ok,
+        "error": "" if failed is None else f"{failed['shape']}: {failed['error']}",
+        "checks": checks,
+    }
 
 
 def _siem_stop_requested() -> bool:
@@ -858,6 +1106,9 @@ async def _enqueue_siem_event(
     """Enqueue one SIEM event; spill to disk when queue is full."""
     if _is_customer_export_noise(event):
         return
+    # The destination generation this event is queued for: if the admin changes the destination
+    # before it goes out, delivery (live or replay) drops it instead of sending it to the new one.
+    event = {**event, DEST_EPOCH_KEY: await _dest_epoch()}
     work = _SiemWorkItem(label=label, resume_token=resume_token, event=event)
     timeout = config.SIEM_QUEUE_PUT_TIMEOUT_SECONDS
     try:
@@ -998,22 +1249,106 @@ async def _consume_insert_stream(
         await asyncio.sleep(0.05)
 
 
-async def _siem_spill_drain_loop(http_client: httpx.AsyncClient) -> None:
-    """Retry events from bounded disk spill when webhook delivery is healthy."""
-    interval = max(2.0, float(config.SIEM_EXPORT_DRAIN_INTERVAL_SEC))
-    while not _siem_stop_requested():
-        await asyncio.sleep(interval)
-        if await _circuit_open():
-            continue
-        if not await _destination_ready():
-            continue
+async def _dest_epoch() -> int:
+    try:
+        return int((await get_log_export_config()).get("destination_epoch") or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _held_epoch(event: dict[str, Any]) -> int:
+    try:
+        return int(event.get(DEST_EPOCH_KEY) or 0)
+    except (TypeError, ValueError):
+        return -1
+
+
+async def _send_held(
+    http_client: httpx.AsyncClient, events: list[dict[str, Any]], *, probe: bool, epoch: int | None = None
+) -> bool | None:
+    """Send a replayed batch. A half-open probe is one attempt. Success closes the circuit,
+    failure (re-)opens it with a longer wait. No spill and no dead-letter: the caller requeues.
+    Returns None (nothing sent) when the destination changed since the batch was taken."""
+    events = [{k: v for k, v in e.items() if k != DEST_EPOCH_KEY} for e in events]
+    cfg = await get_log_export_config()
+    if cfg.get("enabled") and str(cfg.get("destination_type") or "") == "syslog":
+        host = str(cfg.get("syslog_host") or "").strip()
+        port = int(cfg.get("syslog_port") or 514)
+        if not host:
+            return False
+        if epoch is not None and await _dest_epoch() != epoch:
+            return None
+        fmt = normalize_format(str(cfg.get("format") or "json"))
+        ok = await send_syslog_lines([format_event_line(e, fmt) for e in events], host=host, port=port)
+        err = "" if ok else f"syslog_send_failed:{host}:{port}"
+    else:
+        url = await _resolve_webhook_url()
+        if not url:
+            return False
+        # Read after the URL: a save writes both at once, so a new URL always comes with a new epoch.
+        if epoch is not None and await _dest_epoch() != epoch:
+            return None
+        attempts = 1 if probe else config.SIEM_WEBHOOK_MAX_ATTEMPTS
+        ok, _status, err = await _webhook_post(http_client, url, events, max_attempts=attempts)
+    await _siem_redis_mirror(ok, len(events))
+    if ok:
+        await _close_circuit()
+    else:
+        await _trip_circuit(err)
+    return ok
+
+
+async def _replay_held_events(http_client: httpx.AsyncClient) -> bool:
+    """One bounded replay pass over held events, oldest first.
+
+    Open circuit: wait until the jittered retry time, then send one batch as the half-open probe.
+    Closed: send up to SIEM_REPLAY_MAX_BATCHES_PER_PASS batches. A failed batch goes back to the
+    front, so order is kept. Returns True when more events wait and sending works.
+    """
+    if not await _destination_ready():
+        return False
+    gate = await _circuit_gate()
+    if gate == "hold":
+        return False
+    for _ in range(max(1, int(config.SIEM_REPLAY_MAX_BATCHES_PER_PASS))):
         batch = await drain_spill_batch()
         if not batch:
-            continue
-        filtered = [e for e in batch if not _is_customer_export_noise(e)]
+            return False
+        epoch = await _dest_epoch()
+        current = [e for e in batch if _held_epoch(e) == epoch]
+        if len(current) < len(batch):
+            logger.warning(
+                "SIEM replay dropped %s events held for a previous destination", len(batch) - len(current)
+            )
+        filtered = [e for e in current if not _is_customer_export_noise(e)]
         if not filtered:
             continue
-        await _deliver_siem_events(http_client, filtered)
+        sent = await _send_held(http_client, filtered, probe=(gate == "probe"), epoch=epoch)
+        if sent is None:
+            logger.warning("SIEM replay dropped %s events: the destination changed mid-send", len(filtered))
+            continue
+        if not sent:
+            await requeue_spill_front(filtered)
+            return False
+        gate = "closed"
+    return await spill_waiting_count() > 0
+
+
+async def _siem_spill_drain_loop(http_client: httpx.AsyncClient) -> None:
+    """Replay held / spilled events in order: half-open probe while open, bounded passes once closed."""
+    interval = max(2.0, float(config.SIEM_EXPORT_DRAIN_INTERVAL_SEC))
+    more = False
+    while not _siem_stop_requested():
+        await asyncio.sleep(0.1 if more else interval)
+        if _siem_stop_requested():
+            return
+        try:
+            more = await _replay_held_events(http_client)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("SIEM replay pass failed")
+            more = False
 
 
 async def _parallel_siem_consumers(http_client: httpx.AsyncClient) -> None:
@@ -1147,11 +1482,12 @@ async def _parallel_siem_consumers(http_client: httpx.AsyncClient) -> None:
 async def _audit_checkpoint_siem_hook(doc: dict[str, Any], box_public_pem: str) -> None:
     """Export hook: each signed admin trail checkpoint becomes a SIEM event."""
     event = siem_event_from_audit_checkpoint(doc, box_public_pem=box_public_pem)
+    event = {**event, DEST_EPOCH_KEY: await _dest_epoch()}
     # Best-effort off the change-stream path: spill if webhook is down.
     try:
         if await _destination_ready():
-            async with httpx.AsyncClient() as client:
-                await _deliver_siem_events(client, [event])
+            async with httpx.AsyncClient(trust_env=False) as client:
+                await _deliver_or_hold(client, [event])
         else:
             await spill_export_event(event)
     except Exception:
@@ -1203,7 +1539,7 @@ async def siem_forwarder_loop() -> None:
             normalize_format(str(cfg.get("format") or "json")),
         )
         try:
-            async with httpx.AsyncClient() as http_client:
+            async with httpx.AsyncClient(trust_env=False) as http_client:
                 await _parallel_siem_consumers(http_client)
         except asyncio.CancelledError:
             raise

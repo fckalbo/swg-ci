@@ -12,8 +12,18 @@ import { Toggle } from '@/components/ksar/Toggle.jsx'
 import { useToast } from '@/components/ksar/ToastProvider.jsx'
 import { KSAR_SELECT_CLASS } from '@/features/reports/lib/selectClass.js'
 
+/** "10:05" today, "10:05, 20 Dec 2026" on another day. */
+function pausedTime(iso, locale) {
+  if (!iso) return '—'
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return String(iso)
+  const time = d.toLocaleTimeString(locale || undefined, { hour: '2-digit', minute: '2-digit' })
+  const sameDay = d.toDateString() === new Date().toDateString()
+  return sameDay ? time : `${time}, ${d.toLocaleDateString(locale || undefined, { dateStyle: 'medium' })}`
+}
+
 export default function SiemForwardingPage() {
-  const { t } = useTranslation('reports')
+  const { t, i18n } = useTranslation('reports')
   const qc = useQueryClient()
   const toast = useToast()
   const [form, setForm] = useState({
@@ -37,15 +47,34 @@ export default function SiemForwardingPage() {
     setForm((f) => ({ ...f, ...cfgQ.data, webhook_url: '' }))
   }, [cfgQ.data])
 
+  // Round 3: a replaced or cleared URL discards events held for the old destination.
+  const [heldDiscarded, setHeldDiscarded] = useState(0)
+
   const saveMut = useMutation({
     mutationFn: async () => {
+      // An empty URL field means "keep the saved URL": the server never sends it back.
       const body = { ...form }
       if (!body.webhook_url) delete body.webhook_url
       const { data } = await api.put('/admin/integrations/log-export', body)
       return data
     },
-    onSuccess: () => {
+    onSuccess: (data) => {
+      setHeldDiscarded(Number(data?.held_discarded) || 0)
       toast(t('siem.saved'))
+      void qc.invalidateQueries({ queryKey: ['log-export'] })
+    },
+  })
+
+  const clearUrlMut = useMutation({
+    mutationFn: async () => {
+      const body = { ...form, clear_webhook_url: true }
+      delete body.webhook_url
+      const { data } = await api.put('/admin/integrations/log-export', body)
+      return data
+    },
+    onSuccess: (data) => {
+      setHeldDiscarded(Number(data?.held_discarded) || 0)
+      toast(t('siem.urlRemoved'))
       void qc.invalidateQueries({ queryKey: ['log-export'] })
     },
   })
@@ -55,6 +84,7 @@ export default function SiemForwardingPage() {
     mutationFn: async () => (await api.post('/admin/integrations/log-export/test')).data,
     onSuccess: (data) => {
       setTestResult(data)
+      void qc.invalidateQueries({ queryKey: ['log-export'] })
       if (data?.status === 'ok' || data?.status === 'sent') toast(data.message || t('siem.testOk'))
       else toast(data?.message || t('siem.testNotSent', { reason: data?.detail || data?.message || '—' }))
     },
@@ -76,6 +106,18 @@ export default function SiemForwardingPage() {
 
   const cfg = cfgQ.data || {}
   const circuitOpen = cfg.circuit_state === 'open'
+  const waiting = Number(cfg.waiting_count) || 0
+  const dropped = Number(cfg.dropped_total) || 0
+  const pausedLines = [
+    `${t('siem.pausedSince', { time: pausedTime(cfg.circuit_opened_at, i18n.language) })} · ${
+      waiting === 1 ? t('siem.waitingOne') : t('siem.waitingMany', { waiting })
+    }`,
+    cfg.circuit_next_retry_at ? t('siem.nextTry', { time: pausedTime(cfg.circuit_next_retry_at, i18n.language) }) : null,
+    cfg.last_error ? t('siem.lastError', { error: cfg.last_error }) : null,
+    t('siem.pausedHelp'),
+    cfg.queue_scope === 'per_gateway' ? t('siem.queuePerGateway') : t('siem.queueOnAppliance'),
+    dropped > 0 ? t('siem.droppedFull', { dropped }) : null,
+  ].filter(Boolean)
 
   return (
     <StandardPage title={t('siem.title')} subtitle={t('siem.subtitle')} honesty={t('siem.honesty')}>
@@ -86,14 +128,23 @@ export default function SiemForwardingPage() {
         </State>
       ) : null}
 
-      {circuitOpen && (cfg.destination_type || form.destination_type) === 'webhook' ? (
-        <Notice tone="warning" title={t('siem.circuitOpenTitle')}>
-          {cfg.last_error || t('siem.circuitOpenBody', { status: cfg.last_http_status ?? '—' })}
+      {heldDiscarded > 0 ? (
+        <Notice tone="warning" title={t('siem.heldDiscardedTitle')}>
+          {heldDiscarded === 1
+            ? t('siem.heldDiscardedOne')
+            : t('siem.heldDiscardedMany', { discarded: heldDiscarded })}
         </Notice>
       ) : null}
-      {circuitOpen && (cfg.destination_type || form.destination_type) === 'syslog' ? (
-        <Notice tone="warning" title={t('siem.sendFailedLocalTitle')}>
-          {t('siem.sendFailedLocal', { error: cfg.last_error || '—' })}
+      {circuitOpen ? (
+        <Notice
+          tone="warning"
+          title={
+            (cfg.destination_type || form.destination_type) === 'syslog'
+              ? t('siem.sendFailedLocalTitle')
+              : t('siem.circuitOpenTitle')
+          }
+        >
+          {pausedLines.join(' ')}
         </Notice>
       ) : null}
 
@@ -167,6 +218,18 @@ export default function SiemForwardingPage() {
               hint={cfg.webhook_url_masked ? t('siem.webhookMasked', { masked: cfg.webhook_url_masked }) : undefined}
             />
           ) : null}
+          {form.destination_type === 'webhook' && cfg.webhook_url_set ? (
+            <div>
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={clearUrlMut.isPending}
+                onClick={() => clearUrlMut.mutate()}
+              >
+                {t('siem.removeUrl')}
+              </Button>
+            </div>
+          ) : null}
 
           {form.destination_type === 'syslog' ? (
             <div className="flex flex-wrap gap-4">
@@ -187,26 +250,35 @@ export default function SiemForwardingPage() {
             </div>
           ) : null}
 
-          <div className="flex max-w-xs flex-col gap-1.5">
-            <label className="text-[0.8125rem] font-medium text-ink" htmlFor="siem-format">
-              {t('siem.format')}
-            </label>
-            <select
-              id="siem-format"
-              className={KSAR_SELECT_CLASS}
-              value={form.format || 'json'}
-              onChange={(e) => setForm((f) => ({ ...f, format: e.target.value }))}
-            >
-              <option value="json">JSON</option>
-              <option value="cef">CEF</option>
-              <option value="leef">LEEF</option>
-            </select>
-          </div>
+          {form.destination_type === 'webhook' ? (
+            <p className="text-sm text-ink-slate">{t('siem.webhookJsonOnly')}</p>
+          ) : (
+            <div className="flex max-w-xs flex-col gap-1.5">
+              <label className="text-[0.8125rem] font-medium text-ink" htmlFor="siem-format">
+                {t('siem.format')}
+              </label>
+              <select
+                id="siem-format"
+                className={KSAR_SELECT_CLASS}
+                value={form.format || 'json'}
+                onChange={(e) => setForm((f) => ({ ...f, format: e.target.value }))}
+              >
+                <option value="json">JSON</option>
+                <option value="cef">CEF</option>
+                <option value="leef">LEEF</option>
+              </select>
+            </div>
+          )}
 
           <Notice tone="info" title={t('siem.adaptersTitle')}>
             {t('siem.adaptersBody')}
           </Notice>
 
+          {form.destination_type === 'webhook' || form.destination_type === 'syslog' ? (
+            <p className="text-sm text-ink-slate" data-testid="siem-test-note">
+              {form.destination_type === 'webhook' ? t('siem.testNoteWebhook') : t('siem.testNoteSyslog')}
+            </p>
+          ) : null}
           <div className="flex flex-wrap gap-2">
             <Button type="button" disabled={saveMut.isPending} onClick={() => saveMut.mutate()}>
               {t('siem.save')}
@@ -219,6 +291,7 @@ export default function SiemForwardingPage() {
             </Button>
           </div>
           {saveMut.isError ? <p className="text-sm text-block">{formatApiError(saveMut.error)}</p> : null}
+          {clearUrlMut.isError ? <p className="text-sm text-block">{formatApiError(clearUrlMut.error)}</p> : null}
           {testResult ? (
             <Notice
               tone={testResult.status === 'ok' || testResult.status === 'sent' ? 'info' : 'warning'}

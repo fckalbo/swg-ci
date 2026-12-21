@@ -17,6 +17,20 @@ from sidecar.app.integrations import export_buffer
 from sidecar.app.workers import siem_forwarder as siem
 
 
+@pytest.fixture(autouse=True)
+def _allow_test_receivers(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Hunt P2 round 3: these tests post to fake hosts or a loopback receiver. The product
+    refuses loopback and unresolvable destinations; only these tests allow them, here."""
+    from sidecar.app.workers import siem_forwarder as _siem
+
+    async def _unpinned(url: str):
+        # Round 4: post to the URL as given (no resolve, no pin) - test receivers only.
+        return None, _siem._Pinned(url=url, headers={}, extensions={})
+
+    # raising=True: if the guard is renamed again this stub fails instead of silently doing nothing.
+    monkeypatch.setattr(_siem, "_pin_destination", _unpinned)
+
+
 @pytest.mark.asyncio
 async def test_post_siem_spills_and_trips_circuit_on_exhausted_503(
     monkeypatch: pytest.MonkeyPatch, tmp_path

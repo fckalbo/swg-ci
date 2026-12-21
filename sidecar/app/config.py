@@ -343,6 +343,11 @@ SIEM_EXPORT_SPILL_PATH = (os.getenv("SIEM_EXPORT_SPILL_PATH") or "/tmp/swg-expor
 SIEM_EXPORT_SPILL_MAX_BYTES = max(1024 * 1024, int(os.getenv("SIEM_EXPORT_SPILL_MAX_BYTES", str(50 * 1024 * 1024))))
 SIEM_EXPORT_SPILL_DRAIN_BATCH = max(1, min(500, int(os.getenv("SIEM_EXPORT_SPILL_DRAIN_BATCH", "50"))))
 SIEM_EXPORT_DRAIN_INTERVAL_SEC = float(os.getenv("SIEM_EXPORT_DRAIN_INTERVAL_SEC", "10"))
+# Webhook circuit: after it opens, one half-open probe after a jittered backoff that doubles per
+# failed probe (base .. cap seconds). Replay of held events is bounded per pass (batches).
+SIEM_CIRCUIT_RETRY_BASE_SEC = max(1.0, float(os.getenv("SIEM_CIRCUIT_RETRY_BASE_SEC", "30")))
+SIEM_CIRCUIT_RETRY_CAP_SEC = max(SIEM_CIRCUIT_RETRY_BASE_SEC, float(os.getenv("SIEM_CIRCUIT_RETRY_CAP_SEC", "600")))
+SIEM_REPLAY_MAX_BATCHES_PER_PASS = max(1, min(1000, int(os.getenv("SIEM_REPLAY_MAX_BATCHES_PER_PASS", "20"))))
 
 # Superadmin script API: generate_jwt is host/CLI only unless explicitly enabled in DEV_MODE.
 ALLOW_HTTP_GENERATE_JWT = os.getenv("ALLOW_HTTP_GENERATE_JWT", "false").lower() in ("1", "true", "yes")
