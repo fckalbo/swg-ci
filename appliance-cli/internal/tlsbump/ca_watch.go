@@ -90,8 +90,14 @@ func WatchCAFilesWithInterval(ctx context.Context, certPath, keyPath string, min
 			}
 			trackingMatch = false
 			pendingFail = 0
-			minter.ReloadCA(ca)
 			last = fp
+			if minter.hasCA(ca) {
+				// Files rewritten, pair unchanged (e.g. the key renamed into place
+				// before the cert): keep the CA, its leaf cache and its CRL.
+				logger.Printf("tls-bump: CA files changed, same CA kept subject=%q", ca.Cert.Subject.String())
+				continue
+			}
+			minter.ReloadCA(ca)
 			logger.Printf("tls-bump: reloaded CA subject=%q not_after=%s",
 				ca.Cert.Subject.String(), ca.Cert.NotAfter.UTC().Format(time.RFC3339))
 		}

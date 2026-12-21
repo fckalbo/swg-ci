@@ -189,9 +189,31 @@ func TestWatchCAFilesMismatchedPairKeepsOldCAAndLogsError(t *testing.T) {
 	c2PEM, _, _ := makeCAPEM(t, "wrong-pair-ca", 2)
 	atomicPublishCA(t, liveCert, liveKey, c2PEM, k1PEM) // mismatched cert
 
-	waitForLog(t, &logBuf, "expected ERROR log after 3 failed polls", "ERROR", liveCert, "3 polls")
-	if strings.Contains(logBuf.String(), "reloaded CA") {
-		t.Fatalf("mismatched pair was reloaded: %q", logBuf.String())
+	// Keep minting until the ERROR lands: no leaf may ever chain to the wrong-pair CA.
+	// The deadline only guards against a hang; the loop ends on the ERROR log line.
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		got := logBuf.String()
+		if strings.Contains(got, "ERROR") && strings.Contains(got, liveCert) && strings.Contains(got, "3 polls") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("expected ERROR log after 3 failed polls, got: %q", got)
+		}
+		leaf, err := m.Certificate("during-bad.example")
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, _ := x509.ParseCertificate(leaf.Certificate[0])
+		if p.Issuer.CommonName != issuer1 {
+			t.Fatalf("while the mismatched pair is live: mint issuer %q want old %q", p.Issuer.CommonName, issuer1)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	// The wrong-pair CA is never loaded, and nothing is reloaded: a poll between
+	// the key and cert renames sees keep-ca-1 again, which the watcher keeps.
+	if got := logBuf.String(); strings.Contains(got, "wrong-pair-ca") || strings.Contains(got, "reloaded CA") {
+		t.Fatalf("mismatched pair was reloaded: %q", got)
 	}
 
 	// Re-mint under stale reload should still chain to old CA
@@ -211,7 +233,7 @@ func TestWatchCAFilesMismatchedPairKeepsOldCAAndLogsError(t *testing.T) {
 	// under the old CA during the reload must not stay cached afterwards.
 	// The deadline only guards against a hang; the loop ends on the reload log line.
 	reloaded := `reloaded CA subject="CN=good-ca-2"`
-	deadline := time.Now().Add(30 * time.Second)
+	deadline = time.Now().Add(30 * time.Second)
 	for !strings.Contains(logBuf.String(), reloaded) {
 		if time.Now().After(deadline) {
 			t.Fatalf("matching pair after mismatch was not reloaded, log: %q", logBuf.String())
@@ -230,5 +252,72 @@ func TestWatchCAFilesMismatchedPairKeepsOldCAAndLogsError(t *testing.T) {
 		if p3.Issuer.CommonName != "good-ca-2" {
 			t.Fatalf("%s after reload of the matching pair: issuer %q, want good-ca-2", name, p3.Issuer.CommonName)
 		}
+	}
+}
+
+// A poll that sees the CA files rewritten with the same pair (the key renamed
+// into place before the cert, a re-copy) must keep the CA and its leaf cache.
+func TestWatchCAFilesSamePairRewriteKeepsCA(t *testing.T) {
+	dir := t.TempDir()
+	liveCert := filepath.Join(dir, "ca.crt")
+	liveKey := filepath.Join(dir, "ca.key")
+
+	c1PEM, k1PEM, _ := makeCAPEM(t, "same-ca-1", 1)
+	atomicPublishCA(t, liveCert, liveKey, c1PEM, k1PEM)
+	ca1, err := LoadCAFiles(liveCert, liveKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := NewMinter(ca1, 7, 16)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaf1, err := m.Certificate("cached.example")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var logBuf syncBuffer
+	logger := log.New(&logBuf, "", 0)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go WatchCAFilesWithInterval(ctx, liveCert, liveKey, m, logger, 25*time.Millisecond)
+	waitForLog(t, &logBuf, "watcher start", "tls-bump: watching CA", liveCert)
+
+	// Half of atomicPublishCA: the key lands (same bytes), the cert does not.
+	stageKey := filepath.Join(dir, ".publish.ca.key")
+	if err := os.WriteFile(stageKey, []byte(k1PEM), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// A distinct mtime, whatever the file system timestamp granularity.
+	later := time.Now().Add(time.Hour)
+	if err := os.Chtimes(stageKey, later, later); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(stageKey, liveKey); err != nil {
+		t.Fatal(err)
+	}
+
+	// The deadline only guards against a hang; the wait ends on either log line.
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		got := logBuf.String()
+		if strings.Contains(got, "reloaded CA") {
+			t.Fatalf("same pair was reloaded (leaf cache and CRL dropped): %q", got)
+		}
+		if strings.Contains(got, `same CA kept subject="CN=same-ca-1"`) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("watcher did not report the rewritten pair, log: %q", got)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	leafAgain, err := m.Certificate("cached.example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if leafAgain != leaf1 {
+		t.Fatal("leaf cache dropped on a rewrite of the same CA pair")
 	}
 }

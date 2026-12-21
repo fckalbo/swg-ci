@@ -155,6 +155,15 @@ func (m *Minter) ReloadCA(ca *CA) {
 	m.logCRL(cdp, err)
 }
 
+// hasCA reports whether ca carries the certificate the minter signs with now.
+// ParseCA already checked the key matches the certificate, so an equal
+// certificate is the same pair.
+func (m *Minter) hasCA(ca *CA) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.ca.Cert.Equal(ca.Cert)
+}
+
 // CacheLen reports the number of cached leaves.
 func (m *Minter) CacheLen() int {
 	m.mu.Lock()
