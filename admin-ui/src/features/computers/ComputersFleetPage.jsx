@@ -24,19 +24,24 @@ import AddComputersDialog from './AddComputersDialog.jsx'
 import ComputerDetailDrawer from './ComputerDetailDrawer.jsx'
 import DownloadAgentButton from './DownloadAgentButton.jsx'
 import RolloutPanel from './RolloutPanel.jsx'
-import { assertArchiveOnlyIds, duplicateHostnameKeys, normalizeHostKey } from './lib/endpointRegistry.js'
-import {
-  filterByHealth,
-  fleetHealthCounts,
-  isCaReenrolNeeded,
-  isOldCertificate,
-  pathStatus,
-  sortProblemsFirst,
-} from './lib/fleetHealth.js'
+import { assertArchiveOnlyIds } from './lib/endpointRegistry.js'
+import { isCaReenrolNeeded, isOldCertificate, pathStatus } from './lib/fleetHealth.js'
 import { formatRelativeHeartbeat } from './lib/formatRelative.js'
 import { parseUtilization } from './lib/utilization.js'
 
 const PAGE_SIZE = 10
+const SEARCH_DEBOUNCE_MS = 250
+
+/**
+ * GET /admin/endpoints with the server paging contract (C-06 / AG-06): one page at a time; search,
+ * health filter and order run on the server over every PC; `total`, `status_total` and `health`
+ * are counted there.
+ * @param {Record<string, string | number>} params
+ */
+async function fetchEndpoints(params) {
+  const { data } = await api.get('/admin/endpoints', { params })
+  return data
+}
 
 function pathChipTone(status) {
   if (status === 'offPath') return 'block'
@@ -62,6 +67,7 @@ export default function ComputersFleetPage() {
   const [registryView, setRegistryView] = useState('live')
   const [healthFilter, setHealthFilter] = useState(null)
   const [filter, setFilter] = useState(() => searchParams.get('q') || '')
+  const [search, setSearch] = useState(() => (searchParams.get('q') || '').trim())
   const [page, setPage] = useState(1)
   const [addOpen, setAddOpen] = useState(false)
   const [selectedIds, setSelectedIds] = useState(() => new Set())
@@ -78,22 +84,35 @@ export default function ComputersFleetPage() {
   const networkBlocked =
     hostManageable && networkQ.data?.setup_required !== false && networkQ.data?.state !== 'CONFIGURED' && !networkQ.isLoading
 
+  useEffect(() => {
+    const id = setTimeout(() => setSearch(filter.trim()), SEARCH_DEBOUNCE_MS)
+    return () => clearTimeout(id)
+  }, [filter])
+
+  // Tab counts and health tiles: whole-fleet numbers from the server (one row is enough).
   const liveQ = useQuery({
-    queryKey: ['admin-endpoints', 'live'],
-    queryFn: async () => {
-      const { data } = await api.get('/admin/endpoints', { params: { status: 'live' } })
-      return data
-    },
+    queryKey: ['admin-endpoints', 'summary', 'live'],
+    queryFn: () => fetchEndpoints({ status: 'live', skip: 0, limit: 1 }),
   })
 
+  const listView = registryView === 'archive' ? 'archive' : 'live'
   const listQ = useQuery({
-    queryKey: ['admin-endpoints', registryView === 'rollout' ? 'live' : registryView],
-    queryFn: async () => {
-      const status = registryView === 'rollout' ? 'live' : registryView
-      const { data } = await api.get('/admin/endpoints', { params: { status } })
-      return data
+    queryKey: ['admin-endpoints', 'page', listView, page, search, listView === 'live' ? healthFilter : null],
+    queryFn: () => {
+      /** @type {Record<string, string | number>} */
+      const params = {
+        status: listView,
+        skip: (page - 1) * PAGE_SIZE,
+        limit: PAGE_SIZE,
+        order: listView === 'live' ? 'problems' : 'heartbeat',
+      }
+      if (search) params.q = search
+      if (listView === 'live' && healthFilter) params.health = healthFilter
+      return fetchEndpoints(params)
     },
     enabled: registryView !== 'rollout',
+    // Keep the last page on screen while the next one loads, within the same view only.
+    placeholderData: (prev, prevQuery) => (prevQuery?.queryKey?.[2] === listView ? prev : undefined),
   })
 
   const deleteMut = useMutation({
@@ -123,53 +142,46 @@ export default function ComputersFleetPage() {
   })
 
   const archiveQ = useQuery({
-    queryKey: ['admin-endpoints', 'archive', 'count'],
-    queryFn: async () => {
-      const { data } = await api.get('/admin/endpoints', { params: { status: 'archive' } })
-      return data
-    },
+    queryKey: ['admin-endpoints', 'summary', 'archive'],
+    queryFn: () => fetchEndpoints({ status: 'archive', skip: 0, limit: 1 }),
   })
 
-  const allItems = useMemo(() => listQ.data?.items ?? [], [listQ.data])
-  const util = useMemo(() => parseUtilization(listQ.data), [listQ.data])
-  const dupKeys = useMemo(() => duplicateHostnameKeys(registryView === 'live' ? allItems : []), [allItems, registryView])
+  const pageItems = useMemo(() => listQ.data?.items ?? [], [listQ.data])
+  const listTotal = Number(listQ.data?.total ?? 0)
+  const util = useMemo(() => parseUtilization(liveQ.data), [liveQ.data])
+  const health = useMemo(() => serverHealth(liveQ.data?.health), [liveQ.data])
+  // No server answer yet (or an error): show a dash, never a made-up 0.
+  const healthKnown = Boolean(liveQ.data?.health)
+  const tileNum = (v) => (healthKnown ? String(v) : '—')
 
-  const processed = useMemo(() => {
-    const now = Date.now()
-    let rows = registryView === 'live' ? sortProblemsFirst(allItems, now) : allItems
-  rows = filterByHealth(rows, { now, healthFilter: registryView === 'live' ? healthFilter : null })
-    const fq = filter.trim().toLowerCase()
-    if (fq) {
-      rows = rows.filter((row) =>
-        [row.hostname, row.device_id, row.ad_computer_name, row.user, row.upn, row.last_ip, row.client_ip]
-          .filter(Boolean)
-          .some((v) => String(v).toLowerCase().includes(fq)),
-      )
-    }
-    return rows
-  }, [allItems, filter, healthFilter, registryView])
+  const totalPages = Math.max(1, Math.ceil(listTotal / PAGE_SIZE))
 
-  const liveItems = useMemo(() => liveQ.data?.items ?? [], [liveQ.data])
-  const health = useMemo(() => fleetHealthCounts(liveItems), [liveItems])
-
-  const pageItems = processed.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
-  const totalPages = Math.max(1, Math.ceil(processed.length / PAGE_SIZE))
-
-  useEffect(() => setPage(1), [registryView, healthFilter, filter])
+  useEffect(() => setPage(1), [registryView, healthFilter, search])
+  useEffect(() => setSelectedIds(new Set()), [registryView, page, healthFilter, search])
   useEffect(() => {
-    if (page > totalPages) setPage(totalPages)
-  }, [page, totalPages])
+    if (listQ.data && page > totalPages) setPage(totalPages)
+  }, [listQ.data, page, totalPages])
 
+  // A deep link to a PC on another page: look that one PC up on the server.
+  const pageRow = useMemo(
+    () => (deviceId ? pageItems.find((row) => row.device_id === deviceId) || null : null),
+    [pageItems, deviceId],
+  )
+  const deepQ = useQuery({
+    queryKey: ['admin-endpoints', 'one', deviceId],
+    queryFn: () => fetchEndpoints({ status: 'all', q: deviceId, skip: 0, limit: 5 }),
+    enabled: Boolean(deviceId) && !pageRow && listQ.isFetched,
+  })
   const activeRow = useMemo(() => {
     if (!deviceId) return null
-    return allItems.find((row) => row.device_id === deviceId) || null
-  }, [allItems, deviceId])
+    return pageRow || (deepQ.data?.items ?? []).find((row) => row.device_id === deviceId) || null
+  }, [deviceId, pageRow, deepQ.data])
 
   const closeDrawer = () => navigate(registryView === 'archive' ? '/computers?tab=archive' : '/computers')
 
   const tabs = [
-    { id: 'live', label: t('tabs.inUse', { count: liveItems.length }) },
-    { id: 'archive', label: t('tabs.archive', { count: archiveQ.data?.items?.length ?? 0 }) },
+    { id: 'live', label: t('tabs.inUse', { count: Number(liveQ.data?.status_total ?? 0) }) },
+    { id: 'archive', label: t('tabs.archive', { count: Number(archiveQ.data?.status_total ?? 0) }) },
     ...(canEnrol ? [{ id: 'rollout', label: t('rollout.tab') }] : []),
   ]
 
@@ -201,36 +213,36 @@ export default function ComputersFleetPage() {
       <SectionBoundary label={t('fleet.healthLabel')}>
         <section
           aria-label={t('fleet.healthLabel')}
-          className={`grid gap-2 sm:grid-cols-2 ${health.controlUnreachable.length ? 'lg:grid-cols-6' : 'lg:grid-cols-5'}`}
+          className={`grid gap-2 sm:grid-cols-2 ${health.controlUnreachable ? 'lg:grid-cols-6' : 'lg:grid-cols-5'}`}
         >
           <HealthStat
             title={t('health.onPath')}
-            primary={t('health.onPathCount', { on: health.onPath, total: health.total })}
+            primary={healthKnown ? t('health.onPathCount', { on: health.onPath, total: health.total }) : '—'}
             selected={healthFilter === 'onPath'}
             onClick={() => setHealthFilter(healthFilter === 'onPath' ? null : 'onPath')}
             tone="allow"
           />
           <HealthStat
             title={t('health.silent')}
-            primary={String(health.silent.length)}
-            hint={health.silent.slice(0, 2).map((r) => r.hostname).filter(Boolean).join(', ')}
+            primary={tileNum(health.silent)}
+            hint={health.samples.silent.slice(0, 2).join(', ')}
             selected={healthFilter === 'silent'}
             onClick={() => setHealthFilter(healthFilter === 'silent' ? null : 'silent')}
             tone="safe"
           />
           <HealthStat
             title={t('health.offPath')}
-            primary={String(health.offPath.length)}
-            hint={health.offPath[0]?.hostname ? t('health.offPathHint', { host: health.offPath[0].hostname }) : ''}
+            primary={tileNum(health.offPath)}
+            hint={health.samples.offPath[0] ? t('health.offPathHint', { host: health.samples.offPath[0] }) : ''}
             selected={healthFilter === 'offPath'}
             onClick={() => setHealthFilter(healthFilter === 'offPath' ? null : 'offPath')}
             tone="block"
           />
-          {health.controlUnreachable.length ? (
+          {health.controlUnreachable ? (
             <HealthStat
               title={t('health.controlUnreachable')}
-              primary={String(health.controlUnreachable.length)}
-              hint={t('health.controlUnreachableHint', { host: health.controlUnreachable[0]?.hostname || health.controlUnreachable[0]?.device_id || '' })}
+              primary={String(health.controlUnreachable)}
+              hint={t('health.controlUnreachableHint', { host: health.samples.controlUnreachable[0] || '' })}
               selected={healthFilter === 'controlUnreachable'}
               onClick={() => setHealthFilter(healthFilter === 'controlUnreachable' ? null : 'controlUnreachable')}
               tone="safe"
@@ -238,7 +250,7 @@ export default function ComputersFleetPage() {
           ) : null}
           <HealthStat
             title={t('health.oldCert')}
-            primary={String(health.oldCert.length)}
+            primary={tileNum(health.oldCert)}
             hint={t('health.oldCertHint')}
             selected={healthFilter === 'oldCert'}
             onClick={() => setHealthFilter(healthFilter === 'oldCert' ? null : 'oldCert')}
@@ -286,7 +298,12 @@ export default function ComputersFleetPage() {
           {formatApiError(listQ.error)}
         </State>
       ) : null}
-      {registryView !== 'rollout' && !listQ.isPending && !listQ.isError && processed.length === 0 ? (
+      {registryView !== 'rollout' && listQ.data && listQ.data.complete === false ? (
+        <Notice tone="warning" title={t('fleet.incompleteTitle')}>
+          {t('fleet.incompleteBody', { count: Number(listQ.data.status_total ?? 0) })}
+        </Notice>
+      ) : null}
+      {registryView !== 'rollout' && !listQ.isPending && !listQ.isError && listTotal === 0 ? (
         <State
           kind="empty"
           title={registryView === 'archive' ? t('archive.emptyTitle') : t('fleet.emptyTitle')}
@@ -298,7 +315,7 @@ export default function ComputersFleetPage() {
       ) : null}
       {registryView !== 'rollout' ? (
       <SectionBoundary label={t('fleet.tableLabel')}>
-        {!listQ.isPending && !listQ.isError && processed.length > 0 ? (
+        {!listQ.isPending && !listQ.isError && pageItems.length > 0 ? (
           <Table>
             <TableFrame label={t('fleet.tableLabel')}>
               <TableHead>
@@ -321,9 +338,8 @@ export default function ComputersFleetPage() {
               </TableHead>
               <tbody>
                 {pageItems.map((row) => {
-                  const pStatus = registryView === 'live' ? pathStatus(row) : null
-                  const hostKey = normalizeHostKey(row.hostname)
-                  const isDup = hostKey && dupKeys.has(hostKey)
+                  const pStatus = registryView === 'live' ? row.path_status || pathStatus(row) : null
+                  const isDup = registryView === 'live' && row.duplicate_hostname === true
                   return (
                     <TableRow key={row.device_id} selected={row.device_id === deviceId}>
                       {registryView === 'archive' ? (
@@ -383,7 +399,7 @@ export default function ComputersFleetPage() {
             <TablePager
               from={(page - 1) * PAGE_SIZE + 1}
               to={(page - 1) * PAGE_SIZE + pageItems.length}
-              total={processed.length}
+              total={listTotal}
               note={registryView === 'live' ? t('fleet.problemsFirst') : undefined}
               onPrevious={page > 1 ? () => setPage((p) => p - 1) : undefined}
               onNext={page < totalPages ? () => setPage((p) => p + 1) : undefined}
@@ -465,4 +481,23 @@ function HealthStat({ title, primary, hint, selected, onClick, tone, disabled })
       {hint ? <span className="text-xs text-ink-slate">{hint}</span> : null}
     </button>
   )
+}
+
+/**
+ * Tile numbers from the server (`health` of GET /admin/endpoints?status=live, sidecar pilot/fleet_health.py).
+ * @param {Record<string, unknown> | null | undefined} h
+ */
+function serverHealth(h) {
+  const n = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0)
+  const list = (v) => (Array.isArray(v) ? v.map(String).filter(Boolean) : [])
+  const samples = /** @type {Record<string, unknown>} */ (h?.samples && typeof h.samples === 'object' ? h.samples : {})
+  return {
+    total: n(h?.total),
+    onPath: n(h?.onPath),
+    silent: n(h?.silent),
+    offPath: n(h?.offPath),
+    controlUnreachable: n(h?.controlUnreachable),
+    oldCert: n(h?.oldCert),
+    samples: { silent: list(samples.silent), offPath: list(samples.offPath), controlUnreachable: list(samples.controlUnreachable) },
+  }
 }

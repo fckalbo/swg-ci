@@ -7,6 +7,7 @@ import { State } from '@/components/ksar/State.jsx'
 import { formatTrafficSource } from '@/shared/lib/trafficSource.js'
 import { VerdictBadge } from '@/components/VerdictBadge.jsx'
 import { filterManagementFromTopBlocked } from '../lib/topBlockedFilter.js'
+import { activityHref } from '@/features/investigate/lib/activityLinks.js'
 
 /**
  * @param {{ when: string }} props
@@ -99,7 +100,7 @@ export function SidePanels({
                     <TableCell host>
                       {showActivityLink && row.domain ? (
                         <Link
-                          to={`/activity?search=${encodeURIComponent(row.domain)}&verdict=block`}
+                          to={activityHref({ q: row.domain, verdict: 'block' })}
                           className="font-mono text-xs text-petrol hover:underline"
                         >
                           {row.domain}

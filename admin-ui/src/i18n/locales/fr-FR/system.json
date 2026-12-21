@@ -1066,6 +1066,12 @@
   },
   "networkDns": {
     "title": "Serveurs de noms",
+    "subtitleInForce": "Les serveurs de noms que les passerelles utilisent pour trouver les sites. Ils se règlent sur le boîtier, pas dans la console.",
+    "inForceTitle": "En vigueur sur les passerelles",
+    "sourceLine": "Origine : {{source}}",
+    "changeTitle": "Comment les changer",
+    "changeBody": "Sur le boîtier, renseignez SWG_PROXY_DNS_RESOLVERS (adresses IPv4 séparées par des virgules) dans /opt/amastan/.env, puis redémarrez amastan-stack. Sinon, les passerelles utilisent les serveurs de noms amont du boîtier lui-même.",
+    "testSubtitleInForce": "Résout un nom avec les mêmes serveurs que les passerelles.",
     "subtitle": "Serveurs de noms que les passerelles utilisent pour résoudre les sites. L’enregistrement redémarre les copies de passerelle pour qu’elles prennent les nouveaux serveurs.",
     "currentTitle": "Configuration actuelle",
     "lastUpdate": "Dernière mise à jour : {{when}}",

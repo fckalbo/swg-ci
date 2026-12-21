@@ -1059,6 +1059,12 @@
   },
   "networkDns": {
     "title": "Name servers",
+    "subtitleInForce": "The name servers the gateways use to look up sites. They are set on the appliance, not in the console.",
+    "inForceTitle": "In force on the gateways",
+    "sourceLine": "From: {{source}}",
+    "changeTitle": "How to change them",
+    "changeBody": "On the appliance, set SWG_PROXY_DNS_RESOLVERS (IPv4 addresses, comma-separated) in /opt/amastan/.env, then restart amastan-stack. Without it the gateways use the appliance's own upstream name servers.",
+    "testSubtitleInForce": "Looks a name up through the same servers the gateways use.",
     "subtitle": "Name servers the gateways use to look up sites. Saving restarts the gateway copies so they pick up the new servers.",
     "currentTitle": "Current configuration",
     "lastUpdate": "Last update: {{when}}",

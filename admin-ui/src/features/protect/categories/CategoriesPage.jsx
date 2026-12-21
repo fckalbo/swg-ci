@@ -85,7 +85,12 @@ export default function CategoriesPage() {
       <div className="grid gap-3 md:grid-cols-2">
         {CATEGORY_DEFINITIONS.map((def) => {
           const row = enabledMap.get(def.id)
-          const on = Boolean(row?.domains?.length)
+          // API contract (sidecar categories/service.py list_categories): `domain_count`, no domain array.
+          const count = Number(row?.domain_count ?? 0)
+          const on = count > 0
+          // A category with no starter list cannot be turned on from here (nothing to block);
+          // a box that turned it on before keeps the way to turn it off.
+          const noStarter = !on && def.defaults.length === 0
           const catName = t(`categories.definitions.${def.id}.name`)
           return (
             <article key={def.id} className="rounded-lg border border-seam bg-panel p-4">
@@ -95,13 +100,15 @@ export default function CategoriesPage() {
                 <Toggle
                   label={on ? t('categories.enabled') : t('categories.disabled')}
                   checked={on}
+                  disabled={noStarter || toggleMut.isPending}
                   onChange={(next) => {
                     if (!next) setPendingDisable({ ...def, name: catName })
                     else toggleMut.mutate({ catId: def.id, enable: true })
                   }}
                 />
-                <span className="text-xs text-ink-slate">{row?.domains?.length ?? 0}</span>
+                <span className="text-xs text-ink-slate">{count}</span>
               </div>
+              {noStarter ? <p className="mt-2 text-xs text-ink-slate">{t('categories.noStarterList')}</p> : null}
             </article>
           )
         })}

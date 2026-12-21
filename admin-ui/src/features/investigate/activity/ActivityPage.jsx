@@ -28,6 +28,7 @@ import { formatTrafficUser } from '@/shared/lib/trafficSource.js'
 import { plainTrafficWhy } from '../lib/plainReason.js'
 import { plainVerdictLabel } from '../lib/plainVerdictLabel.js'
 import { WhyVerdictDrawer } from './WhyVerdictDrawer.jsx'
+import { ACTIVITY_SEARCH_PARAM } from '@/features/investigate/lib/activityLinks.js'
 
 const HOURS_OPTIONS = ['24', '72', '168']
 const CHANNEL_OPTIONS = ['web', 'email', 'api', 'all']
@@ -72,8 +73,8 @@ export default function ActivityPage() {
   const helpdeskOnly =
     Boolean(isHelpdesk) && !canAuditRead && !isSocAnalyst && !isAdmin && !isSuperadmin
   const [searchParams, setSearchParams] = useSearchParams()
-  const [searchDraft, setSearchDraft] = useState(searchParams.get('q') || '')
-  const search = searchParams.get('q') || ''
+  const [searchDraft, setSearchDraft] = useState(searchParams.get(ACTIVITY_SEARCH_PARAM) || '')
+  const search = searchParams.get(ACTIVITY_SEARCH_PARAM) || ''
   const verdict = searchParams.get('verdict') || 'all'
   const hours = searchParams.get('hours') || '24'
   const from = searchParams.get('from') || ''
@@ -210,7 +211,7 @@ export default function ActivityPage() {
           className="flex flex-wrap items-end gap-3"
           onSubmit={(e) => {
             e.preventDefault()
-            setFilter('q', searchDraft.trim())
+            setFilter(ACTIVITY_SEARCH_PARAM, searchDraft.trim())
           }}
         >
           <FilterField

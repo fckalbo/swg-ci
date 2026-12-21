@@ -473,9 +473,6 @@ async def lifespan(app: FastAPI):
                 logger.info("RBI reconcile ended %s stale sessions after Goblin check", len(ended))
         except Exception:
             logger.warning("RBI Goblin session reconcile on startup failed", exc_info=True)
-        from .admin_network_dns import ensure_bootstrap_dns_resolvers
-
-        await redis_steps.run("DNS resolver seed", ensure_bootstrap_dns_resolvers)
         if config.SENTENCE_MODEL_EAGER:
             await classifier.init_sentence_model()
         if not config.LAZY_MILVUS_INIT:

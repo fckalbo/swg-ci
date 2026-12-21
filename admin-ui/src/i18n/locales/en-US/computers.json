@@ -11,6 +11,8 @@
     "emptyBody": "Generate an enrolment code and install the Windows agent on the first PC.",
     "tableLabel": "Computer fleet",
     "problemsFirst": "Problems first",
+    "incompleteTitle": "Not every computer is counted",
+    "incompleteBody": "This view has more than {{count}} rows; counts, search and pages cover only those. Clear old Archive rows.",
     "duplicateHost": "Duplicate hostname",
     "healthLabel": "Fleet health summary",
     "networkNotReadyTitle": "Appliance network not ready",

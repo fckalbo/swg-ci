@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from unittest.mock import AsyncMock
 
 import pytest
@@ -59,10 +58,79 @@ def test_sni_bypass_auditor_forbidden(monkeypatch: pytest.MonkeyPatch, tmp_path)
     assert r.status_code == 403
 
 
-def test_dns_auditor_cannot_put(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
-    """Auditor role cannot update DNS resolvers."""
+def test_dns_auditor_cannot_read(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    """Auditor role cannot read the gateway resolvers (admin only)."""
     _patch_lifespan_deps(monkeypatch)
     monkeypatch.setattr(database_mod, "redis_client", PolicyRedis())
+    _audit_setup(monkeypatch)
+    tok = _mint_bearer(monkeypatch, tmp_path, roles=["auditor"])
+    with TestClient(app_main.app) as client:
+        r = client.get("/admin/network/dns", headers={"Authorization": f"Bearer {tok}"})
+    assert r.status_code == 403
+
+
+def test_dns_get_invalid_resolver_file_is_503(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    """C-04: a corrupt proxy-dns.json is an error, not an empty or default list."""
+    from sidecar.app import admin_network_dns
+
+    _patch_lifespan_deps(monkeypatch)
+    monkeypatch.setattr(database_mod, "redis_client", PolicyRedis())
+    _audit_setup(monkeypatch)
+    bad = tmp_path / "proxy-dns.json"
+    bad.write_text("not-json", encoding="utf-8")
+    monkeypatch.setattr(admin_network_dns, "GUARD_FILE", bad)
+    tok = _mint_bearer(monkeypatch, tmp_path, roles=["admin"])
+    with TestClient(app_main.app) as client:
+        r = client.get("/admin/network/dns", headers={"Authorization": f"Bearer {tok}"})
+    assert r.status_code == 503
+    assert "resolvers" not in r.json()
+
+
+def test_dns_invalid_resolver_address_is_refused(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    """Replaces the old PUT "invalid IP is 422" check: a non-IP resolver in force is refused (503), never shown or used."""
+    import json as _json
+
+    from sidecar.app import admin_network_dns
+
+    _patch_lifespan_deps(monkeypatch)
+    monkeypatch.setattr(database_mod, "redis_client", PolicyRedis())
+    _audit_setup(monkeypatch)
+    bad = tmp_path / "proxy-dns.json"
+    bad.write_text(
+        _json.dumps(
+            {
+                "version": 1,
+                "resolvers": [{"address": "not-an-ip", "port": 53}],
+                "resolver_source": "SWG_PROXY_DNS_RESOLVERS (.env)",
+                "appliance_addresses": ["10.20.0.5"],
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(admin_network_dns, "GUARD_FILE", bad)
+    tok = _mint_bearer(monkeypatch, tmp_path, roles=["admin"])
+    with TestClient(app_main.app) as client:
+        g = client.get("/admin/network/dns", headers={"Authorization": f"Bearer {tok}"})
+        v = client.post(
+            "/admin/network/dns/verify",
+            json={"hostname": "example.com"},
+            headers={"Authorization": f"Bearer {tok}"},
+        )
+        p = client.put(
+            "/admin/network/dns",
+            json={"resolvers": ["not-an-ip"]},
+            headers={"Authorization": f"Bearer {tok}"},
+        )
+    assert g.status_code == 503 and "not-an-ip" not in str(g.json().get("resolvers"))
+    assert v.status_code == 503
+    assert p.status_code == 405
+
+
+def test_dns_auditor_cannot_write(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    """Replaces "auditor cannot PUT (403)": the write route is gone, so the answer is exactly 405."""
+    _patch_lifespan_deps(monkeypatch)
+    rds = PolicyRedis()
+    monkeypatch.setattr(database_mod, "redis_client", rds)
     _audit_setup(monkeypatch)
     tok = _mint_bearer(monkeypatch, tmp_path, roles=["auditor"])
     with TestClient(app_main.app) as client:
@@ -71,42 +139,8 @@ def test_dns_auditor_cannot_put(monkeypatch: pytest.MonkeyPatch, tmp_path) -> No
             json={"resolvers": ["1.1.1.1"]},
             headers={"Authorization": f"Bearer {tok}"},
         )
-    assert r.status_code == 403
-
-
-def test_dns_get_invalid_json_in_redis(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
-    """GET /admin/network/dns tolerates corrupt JSON in Redis."""
-    _patch_lifespan_deps(monkeypatch)
-    rds = PolicyRedis()
-    rds.kv["swg:dns_resolvers"] = "not-json"
-    monkeypatch.setattr(database_mod, "redis_client", rds)
-    _audit_setup(monkeypatch)
-    tok = _mint_bearer(monkeypatch, tmp_path, roles=["admin"])
-    with TestClient(app_main.app) as client:
-        r = client.get("/admin/network/dns", headers={"Authorization": f"Bearer {tok}"})
-    assert r.status_code == 200
-    body = r.json()
-    assert body["resolvers"] == []
-    assert "warning" in body
-
-
-def test_dns_put_persists_resolvers(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
-    """PUT /admin/network/dns stores resolver list in Redis."""
-    _patch_lifespan_deps(monkeypatch)
-    rds = PolicyRedis()
-    monkeypatch.setattr(database_mod, "redis_client", rds)
-    _audit_setup(monkeypatch)
-    monkeypatch.setattr(config_mod, "ENVOY_ADMIN_URLS", [])
-    tok = _mint_bearer(monkeypatch, tmp_path, roles=["admin"])
-    with TestClient(app_main.app) as client:
-        r = client.put(
-            "/admin/network/dns",
-            json={"resolvers": ["9.9.9.9"]},
-            headers={"Authorization": f"Bearer {tok}"},
-        )
-    assert r.status_code == 200
-    stored = json.loads(rds.kv["swg:dns_resolvers"])
-    assert stored == ["9.9.9.9"]
+    assert r.status_code == 405
+    assert rds.kv.get("swg:dns_resolvers") is None
 
 
 def test_sni_bypass_add_makes_no_envoy_admin_post(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:

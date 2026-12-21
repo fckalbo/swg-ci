@@ -160,12 +160,6 @@ class LdapLoginSmokeRequest(BaseModel):
     password: str = Field(..., min_length=1, max_length=512)
 
 
-class DnsResolversPutRequest(BaseModel):
-    """Replace operator DNS resolver list (Redis + Envoy hook)."""
-
-    resolvers: list[str] = Field(..., min_length=1, max_length=32)  # max 32 resolvers
-
-
 class DnsVerifyRequest(BaseModel):
     """Hostname to resolve using configured resolvers (admin verify)."""
 

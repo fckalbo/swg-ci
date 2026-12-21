@@ -2,15 +2,19 @@
 
 from __future__ import annotations
 
+import logging
 import re
 from typing import Any
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from . import database
 from .auth import Identity, get_tenant_key
 from .policy_set_scan import iter_set_members
-from .rbac import require_role
+from .rbac import principal_has_required_role, require_role
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api", tags=["search"])
 
@@ -18,6 +22,11 @@ router = APIRouter(prefix="/api", tags=["search"])
 def _safe_regex_fragment(q: str) -> str:
     """Escape user query text for safe use in MongoDB regex filters."""
     return re.escape(q.strip())[:200]
+
+
+def _activity_href(term: str) -> str:
+    """Activity filtered to ``term`` (C-03): Activity reads ``?q=`` (admin-ui activityLinks.js)."""
+    return f"/activity?{urlencode({'q': term})}"
 
 
 def _helpdesk_only(principal: Identity) -> bool:
@@ -50,7 +59,7 @@ async def _people_results(frag: str, pattern: re.Pattern[str], tenant: str) -> l
                     {
                         "kind": "person",
                         "value": name,
-                        "href": f"/activity?search={name}",
+                        "href": _activity_href(name),
                     }
                 )
         except Exception:
@@ -58,38 +67,28 @@ async def _people_results(frag: str, pattern: re.Pattern[str], tenant: str) -> l
     return out[:20]
 
 
-async def _pc_results(frag: str, pattern: re.Pattern[str], tenant: str) -> list[dict[str, Any]]:
-    """Enrolled PC / endpoint matches."""
+async def _pc_results(q: str, tenant: str) -> list[dict[str, Any]]:
+    """Enrolled PC / endpoint matches, through the Computers endpoint search (every PC, no scan cap)."""
     out: list[dict[str, Any]] = []
     try:
-        from .pilot import store as pilot_store
+        from .pilot.admin_routes import query_endpoints
 
-        items = await pilot_store.list_endpoints(tenant_id=tenant, skip=0, limit=200, status="all")
+        page = await query_endpoints(tenant_id=tenant, status="all", q=q, limit=20)
+        items = page.get("items") or []
     except Exception:
+        logger.warning("global search: PC lookup failed", exc_info=True)
         items = []
-    for doc in items or []:
+    for doc in items:
         hostname = str(doc.get("hostname") or "")
         device_id = str(doc.get("device_id") or doc.get("_id") or "")
-        hay = " ".join(
-            [
-                hostname,
-                device_id,
-                str(doc.get("os_user") or ""),
-                str(doc.get("last_ip") or doc.get("client_ip") or ""),
-            ]
-        )
-        if not pattern.search(hay):
-            continue
         label = hostname or device_id
         out.append(
             {
                 "kind": "pc",
                 "value": label,
-                "href": f"/computers/{device_id}" if device_id else f"/activity?search={label}",
+                "href": f"/computers/{device_id}" if device_id else _activity_href(label),
             }
         )
-        if len(out) >= 20:
-            break
     return out
 
 
@@ -127,7 +126,7 @@ async def _ip_activity_results(frag: str, pattern: re.Pattern[str], tenant: str,
                     "value": label,
                     "snippet": snippet,
                     "why_blocked": reason if verdict.lower() in {"block", "blocked"} else "",
-                    "href": f"/activity?search={label}",
+                    "href": _activity_href(label),
                 }
             )
     except Exception:
@@ -160,8 +159,19 @@ async def global_search(
     pattern = re.compile(frag, re.IGNORECASE)
     roles = {str(x).strip() for x in (principal.roles or []) if str(x).strip()}
 
-    people = await _people_results(frag, pattern, tenant)
-    pcs = await _pc_results(frag, pattern, tenant)
+    # People are console accounts only; GET /admin/users is require_role("admin").
+    people = (
+        await _people_results(frag, pattern, tenant)
+        if principal_has_required_role(principal, "admin")
+        else []
+    )
+    # PCs follow the Computers list rule (endpoint_reader), which is narrower than search_read:
+    # policy_editor / soc_analyst may search but cannot list Computers, so they get no PCs.
+    pcs = (
+        await _pc_results((q or "").strip(), tenant)
+        if principal_has_required_role(principal, "endpoint_reader")
+        else []
+    )
     activity = await _ip_activity_results(frag, pattern, tenant, roles)
 
     if helpdesk:
@@ -174,60 +184,68 @@ async def global_search(
             ],
         }
 
+    # Each group below follows the role of its list API, never only search_read: a row the
+    # caller could not get from that list must not appear here either.
     policies: list[dict[str, Any]] = []
 
-    wl_key = get_tenant_key("swg:whitelist", tenant_id=tenant)
-    async for d in iter_set_members(wl_key):
-        if pattern.search(d):
-            policies.append({"kind": "whitelist", "value": d, "href": "/policies?q=" + q})
+    # Allow / block lists and overrides list under require_role("auditor").
+    if principal_has_required_role(principal, "auditor"):
+        wl_key = get_tenant_key("swg:whitelist", tenant_id=tenant)
+        async for d in iter_set_members(wl_key):
+            if pattern.search(d):
+                policies.append({"kind": "whitelist", "value": d, "href": "/policies?q=" + q})
 
-    bl_key = get_tenant_key("swg:blocklist", tenant_id=tenant)
-    async for d in iter_set_members(bl_key):
-        if pattern.search(d):
-            policies.append({"kind": "blocklist", "value": d, "href": "/policies?q=" + q})
+        bl_key = get_tenant_key("swg:blocklist", tenant_id=tenant)
+        async for d in iter_set_members(bl_key):
+            if pattern.search(d):
+                policies.append({"kind": "blocklist", "value": d, "href": "/policies?q=" + q})
 
-    ov = await database.redis_client.hgetall(get_tenant_key("swg:overrides", tenant_id=tenant))
-    for domain, verdict in ov.items():
-        if pattern.search(domain) or pattern.search(verdict):
-            policies.append({"kind": "override", "value": f"{domain} → {verdict}", "href": "/policies?q=" + q})
+        ov = await database.redis_client.hgetall(get_tenant_key("swg:overrides", tenant_id=tenant))
+        for domain, verdict in ov.items():
+            if pattern.search(domain) or pattern.search(verdict):
+                policies.append({"kind": "override", "value": f"{domain} → {verdict}", "href": "/policies?q=" + q})
 
     policies = policies[:30]
 
+    # GET /admin/audit is require_role("audit_reader").
     audit_results: list[dict[str, Any]] = []
-    mongo_q = {
-        "$or": [
-            {"action": {"$regex": frag, "$options": "i"}},
-            {"user_id": {"$regex": frag, "$options": "i"}},
-            {"details.domain": {"$regex": frag, "$options": "i"}},
-            {"details.raw_url": {"$regex": frag, "$options": "i"}},
-            {"details.url": {"$regex": frag, "$options": "i"}},
-        ]
-    }
-    if "superadmin" not in roles:
-        mongo_q["tenant_id"] = tenant
+    if principal_has_required_role(principal, "audit_reader"):
+        mongo_q = {
+            "$or": [
+                {"action": {"$regex": frag, "$options": "i"}},
+                {"user_id": {"$regex": frag, "$options": "i"}},
+                {"details.domain": {"$regex": frag, "$options": "i"}},
+                {"details.raw_url": {"$regex": frag, "$options": "i"}},
+                {"details.url": {"$regex": frag, "$options": "i"}},
+            ]
+        }
+        if "superadmin" not in roles:
+            mongo_q["tenant_id"] = tenant
 
-    cursor = database.admin_audit_collection.find(mongo_q).sort("timestamp", -1).limit(20)
-    async for doc in cursor:
-        audit_results.append(
-            {
-                "seq": doc.get("seq"),
-                "action": doc.get("action"),
-                "user_id": doc.get("user_id"),
-                "snippet": str(doc.get("details", {}))[:120],
-                "href": f"/audit?q={q}",
-            }
-        )
-
-    script_results: list[dict[str, Any]] = []
-    for name, meta in SCRIPT_REGISTRY.items():
-        if pattern.search(name) or pattern.search(meta.get("description", "")):
-            script_results.append(
+        cursor = database.admin_audit_collection.find(mongo_q).sort("timestamp", -1).limit(20)
+        async for doc in cursor:
+            audit_results.append(
                 {
-                    "name": name,
-                    "description": meta.get("description", ""),
-                    "href": f"/scripts?q={q}",
+                    "seq": doc.get("seq"),
+                    "action": doc.get("action"),
+                    "user_id": doc.get("user_id"),
+                    "snippet": str(doc.get("details", {}))[:120],
+                    "href": f"/audit?q={q}",
                 }
             )
+
+    # GET /admin/scripts/registry is require_role("superadmin").
+    script_results: list[dict[str, Any]] = []
+    if principal_has_required_role(principal, "superadmin"):
+        for name, meta in SCRIPT_REGISTRY.items():
+            if pattern.search(name) or pattern.search(meta.get("description", "")):
+                script_results.append(
+                    {
+                        "name": name,
+                        "description": meta.get("description", ""),
+                        "href": f"/scripts?q={q}",
+                    }
+                )
 
     return {
         "query": q,

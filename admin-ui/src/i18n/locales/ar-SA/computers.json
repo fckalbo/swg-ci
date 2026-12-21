@@ -11,6 +11,8 @@
     "emptyBody": "أنشئ رمز تسجيل وثبّت وكيل Windows على أول جهاز.",
     "tableLabel": "أسطول الأجهزة",
     "problemsFirst": "المشكلات أولاً",
+    "incompleteTitle": "لم تُحسب جميع الحواسيب",
+    "incompleteBody": "يتجاوز هذا العرض {{count}} صفًا؛ تشمل الأعداد والبحث والصفحات هذه الصفوف فقط. امسح صفوف الأرشيف القديمة.",
     "duplicateHost": "اسم مضيف مكرر",
     "healthLabel": "ملخص صحة الأسطول",
     "networkNotReadyTitle": "شبكة الجهاز غير جاهزة",
