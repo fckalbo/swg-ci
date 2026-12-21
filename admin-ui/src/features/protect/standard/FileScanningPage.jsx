@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 import { UploadIcon } from 'lucide-react'
@@ -38,23 +38,26 @@ export default function FileScanningPage() {
 
   const s = statusQ.data || {}
   const ui = deriveFileScanUi(s)
-  const [enabled, setEnabled] = useState(false)
-  const [failMode, setFailMode] = useState('detect_only')
-  const dirty =
-    enabled !== Boolean(s.ff_file_scan_enabled) ||
-    failMode !== normaliseScanFailMode(s.scan_fail_mode)
-
-  useEffect(() => {
-    if (dirty) return
-    setEnabled(Boolean(s.ff_file_scan_enabled))
-    setFailMode(normaliseScanFailMode(s.scan_fail_mode))
-  }, [s.ff_file_scan_enabled, s.scan_fail_mode, dirty])
+  // BE-03 r3: the switch edits the stored admin switch (admin_switch_on); ff_file_scan_enabled is the
+  // effective state (switch AND install flag) shown by the chip. Older sidecars send only the latter.
+  const storedSwitch = Boolean(s.admin_switch_on ?? s.ff_file_scan_enabled)
+  const storedMode = normaliseScanFailMode(s.scan_fail_mode)
+  // BE-03 r4: until the admin edits, the form IS the stored setting (derived, not copied by an
+  // effect), so no render shows defaults and Save is never live with values the admin did not pick.
+  const [draft, setDraft] = useState(/** @type {{ enabled: boolean, mode: string } | null} */ (null))
+  const enabled = draft ? draft.enabled : storedSwitch
+  const failMode = draft ? draft.mode : storedMode
+  const dirty = draft !== null && (enabled !== storedSwitch || failMode !== storedMode)
+  const edit = (/** @type {{ enabled?: boolean, mode?: string }} */ change) =>
+    setDraft({ enabled, mode: failMode, ...change })
 
   const saveMut = useMutation({
     mutationFn: () => putScanSettings({ enabled, mode: failMode }),
-    onSuccess: () => {
+    onSuccess: async () => {
       toast(t('fileScan.saveOk'))
-      void qc.invalidateQueries({ queryKey: ['admin', 'scan', 'status'] })
+      // Drop the draft only once the refetched status holds the saved values (no flash back).
+      await qc.invalidateQueries({ queryKey: ['admin', 'scan', 'status'] })
+      setDraft(null)
     },
   })
 
@@ -116,6 +119,24 @@ export default function FileScanningPage() {
       </Notice>
     ) : null}
 
+    {statusQ.isSuccess && ui.installOff ? (
+      <Notice tone="warning" title={t('fileScan.installOffTitle')}>
+        <span data-testid="file-scan-install-off">{t('fileScan.installOffBody')}</span>
+      </Notice>
+    ) : null}
+
+    {statusQ.isSuccess && ui.httpsCoverage === 'plainHttpOnly' ? (
+      <Notice tone="info" title={t('fileScan.plainHttpOnlyTitle')}>
+        <span data-testid="file-scan-plain-http-only">{t('fileScan.plainHttpOnlyBody')}</span>
+      </Notice>
+    ) : null}
+
+    {statusQ.isSuccess && ui.httpsCoverage === 'unknown' ? (
+      <Notice tone="info">
+        <span data-testid="file-scan-https-unknown">{t('fileScan.httpsUnknownBody')}</span>
+      </Notice>
+    ) : null}
+
     {statusQ.isSuccess ? (
       <div className="grid gap-4 lg:grid-cols-2">
         <section
@@ -137,19 +158,24 @@ export default function FileScanningPage() {
 
           <Toggle
             checked={enabled}
-            disabled={!isSuperadmin}
-            onChange={setEnabled}
+            disabled={!isSuperadmin || ui.installOff}
+            onChange={(v) => edit({ enabled: v })}
             label={t('fileScan.toggleLabel')}
             id="file-scan-enabled"
           />
 
-          <fieldset className="flex flex-col gap-2" disabled={!isSuperadmin || !enabled}>
+          <fieldset className="flex flex-col gap-2" disabled={!isSuperadmin || !enabled || ui.installOff}>
             <legend className="mb-1 text-sm font-medium text-ink">{t('fileScan.failModeLegend')}</legend>
+            {ui.installOff ? (
+              <p className="text-sm text-ink-slate" data-testid="file-scan-mode-locked">
+                {t('fileScan.modeLockedInstallOff')}
+              </p>
+            ) : null}
             <RadioCard
               name="scan-fail-mode"
               label={t('fileScan.failModeLegend')}
               value={failMode}
-              onChange={setFailMode}
+              onChange={(v) => edit({ mode: v })}
               options={[
                 {
                   value: 'detect_only',

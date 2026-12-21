@@ -150,7 +150,9 @@ def _inspection_crl_route(data_ip: str, ai_guard_on: bool) -> str:
 # reason); envoy-entrypoint.sh refuses it and logs the reason, the rest of the stack starts.
 REFUSED_PLACEHOLDER = "__AMASTAN_PROXY_GUARD_REFUSED__"
 DOCKER_DNS = "127.0.0.11"
-# Download scanning (Envoy Lua -> sidecar /scan/file -> ClamAV), envoy-standard only.
+# Download scanning (Envoy Lua -> sidecar /scan/file -> ClamAV): every template carries the hook
+# (envoy-standard on both listeners; envoy-a, envoy-b and envoy.yaml on http_listener), right
+# before the dynamic forward proxy. file_scan_enabled arms it per edition (BE-03).
 LUA_SCAN_PLACEHOLDER = "__AMASTAN_LUA_FILE_SCAN__"
 LUA_SCAN_SOURCE = Path("config/envoy/lua/pr15_response_scan.lua")
 # F-028: Community default 16 MiB (was 50 MiB); pack table can raise for paid packs later.

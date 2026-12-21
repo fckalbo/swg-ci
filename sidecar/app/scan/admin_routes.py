@@ -69,6 +69,10 @@ async def admin_scan_settings(body: dict, principal: Identity = Depends(require_
     from fastapi import HTTPException
 
     user = str(getattr(principal, "user_id", "") or "superadmin")
+    if bool(body.get("enabled")) and not service.install_flag_on():
+        # BE-03: the proxy's download check is off at install; switching on here would only
+        # make the page claim scanning that never happens.
+        raise HTTPException(status_code=409, detail=service.INSTALL_OFF_HINT)
     try:
         out = await runtime.save(enabled=bool(body.get("enabled")), mode=str(body.get("mode") or ""), actor=user)
     except ValueError as exc:
