@@ -5,7 +5,7 @@ import { useSearchParams } from 'react-router-dom'
 import { api } from '@/shared/lib/api.js'
 import { getEmailConfig, getEmailStatus, putEmailConfig } from '@/shared/lib/adminApi.js'
 import { formatApiError } from '@/shared/lib/formatApiError.js'
-import { TEST_URL_CANARY_PATH } from '@/features/classifier/testUrlCanary.js'
+import { plainVerdictLabel } from '@/features/protect/lib/gateSteps.js'
 import { Button } from '@/components/ksar/Button.jsx'
 import { Dialog } from '@/components/ksar/Dialog.jsx'
 import { Field } from '@/components/ksar/Field.jsx'
@@ -14,6 +14,7 @@ import { StandardPage } from '@/components/ksar/StandardPage.jsx'
 import { State } from '@/components/ksar/State.jsx'
 import { Table, TableCell, TableFrame, TableHead, TableRow } from '@/components/ksar/Table.jsx'
 import { useToast } from '@/components/ksar/ToastProvider.jsx'
+import { checkEmailLinks } from './lib/checkEmailLinks.js'
 import { extractUrlsFromEml } from './lib/extractUrlsFromEml.js'
 
 export default function EmailLinksPage() {
@@ -70,16 +71,7 @@ export default function EmailLinksPage() {
   const testMut = useMutation({
     mutationFn: async (file) => {
       const urls = extractUrlsFromEml(await file.arrayBuffer())
-      const results = []
-      for (const url of urls.slice(0, 10)) {
-        try {
-          const { data } = await api.get(TEST_URL_CANARY_PATH, { params: { url } })
-          results.push({ url, verdict: data?.verdict, score: data?.score, error: null })
-        } catch (err) {
-          results.push({ url, verdict: null, score: null, error: formatApiError(err) })
-        }
-      }
-      return results
+      return checkEmailLinks(urls, { post: (path, body) => api.post(path, body), formatError: formatApiError })
     },
   })
 
@@ -261,8 +253,18 @@ export default function EmailLinksPage() {
                   {testMut.data.map((row) => (
                     <TableRow key={row.url}>
                       <TableCell host>{row.url}</TableCell>
-                      <TableCell>{row.error ? t('email.testRowError') : row.verdict ?? '—'}</TableCell>
-                      <TableCell>{row.error ? row.error : row.score ?? '—'}</TableCell>
+                      <TableCell>
+                        {row.error
+                          ? t('email.testRowError')
+                          : `${plainVerdictLabel(row.verdict, t)}${row.decidedBy && row.decidedBy !== row.verdict ? ` · ${t(`testSite.decidedBy.${row.decidedBy}`, row.decidedBy.replace(/_/g, ' '))}` : ''}`}
+                      </TableCell>
+                      <TableCell>
+                        {row.error?.kind === 'no_verdict'
+                          ? t('email.testNoVerdict')
+                          : row.error
+                            ? row.error.message
+                            : row.score ?? '—'}
+                      </TableCell>
                     </TableRow>
                   ))}
                 </tbody>

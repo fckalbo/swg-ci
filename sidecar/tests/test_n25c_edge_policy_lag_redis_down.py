@@ -233,11 +233,6 @@ async def test_background_sync_survives_alertmanager_and_mongo_down(
 def _wire_jwt(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> str:
     _patch_lifespan_deps(monkeypatch)
     monkeypatch.setattr(database_mod, "ensure_bootstrap_admin_user", AsyncMock())
-    # Lifespan must not touch Redis; product Redis stays DownRedis for the request path.
-    monkeypatch.setattr(
-        "sidecar.app.admin_network_dns.ensure_bootstrap_dns_resolvers",
-        AsyncMock(),
-    )
     # Do not start the real AM sync loop (30s sleep) inside TestClient lifespan.
     async def _no_bg() -> None:
         return None

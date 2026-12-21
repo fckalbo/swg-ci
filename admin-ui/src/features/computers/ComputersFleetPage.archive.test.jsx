@@ -62,9 +62,9 @@ describe('ComputersFleetPage archive confirmations', () => {
     get.mockImplementation((_url, config) => {
       const status = config?.params?.status
       if (status === 'archive') {
-        return Promise.resolve({ data: { items: [archiveRow], utilization: { active: 1, max: 50 } } })
+        return Promise.resolve({ data: { items: [archiveRow], total: 1, status_total: 1, utilization: { active: 1, max: 50 } } })
       }
-      return Promise.resolve({ data: { items: [], utilization: { active: 1, max: 50 } } })
+      return Promise.resolve({ data: { items: [], total: 0, status_total: 0, utilization: { active: 1, max: 50 } } })
     })
   })
 

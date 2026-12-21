@@ -2046,13 +2046,14 @@ def cmd_configure_whitelist(args: argparse.Namespace) -> int:
 def cmd_configure_network(args: argparse.Namespace) -> int:
     action = args.network_cmd
     if action == "dns":
-        # Former top-level ``configure dns <resolvers>`` — moved under network.
-        return _json_call_with_roles(
-            "PUT",
-            "/admin/network/dns",
-            body={"resolvers": args.resolvers},
-            roles="admin",
+        # C-04: the gateways' resolvers are set on the host, not through the API (read-only there).
+        print(
+            "error: the gateways' DNS resolvers are not set through the API. Set "
+            "SWG_PROXY_DNS_RESOLVERS (IPv4, comma-separated) in /opt/amastan/.env on the appliance, "
+            "then restart amastan-stack. 'show network dns' shows the resolvers in force.",
+            file=sys.stderr,
         )
+        return 2
     if action == "desired":
         src = getattr(args, "file", "") or ""
         try:
@@ -3327,7 +3328,7 @@ def build_parser(interactive: bool = False) -> argparse.ArgumentParser:
     cfg_iso.add_argument("--mode", choices=["isolated", "linked"], required=True)
     cfg_net_dns = cfg_network_sub.add_parser(
         "dns",
-        help="PUT /admin/network/dns upstream resolvers (was: configure dns <resolvers>)",
+        help="Refused: resolvers are set in /opt/amastan/.env (SWG_PROXY_DNS_RESOLVERS); see show network dns",
     )
     cfg_net_dns.add_argument("resolvers", nargs="+", help="upstream resolver IP addresses")
 

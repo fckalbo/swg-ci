@@ -21,7 +21,7 @@ import pytest
 import redis
 from fastapi.testclient import TestClient
 
-from sidecar.app import admin_network_dns, async_runtime, blocklist_local, classifier, whitelist_local
+from sidecar.app import async_runtime, blocklist_local, classifier, whitelist_local
 from sidecar.app import config as config_mod
 from sidecar.app import database as database_mod
 from sidecar.app import main as app_main
@@ -36,7 +36,6 @@ REFUSED = "Error 111 connecting to redis-master:6379. Connection refused."
 # Captured at import, before conftest's autouse fixtures replace some of them with mocks.
 _REAL_STEPS = {
     "licence": (licence_bootstrap, "ensure_license_from_env", licence_bootstrap.ensure_license_from_env),
-    "dns": (admin_network_dns, "ensure_bootstrap_dns_resolvers", admin_network_dns.ensure_bootstrap_dns_resolvers),
     "whitelist": (whitelist_local, "bootstrap_from_config", whitelist_local.bootstrap_from_config),
     "blocklist": (blocklist_local, "bootstrap_from_config", blocklist_local.bootstrap_from_config),
     "wildcards": (database_mod, "sync_active_wildcard_bases", database_mod.sync_active_wildcard_bases),
@@ -288,13 +287,13 @@ def test_admin_route_that_needs_redis_answers_503_not_500(no_redis: dict) -> Non
         tenant_id="global", user_id="alice", claims={}, roles=["admin"]
     )
     with TestClient(app_main.app) as client:
-        r = client.get("/admin/network/dns")
+        r = client.get("/admin/network/sni-bypass")
         assert r.status_code == 503, r.text
         assert r.json() == {"detail": "redis_unavailable"}
         assert r.headers.get("retry-after") == "5"
 
         no_redis["redis"].down = False
-        r = client.get("/admin/network/dns")
+        r = client.get("/admin/network/sni-bypass")
         assert r.status_code == 200, r.text
 
 
@@ -316,7 +315,6 @@ def test_deferred_start_up_runs_once_when_redis_answers(no_redis: dict) -> None:
 
         # The steps did their work on the Redis that came back.
         assert rds.store.sets.get(WILDCARD_BASES_KEY) == {"wild.example"}
-        assert rds.store.kv.get(admin_network_dns.DNS_REDIS_KEY), "default DNS resolvers seeded"
         assert whitelist_local._bulk.get("global") == frozenset({"seeded.example"})
         assert "global" in whitelist_local._loaded_generation
         assert "global" in blocklist_local._loaded_generation

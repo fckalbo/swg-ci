@@ -21,6 +21,7 @@
     "enabled": "Blocking on",
     "disabled": "Blocking off",
     "disable": "Turn off category",
+    "noStarterList": "No starter list ships with the box, so this category blocks nothing yet. To block a phishing site now, add it to your block list in Rules.",
     "definitions": {
       "gambling": {
         "name": "Gambling",
@@ -32,7 +33,7 @@
       },
       "phishing": {
         "name": "Phishing",
-        "description": "Known credential-harvest and impersonation domains."
+        "description": "Only the phishing domains listed in this category. No list ships with the box."
       }
     }
   },
@@ -410,6 +411,7 @@
     "colScore": "AI score",
     "testError": "Test failed",
     "testRowError": "Error",
+    "testNoVerdict": "No verdict came back for this link: it was not checked.",
     "cloudStubTitle": "Cloud sources",
     "cloudStubBody": "Microsoft 365 and Google Workspace connectors are not available yet.",
     "sourcesJournal": "Journal copy",

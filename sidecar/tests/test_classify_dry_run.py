@@ -691,3 +691,188 @@ async def test_live_block_json_omits_spurious_ai_used(
     dry_resp = dry.response if isinstance(dry.response, dict) else {}
     assert "decided_by" in dry_resp, setup_name
     assert "ai_used" in dry_resp, setup_name
+
+
+# ---------------------------------------------------------------- hunt P2 console round 3 (R1)
+# Email links "Test" and Test a site both POST /admin/classify/test. Pin that the ROUTE (not only
+# PolicyService.decide called directly) is a dry run: decide gets dry_run=True and nothing is
+# written to Activity, the admin audit chain, the learner (wildcard last-seen), the score cache or
+# Redis — except the admin write rate-limit counter. Mutation-checked: with ``dry_run=False`` at
+# the route these tests fail.
+
+_REDIS_WRITES = (
+    "set", "setex", "getdel", "delete", "expire", "hset", "hincrby", "hdel", "append", "xadd",
+    "lpush", "ltrim", "incr", "sadd", "srem", "publish", "eval",
+)
+_MONGO_WRITES = (
+    "insert_one", "insert_many", "update_one", "update_many", "replace_one", "delete_one",
+    "delete_many", "bulk_write", "find_one_and_update", "find_one_and_replace",
+)
+
+
+class _RecordingRedis(PolicyRedis):
+    """PolicyRedis that records every write command and the key it touched."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.writes: list[tuple[str, str]] = []
+        for name in _REDIS_WRITES:
+            real = getattr(super(), name)
+
+            async def _rec(*args, _name=name, _real=real, **kwargs):
+                key = args[2] if _name == "eval" and len(args) > 2 else (args[0] if args else "")
+                self.writes.append((_name, str(key)))
+                return await _real(*args, **kwargs)
+
+            setattr(self, name, _rec)
+
+    def pipeline(self, *args, **kwargs):
+        return _RecordingPipeline(super().pipeline(*args, **kwargs), self.writes)
+
+    def writes_other_than_rate_limit(self) -> list[tuple[str, str]]:
+        # The app lifespan (not the route) renews the background-leader lease concurrently.
+        return [
+            w
+            for w in self.writes
+            if not w[1].startswith("admin_write_limit:") and w[1] != config_mod.BACKGROUND_LEADER_LOCK_KEY
+        ]
+
+
+_PIPELINE_READS = frozenset({"exists", "sismember", "hget", "get", "hgetall", "smembers", "execute"})
+
+
+class _RecordingPipeline:
+    """Records every queued pipeline command that is not a known read (unknown counts as a write)."""
+
+    def __init__(self, inner: Any, sink: list[tuple[str, str]]) -> None:
+        self._inner = inner
+        self._sink = sink
+
+    async def __aenter__(self) -> "_RecordingPipeline":
+        return self
+
+    async def __aexit__(self, *_exc) -> None:
+        return None
+
+    def __getattr__(self, name: str):
+        if name in _PIPELINE_READS:
+            return getattr(self._inner, name)
+
+        def _queued(*args, **_kwargs):
+            self._sink.append((f"pipeline.{name}", str(args[0]) if args else ""))
+            return self
+
+        return _queued
+
+
+class _RecordingColl:
+    """Delegates reads to the real collection; records (and swallows) every write."""
+
+    def __init__(self, inner: Any, sink: list[str], label: str) -> None:
+        self._inner = inner
+        self._sink = sink
+        self._label = label
+
+    def __getattr__(self, name: str):
+        if name in _MONGO_WRITES:
+
+            async def _write(*_a, **_k):
+                self._sink.append(f"{self._label}.{name}")
+
+            return _write
+        return getattr(self._inner, name)
+
+
+def _install_route_dry_run_spies(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    from sidecar.app import admin_audit_chain
+    from sidecar.app import admin_network_host
+    from sidecar.app import classifier_io
+
+    spies = _install_dry_run_side_effect_spies(monkeypatch)
+
+    redis = _RecordingRedis()
+    monkeypatch.setattr(database_mod, "redis_client", redis)
+    spies["redis"] = redis
+
+    mongo_writes: list[str] = []
+    for attr in ("mongo_collection", "admin_audit_collection"):
+        inner = getattr(database_mod, attr, None)
+        monkeypatch.setattr(database_mod, attr, _RecordingColl(inner, mongo_writes, attr), raising=False)
+    spies["mongo_writes"] = mongo_writes
+
+    audit = AsyncMock()
+    monkeypatch.setattr(admin_audit_chain, "append_admin_audit_entry", audit)
+    monkeypatch.setattr(admin_network_host, "append_admin_audit_entry", audit)
+    spies["audit"] = audit
+
+    activity_row = AsyncMock()
+    learner_seen = AsyncMock()
+    monkeypatch.setattr(classifier_io, "log_request", activity_row)
+    monkeypatch.setattr(classifier_io, "update_wildcard_last_seen", learner_seen)
+    monkeypatch.setattr(classifier, "log_request", activity_row, raising=False)
+    monkeypatch.setattr(classifier, "update_wildcard_last_seen", learner_seen, raising=False)
+    spies["activity_row"] = activity_row
+    spies["learner_seen"] = learner_seen
+
+    decide_calls: list[dict[str, Any]] = []
+    real_decide = PolicyService.decide
+
+    async def _decide(*args, **kwargs):
+        decide_calls.append(dict(kwargs))
+        return await real_decide(*args, **kwargs)
+
+    monkeypatch.setattr(PolicyService, "decide", _decide)
+    spies["decide_calls"] = decide_calls
+    return spies
+
+
+@pytest.mark.parametrize(
+    ("blocklisted", "whitelisted", "verdict"),
+    [(True, False, "block"), (False, True, "allow")],
+    ids=["block_list", "allow_list"],
+)
+def test_admin_classify_test_route_is_a_dry_run(
+    monkeypatch: pytest.MonkeyPatch, tmp_path, blocklisted: bool, whitelisted: bool, verdict: str
+) -> None:
+    _patch_lifespan_deps(monkeypatch)
+    monkeypatch.setattr(classifier, "is_blocklisted", AsyncMock(return_value=blocklisted))
+    monkeypatch.setattr(classifier, "is_whitelisted", AsyncMock(return_value=whitelisted))
+    monkeypatch.setattr(classifier, "get_override", AsyncMock(return_value=None))
+    set_classifier_facade(classifier)
+    tok = _mint_bearer(monkeypatch, tmp_path, roles=["policy_editor"], tenant_id="global", sub="editor1")
+
+    with TestClient(app_main.app) as client:
+        spies = _install_route_dry_run_spies(monkeypatch)
+        r = client.post(
+            "/admin/classify/test",
+            json={"url": "https://mail-link.example/login"},
+            headers={"Authorization": f"Bearer {tok}"},
+        )
+
+    assert r.status_code == 200, r.text
+    assert r.json()["verdict"] == verdict
+
+    assert len(spies["decide_calls"]) == 1
+    assert spies["decide_calls"][0].get("dry_run") is True
+
+    # Activity row, learner (wildcard last-seen), score cache, metrics/policy-hit records.
+    assert spies["log"].await_count == 0
+    assert spies["activity_row"].await_count == 0
+    assert spies["learner_seen"].await_count == 0
+    assert spies["write"].await_count == 0
+    assert spies["metric_incs"] == []
+    assert spies["hit_types"] == []
+    assert spies["cache_hits"] == []
+    # No appeal token, RBI launch / availability refresh, or block page HTML.
+    assert spies["appeal_calls"] == []
+    assert spies["create"].await_count == 0
+    assert spies["begin"].await_count == 0
+    assert spies["remember"].await_count == 0
+    assert spies["rbi_refresh_calls"] == []
+    assert spies["block_html_calls"] == []
+    # Admin audit chain and every Mongo write.
+    assert spies["audit"].await_count == 0
+    assert spies["mongo_writes"] == []
+    # Redis: only the admin write rate-limit counter (with_write_limit) may change.
+    assert spies["redis"].writes_other_than_rate_limit() == []
+    assert any(k.startswith("admin_write_limit:") for _n, k in spies["redis"].writes)

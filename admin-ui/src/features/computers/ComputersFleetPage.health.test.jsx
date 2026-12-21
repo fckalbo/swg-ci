@@ -42,8 +42,29 @@ const OK = { device_id: 'ok-1', hostname: 'PC-OK', status: 'active', proxy_ok: t
 vi.mock('@/shared/lib/api.js', () => ({
   api: {
     get: vi.fn(async (url, opts) => {
-      if (url === '/admin/endpoints' && opts?.params?.status === 'archive') return { data: { items: [] } }
-      if (url === '/admin/endpoints') return { data: { items: [STUCK, OK], utilization: { active: 2, max: 50 } } }
+      // Server paging contract (C-06): counts and tiles come from the server.
+      if (url === '/admin/endpoints' && opts?.params?.status === 'archive') {
+        return { data: { items: [], total: 0, status_total: 0, health: null } }
+      }
+      if (url === '/admin/endpoints') {
+        return {
+          data: {
+            items: [STUCK, OK],
+            total: 2,
+            status_total: 2,
+            health: {
+              total: 2,
+              onPath: 1,
+              silent: 0,
+              offPath: 0,
+              controlUnreachable: 1,
+              oldCert: 0,
+              samples: { silent: [], offPath: [], controlUnreachable: ['PC-OLD-BUNDLE'] },
+            },
+            utilization: { active: 2, max: 50 },
+          },
+        }
+      }
       return { data: {} }
     }),
     delete: vi.fn(),

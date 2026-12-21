@@ -310,15 +310,9 @@ export async function postDirectoryComputersSync() {
   return data
 }
 
-/** Upstream DNS resolver configuration for the proxy fleet. */
+/** Upstream DNS resolvers in force on the gateways (read-only, C-04). */
 export async function getDnsResolvers() {
   const { data } = await api.get('/admin/network/dns')
-  return data
-}
-
-/** @param {Record<string, unknown>} payload */
-export async function putDnsResolvers(payload) {
-  const { data } = await api.put('/admin/network/dns', payload)
   return data
 }
 

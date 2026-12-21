@@ -21,6 +21,7 @@
     "enabled": "Blocage actif",
     "disabled": "Blocage inactif",
     "disable": "Désactiver la catégorie",
+    "noStarterList": "Aucune liste de départ n'est livrée avec le boîtier : cette catégorie ne bloque encore rien. Pour bloquer un site d'hameçonnage maintenant, ajoutez-le à votre liste de blocage dans Règles.",
     "definitions": {
       "gambling": {
         "name": "Jeux d'argent",
@@ -32,7 +33,7 @@
       },
       "phishing": {
         "name": "Hameçonnage",
-        "description": "Domaines connus pour l'hameçonnage et l'usurpation d'identité."
+        "description": "Seulement les domaines d'hameçonnage listés dans cette catégorie. Aucune liste n'est livrée avec le boîtier."
       }
     }
   },
@@ -427,7 +428,8 @@
     "disconnectOk": "Émetteur déconnecté",
     "colScore": "Score IA",
     "testError": "Échec du test",
-    "testRowError": "Erreur"
+    "testRowError": "Erreur",
+    "testNoVerdict": "Aucune décision reçue pour ce lien : il n'a pas été vérifié."
   },
   "dev": {
     "previewNote": "Aperçu dev Protect web (API mock Vite)."

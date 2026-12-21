@@ -11,6 +11,8 @@
     "emptyBody": "Générez un code d’inscription et installez l’agent Windows sur le premier PC.",
     "tableLabel": "Parc d’ordinateurs",
     "problemsFirst": "Problèmes en premier",
+    "incompleteTitle": "Tous les ordinateurs ne sont pas comptés",
+    "incompleteBody": "Cette vue dépasse {{count}} lignes ; les totaux, la recherche et les pages ne couvrent que celles-ci. Videz les anciennes lignes de l'Archive.",
     "duplicateHost": "Nom d’hôte en double",
     "healthLabel": "Synthèse de santé du parc",
     "networkNotReadyTitle": "Réseau de l’appliance non prêt",

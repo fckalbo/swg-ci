@@ -69,8 +69,12 @@ def _serialize_endpoint(
     ctx,
     stale_cutoff,
     ad_name_by_host: dict[str, str],
+    trust: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Enrich Mongo endpoint row with license + optional AD computer name."""
+    """Enrich Mongo endpoint row with license + optional AD computer name.
+
+    ``trust``: the appliance trust material, read once per list (C-06 serializes the whole fleet).
+    """
     row = enrich_endpoint(doc, ctx, stale_cutoff=stale_cutoff)
     host_key = normalize_hostname(str(doc.get("hostname") or ""))
     row["ad_computer_name"] = ad_name_by_host.get(host_key)
@@ -89,7 +93,8 @@ def _serialize_endpoint(
     try:
         from ..certificates import load_trust_material
 
-        current = (load_trust_material().get("ca_fingerprint") or "").upper()
+        material = trust if trust is not None else load_trust_material()
+        current = (material.get("ca_fingerprint") or "").upper()
         reported = str(telem.get("ca_fingerprint") or "").upper()
         if not reported and telem.get("ca_ok") is None:
             row["ca_trust"] = "unknown"
@@ -109,7 +114,8 @@ def _serialize_endpoint(
         from ..certificates import load_trust_material
         from .ca_transition import ca_sha256_of_pem, reenrol_needed
 
-        row["ca_reenrol_needed"] = reenrol_needed(telem, ca_sha256_of_pem(load_trust_material().get("ca_cert_pem") or ""))
+        material = trust if trust is not None else load_trust_material()
+        row["ca_reenrol_needed"] = reenrol_needed(telem, ca_sha256_of_pem(material.get("ca_cert_pem") or ""))
     except Exception:
         row["ca_reenrol_needed"] = False
     return row
@@ -131,42 +137,135 @@ async def _ad_names_by_host() -> dict[str, str]:
     return ad_name_by_host
 
 
+def _trust_material() -> dict[str, Any] | None:
+    try:
+        from ..certificates import load_trust_material
+
+        return load_trust_material()
+    except Exception:
+        return None
+
+
+# One list request reads at most this many rows of a registry view (Live / Archive) to count, search and
+# page them (C-06). Far above any pack (Company 300-500+); past it the answer says ``complete: false``.
+_FLEET_SCAN_MAX = 20000
+
+
 @router.get("")
 async def list_endpoints(
-    skip: int = 0,
-    limit: int = 100,
+    skip: int = Query(0, ge=0),
+    limit: int = Query(100, ge=1, le=500),
     status: str = Query("live"),
+    q: str = Query("", max_length=200),
+    health: str = Query(""),
+    order: str = Query("heartbeat"),
     principal: Identity = Depends(require_role("endpoint_reader")),
 ) -> dict[str, Any]:
-    """List enrolled pilot endpoints (W4-H: helpdesk may read agent status)."""
-    tenant_id = principal.tenant_id or "global"
+    """List enrolled pilot endpoints (W4-H: helpdesk may read agent status).
+
+    C-06 / AG-06: the console pages on the server. ``q`` (hostname, device id, AD name, user, UPN, IP)
+    and ``health`` (onPath | silent | offPath | controlUnreachable | oldCert) filter every row of the
+    view, ``order=problems`` sorts problems first (default: last heartbeat first). ``total`` counts the
+    rows that match, ``status_total`` the whole view, ``health`` the tiles over the whole view.
+    """
+    from . import fleet_health
+
     kind = (status or "live").strip().lower()
     if kind not in store.LIST_STATUSES:
         raise HTTPException(status_code=400, detail="status must be live, archive, or all")
+    health_key = (health or "").strip()
+    if health_key and health_key not in fleet_health.HEALTH_FILTERS:
+        raise HTTPException(
+            status_code=400,
+            detail="health must be one of: " + ", ".join(sorted(fleet_health.HEALTH_FILTERS)),
+        )
+    order_key = (order or "heartbeat").strip().lower()
+    if order_key not in ("heartbeat", "problems"):
+        raise HTTPException(status_code=400, detail="order must be heartbeat or problems")
+    return await query_endpoints(
+        tenant_id=principal.tenant_id or "global",
+        status=kind,
+        q=q,
+        health=health_key,
+        order=order_key,
+        skip=skip,
+        limit=min(limit, 500),
+    )
+
+
+async def query_endpoints(
+    *,
+    tenant_id: str,
+    status: str,
+    q: str = "",
+    health: str = "",
+    order: str = "heartbeat",
+    skip: int = 0,
+    limit: int = 100,
+) -> dict[str, Any]:
+    """The Computers list over the whole view: search, health filter, order, then one page.
+
+    Shared by ``GET /admin/endpoints`` and the global search PCs group (``search_api``), so both
+    find every PC with the same matcher. Arguments are already validated.
+    """
+    from . import fleet_health
+
+    kind = status
+    health_key = health
+    order_key = order
+    page_limit = limit
+
     ctx = await resolve_license_context()
     max_endpoints = int(ctx.payload.max_endpoints) if ctx.payload else 50
     active = await store.count_active_endpoints(tenant_id=tenant_id)
     raw_items = await store.list_endpoints(
         tenant_id=tenant_id,
-        skip=skip,
-        limit=min(limit, 500),
+        skip=0,
+        limit=_FLEET_SCAN_MAX,
         status=kind,
     )
     stale_cutoff = utc_now() - timedelta(days=config.PILOT_STALE_HEARTBEAT_DAYS)
     ad_name_by_host = await _ad_names_by_host()
-    items = [
+    trust = _trust_material()
+    rows = [
         _serialize_endpoint(
             doc,
             ctx=ctx,
             stale_cutoff=stale_cutoff,
             ad_name_by_host=ad_name_by_host,
+            trust=trust,
         )
         for doc in raw_items
     ]
-    licensed_seats = sum(1 for i in items if i.get("license_valid"))
+    now = utc_now().timestamp()
+    host_counts: dict[str, int] = {}
+    for row in rows:
+        row["path_status"] = fleet_health.path_status(row, now)
+        key = normalize_hostname(str(row.get("hostname") or ""))
+        if key:
+            host_counts[key] = host_counts.get(key, 0) + 1
+    for row in rows:
+        key = normalize_hostname(str(row.get("hostname") or ""))
+        row["duplicate_hostname"] = bool(key) and host_counts.get(key, 0) > 1
+
+    matched = [
+        r
+        for r in rows
+        if fleet_health.matches_search(r, q) and (not health_key or fleet_health.matches_health(r, health_key, now))
+    ]
+    if order_key == "problems":
+        matched.sort(key=lambda r: fleet_health.problems_first_key(r, now))
+    items = matched[skip : skip + page_limit]
+    licensed_seats = sum(1 for i in rows if i.get("license_valid"))
     return {
         "items": items,
         "status": kind,
+        "skip": skip,
+        "limit": page_limit,
+        "total": len(matched),
+        "status_total": len(rows),
+        "complete": len(raw_items) < _FLEET_SCAN_MAX,
+        "health": fleet_health.health_counts(rows, now),
         "utilization": {"active": active, "max": max_endpoints, "licensed": licensed_seats},
         "license": {
             "status": ctx.status.value,

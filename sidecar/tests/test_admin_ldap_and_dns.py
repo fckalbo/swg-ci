@@ -50,13 +50,33 @@ def test_ldap_get_forbidden_for_policy_editor(monkeypatch: pytest.MonkeyPatch, t
     assert r.status_code == 403
 
 
-def test_dns_put_get_roundtrip(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
-    """Verify dns put get roundtrip."""
+def _guard(tmp_path, monkeypatch: pytest.MonkeyPatch):
+    from sidecar.app import admin_network_dns
+
+    path = tmp_path / "dynamic" / "proxy-dns.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "resolvers": [{"address": "10.9.8.7", "port": 53}],
+                "resolver_source": "/run/systemd/resolve/resolv.conf",
+                "appliance_addresses": ["10.20.0.5"],
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(admin_network_dns, "GUARD_FILE", path)
+    return path
+
+
+def test_dns_get_reads_resolvers_in_force_and_put_is_gone(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    """C-04: GET shows the resolvers the gateways use (proxy-dns.json); there is no PUT any more."""
     _patch_lifespan_deps(monkeypatch)
     rds = PolicyRedis()
     monkeypatch.setattr(database_mod, "redis_client", rds)
     _audit_setup(monkeypatch)
-    monkeypatch.setattr(config_mod, "ENVOY_ADMIN_URLS", [])
+    _guard(tmp_path, monkeypatch)
     tok = _mint_bearer(monkeypatch, tmp_path, roles=["admin"])
     with TestClient(app_main.app) as client:
         p = client.put(
@@ -64,45 +84,27 @@ def test_dns_put_get_roundtrip(monkeypatch: pytest.MonkeyPatch, tmp_path) -> Non
             json={"resolvers": ["1.1.1.1", "8.8.8.8"]},
             headers={"Authorization": f"Bearer {tok}"},
         )
-    assert p.status_code == 200
-    raw = rds.kv.get("swg:dns_resolvers")
-    assert raw is not None
-    assert set(json.loads(raw)) == {"1.1.1.1", "8.8.8.8"}
-
-    with TestClient(app_main.app) as client:
         g = client.get("/admin/network/dns", headers={"Authorization": f"Bearer {tok}"})
+    assert p.status_code == 405
+    assert rds.kv.get("swg:dns_resolvers") is None
     assert g.status_code == 200
-    assert sorted(g.json()["resolvers"]) == ["1.1.1.1", "8.8.8.8"]
+    assert g.json()["resolvers"] == ["10.9.8.7"]
+    assert g.json()["read_only"] is True
 
 
-def test_dns_put_invalid_ip(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
-    """Verify dns put invalid ip."""
+def test_dns_verify_without_resolver_file_is_503(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    """C-04: no proxy-dns.json, no lookup test (never a made-up default resolver)."""
+    from sidecar.app import admin_network_dns
+
     _patch_lifespan_deps(monkeypatch)
     monkeypatch.setattr(database_mod, "redis_client", PolicyRedis())
     _audit_setup(monkeypatch)
+    monkeypatch.setattr(admin_network_dns, "GUARD_FILE", tmp_path / "absent" / "proxy-dns.json")
     tok = _mint_bearer(monkeypatch, tmp_path, roles=["admin"])
     with TestClient(app_main.app) as client:
-        r = client.put(
-            "/admin/network/dns",
-            json={"resolvers": ["not-an-ip"]},
-            headers={"Authorization": f"Bearer {tok}"},
-        )
-    assert r.status_code == 422
-
-
-def test_dns_verify_requires_prior_config(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
-    """Verify dns verify requires prior config."""
-    _patch_lifespan_deps(monkeypatch)
-    rds = PolicyRedis()
-    monkeypatch.setattr(database_mod, "redis_client", rds)
-    _audit_setup(monkeypatch)
-    tok = _mint_bearer(monkeypatch, tmp_path, roles=["admin"])
-    with TestClient(app_main.app) as client:
-        # Startup bootstraps default resolvers; remove them to exercise the "not configured" path.
-        rds.kv.pop("swg:dns_resolvers", None)
         r = client.post(
             "/admin/network/dns/verify",
             json={"hostname": "example.com"},
             headers={"Authorization": f"Bearer {tok}"},
         )
-    assert r.status_code == 422
+    assert r.status_code == 503
