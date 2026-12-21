@@ -322,7 +322,7 @@ CASES: list[Case] = [
 # Mutating routes in these routers that change nothing an auditor needs (reads, previews, a test send),
 # or device telemetry on /pilot/* (only enrolment is an admin-trail event).
 NOT_A_CHANGE = {
-    ("POST", "/admin/integrations/log-export/test"): "sends one sample event; changes no setting",
+    ("POST", "/admin/integrations/log-export/test"): "sends sample events; changes no setting (a 2xx only resumes paused sending)",
     ("POST", "/admin/integrations/diagnostics/support-bundle"): "download of platform metadata only",
     ("POST", "/api/v1/admin/dlp/classify-preview"): "read-only preview",
 }

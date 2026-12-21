@@ -59,6 +59,38 @@ async def save_log_export_config(data: dict[str, Any]) -> dict[str, Any]:
     return merged
 
 
+def mask_webhook_url(url: str | None) -> str:
+    """``scheme://host[:port]`` only. The path and query can carry a token: never any of it."""
+    from urllib.parse import urlsplit
+
+    url = (url or "").strip()
+    if not url:
+        return ""
+    try:
+        parts = urlsplit(url)
+        host = parts.hostname or ""
+        port = parts.port
+    except ValueError:
+        return ""
+    if not host:
+        return ""
+    if ":" in host:
+        host = f"[{host}]"
+    scheme = (parts.scheme or "").lower()
+    return f"{scheme}://{host}{f':{port}' if port else ''}"
+
+
+def circuit_closed_fields() -> dict[str, Any]:
+    """Fields that close the SIEM delivery circuit (success, Save, or a successful Test)."""
+    return {
+        "circuit_state": "closed",
+        "last_error": "",
+        "circuit_opened_at": None,
+        "circuit_retry_at": None,
+        "circuit_probe_failures": 0,
+    }
+
+
 def sample_export_event() -> dict[str, Any]:
     """Example SIEM payload for admin download (includes One Story case fields)."""
     return {

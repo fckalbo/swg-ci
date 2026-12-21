@@ -66,6 +66,8 @@ volumes:
   # W2-PF10: Reports and audit evidence (the sidecar, uid 10005; the image owns the mount points).
   report_artifacts:
   audit_bundles:
+  # Hunt P2: SIEM held-events queue (bounded 50 MB). Its own volume: not licence or backup data.
+  siem_export_queue:
   prometheus_ha_data:
   grafana_ha_data:
   mail_engine_data:
@@ -396,6 +398,9 @@ services:
       - ./secrets/sidecar.env
       - ./secrets/cert-rotator.env
     environment:
+      # Hunt P2: SIEM events held while the SIEM is down live on the siem_export_queue volume
+      # (shared by this appliance's sidecars, flock-locked), not in /tmp: they survive updates.
+      - SIEM_EXPORT_SPILL_PATH=/var/lib/swg-siem-queue/export-spill.jsonl
       - ADMIN_USERNAME=${ADMIN_USERNAME:-admin}
       # W3-K-F1: Setup/SKU non-secrets previously arrived only via env_file: .env (F-131 removed).
       - ADMIN_TWO_STEP_SIGNIN=${ADMIN_TWO_STEP_SIGNIN:-0}
@@ -452,6 +457,7 @@ services:
         aliases:
           - swg-sidecar
     volumes:
+      - siem_export_queue:/var/lib/swg-siem-queue
       - ./sidecar-cache:/var/cache/sidecar
       - ./config/dynamic:/etc/envoy/dynamic
       - ./config/jwt:/config/jwt:ro
@@ -845,6 +851,9 @@ services:
       - ./secrets/sidecar.env
       - ./secrets/cert-rotator.env
     environment:
+      # Hunt P2: SIEM events held while the SIEM is down live on the siem_export_queue volume
+      # (shared by this appliance's sidecars, flock-locked), not in /tmp: they survive updates.
+      - SIEM_EXPORT_SPILL_PATH=/var/lib/swg-siem-queue/export-spill.jsonl
       - REDIS_PASSWORD=${REDIS_PASSWORD}
       - MONGODB_ROOT_USER=${MONGODB_ROOT_USER}
       - BACKUP_DIRECTORY=/var/lib/swg-backups
@@ -921,6 +930,7 @@ services:
       - ALERTMANAGER_URL=http://alertmanager:9093
       - DASHBOARD_PROMETHEUS_URL=http://prometheus:9090
     volumes:
+      - siem_export_queue:/var/lib/swg-siem-queue
       - ./sidecar-cache:/var/cache/sidecar
       - ./models:/models
       - ./config/jwt:/config/jwt:ro
@@ -988,6 +998,9 @@ services:
       - ./secrets/sidecar.env
       - ./secrets/cert-rotator.env
     environment:
+      # Hunt P2: SIEM events held while the SIEM is down live on the siem_export_queue volume
+      # (shared by this appliance's sidecars, flock-locked), not in /tmp: they survive updates.
+      - SIEM_EXPORT_SPILL_PATH=/var/lib/swg-siem-queue/export-spill.jsonl
       - REDIS_PASSWORD=${REDIS_PASSWORD}
       - MONGODB_ROOT_USER=${MONGODB_ROOT_USER}
       - BACKUP_DIRECTORY=/var/lib/swg-backups
@@ -1055,6 +1068,7 @@ services:
       - XDG_CACHE_HOME=/var/cache/sidecar
       - PROMETHEUS_MULTIPROC_DIR=/tmp/prom-multiproc
     volumes:
+      - siem_export_queue:/var/lib/swg-siem-queue
       - ./sidecar-cache:/var/cache/sidecar
       - ./models:/models
       - ./config/jwt:/config/jwt:ro
@@ -1115,6 +1129,9 @@ services:
     env_file:
       - ./secrets/sidecar.env
     environment:
+      # Hunt P2: SIEM events held while the SIEM is down live on the siem_export_queue volume
+      # (shared by this appliance's sidecars, flock-locked), not in /tmp: they survive updates.
+      - SIEM_EXPORT_SPILL_PATH=/var/lib/swg-siem-queue/export-spill.jsonl
       - REDIS_PASSWORD=${REDIS_PASSWORD}
       - MONGODB_ROOT_USER=${MONGODB_ROOT_USER}
       - TRITON_URL=http://triton:8000
@@ -1148,6 +1165,7 @@ services:
       # The classify sidecars build the block page too: the same appeal address as sidecar-a/b.
       - APPEAL_BASE_URL=${APPEAL_BASE_URL:-http://${SWG_DATA_IP:-127.0.0.1}}
     volumes:
+      - siem_export_queue:/var/lib/swg-siem-queue
       - ./sidecar-cache:/var/cache/sidecar
       - ./config/jwt:/config/jwt:ro
       - ./config/goblin:/config/goblin:ro
@@ -1185,6 +1203,9 @@ services:
     env_file:
       - ./secrets/sidecar.env
     environment:
+      # Hunt P2: SIEM events held while the SIEM is down live on the siem_export_queue volume
+      # (shared by this appliance's sidecars, flock-locked), not in /tmp: they survive updates.
+      - SIEM_EXPORT_SPILL_PATH=/var/lib/swg-siem-queue/export-spill.jsonl
       - REDIS_PASSWORD=${REDIS_PASSWORD}
       - MONGODB_ROOT_USER=${MONGODB_ROOT_USER}
       - TRITON_URL=http://triton:8000
@@ -1218,6 +1239,7 @@ services:
       # The classify sidecars build the block page too: the same appeal address as sidecar-a/b.
       - APPEAL_BASE_URL=${APPEAL_BASE_URL:-http://${SWG_DATA_IP:-127.0.0.1}}
     volumes:
+      - siem_export_queue:/var/lib/swg-siem-queue
       - ./sidecar-cache:/var/cache/sidecar
       - ./config/jwt:/config/jwt:ro
       - ./config/goblin:/config/goblin:ro

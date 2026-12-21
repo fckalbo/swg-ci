@@ -16,6 +16,20 @@ from sidecar.tests.test_admin_routes_coverage import PolicyRedis, _audit_setup
 from sidecar.tests.test_logs_api import _mint_bearer, _patch_lifespan_deps
 
 
+@pytest.fixture(autouse=True)
+def _allow_test_receivers(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Hunt P2 round 3: these tests post to fake hosts or a loopback receiver. The product
+    refuses loopback and unresolvable destinations; only these tests allow them, here."""
+    from sidecar.app.workers import siem_forwarder as _siem
+
+    async def _unpinned(url: str):
+        # Round 4: post to the URL as given (no resolve, no pin) - test receivers only.
+        return None, _siem._Pinned(url=url, headers={}, extensions={})
+
+    # raising=True: if the guard is renamed again this stub fails instead of silently doing nothing.
+    monkeypatch.setattr(_siem, "_pin_destination", _unpinned)
+
+
 class _OneShotHandler(BaseHTTPRequestHandler):
     received: list[bytes] = []
 
@@ -74,7 +88,8 @@ def test_log_export_webhook_test_sends_one_request(
     body = r.json()
     assert body.get("status") in {"ok", "sent", "error"}
     assert "status_code" in body or body.get("status") == "error"
-    assert len(_OneShotHandler.received) == 1
+    # Hunt P2 (OPS-03): one plain JSON event + one gzip batch, the two shapes real forwarding sends.
+    assert len(_OneShotHandler.received) == 2
     assert body.get("status") != "ok" or body.get("status_code") == 200
 
 
@@ -111,23 +126,42 @@ def test_log_export_webhook_test_closed_port_is_honest_failure(
     assert "not sent" in msg or "fail" in msg or "error" in msg or "refused" in msg or "connect" in msg
 
 
-def test_log_export_webhook_test_uses_post_siem_event(
+def test_log_export_webhook_test_uses_forwarder_encoders_not_failure_path(
     monkeypatch: pytest.MonkeyPatch, tmp_path, loopback_receiver: str
 ) -> None:
-    """A15 review: test endpoint must call siem_forwarder._post_siem_event (no private client)."""
+    """Hunt P2 (OPS-03/04): the Test uses the forwarder's URL resolution and batch encoder,
+    but not _post_siem_event (whose failure path spills, dead-letters and pauses forwarding)."""
     from sidecar.app.workers import siem_forwarder as siem
     from sidecar.app import config as config_mod
 
     monkeypatch.setattr(config_mod, "SIEM_WEBHOOK_MAX_ATTEMPTS", 1)
     monkeypatch.setattr(config_mod, "SIEM_WEBHOOK_BACKOFF_BASE_SEC", 0.01)
-    called: dict[str, int] = {"n": 0}
-    real = siem._post_siem_event
+    called: dict[str, int] = {"post_event": 0, "encode": 0, "resolve": 0, "webhook_post": 0}
+    real_encode = siem._encode_batch_payload
+    real_resolve = siem._resolve_webhook_url
+    real_webhook_post = siem._webhook_post
+    real_post_event = siem._post_siem_event
 
-    async def _spy(client, body):  # noqa: ANN001
-        called["n"] += 1
-        return await real(client, body)
+    async def _spy_webhook_post(*args, **kwargs):  # noqa: ANN002, ANN003
+        called["webhook_post"] += 1
+        return await real_webhook_post(*args, **kwargs)
 
-    monkeypatch.setattr(siem, "_post_siem_event", _spy)
+    async def _spy_post(client, body):  # noqa: ANN001
+        called["post_event"] += 1
+        return False
+
+    def _spy_encode(events):  # noqa: ANN001
+        called["encode"] += 1
+        return real_encode(events)
+
+    async def _spy_resolve():
+        called["resolve"] += 1
+        return await real_resolve()
+
+    monkeypatch.setattr(siem, "_post_siem_event", _spy_post)
+    monkeypatch.setattr(siem, "_encode_batch_payload", _spy_encode)
+    monkeypatch.setattr(siem, "_resolve_webhook_url", _spy_resolve)
+    monkeypatch.setattr(siem, "_webhook_post", _spy_webhook_post)
     _patch_lifespan_deps(monkeypatch)
     redis = PolicyRedis()
     cfg = {
@@ -147,27 +181,36 @@ def test_log_export_webhook_test_uses_post_siem_event(
             headers={"Authorization": f"Bearer {tok}"},
         )
     assert r.status_code == 200
-    assert called["n"] == 1, "webhook test must go through siem_forwarder._post_siem_event"
-    assert len(_OneShotHandler.received) == 1
+    assert r.json().get("status") == "ok"
+    assert called["post_event"] == 0, "Test must not use the forwarder's spill/DLQ/circuit failure path"
+    assert called["encode"] == 1
+    assert called["resolve"] >= 1
+    # A15 "no private client": every Test request goes through the forwarder's own sender,
+    # the one real forwarding (_post_siem_event / _post_siem_batch / replay) uses.
+    assert called["webhook_post"] == 2
+    import inspect
+
+    for real_sender in (real_post_event, siem._post_siem_batch, siem._send_held):
+        assert "_webhook_post(" in inspect.getsource(real_sender)
+    assert len(_OneShotHandler.received) == 2
 
 
 def test_log_export_webhook_test_forwarder_validation_failure_fails_endpoint(
     monkeypatch: pytest.MonkeyPatch, tmp_path, loopback_receiver: str
 ) -> None:
-    """A15 review: a validation failure in the real sender path must fail the test endpoint."""
+    """A15 review: a URL the real sender cannot use must fail the test endpoint honestly."""
     from sidecar.app import config as config_mod
 
     monkeypatch.setattr(config_mod, "SIEM_WEBHOOK_MAX_ATTEMPTS", 1)
     _patch_lifespan_deps(monkeypatch)
     redis = PolicyRedis()
-    # Circuit open is enforced inside _post_siem_event before any POST.
     cfg = {
         "enabled": True,
         "destination_type": "webhook",
-        "webhook_url": loopback_receiver,
+        # Same live receiver, a scheme the sender refuses: nothing may reach it.
+        "webhook_url": loopback_receiver.replace("http://", "ftp://", 1),
         "format": "json",
-        "circuit_state": "open",
-        "last_error": "prior_failure",
+        "circuit_state": "closed",
     }
     redis.kv["swg:integrations:log_export"] = json.dumps(cfg)
     monkeypatch.setattr(database_mod, "redis_client", redis)
@@ -184,7 +227,7 @@ def test_log_export_webhook_test_forwarder_validation_failure_fails_endpoint(
     assert body.get("status") != "ok"
     assert len(_OneShotHandler.received) == 0
     msg = str(body.get("message") or "").lower()
-    assert "not sent" in msg or "circuit" in msg or "fail" in msg or "error" in msg
+    assert "not sent" in msg
 
 
 def test_watermark_docstring_does_not_claim_visible_footer() -> None:
