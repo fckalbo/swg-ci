@@ -22,6 +22,13 @@ from . import database
 from .async_runtime import create_tracked_task
 from .redis_call import REDIS_OUTAGE_ERRORS
 
+# Retried with backoff like an outage (round 2, review P3): the active wildcards kept changing
+# under the start-up repair (e.g. several sidecars starting at once). Never dropped.
+TRANSIENT_STEP_ERRORS: tuple[type[BaseException], ...] = (
+    *REDIS_OUTAGE_ERRORS,
+    database.WildcardBasesSyncConflict,
+)
+
 logger = logging.getLogger(__name__)
 
 TASK_NAME = "redis_startup_deferred"
@@ -53,10 +60,10 @@ class RedisStartup:
             try:
                 await step()
                 return
-            except REDIS_OUTAGE_ERRORS as exc:
+            except TRANSIENT_STEP_ERRORS as exc:
                 self.redis_up = False
                 logger.warning(
-                    "Start-up step %r met a Redis outage (%s); it runs once Redis answers", name, _why(exc)
+                    "Start-up step %r met a Redis outage or a transient conflict (%s); it runs once Redis answers", name, _why(exc)
                 )
         self.deferred.append((name, step))
 
@@ -92,10 +99,10 @@ async def run_when_redis_answers(steps: list[tuple[str, StepFn]]) -> None:
             name, step = remaining[0]
             try:
                 await step()
-            except REDIS_OUTAGE_ERRORS as exc:
+            except TRANSIENT_STEP_ERRORS as exc:
                 problem = _why(exc)
                 logger.warning(
-                    "Deferred start-up step %r met a Redis outage after PING answered (%s); "
+                    "Deferred start-up step %r met a Redis outage or a transient conflict after PING answered (%s); "
                     "retrying in %.1f s",
                     name,
                     problem,

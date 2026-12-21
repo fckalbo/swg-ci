@@ -6,7 +6,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
-from .. import config, database
+from .. import database
+from ..retention_settings import activity_days_for_reads
 from ..auth import Identity, require_role
 from . import artifact_store, email_jobs, runner, schedules, smtp_send
 from .catalog import list_catalog
@@ -40,7 +41,7 @@ class ScheduleBody(BaseModel):
 @router.get("/catalog")
 async def reports_catalog(principal: Identity = Depends(require_role("auditor"))):
     _ = principal
-    retention = int(getattr(config, "TRAFFIC_RETENTION_DAYS", 30) or 30)
+    retention = await activity_days_for_reads()
     items = list_catalog()
     for it in items:
         blocked = {
@@ -74,7 +75,7 @@ async def retention_check(
     principal: Identity = Depends(require_role("auditor")),
 ):
     _ = principal
-    retention = int(getattr(config, "TRAFFIC_RETENTION_DAYS", 30) or 30)
+    retention = await activity_days_for_reads()
     blocked = period_exceeds_retention(period, retention)
     return {
         "period": period,
@@ -201,7 +202,7 @@ async def put_schedule(
     principal: Identity = Depends(require_role("admin")),
 ):
     tenant = (principal.tenant_id or "global").strip() or "global"
-    retention = int(getattr(config, "TRAFFIC_RETENTION_DAYS", 30) or 30)
+    retention = await activity_days_for_reads()
     if body.enabled and period_exceeds_retention(body.cadence, retention):
         raise HTTPException(
             status_code=409,

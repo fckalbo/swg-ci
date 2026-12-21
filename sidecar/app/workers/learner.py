@@ -185,11 +185,10 @@ async def janitor_task():
                 if last_seen_str:
                     last_seen = parse_iso_utc(last_seen_str)
                     if last_seen and last_seen < cutoff:
-                        await database.redis_client.srem(get_tenant_key("swg:active_wildcards", tenant_id=tenant_id), wildcard)
-                        await database.redis_client.srem(
-                            get_tenant_key("swg:active_wildcard_bases", tenant_id=tenant_id), wildcard_base_from_pattern(wildcard)
-                        )
-                        await database.redis_client.hdel(get_tenant_key("swg:wildcard_meta", tenant_id=tenant_id), wildcard)
+                        # BE-01: wildcard, meta and bases in one transaction; the bases are rebuilt
+                        # from what is still active (another wildcard may share this base).
+                        if await database.remove_active_wildcard(wildcard, tenant_id=tenant_id) is None:
+                            continue
                         from ..policy.cache_invalidation import invalidate_domain_cache_pattern
 
                         await invalidate_domain_cache_pattern(tenant_id, wildcard)

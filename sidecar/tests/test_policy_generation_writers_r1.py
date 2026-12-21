@@ -124,10 +124,24 @@ async def test_appeal_approve_bumps_policy_generation(monkeypatch, redis):
     assert await redis.get("tenant:global:swg:policy_generation") == "1"
 
 
+def _stub_remove_active_wildcard(monkeypatch, redis) -> None:
+    """The fake has no WATCH/MULTI pipeline: remove the wildcard as one call (round 2 entry point)."""
+
+    async def remove(wildcard, *, tenant_id):
+        key = f"tenant:{tenant_id}:swg:active_wildcards"
+        if not await redis.sismember(key, wildcard):
+            return None
+        await redis.srem(key, wildcard)
+        return database.WildcardBasesChange(tenant_id, set(), set())
+
+    monkeypatch.setattr(database, "remove_active_wildcard", remove)
+
+
 @pytest.mark.asyncio
 async def test_wildcard_approve_ignore_remove_bump_generation(monkeypatch, redis):
     monkeypatch.setattr(admin_wildcards, "_audit", AsyncMock())
     monkeypatch.setattr(database, "sync_active_wildcard_bases", AsyncMock())
+    _stub_remove_active_wildcard(monkeypatch, redis)
     monkeypatch.setattr(config, "BLOCKLIST_LOCAL_ENABLED", True)
     from sidecar.app.models import DomainRequest
 

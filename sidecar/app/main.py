@@ -532,7 +532,14 @@ async def lifespan(app: FastAPI):
             logger.warning("notification dispatch failed to start", exc_info=True)
         if config.EDGE_POLICY_ENABLED:
             suffix_table.reload_from_disk()
-        await redis_steps.run("wildcard bases sync", database.sync_active_wildcard_bases)
+        # BE-01: every tenant; resolved at call time (one entry point for the sync).
+        await redis_steps.run(
+            "wildcard bases sync", lambda: database.sync_active_wildcard_bases(all_tenants=True)
+        )
+        from .retention_settings import apply_retention_overlay_at_start
+
+        # BE-02: the sign-in log TTL index follows the value saved in Settings > Retention.
+        await redis_steps.run("retention overlay", apply_retention_overlay_at_start)
         set_redaction_config(enabled=config.PII_REDACTION_ENABLED, mask=config.PII_REDACTION_MASK)
         tracing.init_tracing(app)
 

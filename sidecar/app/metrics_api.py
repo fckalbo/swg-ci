@@ -585,14 +585,17 @@ def _traffic_window(
     hours: int,
     from_ts: str | None,
     to_ts: str | None,
+    retention_days: int | None = None,
 ) -> tuple[datetime, datetime | None, str | None, str | None]:
     """Resolve the Activity time window.
 
-    ``from``/``to`` (F-054) allow any period up to ``TRAFFIC_RETENTION_DAYS``. When omitted, the
-    legacy rolling ``hours`` window (≤168) applies. Never silently widens past retention.
+    ``from``/``to`` (F-054) allow any period up to the Activity retention in force
+    (``retention_days``: Settings > Retention over ``TRAFFIC_RETENTION_DAYS``, BE-02). When
+    omitted, the legacy rolling ``hours`` window (≤168) applies. Never silently widens past retention.
     """
-    retention_days = int(getattr(config, "TRAFFIC_RETENTION_DAYS", 30) or 30)
-    retention_days = max(1, retention_days)
+    if retention_days is None:
+        retention_days = int(getattr(config, "TRAFFIC_RETENTION_DAYS", 30) or 30)
+    retention_days = max(1, int(retention_days))
     now = datetime.now(timezone.utc)
     earliest = now - timedelta(days=retention_days)
 
@@ -621,6 +624,15 @@ def _traffic_window(
     return start, end, from_out, to_out
 
 
+async def _activity_retention_days_if_ranged(from_ts: str | None, to_ts: str | None) -> int | None:
+    """Activity retention in force (BE-02) when an absolute range is asked; None for presets."""
+    if not (from_ts or to_ts):
+        return None
+    from .retention_settings import activity_days_for_reads
+
+    return await activity_days_for_reads()
+
+
 def _traffic_query(
     principal: Identity,
     *,
@@ -632,6 +644,7 @@ def _traffic_query(
     all_tenants: bool,
     from_ts: str | None = None,
     to_ts: str | None = None,
+    retention_days: int | None = None,
 ) -> tuple[dict[str, Any], str, str | None, str | None]:
     """The Activity query and the noise filter's state, the same for the list and its CSV export.
 
@@ -647,7 +660,9 @@ def _traffic_query(
     Returns ``(query, noise_filter, from_iso, to_iso)`` — ``from_iso``/``to_iso`` are set when an absolute
     range was requested (F-054).
     """
-    since, until, from_iso, to_iso = _traffic_window(hours=hours, from_ts=from_ts, to_ts=to_ts)
+    since, until, from_iso, to_iso = _traffic_window(
+        hours=hours, from_ts=from_ts, to_ts=to_ts, retention_days=retention_days
+    )
     ts_clause: dict[str, Any] = {"$gte": since}
     if until is not None:
         ts_clause["$lte"] = until
@@ -735,6 +750,7 @@ async def dashboard_traffic_requests(
     q, noise_filter, from_iso, to_iso = _traffic_query(
         principal, hours=hours, verdict=verdict, channel=channel, search=search,
         exclude_noise=exclude_noise, all_tenants=all_tenants, from_ts=from_ts, to_ts=to_ts,
+        retention_days=await _activity_retention_days_if_ranged(from_ts, to_ts),
     )
 
     total = 0
@@ -857,6 +873,7 @@ async def dashboard_traffic_requests_export(
     q, noise_filter, from_iso, to_iso = _traffic_query(
         principal, hours=hours, verdict=verdict, channel=channel, search=search,
         exclude_noise=exclude_noise, all_tenants=all_tenants, from_ts=from_ts, to_ts=to_ts,
+        retention_days=await _activity_retention_days_if_ranged(from_ts, to_ts),
     )
 
     exported_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")

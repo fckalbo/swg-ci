@@ -68,7 +68,7 @@ export const ROLE_VIEWS = {
         href: '/health',
         api: {
           route: 'GET /api/dashboard/system-health',
-          cite: 'sidecar/app/metrics_api.py:2217',
+          cite: 'sidecar/app/metrics_api.py:2234',
           gate: 'session',
         },
       },
@@ -77,7 +77,7 @@ export const ROLE_VIEWS = {
         href: '/activity',
         api: {
           route: 'GET /api/dashboard/traffic-summary',
-          cite: 'sidecar/app/metrics_api.py:1027',
+          cite: 'sidecar/app/metrics_api.py:1044',
           gate: 'auditor',
         },
       },
@@ -86,7 +86,7 @@ export const ROLE_VIEWS = {
         href: '/health',
         api: {
           route: 'GET /api/dashboard/runtime-errors',
-          cite: 'sidecar/app/metrics_api.py:2779',
+          cite: 'sidecar/app/metrics_api.py:2796',
           gate: 'auditor',
         },
       },
@@ -95,7 +95,7 @@ export const ROLE_VIEWS = {
         href: '/health',
         api: {
           route: 'GET /api/dashboard/system-health',
-          cite: 'sidecar/app/metrics_api.py:2217',
+          cite: 'sidecar/app/metrics_api.py:2234',
           gate: 'session',
         },
       },
@@ -195,7 +195,7 @@ export const ROLE_VIEWS = {
         href: '/activity',
         api: {
           route: 'GET /api/dashboard/traffic-requests',
-          cite: 'sidecar/app/metrics_api.py:707',
+          cite: 'sidecar/app/metrics_api.py:722',
           gate: 'soc_reader',
         },
       },
@@ -248,7 +248,7 @@ export const ROLE_VIEWS = {
         href: '/health',
         api: {
           route: 'GET /api/dashboard/system-health',
-          cite: 'sidecar/app/metrics_api.py:2217',
+          cite: 'sidecar/app/metrics_api.py:2234',
           gate: 'session',
         },
       },
@@ -257,7 +257,7 @@ export const ROLE_VIEWS = {
         href: '/health',
         api: {
           route: 'GET /api/dashboard/health-details',
-          cite: 'sidecar/app/metrics_api.py:1296',
+          cite: 'sidecar/app/metrics_api.py:1313',
           gate: 'auditor',
         },
       },
@@ -284,7 +284,7 @@ export const ROLE_VIEWS = {
         href: '/backup',
         api: {
           route: 'GET /admin/backups',
-          cite: 'sidecar/app/backup_api.py:832',
+          cite: 'sidecar/app/backup_api.py:836',
           gate: 'superadmin',
         },
       },
@@ -436,7 +436,7 @@ export const ROLE_VIEWS = {
         href: '/activity',
         api: {
           route: 'GET /api/dashboard/top-blocked-domains',
-          cite: 'sidecar/app/metrics_api.py:950',
+          cite: 'sidecar/app/metrics_api.py:967',
           gate: 'auditor',
         },
       },

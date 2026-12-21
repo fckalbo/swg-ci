@@ -9,7 +9,7 @@
 /** @type {Record<string, ApiFixture>} */
 export const API_RESPONSE_FIXTURES = {
   'noc.gateways': {
-    responseCite: 'sidecar/app/metrics_api.py:2566',
+    responseCite: 'sidecar/app/metrics_api.py:2583',
     keys: [
       'checked_at',
       'edge_ready',
@@ -48,7 +48,7 @@ export const API_RESPONSE_FIXTURES = {
     },
   },
   'noc.traffic': {
-    responseCite: 'sidecar/app/metrics_api.py:1122',
+    responseCite: 'sidecar/app/metrics_api.py:1139',
     keys: [
       'window_hours',
       'since_install',
@@ -69,7 +69,7 @@ export const API_RESPONSE_FIXTURES = {
     },
   },
   'noc.errors': {
-    responseCite: 'sidecar/app/metrics_api.py:2798',
+    responseCite: 'sidecar/app/metrics_api.py:2815',
     keys: [
       'swg_unhandled_errors_total',
       'swg_redis_errors_total',
@@ -86,7 +86,7 @@ export const API_RESPONSE_FIXTURES = {
     },
   },
   'noc.latency': {
-    responseCite: 'sidecar/app/metrics_api.py:2566',
+    responseCite: 'sidecar/app/metrics_api.py:2583',
     keys: [
       'checked_at',
       'edge_ready',
@@ -311,7 +311,7 @@ export const API_RESPONSE_FIXTURES = {
     },
   },
   'soc.blocks': {
-    responseCite: 'sidecar/app/metrics_api.py:780',
+    responseCite: 'sidecar/app/metrics_api.py:796',
     keys: ['items', 'has_more', 'next_after_id', 'hours', 'limit', 'total', 'noise_filter'],
     sample: {
       items: [{ id: '1' }],
@@ -368,7 +368,7 @@ export const API_RESPONSE_FIXTURES = {
     },
   },
   'systems.services': {
-    responseCite: 'sidecar/app/metrics_api.py:2566',
+    responseCite: 'sidecar/app/metrics_api.py:2583',
     keys: [
       'checked_at',
       'edge_ready',
@@ -406,8 +406,8 @@ export const API_RESPONSE_FIXTURES = {
     },
   },
   'systems.details': {
-    // Dynamic topology map; always includes these core probes (metrics_api.py:1265–1278 → return out:1360).
-    responseCite: 'sidecar/app/metrics_api.py:1409',
+    // Dynamic topology map; always includes these core probes (metrics_api.py:1330–1344 → return out:1426).
+    responseCite: 'sidecar/app/metrics_api.py:1426',
     keys: ['envoy-a', 'haproxy', 'proxy'],
     sample: {
       'envoy-a': { healthy: true },
@@ -457,7 +457,7 @@ export const API_RESPONSE_FIXTURES = {
     },
   },
   'systems.backups': {
-    responseCite: 'sidecar/app/backup_api.py:841',
+    responseCite: 'sidecar/app/backup_api.py:845',
     keys: ['backups'],
     sample: { backups: [{ filename: 'b1.tgz' }] },
   },
@@ -585,7 +585,7 @@ export const API_RESPONSE_FIXTURES = {
     },
   },
   'manager.blocks': {
-    // Literal keys at :401; ondemand keys come from _ondemand_rbi_counts (:257).
+    // Literal keys at :402; ondemand keys come from _ondemand_rbi_counts (:201).
     responseCite: 'sidecar/app/metrics_api.py:402',
     relatedFiles: ['sidecar/app/metrics_api.py'],
     keys: [
@@ -610,7 +610,7 @@ export const API_RESPONSE_FIXTURES = {
     },
   },
   'manager.topBlocked': {
-    responseCite: 'sidecar/app/metrics_api.py:977',
+    responseCite: 'sidecar/app/metrics_api.py:994',
     keys: ['items', 'hours', 'limit', 'sample_limit', 'total_blocked_in_sample'],
     sample: {
       items: [{ domain: 'evil.example', count: 3 }],

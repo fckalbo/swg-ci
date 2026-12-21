@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from .. import config, database
+from ..retention_settings import activity_days_for_reads
 from .catalog import RETENTION_CAPS
 
 logger = logging.getLogger(__name__)
@@ -169,7 +170,7 @@ async def register_external_file(
 ) -> dict[str, Any]:
     """Register an existing Audit ZIP (or case export) without moving it."""
     job_id = new_job_id()
-    retention = int(getattr(config, "TRAFFIC_RETENTION_DAYS", 30) or 30)
+    retention = await activity_days_for_reads()
     manifest = build_manifest(
         artifact_kind=artifact_kind,
         report_id=None,

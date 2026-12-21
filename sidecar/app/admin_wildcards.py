@@ -186,13 +186,9 @@ async def wildcards_remove(
     wildcard = req.domain.strip()
     if not wildcard:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="domain required")
-    act = get_tenant_key("swg:active_wildcards", tenant_id=tenant)
-    wm = get_tenant_key("swg:wildcard_meta", tenant_id=tenant)
-    if not await database.redis_client.sismember(act, wildcard):
+    # One transaction with the bases replace (BE-01 round 2): never a gone wildcard whose base stays.
+    if await database.remove_active_wildcard(wildcard, tenant_id=tenant) is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="wildcard not in active set")
-    await database.redis_client.srem(act, wildcard)
-    await database.redis_client.hdel(wm, wildcard)
-    await database.sync_active_wildcard_bases(tenant_id=tenant)
     from . import config
     from .policy.cache_invalidation import invalidate_domain_cache_pattern
 

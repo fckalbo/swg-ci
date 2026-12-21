@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from .. import config, database
+from ..retention_settings import activity_days_for_reads
 from . import email_jobs, runner, schedules
 from .time_window import period_exceeds_retention
 
@@ -95,7 +96,7 @@ async def _fire(sched: dict[str, Any]) -> None:
     tenant = str(sched.get("tenant_id") or "global")
     report_id = str(sched.get("report_id") or "")
     period = str(sched.get("period") or sched.get("cadence") or "daily")
-    retention = int(getattr(config, "TRAFFIC_RETENTION_DAYS", 30) or 30)
+    retention = await activity_days_for_reads()
     if period_exceeds_retention(period, retention):
         logger.warning(
             "report schedule skipped hard-block report=%s period=%s retention=%s",

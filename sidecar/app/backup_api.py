@@ -586,9 +586,13 @@ async def _restore_redis_policies(
         principal=principal,
     )
     values = _validated_policy_values(blob)
-    counts = _policy_counts(values)
     if expected_counts is not None:
-        _check_counts(counts, expected_counts, what="the backup manifest")
+        _check_counts(_policy_counts(values), expected_counts, what="the backup manifest")
+    # BE-01: the bases set is derived from the wildcards, never taken from the backup. A backup
+    # made on a box with the add-only sync carries bases of removed wildcards; restoring them
+    # would allow those sites again. Built in the same swap, so it matches the wildcards exactly.
+    values["active_wildcard_bases"] = database.wildcard_bases_for(values["active_wildcards"])
+    counts = _policy_counts(values)
 
     r = database.redis_client
     await _assert_redis_room_for_staging(r, values)

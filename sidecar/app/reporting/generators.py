@@ -551,11 +551,11 @@ async def generate_ops_brief(
     """Compose Ops brief from reusable sections (106 merge) — HTML/PDF only."""
     from .sections import OPS_BRIEF_SECTIONS_V1, run_sections
 
-    retention = int(
-        retention_days
-        if retention_days is not None
-        else getattr(config, "TRAFFIC_RETENTION_DAYS", 30) or 30
-    )
+    if retention_days is None:
+        from ..retention_settings import activity_days_for_reads
+
+        retention_days = await activity_days_for_reads()
+    retention = int(retention_days)
     blocks = await run_sections(
         OPS_BRIEF_SECTIONS_V1,
         tenant_id=tenant_id,
