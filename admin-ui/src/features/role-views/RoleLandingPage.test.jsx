@@ -65,7 +65,7 @@ vi.mock('@/features/overview/OverviewPage.jsx', () => ({
 import { useAuth } from '@/app/AuthContext.jsx'
 import RoleLandingPage from './RoleLandingPage.jsx'
 
-function renderPage() {
+function renderPage(props = {}) {
   const container = document.createElement('div')
   document.body.appendChild(container)
   const root = createRoot(container)
@@ -74,7 +74,7 @@ function renderPage() {
     root.render(
       <QueryClientProvider client={qc}>
         <MemoryRouter>
-          <RoleLandingPage />
+          <RoleLandingPage {...props} />
         </MemoryRouter>
       </QueryClientProvider>,
     )
@@ -220,6 +220,37 @@ describe('RoleLandingPage (W4-VIEWS)', () => {
     const link = container.querySelector('[data-testid="classic-overview-link"]')
     expect(link).toBeTruthy()
     expect(link?.getAttribute('href')).toBe('/overview')
+    act(() => root.unmount())
+  })
+  it('W8C round 2: view="noc" (the /wallboard route) opens the NOC wallboard even when the stored view is another', async () => {
+    vi.mocked(useAuth).mockReturnValue({
+      hydrated: true,
+      roles: ['admin'],
+      isSocAnalyst: false,
+      isAdmin: true,
+      canAuditRead: true,
+      canPolicyEdit: true,
+    })
+    localStorage.setItem('amastan.roleView', 'systems')
+    const { container, root } = renderPage({ view: 'noc' })
+    await vi.waitFor(() => expect(container.querySelector('[data-testid="role-view-noc"]')).toBeTruthy())
+    expect(container.querySelector('[data-testid="role-view-noc"]').getAttribute('data-wallboard')).toBe('1')
+    act(() => root.unmount())
+  })
+  it('W8C round 3: soc_analyst reads its own refresh preference (GET /api/user/preferences is console)', async () => {
+    vi.mocked(useAuth).mockReturnValue({
+      hydrated: true,
+      roles: ['soc_analyst'],
+      isSocAnalyst: true,
+      isAdmin: false,
+      canAuditRead: false,
+      canPolicyEdit: false,
+      canSocRead: true,
+    })
+    const { container, root } = renderPage()
+    await vi.waitFor(() => expect(container.querySelector('[data-testid="role-view-soc"]')).toBeTruthy())
+    const { api } = await import('@/shared/lib/api.js')
+    await vi.waitFor(() => expect(vi.mocked(api.get).mock.calls.some((c) => c[0] === '/api/user/preferences')).toBe(true))
     act(() => root.unmount())
   })
 })

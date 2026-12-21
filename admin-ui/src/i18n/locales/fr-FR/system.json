@@ -723,7 +723,8 @@
     "retentionTitle": "Conservation",
     "retentionHint": "Durée de conservation de l'activité, des journaux et des preuves.",
     "timedExceptionsTitle": "Exceptions temporaires",
-    "timedExceptionsHint": "Autorisations temporaires de site pour tout le monde sur cette passerelle."
+    "timedExceptionsHint": "Autorisations temporaires de site pour tout le monde sur cette passerelle.",
+    "inboxUnreachable": "Injoignable"
   },
   "settingsAppearance": {
     "title": "Apparence et langue",

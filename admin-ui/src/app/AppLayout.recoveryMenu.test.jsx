@@ -51,7 +51,7 @@ vi.mock('@/app/SidebarNav.jsx', () => ({
 
 vi.mock('@/app/ShellSearch.jsx', () => ({ default: () => null }))
 vi.mock('@/app/GatewaySyncStatus.jsx', () => ({ default: () => null }))
-vi.mock('@/features/system/alerts/NotificationBell.jsx', () => ({ default: () => null }))
+vi.mock('@/features/alerts/bell/ConsoleBell.jsx', () => ({ default: () => null }))
 vi.mock('@/components/LocaleSwitcher.jsx', () => ({
   LocaleSwitcher: () => null,
   I18nSync: () => null,

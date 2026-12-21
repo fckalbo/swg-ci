@@ -125,9 +125,30 @@ def _offered(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [i for i in items if i.get("route") and not i.get("notMeasured")]
 
 
+def _chart_gate(path: str) -> str | None:
+    """``/api/dashboard/trends/<chart>``: the route is ``console``; the chart's own gate is checked in the
+    handler (dashboard_trends.CHARTS). Returns that gate, or None for any other path."""
+    prefix = "/api/dashboard/trends/"
+    if not path.startswith(prefix) or path == prefix + "meta":
+        return None
+    from sidecar.app.dashboard_trends import CHARTS
+
+    spec = CHARTS.get(path[len(prefix):])
+    assert spec is not None, f"{path}: not a named W8C-3 chart"
+    return spec.gate
+
+
 @pytest.mark.parametrize("item", _offered(reg.WIDGETS) + _offered(reg.HEALTH_ITEMS), ids=lambda i: i["id"])
 def test_offered_route_matches_real_gate(app_routes, item: dict[str, Any]) -> None:
     method, path = item["route"].split(" ", 1)
+    chart_gate = _chart_gate(path)
+    if chart_gate is not None:
+        got = app_routes.get((method, "/api/dashboard/trends/{chart}"))
+        assert got is not None, "trends/{chart} is not a route of the app"
+        assert got["role"] == {"console"}, (item["id"], got["role"])
+        assert chart_gate == item["gate"], (item["id"], chart_gate)
+        assert not got["module"] and not got["licence"] and not item.get("module") and not item.get("licence")
+        return
     got = app_routes.get((method, path))
     assert got is not None, f"{item['id']}: {item['route']} is not a route of the app"
     if item["gate"] == "session":

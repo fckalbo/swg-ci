@@ -547,27 +547,49 @@ async def list_items(
         until = snoozed.get(str(r["_id"]))
         if until is not None and not include_snoozed:
             continue
-        item = {k: v for k, v in r.items() if k != "_id"}
-        item["id"] = r["_id"]
-        if user_id:
-            item["read"] = not personal.is_unread(r, reads.get(str(r["_id"])))
-            if until is not None:
-                item["snoozed_until"] = until.isoformat()
-        duration = _duration_seconds(r)
-        if duration is not None:
-            item["duration_seconds"] = duration
-        if r.get("state") == RESOLVED:
-            reason = (r.get("close_reason") or "").strip()
-            item["cleared_by_itself"] = not reason
-        for t in ("first_seen", "last_seen", "acked_at", "resolved_at", "opened_at", "closed_at"):
-            if isinstance(item.get(t), datetime):
-                item[t] = item[t].isoformat()
-        items.append(item)
+        items.append(_render_row(r, user_id=user_id, read_at=reads.get(str(r["_id"])), snoozed_until=until))
     counts: dict[str, int] = {}
     for state, _cat, sev, n in await scoped_counts(coll, scope):
         if state == OPEN:
             counts[sev] = counts.get(sev, 0) + n
     return {"items": items, "counts": counts, "available": True}
+
+
+def _render_row(
+    r: dict[str, Any], *, user_id: str, read_at: Any = None, snoozed_until: datetime | None = None
+) -> dict[str, Any]:
+    """One inbox row as the API shows it (the list and the single-item read share it)."""
+    from . import personal
+
+    item = {k: v for k, v in r.items() if k != "_id"}
+    item["id"] = r["_id"]
+    if user_id:
+        item["read"] = not personal.is_unread(r, read_at)
+        if snoozed_until is not None:
+            item["snoozed_until"] = snoozed_until.isoformat()
+    duration = _duration_seconds(r)
+    if duration is not None:
+        item["duration_seconds"] = duration
+    if r.get("state") == RESOLVED:
+        reason = (r.get("close_reason") or "").strip()
+        item["cleared_by_itself"] = not reason
+    for t in ("first_seen", "last_seen", "acked_at", "resolved_at", "opened_at", "closed_at"):
+        if isinstance(item.get(t), datetime):
+            item[t] = item[t].isoformat()
+    return item
+
+
+async def render_one(row: dict[str, Any], *, user_id: str) -> dict[str, Any]:
+    """A row already read in scope (``routes._item_in_scope``), with this person's read mark and snooze.
+
+    Snoozed and resolved rows are shown as they are: a link (bell, email) may point at either.
+    """
+    from . import personal
+
+    key = str(row["_id"])
+    reads = await personal.read_map(user_id, [key]) if user_id else {}
+    snoozed = await personal.snoozed_map(user_id) if user_id else {}
+    return _render_row(row, user_id=user_id, read_at=reads.get(key), snoozed_until=snoozed.get(key))
 
 
 async def sync_alertmanager(client: httpx.AsyncClient, am_url: str) -> int | None:

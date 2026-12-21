@@ -4,6 +4,7 @@ import { useSearchParams } from 'react-router-dom'
 import { useAuth } from '@/app/AuthContext.jsx'
 import { shellSurfaceAccess } from '@/app/shellSurfaceAccess.js'
 import { StandardPage } from '@/components/ksar/StandardPage.jsx'
+import AlertItemPage from '@/features/alerts/bell/AlertItemPage.jsx'
 import OpenProblemsPanel from './OpenProblemsPanel.jsx'
 import HowOftenPanel from './HowOftenPanel.jsx'
 import WhereTheyGoPanel from './WhereTheyGoPanel.jsx'
@@ -22,6 +23,8 @@ export default function AlertsPage() {
   const offeredKey = TAB_IDS.filter((id) => shell[TAB_SURFACE[id]]).join(',')
   const offered = offeredKey.split(',')
   const tab = offered.includes(params.get('tab') || '') ? params.get('tab') : 'open'
+  // /alerts?item=<id>: that alert in full (bell, emails and the dashboard link here).
+  const itemId = params.get('item') || ''
 
   const tabs = useMemo(
     () => offeredKey.split(',').map((id) => ({ id, label: t(`alerts.tabs.${id}`) })),
@@ -37,7 +40,8 @@ export default function AlertsPage() {
       tab={tab}
       onTab={(id) => setParams(id === 'open' ? {} : { tab: id }, { replace: true })}
     >
-      {tab === 'open' ? <OpenProblemsPanel embedded /> : null}
+      {tab === 'open' && itemId ? <AlertItemPage itemId={itemId} onBack={() => setParams({})} /> : null}
+      {tab === 'open' && !itemId ? <OpenProblemsPanel embedded /> : null}
       {tab === 'how-often' ? <HowOftenPanel embedded /> : null}
       {tab === 'where' ? <WhereTheyGoPanel /> : null}
     </StandardPage>

@@ -52,6 +52,11 @@
     "seats": "{{active}} of {{max}} seats",
     "blocked": "{{count}} blocked (7 d)",
     "topBlocked": "{{count}} am häufigsten blockierte Sites",
+    "topSubject": "Meiste Sperren: {{code}} ({{count}}, 24 h)",
+    "subjectsNone": "Keine Sperren einer Person zugeordnet (24 h)",
+    "diskCpuRamNotMeasured": "Festplatte zu {{percent}} % belegt · CPU und RAM nicht gemessen",
+    "pcsOnPath": "{{onPath}} von {{total}} PCs auf dem Pfad",
+    "noPcs": "Keine PCs registriert",
     "syncInProgress": "Verzeichnissynchronisation läuft",
     "directorySsoOff": "Verzeichnis-SSO aus"
   },

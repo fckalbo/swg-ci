@@ -108,16 +108,25 @@ def test_role_default_for_admin(env) -> None:
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["source"] == "role"
-    assert _ids(body) == [w for w, _ in reg.ROLE_DEFAULTS["admin"]]
+    # Literal expected list (not read from reg.ROLE_DEFAULTS): a widget leaking into the defaults must fail.
+    assert _ids(body) == [
+        "alerts.open", "kpi.requests", "trend.traffic", "health.strip",
+        "gauge.fleet", "gauge.licence", "certs.expiry", "top.blockedSites",
+        "errors.runtime", "probe.latency", "rbi.sessions", "dns.status", "siem.export",
+        "cases.open", "dlp.flags", "top.users", "services.detail", "system.version",
+        "system.resources", "audit.changes", "audit.evidence", "admins.roles",
+    ]
 
 
-def test_role_default_for_soc_analyst_shows_gap_tile(env) -> None:
+def test_role_default_for_soc_analyst(env) -> None:
+    # W8C-4 round 2: the SOC role view's tiles are carried (top.users is measured via top-subjects,
+    # the scoped inbox is console); no gap tile is left in any role default.
     body = _client(["soc_analyst"]).get("/api/user/dashboard").json()
     widgets = {w["id"]: w for w in body["dashboards"][0]["widgets"]}
-    assert list(widgets) == ["dlp.flags", "cases.open", "top.users", "rbi.sessions", "health.strip"]
-    assert widgets["top.users"]["state"] == "not-measured"
-    assert widgets["top.users"]["notMeasured"]
+    assert list(widgets) == ["dlp.flags", "cases.open", "top.users", "rbi.sessions", "alerts.open", "health.strip"]
+    assert widgets["top.users"]["state"] == "available"
     assert widgets["dlp.flags"]["state"] == "available"
+    assert all(w["state"] != "not-measured" for w in widgets.values())
 
 
 def test_role_default_for_helpdesk(env) -> None:
@@ -211,15 +220,15 @@ def test_put_licence_needed_new_widget_422_but_kept_one_tolerated(env) -> None:
     assert r.status_code == 200, r.text
 
 
-def test_put_soc_default_gap_tile_tolerated(env) -> None:
-    # Saving the SOC role default as-is (reordered) keeps the explicit not-measured tile.
+def test_put_soc_default_and_not_measured_refused(env) -> None:
+    # Saving the SOC role default as-is (reordered) is accepted: top.users is measured now.
     r = _client(["soc_analyst"]).put(
         "/api/user/dashboard", json=_layout("health.strip", "top.users", "dlp.flags")
     )
     assert r.status_code == 200, r.text
-    # Not offered to anyone else.
-    r = _client(["admin"]).put("/api/user/dashboard", json=_layout("top.users"))
-    assert _refused(r) == {"top.users": "not_measured"}
+    # A not-measured widget is offered to no one.
+    r = _client(["admin"]).put("/api/user/dashboard", json=_layout("trend.latency"))
+    assert _refused(r) == {"trend.latency": "not_measured"}
 
 
 def test_put_bad_size_422(env) -> None:
@@ -300,9 +309,14 @@ def test_catalog_auditor_lists_data_leaks_and_cases_r10(env) -> None:
 
 def test_catalog_helpdesk_and_soc(env) -> None:
     # alerts.open: GET /admin/notifications/inbox is require_role("console"), scoped per role (W8C-1).
-    assert set(_catalog(["helpdesk"])) == {"gauge.fleet", "appeals.pending", "alerts.open", "health.strip"}
+    # probe.latency and health.strip are session-gated (any console role); top.users is soc_reader (W8C-4 r2).
+    assert set(_catalog(["helpdesk"])) == {
+        "gauge.fleet", "appeals.pending", "alerts.open", "health.strip", "probe.latency",
+    }
     soc = set(_catalog(["soc_analyst"]))
-    assert soc == {"dlp.flags", "cases.open", "rbi.sessions", "alerts.open", "health.strip"}
+    assert soc == {
+        "dlp.flags", "cases.open", "rbi.sessions", "alerts.open", "health.strip", "top.users", "probe.latency",
+    }
 
 
 def test_catalog_never_offers_not_measured(env) -> None:
@@ -310,7 +324,8 @@ def test_catalog_never_offers_not_measured(env) -> None:
     for w in reg.WIDGETS:
         if w["notMeasured"]:
             assert w["id"] not in cat
-    assert {"trend.latency", "top.users", "top.apps"}.isdisjoint(cat)
+    assert {"trend.latency", "top.apps"}.isdisjoint(cat)
+    assert "top.users" in cat
 
 
 def test_catalog_licence_needed_and_module_off(env) -> None:
@@ -339,7 +354,8 @@ def _strip(roles: list[str]) -> dict[str, dict[str, Any]]:
 def test_health_strip_helpdesk_session_reads_only(env) -> None:
     strip = _strip(["helpdesk"])
     assert set(strip) == {"gateways", "ai_check", "upstream", "db_replica"}
-    assert strip["upstream"]["state"] == "not-measured"
+    assert strip["upstream"]["state"] == "available"  # system-health carries the probe answer
+    assert strip["db_replica"]["state"] == "not-measured"
 
 
 def test_health_strip_auditor_no_rbi(env) -> None:

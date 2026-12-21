@@ -53,7 +53,8 @@ export const systemRoutes = (
       <Route path="/alerts" element={<AlertsPage />} />
       <Route path="/notifications" element={<Navigate to="/alerts" replace />} />
     </Route>
-    <Route element={<RequireRole need="auditor" pageName="Settings" />}>
+    {/* Settings hub + Appearance read and save GET/PUT /api/user/preferences, require_role("console") (user_prefs.py:92). */}
+    <Route element={<RequireRole need="console" pageName="Settings" />}>
       <Route path="/settings" element={<SettingsLegacyRedirect />} />
       <Route path="/settings/appearance" element={<AppearancePage />} />
       <Route path="/preferences" element={<Navigate to="/settings/appearance" replace />} />

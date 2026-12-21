@@ -73,9 +73,10 @@ export const OVERVIEW_PANEL_SERVER = {
   },
   preferences: {
     route: 'GET /api/user/preferences',
-    gate: 'auditor',
-    cite: 'sidecar/app/user_prefs.py:94',
-    admitsSoc: false,
+    // get_preferences / put_preferences: require_role("console") (W8 spec §5.2).
+    gate: 'console',
+    cite: 'sidecar/app/user_prefs.py:92',
+    admitsSoc: true,
   },
   cert: {
     route: 'GET /admin/certificates/status',
@@ -112,7 +113,8 @@ export function overviewPanelAccess(auth) {
     license: auditorGate,
     // Server ``console``; rows scoped per role (notifications/scope.py, W8C-1).
     inbox: consoleGate(auth),
-    preferences: auditorGate,
+    // Server ``console`` (user_prefs.py:92).
+    preferences: consoleGate(auth),
     cert: admin,
   }
 }

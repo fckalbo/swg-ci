@@ -232,5 +232,363 @@
     "proxySourcesWarn": "Au-delà du pack",
     "licenceLabel": "État de la licence",
     "proxySourcesUnavailable": "Indisponible — le décompte d'activité n'a pas pu être lu"
+  },
+  "console": {
+    "source": {
+      "database": "Base de données",
+      "prometheus": "Prometheus (métriques)",
+      "probe": "Contrôle en direct",
+      "licence": "Fichier de licence"
+    },
+    "asOf": "à {{time}}",
+    "metaLine": "{{source}} · à {{time}}",
+    "kpi": {
+      "loading": "Chargement…",
+      "couldNotLoad": "Chargement impossible",
+      "restWorks": "Le reste du tableau de bord fonctionne toujours.",
+      "retry": "Réessayer",
+      "notMeasured": "Non mesuré",
+      "notMeasuredBody": "Ce boîtier ne l'enregistre pas encore.",
+      "why": "Pourquoi ?",
+      "measuredEmpty": "Mesuré : rien de compté pour le moment."
+    },
+    "bell": {
+      "title": "Alertes",
+      "ariaNone": "Aucune alerte ouverte",
+      "ariaOpenOne": "{{count}} alerte ouverte, la plus grave : {{worst}}",
+      "ariaOpenMany": "{{count}} alertes ouvertes, la plus grave : {{worst}}",
+      "ariaInfoOnly": "Aucun problème ouvert, seulement de l'information",
+      "worst": {
+        "critical": "critique",
+        "warning": "avertissement"
+      },
+      "group": {
+        "critical": "Critique",
+        "warning": "Avertissement",
+        "info": "Information",
+        "handled": "Pris en charge",
+        "resolved": "Réglé récemment"
+      },
+      "filterLabel": "Afficher les alertes de",
+      "filter": {
+        "all": "Toutes",
+        "system": "Système",
+        "security": "Sécurité",
+        "dlp": "Fuite de données",
+        "licence": "Licences",
+        "devices": "Agent PC"
+      },
+      "category": {
+        "system": "Système",
+        "security": "Sécurité",
+        "dlp": "Fuite de données",
+        "licence": "Licences",
+        "devices": "Agent PC",
+        "identity": "Annuaire",
+        "reports": "Rapports"
+      },
+      "countChip": {
+        "critical": "{{count}} critique(s)",
+        "warning": "{{count}} avertissement(s)",
+        "info": "{{count}} information(s)"
+      },
+      "countsAsOf": "chiffres à {{time}}",
+      "markAllRead": "Tout marquer comme lu",
+      "settings": "Réglages des alertes",
+      "close": "Fermer",
+      "footerOpen": "Ouvrir la page complète des alertes",
+      "footerPoll": "Vérifie toutes les 30 s",
+      "loading": "Chargement des alertes…",
+      "allClear": "Rien à signaler",
+      "allClearAt": "Aucune alerte ouverte à {{time}}.",
+      "uncheckedTitle": "Contrôles qui n'ont pas répondu",
+      "uncheckedReason": {
+        "never_ran": "n'a jamais tourné",
+        "failed": "n'a pas répondu",
+        "stale": "pas vérifié récemment"
+      },
+      "readOnly": "Lecture seule pour le moment (à {{time}})",
+      "readOnlyNoTime": "Lecture seule pour le moment",
+      "readOnlyBody": "Le stockage des alertes ne répond pas. La liste est la dernière reçue ; lecture, report et prise en charge sont suspendus.",
+      "checksStale": "Dernier passage des contrôles à {{time}}.",
+      "checksNever": "Les contrôles n'ont pas encore tourné.",
+      "unread": "non lu",
+      "rowMenu": "Plus d'actions pour {{title}}",
+      "markRead": "Marquer comme lu",
+      "markUnread": "Marquer comme non lu",
+      "snooze1h": "Reporter pour moi : 1 heure",
+      "snooze1d": "Reporter pour moi : 1 jour",
+      "copyLink": "Copier le lien",
+      "openPage": "Ouvrir la page complète",
+      "handledBy": "{{user}} s'en occupe",
+      "snoozedUntil": "Reporté jusqu'à {{time}}",
+      "timesSeen": "{{count}} fois",
+      "newBadge": "Nouveau",
+      "actionError": "Échec de l'enregistrement : {{message}}",
+      "detail": {
+        "back": "Retour à la liste",
+        "prev": "Alerte précédente",
+        "next": "Alerte suivante",
+        "position": "{{index}} sur {{total}}",
+        "whatHappened": "Ce qui s'est passé",
+        "whatToDo": "Que faire",
+        "goToFix": "Aller corriger",
+        "seen": "Vu la première fois {{first}} · dernière fois {{last}} · apparu {{count}} fois",
+        "whoIsOnIt": "Qui s'en occupe",
+        "nobody": "Personne pour l'instant. « Je m'en occupe » prévient les autres administrateurs.",
+        "ack": "Je m'en occupe",
+        "closeReasonLabel": "Pourquoi le fermer ?",
+        "closeWithReason": "Fermer avec un motif",
+        "closeHint": "Un motif est obligatoire. Il est inscrit au journal d'audit.",
+        "snoozeNotSystem": "Les alertes Système et réglages du boîtier ne peuvent pas être reportées : elles restent chez chaque administrateur jusqu'à correction.",
+        "viewOnly": "Lecture seule : votre rôle peut lire les alertes et les marquer comme lues pour vous.",
+        "personalNote": "La prise en charge et la fermeture vont au journal d'audit ; lecture et report ne valent que pour vous."
+      },
+      "page": {
+        "notFoundTitle": "Alerte introuvable",
+        "notFoundBody": "Cette alerte est introuvable, ou elle ne fait pas partie de vos domaines d'alerte. Elle a peut-être été supprimée, ou votre rôle ne voit pas ce type d'alerte.",
+        "showAll": "Voir toutes les alertes"
+      }
+    },
+    "dash": {
+      "title": "Votre tableau de bord",
+      "subtitle": "Votre vue, enregistrée pour votre compte sur ce boîtier. Chaque widget ouvre sa page.",
+      "source": {
+        "mine": "Disposition : enregistrée par vous",
+        "company": "Disposition : modèle de la société pour votre rôle",
+        "role": "Disposition : modèle par défaut de votre rôle"
+      },
+      "edit": "Modifier le tableau de bord",
+      "addWidget": "Ajouter un widget",
+      "save": "Enregistrer",
+      "cancel": "Annuler",
+      "reset": "Revenir au modèle",
+      "editingHint": "Déplacez un widget avec sa poignée : Espace, puis les flèches, puis Espace à nouveau. Échap le remet en place. Rien n'est enregistré avant Enregistrer.",
+      "count": "{{count}} widgets sur {{max}}",
+      "move": "Déplacer {{title}}",
+      "moveLabel": "Déplacer",
+      "size": "Taille de {{title}}",
+      "sizeName": {
+        "S": "Petit",
+        "M": "Moyen",
+        "L": "Grand"
+      },
+      "remove": "Retirer {{title}} de mon tableau de bord",
+      "removeTitle": "Retirer « {{title}} » ?",
+      "removeBody": "Seul votre tableau de bord change. Les données et leur page restent intactes.",
+      "removeConfirm": "Retirer",
+      "pickedUp": "{{title}} saisi. Flèches pour déplacer, Espace pour poser, Échap pour annuler.",
+      "moved": "{{title}} déplacé en position {{position}} sur {{total}}",
+      "dropped": "{{title}} posé en position {{position}} sur {{total}}",
+      "cancelled": "Déplacement annulé. {{title}} revient en position {{position}}",
+      "saved": "Tableau de bord enregistré sur le boîtier.",
+      "refused": "Le boîtier a refusé ces widgets, rien n'a été enregistré : {{list}}",
+      "refusedItem": "{{title}} : {{reason}}",
+      "refusedReason": {
+        "forbidden": "votre rôle ne peut pas le lire",
+        "module_off": "le module est désactivé",
+        "licence_needed": "licence nécessaire",
+        "not_measured": "non mesuré",
+        "unknown": "widget inconnu",
+        "size": "taille non permise"
+      },
+      "saveError": "Échec de l'enregistrement : {{message}}",
+      "loadError": "Impossible de charger votre tableau de bord.",
+      "empty": "Aucun widget sur ce tableau de bord pour le moment.",
+      "resetTitle": "Revenir à la disposition par défaut ?",
+      "resetBody": "Votre disposition enregistrée est supprimée et le modèle de votre rôle revient. Téléchargez-la avant si vous voulez une copie.",
+      "download": "Télécharger ma disposition (JSON)",
+      "resetConfirm": "Réinitialiser",
+      "catalogTitle": "Ajouter un widget",
+      "catalogHint": "Seuls les widgets que votre rôle peut lire sur ce boîtier sont listés. Les aperçus sont des images, pas vos données.",
+      "add": "Ajouter",
+      "addNamed": "Ajouter {{title}}",
+      "added": "Ajouté",
+      "licenceNeeded": "Licence nécessaire",
+      "full": "Ce tableau de bord est plein ({{max}} widgets).",
+      "sizesLine": "Tailles : {{sizes}}",
+      "group": {
+        "web": "Trafic web",
+        "security": "Sécurité",
+        "pcs": "PC et licence",
+        "system": "Système"
+      },
+      "open": "Ouvrir",
+      "openNamed": "Ouvrir {{title}}",
+      "licenceNeededBody": "Ce widget demande une fonction de licence qui n'est pas active sur ce boîtier.",
+      "licenceLink": "Voir la licence",
+      "forbidden": "Votre rôle ne peut pas lire ceci. Le boîtier a refusé.",
+      "moduleOff": "Ce module est désactivé sur ce boîtier.",
+      "notBuilt": "Cette version de la console n'affiche pas encore ce widget. Sa page contient les chiffres.",
+      "openPage": "Ouvrir la page"
+    },
+    "widget": {
+      "kpi_requests": {
+        "title": "Requêtes web, dernières 24 h",
+        "desc": "Autorisées, bloquées et ouvertes en sécurité sur les dernières 24 heures."
+      },
+      "trend_traffic": {
+        "title": "Trafic web et verdicts",
+        "desc": "Requêtes par heure, d'après les lignes d'activité."
+      },
+      "trend_ai": {
+        "title": "Sites inconnus vérifiés par l'IA",
+        "desc": "Combien de sites inconnus le contrôle IA a examinés."
+      },
+      "trend_latency": {
+        "title": "Temps par étape de requête",
+        "desc": "Non enregistré sur ce boîtier."
+      },
+      "top_blockedSites": {
+        "title": "Sites les plus bloqués",
+        "desc": "Sites en tête des blocages sur les dernières 24 heures."
+      },
+      "top_users": {
+        "title": "Personnes les plus bloquées",
+        "desc": "Affichées en codes, jamais en noms."
+      },
+      "top_apps": {
+        "title": "Applis cloud non officielles par équipe",
+        "desc": "Pas encore disponible."
+      },
+      "health_strip": {
+        "title": "Santé",
+        "desc": "Passerelles, contrôle IA, Internet et plus, chaque plan nommé."
+      },
+      "gauge_fleet": {
+        "title": "Parc de PC",
+        "desc": "PC de la société sur le chemin, et ceux sans nouvelles."
+      },
+      "gauge_licence": {
+        "title": "Votre licence",
+        "desc": "Places utilisées face aux places achetées."
+      },
+      "dlp_flags": {
+        "title": "Signalements de fuite de données",
+        "desc": "Fichiers signalés pour revue. Détection et signalement seulement."
+      },
+      "certs_expiry": {
+        "title": "Certificats",
+        "desc": "Le prochain certificat à expirer, et quand."
+      },
+      "alerts_open": {
+        "title": "Alertes ouvertes",
+        "desc": "Même source que la cloche."
+      },
+      "rbi_sessions": {
+        "title": "Sessions du navigateur sécurisé",
+        "desc": "Sessions ouvertes maintenant."
+      },
+      "cases_open": {
+        "title": "Dossiers d'enquête (début)",
+        "desc": "Dossiers ouverts. L'enquête sur un seul écran est prévue."
+      },
+      "appeals_pending": {
+        "title": "Demandes d'accès en attente",
+        "desc": "Personnes qui demandent l'accès à un site bloqué."
+      },
+      "system_resources": {
+        "title": "Disque du boîtier",
+        "desc": "Le remplissage des disques du boîtier."
+      }
+    },
+    "val": {
+      "requestsHint": "Autorisées {{allow}} · Bloquées {{block}} · Ouvertes en sécurité {{rbi}}",
+      "noRequests": "Mesuré : aucune requête sur les dernières 24 h.",
+      "last24h": "Dernières 24 h",
+      "sampled": "Compté sur les {{count}} requêtes bloquées les plus récentes.",
+      "nothingBlocked": "Rien n'a été bloqué sur les dernières 24 h. C'est mesuré, pas manquant.",
+      "blocksCount": "{{count}} blocages",
+      "ofTotal": "sur {{total}}",
+      "fleetHint": "sur le chemin · {{silent}} sans nouvelles depuis 3 jours",
+      "fleetUnknown": "Un PC silencieux est inconnu, jamais compté sur le chemin.",
+      "noPcs": "Aucun PC inscrit pour le moment.",
+      "seatsHint": "places utilisées",
+      "noSeatLimit": "Cette licence n'indique pas de limite de places.",
+      "licenceNoPoll": "Lu à l'ouverture de la page, pas interrogé en boucle.",
+      "certDays": "{{days}} jours",
+      "certNext": "Prochain à expirer : {{which}}",
+      "certCa": "Racine de la société (les PC lui font confiance)",
+      "certLeaf": "Certificat passerelle et page de blocage",
+      "certNone": "Aucune date de certificat remontée.",
+      "dlpHint": "Détection et signalement seulement. Les fichiers ne sont pas arrêtés.",
+      "dlpNone": "Mesuré : aucun fichier signalé sur les dernières 24 h.",
+      "casesHint": "Dossiers ouverts. L'enquête complète sur un écran est prévue.",
+      "appealsHint": "en attente de décision",
+      "appealsMore": "{{count}} ou plus en attente",
+      "rbiHint": "sessions ouvertes maintenant",
+      "alertsAllClear": "Rien à signaler",
+      "alertsUnchecked": "{{count}} contrôles n'ont pas répondu.",
+      "usersCodes": "Des codes, pas des noms : ils changent chaque jour. Aucun nom, service ni poste n'est affiché.",
+      "usersNone": "Mesuré : personne n'a été bloqué ces dernières 24 h.",
+      "usersUnattributed": "{{count}} blocages sans personne associée.",
+      "diskUsed": "disque utilisé",
+      "cpuRamNotMeasured": "Processeur et mémoire vive : pas encore mesurés."
+    },
+    "trend": {
+      "series": {
+        "allowed": "Autorisées",
+        "blocked": "Bloquées",
+        "opened_safely": "Ouvertes en sécurité",
+        "warned": "Avertissement affiché",
+        "checked": "Vérifiés par l'IA"
+      },
+      "noData": "Pas de données {{from}}–{{to}}",
+      "noDataCell": "pas de données",
+      "summary": "{{label}}, dernières 24 h : {{parts}}",
+      "part": "{{series}} : {{total}}",
+      "prometheusUnreachable": "Prometheus n'a pas répondu, donc rien n'est tracé.",
+      "rangeUnavailable": "Cette période n'est pas conservée sur ce boîtier.",
+      "tableCaption": "Valeurs par tranche horaire",
+      "colTime": "Heure",
+      "openTrends": "Ouvrir l'activité"
+    },
+    "health": {
+      "plane": {
+        "management": "Plan de gestion",
+        "data": "Plan de données"
+      },
+      "item": {
+        "gateways": "Passerelles",
+        "ai_check": "Contrôle IA",
+        "ai_check_time": "Temps du contrôle IA",
+        "upstream": "Internet / amont",
+        "db_replica": "Réplique de la base",
+        "certificates": "Certificats",
+        "directory": "Annuaire",
+        "safe_browser": "Navigateur sécurisé"
+      },
+      "status": {
+        "ok": "Correct",
+        "warning": "À surveiller",
+        "critical": "En panne",
+        "not-measured": "Non mesuré",
+        "not-set-up": "Contrôle non installé",
+        "elsewhere": "Sur la page Santé",
+        "loading": "Vérification…",
+        "error": "Chargement impossible"
+      },
+      "detail": {
+        "gatewaysUp": "{{up}} sur {{total}} en marche",
+        "gatewaysUnknown": "Aucune passerelle n'a répondu",
+        "aiReady": "Répond",
+        "aiNotReady": "Pas prêt : les sites ouvrent sans contrôle IA",
+        "upOk": "Joignable",
+        "upDown": "Injoignable",
+        "upStale": "Dernier contrôle {{time}}",
+        "upNotSetUp": "La sonde Internet n'est pas installée",
+        "upNotMeasured": "Prometheus n'a pas répondu",
+        "dbReplica": "Pas d'exportateur sur ce boîtier",
+        "certDays": "Le prochain expire dans {{days}} jours",
+        "dirLast": "Dernière synchro {{time}}",
+        "dirOff": "Non configuré",
+        "dirRunning": "Synchro en cours",
+        "rbiSessions": "{{active}} sessions sur {{max}} utilisées",
+        "rbiActive": "{{active}} sessions utilisées",
+        "rbiOff": "Ne répond pas",
+        "seeHealth": "Voir la page Santé"
+      },
+      "openHealth": "Ouvrir Santé"
+    }
   }
 }

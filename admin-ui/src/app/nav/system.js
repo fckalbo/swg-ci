@@ -13,8 +13,8 @@ export const systemItems = [
   item('/updates', 'nav2.updates', 'Updates', (a) => a.isSuperadmin),
   // inbox: require_role("console"), rows scoped per role on the server (notifications/routes.py:43, W8C-1).
   item('/alerts', 'nav2.alerts', 'Alerts', consoleRole),
-  // preferences: require_role("auditor") — not soc (user_prefs.py:94).
-  item('/settings', 'nav2.settings', 'Settings', policy),
+  // preferences (Appearance): require_role("console") (user_prefs.py:92); admin rows stay admin on the page.
+  item('/settings', 'nav2.settings', 'Settings', consoleRole),
   item('/logs', 'nav2.logs', 'Logs', socReader),
   // about box: require_role("auditor") — not soc (licensing/routes.py:356).
   item('/about-edition', 'nav2.aboutEdition', 'About this edition', policy),

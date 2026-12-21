@@ -152,7 +152,10 @@
     "readableRules": "Readable rules",
     "aboutEdition": "About this edition",
     "physicalAccess": "Physical access",
-    "tasks": "Tasks"
+    "tasks": "Tasks",
+    "yourDashboard": "Your dashboard",
+    "wallboard": "Wallboard",
+    "roleViews": "Role views"
   },
   "common": {
     "search": "Search",

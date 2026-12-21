@@ -81,7 +81,7 @@ export const REGISTRY = Object.freeze(/* registry-json:begin */
       ],
       "defaultSize": "M",
       "href": "/activity",
-      "route": "GET /api/dashboard/traffic-summary",
+      "route": "GET /api/dashboard/trends/traffic",
       "gate": "auditor",
       "module": null,
       "licence": null,
@@ -99,7 +99,7 @@ export const REGISTRY = Object.freeze(/* registry-json:begin */
       ],
       "defaultSize": "M",
       "href": "/health",
-      "route": "GET /api/dashboard/prometheus/funnel",
+      "route": "GET /api/dashboard/trends/ai_checked",
       "gate": "auditor",
       "module": null,
       "licence": null,
@@ -159,7 +159,7 @@ export const REGISTRY = Object.freeze(/* registry-json:begin */
       "licence": null,
       "source": "database",
       "preview": "static",
-      "notMeasured": "No ranked people / PCs read with pseudonym codes on this build (top-subjects is W8C-3); by data sent is not recorded"
+      "notMeasured": null
     },
     {
       "id": "top.apps",
@@ -354,6 +354,176 @@ export const REGISTRY = Object.freeze(/* registry-json:begin */
       "source": "probe",
       "preview": "static",
       "notMeasured": null
+    },
+    {
+      "id": "errors.runtime",
+      "kind": "kpi",
+      "group": "system",
+      "sizes": [
+        "S"
+      ],
+      "defaultSize": "S",
+      "href": "/health",
+      "route": "GET /api/dashboard/runtime-errors",
+      "gate": "auditor",
+      "module": null,
+      "licence": null,
+      "source": "prometheus",
+      "preview": "static",
+      "notMeasured": null
+    },
+    {
+      "id": "probe.latency",
+      "kind": "kpi",
+      "group": "system",
+      "sizes": [
+        "S"
+      ],
+      "defaultSize": "S",
+      "href": "/health",
+      "route": "GET /api/dashboard/system-health",
+      "gate": "session",
+      "module": null,
+      "licence": null,
+      "source": "probe",
+      "preview": "static",
+      "notMeasured": null
+    },
+    {
+      "id": "dns.status",
+      "kind": "kpi",
+      "group": "security",
+      "sizes": [
+        "S"
+      ],
+      "defaultSize": "S",
+      "href": "/protect/dns-blocking",
+      "route": "GET /api/v1/admin/dns/status",
+      "gate": "auditor",
+      "module": "dns",
+      "licence": null,
+      "source": "probe",
+      "preview": "static",
+      "notMeasured": null
+    },
+    {
+      "id": "siem.export",
+      "kind": "kpi",
+      "group": "system",
+      "sizes": [
+        "S"
+      ],
+      "defaultSize": "S",
+      "href": "/reports/siem",
+      "route": "GET /admin/integrations/log-export",
+      "gate": "admin",
+      "module": null,
+      "licence": null,
+      "source": "database",
+      "preview": "static",
+      "notMeasured": null
+    },
+    {
+      "id": "services.detail",
+      "kind": "kpi",
+      "group": "system",
+      "sizes": [
+        "S"
+      ],
+      "defaultSize": "S",
+      "href": "/health",
+      "route": "GET /api/dashboard/health-details",
+      "gate": "auditor",
+      "module": null,
+      "licence": null,
+      "source": "probe",
+      "preview": "static",
+      "notMeasured": null
+    },
+    {
+      "id": "system.version",
+      "kind": "kpi",
+      "group": "system",
+      "sizes": [
+        "S"
+      ],
+      "defaultSize": "S",
+      "href": "/about-edition",
+      "route": "GET /admin/about",
+      "gate": "auditor",
+      "module": null,
+      "licence": null,
+      "source": "probe",
+      "preview": "static",
+      "notMeasured": null
+    },
+    {
+      "id": "backups.list",
+      "kind": "kpi",
+      "group": "system",
+      "sizes": [
+        "S"
+      ],
+      "defaultSize": "S",
+      "href": "/backup",
+      "route": "GET /api/backups",
+      "gate": "superadmin",
+      "module": null,
+      "licence": null,
+      "source": "database",
+      "preview": "static",
+      "notMeasured": null
+    },
+    {
+      "id": "audit.changes",
+      "kind": "kpi",
+      "group": "system",
+      "sizes": [
+        "S"
+      ],
+      "defaultSize": "S",
+      "href": "/admin-changes",
+      "route": "GET /admin/audit",
+      "gate": "audit_reader",
+      "module": null,
+      "licence": null,
+      "source": "database",
+      "preview": "static",
+      "notMeasured": null
+    },
+    {
+      "id": "audit.evidence",
+      "kind": "kpi",
+      "group": "system",
+      "sizes": [
+        "S"
+      ],
+      "defaultSize": "S",
+      "href": "/reports/audit-evidence",
+      "route": "GET /admin/audit/verify",
+      "gate": "audit_reader",
+      "module": null,
+      "licence": null,
+      "source": "database",
+      "preview": "static",
+      "notMeasured": null
+    },
+    {
+      "id": "admins.roles",
+      "kind": "kpi",
+      "group": "system",
+      "sizes": [
+        "S"
+      ],
+      "defaultSize": "S",
+      "href": "/admins",
+      "route": "GET /admin/users",
+      "gate": "admin",
+      "module": null,
+      "licence": null,
+      "source": "database",
+      "preview": "static",
+      "notMeasured": null
     }
   ],
   "healthItems": [
@@ -401,10 +571,10 @@ export const REGISTRY = Object.freeze(/* registry-json:begin */
     },
     {
       "id": "upstream",
-      "route": null,
+      "route": "GET /api/dashboard/system-health",
       "gate": "session",
       "module": null,
-      "notMeasured": "Check not set up: the synthetic Internet / upstream probe is not installed (B10)"
+      "notMeasured": null
     },
     {
       "id": "db_replica",
@@ -447,6 +617,66 @@ export const REGISTRY = Object.freeze(/* registry-json:begin */
       [
         "top.blockedSites",
         "M"
+      ],
+      [
+        "errors.runtime",
+        "S"
+      ],
+      [
+        "probe.latency",
+        "S"
+      ],
+      [
+        "rbi.sessions",
+        "S"
+      ],
+      [
+        "dns.status",
+        "S"
+      ],
+      [
+        "siem.export",
+        "S"
+      ],
+      [
+        "cases.open",
+        "S"
+      ],
+      [
+        "dlp.flags",
+        "M"
+      ],
+      [
+        "top.users",
+        "M"
+      ],
+      [
+        "services.detail",
+        "S"
+      ],
+      [
+        "system.version",
+        "S"
+      ],
+      [
+        "backups.list",
+        "S"
+      ],
+      [
+        "system.resources",
+        "S"
+      ],
+      [
+        "audit.changes",
+        "S"
+      ],
+      [
+        "audit.evidence",
+        "S"
+      ],
+      [
+        "admins.roles",
+        "S"
       ]
     ],
     "admin": [
@@ -481,6 +711,62 @@ export const REGISTRY = Object.freeze(/* registry-json:begin */
       [
         "top.blockedSites",
         "M"
+      ],
+      [
+        "errors.runtime",
+        "S"
+      ],
+      [
+        "probe.latency",
+        "S"
+      ],
+      [
+        "rbi.sessions",
+        "S"
+      ],
+      [
+        "dns.status",
+        "S"
+      ],
+      [
+        "siem.export",
+        "S"
+      ],
+      [
+        "cases.open",
+        "S"
+      ],
+      [
+        "dlp.flags",
+        "M"
+      ],
+      [
+        "top.users",
+        "M"
+      ],
+      [
+        "services.detail",
+        "S"
+      ],
+      [
+        "system.version",
+        "S"
+      ],
+      [
+        "system.resources",
+        "S"
+      ],
+      [
+        "audit.changes",
+        "S"
+      ],
+      [
+        "audit.evidence",
+        "S"
+      ],
+      [
+        "admins.roles",
+        "S"
       ]
     ],
     "soc_analyst": [
@@ -498,6 +784,10 @@ export const REGISTRY = Object.freeze(/* registry-json:begin */
       ],
       [
         "rbi.sessions",
+        "S"
+      ],
+      [
+        "alerts.open",
         "S"
       ],
       [
@@ -529,6 +819,26 @@ export const REGISTRY = Object.freeze(/* registry-json:begin */
       [
         "health.strip",
         "L"
+      ],
+      [
+        "errors.runtime",
+        "S"
+      ],
+      [
+        "probe.latency",
+        "S"
+      ],
+      [
+        "dns.status",
+        "S"
+      ],
+      [
+        "audit.changes",
+        "S"
+      ],
+      [
+        "audit.evidence",
+        "S"
       ]
     ],
     "policy_editor": [
@@ -572,11 +882,7 @@ export const REGISTRY = Object.freeze(/* registry-json:begin */
       ]
     ]
   },
-  "roleDefaultGaps": {
-    "soc_analyst": [
-      "top.users"
-    ]
-  }
+  "roleDefaultGaps": {}
 } /* registry-json:end */)
 
 /** @type {WidgetDef[]} */

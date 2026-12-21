@@ -1,7 +1,7 @@
 /**
  * Build attention rows with real counts only (no invented numbers).
  * @param {{
- *   inbox?: { counts?: Record<string, number> } | null,
+ *   inbox?: { available?: boolean, counts?: Record<string, number> | null } | null,
  *   certDaysLeft?: number | null,
  *   appealsPending?: number | null,
  *   licenseSeats?: { active?: number, max?: number } | null,
@@ -13,7 +13,17 @@ export function buildAttentionItems(input) {
   /** @type {{ id: string, severity: 'critical' | 'warning' | 'info', title: string, detail: string, action: string, to: string }[]} */
   const items = []
 
-  if (inbox) {
+  if (inbox && inbox.available === false) {
+    // The inbox answered available:false: say unreachable, never an empty list or 0 (W8C P4).
+    items.push({
+      id: 'alerts',
+      severity: 'warning',
+      title: `${t('console.bell.title')}: ${t('views:tileValue.unreachable')}`,
+      detail: t('console.bell.readOnlyBody'),
+      action: t('needsYou.alertsAction'),
+      to: '/alerts',
+    })
+  } else if (inbox) {
     const counts = inbox.counts ?? {}
     const open = Object.values(counts).reduce((a, b) => a + Number(b || 0), 0)
     const critical = Number(counts.critical || 0)

@@ -52,6 +52,11 @@
     "seats": "{{active}} of {{max}} seats",
     "blocked": "{{count}} blocked (7 d)",
     "topBlocked": "ブロック上位サイト {{count}} 件",
+    "topSubject": "ブロック最多: {{code}}（{{count}} 件、24 時間）",
+    "subjectsNone": "人に紐づくブロックなし（24 時間）",
+    "diskCpuRamNotMeasured": "ディスク使用率 {{percent}}% · CPU と RAM は未計測",
+    "pcsOnPath": "{{total}} 台中 {{onPath}} 台が経路上",
+    "noPcs": "登録済み PC なし",
     "syncInProgress": "ディレクトリ同期中",
     "directorySsoOff": "ディレクトリ SSO オフ"
   },

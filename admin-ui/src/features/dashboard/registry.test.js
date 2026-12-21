@@ -15,11 +15,13 @@ describe('dashboard widget registry (W8C-2)', () => {
 
   it('never offers a not-measured widget', () => {
     const offered = offerableWidgets().map((w) => w.id)
-    for (const id of ['trend.latency', 'top.users', 'top.apps']) {
+    for (const id of ['trend.latency', 'top.apps']) {
       expect(widgetById(id)?.notMeasured).toBeTruthy()
       expect(offered).not.toContain(id)
     }
     expect(offered).toContain('kpi.requests')
+    // W8C-4 round 2: measured via top-subjects (pseudonym codes only).
+    expect(offered).toContain('top.users')
   })
 
   it('uses static catalog previews only (R14)', () => {

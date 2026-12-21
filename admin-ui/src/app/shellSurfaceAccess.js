@@ -31,9 +31,10 @@ export const SHELL_SURFACE_SERVER = {
   },
   settings: {
     route: 'GET /api/user/preferences',
-    gate: 'auditor',
-    cite: 'sidecar/app/user_prefs.py:94',
-    admitsSoc: false,
+    // get_preferences / put_preferences: require_role("console") (W8 spec §5.2).
+    gate: 'console',
+    cite: 'sidecar/app/user_prefs.py:92',
+    admitsSoc: true,
   },
   aboutEdition: {
     route: 'GET /admin/about',
@@ -80,9 +81,10 @@ export const SHELL_SURFACE_SERVER = {
   },
   preferences: {
     route: 'GET /api/user/preferences',
-    gate: 'auditor',
-    cite: 'sidecar/app/user_prefs.py:94',
-    admitsSoc: false,
+    // get_preferences / put_preferences: require_role("console") (W8 spec §5.2).
+    gate: 'console',
+    cite: 'sidecar/app/user_prefs.py:92',
+    admitsSoc: true,
   },
 }
 
@@ -110,12 +112,12 @@ export function shellSurfaceAccess(auth) {
     alerts: consoleRoleGate,
     alertsHowOften: auditorGate,
     alertsWhere: auditorGate,
-    settings: auditorGate,
+    settings: consoleRoleGate,
     aboutEdition: auditorGate,
     notificationBell: consoleRoleGate,
     healthSelfTest: auditorGate,
     healthAuditTrail: auditReaderGate,
     overviewAbout: auditorGate,
-    preferences: auditorGate,
+    preferences: consoleRoleGate,
   }
 }

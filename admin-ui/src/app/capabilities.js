@@ -192,6 +192,8 @@ export function askRoleForNeed(need) {
   if (need === 'activity_read') return 'an auditor, SOC analyst, or helpdesk technician'
   if (need === 'admin_or_soc') return 'an admin or SOC analyst'
   if (need === 'console') return 'an admin for a console role'
+  if (need === 'noc_view') return 'an admin or auditor'
+  if (need === 'role_views') return 'an admin, auditor, SOC analyst, or helpdesk technician'
   return 'an admin'
 }
 

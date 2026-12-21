@@ -1,5 +1,6 @@
 import { gatewaySyncState } from '@/app/gatewaySync.js'
 import { auditVerifyOk } from '@/features/audit/auditVerify.js'
+import { diskUsageView } from '@/features/system/lib/diskUsageView.js'
 
 /**
  * Turn a raw API payload into a short display value for a tile.
@@ -90,7 +91,7 @@ export function formatTileValue(tileId, data, t, opts = {}) {
   }
 
   if (tileId === 'noc.alerts' || tileId === 'soc.alerts') {
-    // inbox.py:566-570 — counts is {severity: n} for state=open (scoped to the role); Bell sums all severities.
+    // inbox.py:551-555 — counts is {severity: n} for state=open (scoped to the role); Bell sums all severities.
     // available:false = the inbox store could not be read: say so, never "0 open".
     if (d.available === false) return t('tileValue.unreachable')
     const counts = d.counts && typeof d.counts === 'object' ? d.counts : {}
@@ -167,8 +168,33 @@ export function formatTileValue(tileId, data, t, opts = {}) {
   }
 
   if (tileId === 'technician.appeals') {
-    const appeals = d.appeals || []
-    return t('tileValue.appeals', { count: Array.isArray(appeals) ? appeals.length : 0 })
+    // admin_appeals.py: {appeals, total, page, limit, total_count}; total_count counts every match, not one page.
+    if (!Array.isArray(d.appeals)) return null
+    const total = Number.isFinite(Number(d.total_count)) ? Number(d.total_count) : d.appeals.length
+    return t('tileValue.appeals', { count: total })
+  }
+
+  if (tileId === 'soc.riskyPeople') {
+    // dashboard_trends.top_subjects: items are {code, count} only (day-scoped codes, never a name).
+    if (!Array.isArray(d.items)) return null
+    const top = d.items[0]
+    if (!top) return t('tileValue.subjectsNone')
+    return t('tileValue.topSubject', { code: String(top.code), count: Number(top.count) || 0 })
+  }
+
+  if (tileId === 'systems.cpuRamDisk') {
+    // Host disk report (disk_usage.py / appliance-cli diskusage); no volume or alert "unknown" is no number.
+    const v = diskUsageView(d)
+    if (v.unknown || v.percent == null) return null
+    return t('tileValue.diskCpuRamNotMeasured', { percent: v.percent })
+  }
+
+  if (tileId === 'technician.agent') {
+    // pilot/admin_routes.query_endpoints: health = tile counts over the whole live view.
+    const h = d.health
+    if (!h || typeof h !== 'object' || h.total == null) return null
+    if (!Number(h.total)) return t('tileValue.noPcs')
+    return t('tileValue.pcsOnPath', { onPath: Number(h.onPath) || 0, total: Number(h.total) })
   }
 
   if (tileId === 'manager.licence') {

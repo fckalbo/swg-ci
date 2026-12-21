@@ -53,7 +53,12 @@
     "appeals": "{{count}} pending appeals",
     "seats": "{{active}} of {{max}} seats",
     "blocked": "{{count}} blocked (7 d)",
-    "topBlocked": "{{count}} top blocked sites"
+    "topBlocked": "{{count}} top blocked sites",
+    "topSubject": "Most blocks: {{code}} ({{count}}, 24 h)",
+    "subjectsNone": "No blocks tied to a person (24 h)",
+    "diskCpuRamNotMeasured": "Disk {{percent}}% used · CPU and RAM not measured",
+    "pcsOnPath": "{{onPath}} of {{total}} PCs on the path",
+    "noPcs": "No PCs enrolled"
   },
   "views": {
     "noc": {

@@ -67,7 +67,7 @@ describe('formatTileValue — real API shapes (W4-VIEWS r2)', () => {
     expect(formatTileValue('soc.dlp', { violations_intercepted: 3 }, t)).toContain('3')
   })
 
-  it('noc.alerts sums open counts over all severities like the Bell (inbox.py:566-570)', () => {
+  it('noc.alerts sums open counts over all severities like the Bell (inbox.py:551-555)', () => {
     const v = formatTileValue('noc.alerts', { counts: { critical: 1, warning: 2, info: 3 }, available: true }, t)
     expect(v).toMatch(/alertsCritical.*"count":1/)
     const openOnly = formatTileValue('noc.alerts', { counts: { warning: 2, info: 3 }, available: true }, t)
@@ -122,5 +122,39 @@ describe('formatTileValue — real API shapes (W4-VIEWS r2)', () => {
       t,
     )
     expect(v).toMatch(/"count":2/)
+  })
+
+  // W8C-4 round 4 (review P3): the four carried tiles that were "not measured" on /views.
+  it('soc.riskyPeople shows the top daily code and its blocks, never a name; no rows is "none", not a gap', () => {
+    const v = formatTileValue('soc.riskyPeople', { items: [{ code: 'U-7Q2K', count: 12 }, { code: 'U-AB12', count: 3 }], unattributed_blocks: 0 }, t)
+    expect(v).toMatch(/^tileValue\.topSubject:/)
+    expect(v).toMatch(/"code":"U-7Q2K"/)
+    expect(v).toMatch(/"count":12/)
+    expect(formatTileValue('soc.riskyPeople', { items: [] }, t)).toMatch(/^tileValue\.subjectsNone:/)
+    expect(formatTileValue('soc.riskyPeople', { detail: 'x' }, t)).toBeNull()
+  })
+
+  it('systems.cpuRamDisk shows measured disk use and says CPU / RAM are not measured; no volume is never 0 %', () => {
+    const v = formatTileValue('systems.cpuRamDisk', { source: 'host', used_percent: 42, volumes: [{ name: 'root', used_percent: 42 }], by_category: {} }, t)
+    expect(v).toMatch(/^tileValue\.diskCpuRamNotMeasured:/)
+    expect(v).toMatch(/"percent":42/)
+    expect(formatTileValue('systems.cpuRamDisk', { source: 'host', used_percent: 0, volumes: [], by_category: {} }, t)).toBeNull()
+    expect(formatTileValue('systems.cpuRamDisk', { source: 'host', alert: 'unknown', used_percent: 10, volumes: [{ name: 'root' }], by_category: {} }, t)).toBeNull()
+  })
+
+  it('technician.agent shows PCs on the path of the live total; no PC is "no PCs", missing health is a gap', () => {
+    const v = formatTileValue('technician.agent', { health: { total: 10, onPath: 8, silent: 2 } }, t)
+    expect(v).toMatch(/^tileValue\.pcsOnPath:/)
+    expect(v).toMatch(/"onPath":8/)
+    expect(v).toMatch(/"total":10/)
+    expect(formatTileValue('technician.agent', { health: { total: 0, onPath: 0 } }, t)).toMatch(/^tileValue\.noPcs:/)
+    expect(formatTileValue('technician.agent', { items: [] }, t)).toBeNull()
+  })
+
+  it('technician.appeals counts the pending list; no list is a gap (never "0"); a full page says "50 or more"', () => {
+    expect(formatTileValue('technician.appeals', { appeals: [{}, {}], total: 2 }, t)).toMatch(/^tileValue\.appeals:.*"count":2/)
+    expect(formatTileValue('technician.appeals', { detail: 'x' }, t)).toBeNull()
+    const full = formatTileValue('technician.appeals', { appeals: Array.from({ length: 50 }, () => ({})), total: 50, total_count: 73 }, t)
+    expect(full).toMatch(/^tileValue\.appeals:.*"count":73/)
   })
 })

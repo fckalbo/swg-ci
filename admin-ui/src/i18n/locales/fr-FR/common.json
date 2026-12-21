@@ -118,7 +118,10 @@
     "readableRules": "Règles lisibles",
     "aboutEdition": "À propos de cette édition",
     "physicalAccess": "Accès physique",
-    "tasks": "Tâches"
+    "tasks": "Tâches",
+    "yourDashboard": "Votre tableau de bord",
+    "wallboard": "Mur de supervision",
+    "roleViews": "Vues par rôle"
   },
   "common": {
     "search": "Recherche",

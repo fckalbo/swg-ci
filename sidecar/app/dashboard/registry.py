@@ -60,7 +60,8 @@ WIDGETS: list[dict[str, Any]] = [
         "sizes": ["M", "L"],
         "defaultSize": "M",
         "href": "/activity",
-        "route": "GET /api/dashboard/traffic-summary",
+        # W8C-3 named chart: the route is console, the chart's own gate (CHARTS["traffic"]) is auditor.
+        "route": "GET /api/dashboard/trends/traffic",
         "gate": "auditor",
         "module": None,
         "licence": None,
@@ -75,7 +76,7 @@ WIDGETS: list[dict[str, Any]] = [
         "sizes": ["M", "L"],
         "defaultSize": "M",
         "href": "/health",
-        "route": "GET /api/dashboard/prometheus/funnel",
+        "route": "GET /api/dashboard/trends/ai_checked",
         "gate": "auditor",
         "module": None,
         "licence": None,
@@ -126,7 +127,8 @@ WIDGETS: list[dict[str, Any]] = [
         "licence": None,
         "source": "database",
         "preview": "static",
-        "notMeasured": "No ranked people / PCs read with pseudonym codes on this build (top-subjects is W8C-3); by data sent is not recorded",
+        # Pseudonym codes only (R12/R21); "by data sent" is not recorded, so only by=blocks is offered.
+        "notMeasured": None,
     },
     {
         "id": "top.apps",
@@ -293,6 +295,157 @@ WIDGETS: list[dict[str, Any]] = [
         "preview": "static",
         "notMeasured": None,
     },
+    # W8C-4 round 2: the role-view tiles carried into the role defaults (features/dashboard/roleViewParity.test.js).
+    {
+        "id": "errors.runtime",
+        "kind": "kpi",
+        "group": "system",
+        "sizes": ["S"],
+        "defaultSize": "S",
+        "href": "/health",
+        "route": "GET /api/dashboard/runtime-errors",
+        "gate": "auditor",
+        "module": None,
+        "licence": None,
+        "source": "prometheus",
+        "preview": "static",
+        "notMeasured": None,
+    },
+    {
+        "id": "probe.latency",
+        "kind": "kpi",
+        "group": "system",
+        "sizes": ["S"],
+        "defaultSize": "S",
+        "href": "/health",
+        "route": "GET /api/dashboard/system-health",
+        "gate": "session",
+        "module": None,
+        "licence": None,
+        "source": "probe",
+        "preview": "static",
+        "notMeasured": None,
+    },
+    {
+        "id": "dns.status",
+        "kind": "kpi",
+        "group": "security",
+        "sizes": ["S"],
+        "defaultSize": "S",
+        "href": "/protect/dns-blocking",
+        "route": "GET /api/v1/admin/dns/status",
+        "gate": "auditor",
+        "module": "dns",
+        "licence": None,
+        "source": "probe",
+        "preview": "static",
+        "notMeasured": None,
+    },
+    {
+        "id": "siem.export",
+        "kind": "kpi",
+        "group": "system",
+        "sizes": ["S"],
+        "defaultSize": "S",
+        "href": "/reports/siem",
+        "route": "GET /admin/integrations/log-export",
+        "gate": "admin",
+        "module": None,
+        "licence": None,
+        "source": "database",
+        "preview": "static",
+        "notMeasured": None,
+    },
+    {
+        "id": "services.detail",
+        "kind": "kpi",
+        "group": "system",
+        "sizes": ["S"],
+        "defaultSize": "S",
+        "href": "/health",
+        "route": "GET /api/dashboard/health-details",
+        "gate": "auditor",
+        "module": None,
+        "licence": None,
+        "source": "probe",
+        "preview": "static",
+        "notMeasured": None,
+    },
+    {
+        "id": "system.version",
+        "kind": "kpi",
+        "group": "system",
+        "sizes": ["S"],
+        "defaultSize": "S",
+        "href": "/about-edition",
+        "route": "GET /admin/about",
+        "gate": "auditor",
+        "module": None,
+        "licence": None,
+        "source": "probe",
+        "preview": "static",
+        "notMeasured": None,
+    },
+    {
+        "id": "backups.list",
+        "kind": "kpi",
+        "group": "system",
+        "sizes": ["S"],
+        "defaultSize": "S",
+        "href": "/backup",
+        "route": "GET /api/backups",
+        "gate": "superadmin",
+        "module": None,
+        "licence": None,
+        "source": "database",
+        "preview": "static",
+        "notMeasured": None,
+    },
+    {
+        "id": "audit.changes",
+        "kind": "kpi",
+        "group": "system",
+        "sizes": ["S"],
+        "defaultSize": "S",
+        "href": "/admin-changes",
+        "route": "GET /admin/audit",
+        "gate": "audit_reader",
+        "module": None,
+        "licence": None,
+        "source": "database",
+        "preview": "static",
+        "notMeasured": None,
+    },
+    {
+        "id": "audit.evidence",
+        "kind": "kpi",
+        "group": "system",
+        "sizes": ["S"],
+        "defaultSize": "S",
+        "href": "/reports/audit-evidence",
+        "route": "GET /admin/audit/verify",
+        "gate": "audit_reader",
+        "module": None,
+        "licence": None,
+        "source": "database",
+        "preview": "static",
+        "notMeasured": None,
+    },
+    {
+        "id": "admins.roles",
+        "kind": "kpi",
+        "group": "system",
+        "sizes": ["S"],
+        "defaultSize": "S",
+        "href": "/admins",
+        "route": "GET /admin/users",
+        "gate": "admin",
+        "module": None,
+        "licence": None,
+        "source": "database",
+        "preview": "static",
+        "notMeasured": None,
+    },
 ]
 
 # Health strip items (R11): composed per role on the server from the gate of each item's read.
@@ -303,13 +456,9 @@ HEALTH_ITEMS: list[dict[str, Any]] = [
     {"id": "certificates", "route": "GET /admin/certificates/status", "gate": "auditor", "module": None, "notMeasured": None},
     {"id": "directory", "route": "GET /admin/directory/sync-status", "gate": "admin", "module": None, "notMeasured": None},
     {"id": "safe_browser", "route": "GET /admin/rbi/status", "gate": "admin_or_soc", "module": "rbi", "notMeasured": None},
-    {
-        "id": "upstream",
-        "route": None,
-        "gate": "session",
-        "module": None,
-        "notMeasured": "Check not set up: the synthetic Internet / upstream probe is not installed (B10)",
-    },
+    # Internet / upstream: the ``upstream`` block of system-health (synthetic gateway probe, W8C-3);
+    # the item shows the probe's own answer, including "not set up".
+    {"id": "upstream", "route": "GET /api/dashboard/system-health", "gate": "session", "module": None, "notMeasured": None},
     {
         "id": "db_replica",
         "route": None,
@@ -320,21 +469,31 @@ HEALTH_ITEMS: list[dict[str, Any]] = [
 ]
 
 # Registry role defaults (spec §4 "Role defaults"): [widget id, size].
+# W8C-4 round 2: each role default also carries every tile its role views show today
+# (role-views/catalog.js), or the tile is retired by name with a reason (roleViewParity.test.js).
 ROLE_DEFAULTS: dict[str, list[list[str]]] = {
     "superadmin": [
         ["alerts.open", "S"], ["kpi.requests", "S"], ["trend.traffic", "M"], ["health.strip", "L"],
         ["gauge.fleet", "S"], ["gauge.licence", "S"], ["certs.expiry", "S"], ["top.blockedSites", "M"],
+        ["errors.runtime", "S"], ["probe.latency", "S"], ["rbi.sessions", "S"], ["dns.status", "S"], ["siem.export", "S"],
+        ["cases.open", "S"], ["dlp.flags", "M"], ["top.users", "M"], ["services.detail", "S"], ["system.version", "S"],
+        ["backups.list", "S"], ["system.resources", "S"], ["audit.changes", "S"], ["audit.evidence", "S"], ["admins.roles", "S"],
     ],
     "admin": [
         ["alerts.open", "S"], ["kpi.requests", "S"], ["trend.traffic", "M"], ["health.strip", "L"],
         ["gauge.fleet", "S"], ["gauge.licence", "S"], ["certs.expiry", "S"], ["top.blockedSites", "M"],
+        ["errors.runtime", "S"], ["probe.latency", "S"], ["rbi.sessions", "S"], ["dns.status", "S"], ["siem.export", "S"],
+        ["cases.open", "S"], ["dlp.flags", "M"], ["top.users", "M"], ["services.detail", "S"], ["system.version", "S"],
+        ["system.resources", "S"], ["audit.changes", "S"], ["audit.evidence", "S"], ["admins.roles", "S"],
     ],
     "soc_analyst": [
-        ["dlp.flags", "M"], ["cases.open", "S"], ["top.users", "M"], ["rbi.sessions", "S"], ["health.strip", "L"],
+        ["dlp.flags", "M"], ["cases.open", "S"], ["top.users", "M"], ["rbi.sessions", "S"], ["alerts.open", "S"],
+        ["health.strip", "L"],
     ],
     "auditor": [
         ["alerts.open", "S"], ["kpi.requests", "S"], ["trend.traffic", "M"], ["certs.expiry", "S"],
-        ["gauge.licence", "S"], ["health.strip", "L"],
+        ["gauge.licence", "S"], ["health.strip", "L"], ["errors.runtime", "S"], ["probe.latency", "S"],
+        ["dns.status", "S"], ["audit.changes", "S"], ["audit.evidence", "S"],
     ],
     "policy_editor": [
         ["alerts.open", "S"], ["kpi.requests", "S"], ["trend.traffic", "M"], ["certs.expiry", "S"],
@@ -346,8 +505,8 @@ ROLE_DEFAULTS: dict[str, list[list[str]]] = {
 }
 
 # Not-measured widgets a role default may show as an explicit gap tile, because that role's
-# view already shows the same gap today (role-views/catalog.js soc.riskyPeople).
-ROLE_DEFAULT_GAPS: dict[str, list[str]] = {"soc_analyst": ["top.users"]}
+# view already shows the same gap today. None left: top.users is measured via top-subjects (W8C-3).
+ROLE_DEFAULT_GAPS: dict[str, list[str]] = {}
 
 WIDGETS_BY_ID: dict[str, dict[str, Any]] = {w["id"]: w for w in WIDGETS}
 
