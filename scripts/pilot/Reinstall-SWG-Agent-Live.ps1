@@ -38,8 +38,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $src 'Enroll-
 $exe = 'C:\Program Files\AI-SWG\SWG-Agent.exe'
 Get-Process SWG-Agent -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 Start-Sleep -Milliseconds 400
-New-Item -ItemType Directory -Force -Path 'C:\ProgramData\AI-SWG\pilot' | Out-Null
-Set-Content -Path 'C:\ProgramData\AI-SWG\pilot\open-ui' -Value 'open' -Encoding ascii
+New-Item -ItemType Directory -Force -Path 'C:\ProgramData\AI-SWG\pilot\user' | Out-Null
+Set-Content -Path 'C:\ProgramData\AI-SWG\pilot\user\open-ui' -Value 'open' -Encoding ascii
 
 $started = @()
 Get-CimInstance Win32_Process -Filter "Name = 'explorer.exe'" | ForEach-Object {

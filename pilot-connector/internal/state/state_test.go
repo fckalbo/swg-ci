@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestSaveLoadClear(t *testing.T) {
@@ -146,6 +147,10 @@ func TestWriteAtomicSurvivesCrashLeftover(t *testing.T) {
 func TestRuntimeStatusHeartbeatSources(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("PILOT_STATE_DIR", dir)
+	// The sources below are those of an enrolled PC (a PC with no enrolment: next test).
+	if err := Save(File{DeviceID: "dev-1", Server: "http://10.0.0.5:8010"}); err != nil {
+		t.Fatal(err)
+	}
 
 	hb, src := StatusHeartbeat("", false, RuntimeStatus{})
 	if hb != "" || src != "none" {
@@ -170,5 +175,85 @@ func TestRuntimeStatusHeartbeatSources(t *testing.T) {
 	hb, src = StatusHeartbeat("", true, loaded)
 	if src != "pipe" || hb == "" {
 		t.Fatalf("live pipe with empty body should still be pipe: %q %q", hb, src)
+	}
+}
+
+// W6F-INSTALL-R4 (P3 CLI-STATUS-FAKE-HEARTBEAT): since round 3 the service runs on a PC that is not
+// enrolled yet, its pipe answers, and `swg-agent-cli status` printed last_heartbeat=<now> (source
+// pipe). With no heartbeat recorded, a PC with no enrolment says so, live pipe or not. A heartbeat
+// that was recorded (the pipe's, or runtime-status.json with the service down) is still shown as is:
+// cmd/swg-agent-cli status_test.go asks for exactly that with the same inputs (an enrolled File in
+// memory, no state.json on disk), so StatusHeartbeat cannot tell those apart. A state.json that
+// cannot be read is never taken for "not enrolled".
+func TestStatusHeartbeatNotEnrolled(t *testing.T) {
+	const want = "not enrolled - no heartbeat yet"
+	old := RuntimeStatus{LastHeartbeat: "2026-10-22T20:10:00Z"}
+	for _, st := range []struct {
+		name  string
+		state func(t *testing.T)
+	}{
+		{"no state.json", func(t *testing.T) {}},
+		{"state.json from the install only", func(t *testing.T) {
+			if err := Save(File{CACertPath: filepath.Join(Dir(), "ca.crt")}); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	} {
+		t.Run(st.name, func(t *testing.T) {
+			t.Setenv("PILOT_STATE_DIR", t.TempDir())
+			st.state(t)
+			for _, in := range []struct {
+				pipeHB string
+				pipeOK bool
+				rs     RuntimeStatus
+			}{
+				{"", true, RuntimeStatus{}},  // service up, waiting for the enrolment
+				{"", true, old},              // and an older runtime-status.json
+				{"", false, RuntimeStatus{}}, // service down, nothing recorded
+			} {
+				hb, src := StatusHeartbeat(in.pipeHB, in.pipeOK, in.rs)
+				if hb != want || src != "none" {
+					t.Fatalf("not enrolled, pipe=%v %q runtime=%q: got %q (source %s), want %q (source none)",
+						in.pipeOK, in.pipeHB, in.rs.LastHeartbeat, hb, src, want)
+				}
+			}
+		})
+	}
+	t.Run("unreadable state.json is not 'not enrolled'", func(t *testing.T) {
+		t.Setenv("PILOT_STATE_DIR", t.TempDir())
+		if err := os.WriteFile(Path(), []byte("{not json"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if hb, _ := StatusHeartbeat("", false, RuntimeStatus{}); hb == want {
+			t.Fatalf("a state.json that cannot be read reported as %q", hb)
+		}
+	})
+}
+
+// W6F-INSTALL-R5 (P4, runtime.go:75): an enrolled PC whose service answers on its pipe but has sent
+// no heartbeat yet (it has just started, or has not reached the appliance) showed time.Now() as
+// last_heartbeat (source pipe): a heartbeat that never happened. It says "no heartbeat yet", also
+// next to an older runtime-status.json and when state.json cannot be read.
+func TestStatusHeartbeatEnrolledPipeNoHeartbeatYet(t *testing.T) {
+	const want = "no heartbeat yet"
+	t.Setenv("PILOT_STATE_DIR", t.TempDir())
+	if err := Save(File{DeviceID: "dev-1", Server: "http://10.0.0.5:8010"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, rs := range []RuntimeStatus{{}, {LastHeartbeat: "2026-10-22T20:10:00Z"}} {
+		if hb, src := StatusHeartbeat("", true, rs); hb != want || src != "pipe" {
+			t.Fatalf("enrolled, pipe up, no heartbeat yet (runtime-status %q): got %q (source %s), want %q (source pipe)",
+				rs.LastHeartbeat, hb, src, want)
+		}
+	}
+	if hb, src := StatusHeartbeat("2026-10-22T20:12:00Z", true, RuntimeStatus{}); hb != "2026-10-22T20:12:00Z" || src != "pipe" {
+		t.Fatalf("a recorded pipe heartbeat is still shown as is: got %q (%s)", hb, src)
+	}
+	if err := os.WriteFile(Path(), []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	hb, _ := StatusHeartbeat("", true, RuntimeStatus{})
+	if _, err := time.Parse(time.RFC3339, hb); err == nil {
+		t.Fatalf("unreadable state.json, pipe up: last_heartbeat %q is a made-up time", hb)
 	}
 }

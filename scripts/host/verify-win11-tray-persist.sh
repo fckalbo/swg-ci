@@ -28,7 +28,7 @@ Get-CimInstance Win32_Process -Filter "Name = 'explorer.exe'" -ErrorAction Silen
   } catch {}
 }
 $userTasks = @(Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object { $_.TaskName -like 'SWG Agent Tray*' } | ForEach-Object { $_.TaskName + '=' + $_.State + ' delay=' + $_.Triggers[0].Delay })
-$log = 'C:\ProgramData\AI-SWG\pilot\tray.log'
+$log = 'C:\ProgramData\AI-SWG\pilot\user\tray.log'
 $tail = if (Test-Path $log) { Get-Content $log -Tail 8 } else { '(no tray.log)' }
 $session = Get-CimInstance Win32_Process -Filter "Name = 'SWG-Agent.exe'" -ErrorAction SilentlyContinue | ForEach-Object { 'pid=' + $_.ProcessId + ' session=' + $_.SessionId }
 Write-Output ("SERVICE=" + $(if ($svc) { $svc.Status } else { 'missing' }))

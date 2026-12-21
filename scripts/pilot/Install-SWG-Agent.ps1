@@ -1,5 +1,6 @@
 # Install SWG Agent from this folder (run as Administrator).
-# Copies binaries, trusts CA, registers SWGAgent, starts tray, writes Win11 proxy.
+# Copies binaries, trusts CA, registers SWGAgent, starts tray, and writes the Win11 proxy when the
+# package names the appliance's data gateway (appliance.json); otherwise the agent sets it once enrolled.
 # Does NOT enroll - run Enroll-SWG-Agent or the Setup wizard next.
 param(
   [string]$Source = $PSScriptRoot
@@ -23,6 +24,7 @@ $files = @(
   'SWG-Agent-Common.ps1',
   'ca.crt',
   'box-public-key.pem',
+  'appliance.json',
   'codesign-leaf.crt',
   'Apply-SWG-Lab-Proxy.ps1',
   'Enroll-SWG-Agent.ps1',
@@ -42,6 +44,10 @@ Assert-SWGAgentNotDowngrade -IncomingDir $Source -InstalledDir $dir
 Stop-SWGAgentBeforeCopy
 
 New-Item -ItemType Directory -Force -Path $dir, $stateDir | Out-Null
+# W6F-INSTALL-R5 (F-227): lock the state folder before anything writes state.json (install-ca below,
+# then the enrolment): SYSTEM and Administrators write, Users read; the tray's own files go in its
+# 'user' subfolder. The MSI runs this script too (SwgInstall).
+Protect-SWGStateDir
 foreach ($f in $files) {
   $src = Join-Path $Source $f
   if (-not (Test-Path $src)) {
@@ -51,6 +57,16 @@ foreach ($f in $files) {
     continue
   }
   Copy-Item $src (Join-Path $dir $f) -Force
+}
+
+# W6F-INSTALL-R4: appliance.json names the appliance's data gateway (the per-appliance download) and
+# Apply-SWG-Lab-Proxy.ps1 ships only in a lab build: one left by an earlier install must not set a
+# proxy or a logon task that this package does not carry.
+foreach ($f in @('appliance.json', 'Apply-SWG-Lab-Proxy.ps1')) {
+  $stale = Join-Path $dir $f
+  if (-not (Test-Path -LiteralPath (Join-Path $Source $f)) -and (Test-Path -LiteralPath $stale)) {
+    Remove-Item -LiteralPath $stale -Force
+  }
 }
 
 [Environment]::SetEnvironmentVariable('PILOT_STATE_DIR', $stateDir, 'Machine')
@@ -103,22 +119,60 @@ $verSrc = Join-Path $Source 'SWG-Agent.version'
 if (Test-Path -LiteralPath $verSrc) {
   Copy-Item -LiteralPath $verSrc -Destination (Join-Path $dir 'SWG-Agent.version') -Force
 }
-Start-SWGTrayNow -AgentExe $agent | Out-Null
+
+# W7: Intune, GPO, an RMM tool, WinRM and the MSI run this script as SYSTEM or in session 0, often
+# with nobody logged on: no desktop here. Then the tray step never throws (the logon task starts the
+# tray in a logged-on user's session, or at the next logon) and the readiness check does not need
+# the tray; files, service, pipe and proxy stay required. An interactive install (admin
+# double-click, Setup wizard) is unchanged: Start-SWGTrayNow still throws when the tray dies.
+$unattended = Get-SWGUnattendedReason
+$tray = $null
+if ($unattended) {
+  Write-Host "Unattended install ($unattended): the tray is started through its logon task, not from here."
+  $tray = Start-SWGTrayUnattended -AgentExe $agent
+} else {
+  Start-SWGTrayNow -AgentExe $agent | Out-Null
+}
 New-SWGAgentShortcuts -AgentExe $agent
 
-$check = Test-SWGAgentReady
+$check = Test-SWGAgentReady -TrayOptional:([bool]$unattended)
 Write-SWGAgentReady $check
 if (-not $check.Ok) {
   throw 'Install finished but health checks failed. Fix the errors above before enrolling.'
 }
 
+# W6F-INSTALL-R3: the install never enrols. On a PC that is not enrolled yet the service runs and
+# waits for the enrolment (pipe up; no network call and no proxy, CA or firewall change by the
+# service until then). That is the expected state after an install: information, never a readiness
+# error (the check above stays as strict: service Running and pipe present).
+$enrolled = $false
+$stateFile = Join-Path $stateDir 'state.json'
+if (Test-Path -LiteralPath $stateFile) {
+  $enrolled = [bool](Get-Content -Raw -LiteralPath $stateFile | ConvertFrom-Json).device_id
+}
+# W6F-INSTALL-R4: the enrolment address is the package's (appliance.json), never a built-in one.
+$applianceInfo = Get-SWGApplianceInfo -Dir $dir
+$enrolUrl = if ($applianceInfo) { $applianceInfo.EnrollServerUrl } else { 'THE_ENROLMENT_ADDRESS_SHOWN_IN_THE_ADMIN_UI' }
+
 Write-Host ""
 Write-Host "SWG Agent installed to $dir" -ForegroundColor Green
-Write-Host "  Proxy written: $proxy (Settings -> Network -> Proxy)" -ForegroundColor Green
-Write-Host "  Service SWGAgent is Running. Tray should be in the notification area." -ForegroundColor Green
+if ($proxy) {
+  Write-Host "  Proxy written: $proxy (Settings -> Network -> Proxy)" -ForegroundColor Green
+} else {
+  Write-Host "  No proxy set at install: this package names no appliance gateway. The agent sets it after enrolment." -ForegroundColor Yellow
+}
+if ($unattended) {
+  Write-Host "  Service SWGAgent is Running." -ForegroundColor Green
+  Write-Host "  Tray: $($tray.Message)" -ForegroundColor $(if ($tray.Started) { 'Green' } else { 'Yellow' })
+} else {
+  Write-Host "  Service SWGAgent is Running. Tray should be in the notification area." -ForegroundColor Green
+}
 Write-Host "  Desktop / Start Menu: Amastan Agent (troubleshooting + software)." -ForegroundColor Green
+if (-not $enrolled) {
+  Write-Host "  Not enrolled yet - enrol next (below). The service is running and waits for the enrolment." -ForegroundColor Yellow
+}
 Write-Host ""
 Write-Host "Next (elevated, in $dir):" -ForegroundColor Yellow
-Write-Host "  Enroll-SWG-Agent.bat YOUR_ENROLLMENT_CODE http://192.168.122.79:8010"
+Write-Host "  Enroll-SWG-Agent.bat YOUR_ENROLLMENT_CODE $enrolUrl"
 Write-Host "Or run Setup-SWG-Agent.bat and paste the code on the Finish page."
 Write-Host ""

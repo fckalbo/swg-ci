@@ -31,6 +31,11 @@ files="" refs=""
 for p in "${PKG}"/*; do
   [[ -f "$p" ]] || continue
   name="$(basename "$p")"
+  # W6F-INSTALL-R4: lab-only scripts go into the MSI only for a lab build, even when the package
+  # folder holds them (scripts/appliance/ensure-windows-agent-package.sh adds them on the lab box).
+  case "$name" in
+    Apply-SWG-Lab-Proxy.ps1|Fix-SWG-Lab-Now.bat) [[ "${SWG_AGENT_LAB:-}" == "1" ]] || continue ;;
+  esac
   id="f_$(printf '%s' "$name" | tr -c 'A-Za-z0-9' '_')"
   files+="            <Component Id=\"c${id}\" Guid=\"*\" Win64=\"yes\"><File Id=\"${id}\" Name=\"${name}\" Source=\"pkg/${name}\" KeyPath=\"yes\" /></Component>"$'\n'
   refs+="      <ComponentRef Id=\"c${id}\" />"$'\n'
@@ -46,15 +51,23 @@ docker run --rm -v "${WORK}:/w" -w /w debian:bookworm-slim sh -c \
   "apt-get update -qq >/dev/null && apt-get install -y -qq wixl msitools >/dev/null 2>&1 \
    && wixl -a x64 -D Version=${VERSION} -o /w/out.msi /w/agent.wxs \
    && msibuild /w/out.msi -q \"UPDATE InstallExecuteSequence SET Sequence=1001 WHERE Action='SetPsPath'\" \
+   && msibuild /w/out.msi -q \"UPDATE InstallExecuteSequence SET Sequence=1002 WHERE Action='SetCmdPath'\" \
    && msibuild /w/out.msi -q \"UPDATE InstallExecuteSequence SET Sequence=3490 WHERE Action='SwgUninstall'\" \
    && msibuild /w/out.msi -q \"UPDATE InstallExecuteSequence SET Sequence=4010 WHERE Action='SwgInstall'\" \
    && msibuild /w/out.msi -q \"UPDATE InstallExecuteSequence SET Sequence=4020 WHERE Action='SwgEnroll'\" \
+   && msibuild /w/out.msi -q \"UPDATE CustomAction SET Type=11314 WHERE Action='SwgEnroll'\" \
    && msibuild /w/out.msi -q \"UPDATE Property SET Value='WIX_DOWNGRADE_DETECTED;WIX_UPGRADE_DETECTED;ENROLLCODE;SERVER' WHERE Property='SecureCustomProperties'\" \
    && cd /tmp && msidump -t /w/out.msi >/dev/null \
-   && grep -q '^SetPsPath.*1001' InstallExecuteSequence.idt && grep -q '^SwgUninstall.*3490' InstallExecuteSequence.idt \
+   && grep -q '^SetPsPath.*1001' InstallExecuteSequence.idt && grep -q '^SetCmdPath.*1002' InstallExecuteSequence.idt \
+   && grep -q '^SwgUninstall.*3490' InstallExecuteSequence.idt \
+   && grep -qE '^SwgEnroll[[:space:]]+11314[[:space:]]' CustomAction.idt \
+   && grep -qE '^SwgUninstall[[:space:]]+3122[[:space:]]' CustomAction.idt \
    && grep -q 'ENROLLCODE;SERVER' Property.idt"
-# ^ wixl ignores Before/After/Sequence on custom actions and Secure= on properties; fix the tables
-#   with msibuild SQL and fail the build if the result is not what Windows Installer needs.
+# ^ wixl ignores Before/After/Sequence on custom actions, Secure= on properties and HideTarget; fix the
+#   tables with msibuild SQL and fail the build if the result is not what Windows Installer needs.
+#   SwgEnroll 11314 = 3122 (type 50 + in-script 0x400 + no-impersonate 0x800) + HideTarget 0x2000: the
+#   formatted -Code "[ENROLLCODE]" never reaches a /l*v log (W6F-INSTALL-R3). SwgUninstall 3122: its
+#   result is checked (no 0x40 "ignore") and its target, which names the uninstall log, stays logged.
 cp "${WORK}/out.msi" "${OUT}"
 
 # Optional signing — no certificate purchase needed for managed fleets (docs/ops/windows-agent-mass-deploy.md):

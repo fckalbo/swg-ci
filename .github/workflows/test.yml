@@ -318,8 +318,16 @@ jobs:
       - name: SWG agent installer stops a running agent (pwsh)
         run: pwsh -NoProfile -File tests/pilot/test_swg_agent_install_stops_agent.ps1
 
+      # W7: an install as SYSTEM / in session 0 (Intune, GPO, RMM, MSI) never throws for the tray (static).
+      - name: SWG agent silent install (SYSTEM, nobody logged on)
+        run: bash tests/pilot/test_swg_agent_silent_install.sh
+
       - name: SWG agent package version resolution
         run: bash tests/pilot/test_swg_agent_version.sh
+
+      # W6F: the uninstaller undoes what the installer and the agent added, and only that (static).
+      - name: SWG agent uninstall undoes the installer
+        run: bash tests/pilot/test_swg_agent_uninstall.sh
 
   appliance-cli:
     name: Appliance CLI Go tests

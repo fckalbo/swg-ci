@@ -61,7 +61,7 @@ Line 'STARTUP_LNK' (Test-Path ([Environment]::GetFolderPath('CommonStartup') + '
 Line 'DESKTOP_LNK' (Test-Path ([Environment]::GetFolderPath('CommonDesktopDirectory') + '\Amastan Agent.lnk'))
 Line 'PIPE' (Test-Path '\\.\pipe\swg-agent')
 
-$log = 'C:\ProgramData\AI-SWG\pilot\tray.log'
+$log = 'C:\ProgramData\AI-SWG\pilot\user\tray.log'
 Line 'TRAY_LOG_EXISTS' (Test-Path $log)
 if (Test-Path $log) { Get-Content $log -Tail 10 | ForEach-Object { Line 'TRAY_LOG' $_ } }
 

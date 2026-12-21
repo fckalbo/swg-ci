@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -9,6 +10,7 @@ import (
 	enginedlp "github.com/Kabdi-Kalboddine/swg-project/pilot-connector/internal/engine/dlp"
 	"github.com/Kabdi-Kalboddine/swg-project/pilot-connector/internal/engine/telemetry"
 	"github.com/Kabdi-Kalboddine/swg-project/pilot-connector/internal/identity"
+	"github.com/Kabdi-Kalboddine/swg-project/pilot-connector/internal/ports"
 	"github.com/Kabdi-Kalboddine/swg-project/pilot-connector/internal/state"
 )
 
@@ -18,7 +20,13 @@ import (
 func healthApp(t *testing.T) *App {
 	t.Helper()
 	t.Setenv("PILOT_STATE_DIR", t.TempDir())
+	// The PC is enrolled: a store with no enrolment reads "not_enrolled" before health.Overall
+	// (W6F-INSTALL-R3, merged); these tests are about the word of an enrolled agent.
+	dpapiStandIn(t)
 	store := identity.NewStore()
+	if err := store.Save(context.Background(), ports.Identity{DeviceID: "dev-1", DeviceToken: "tok", Server: "https://192.0.2.9:8443"}); err != nil {
+		t.Fatal(err)
+	}
 	return &App{
 		Cfg:    config.Config{ReconcileEvery: 45 * time.Second},
 		Store:  store,

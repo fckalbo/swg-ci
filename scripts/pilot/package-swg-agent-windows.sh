@@ -70,8 +70,6 @@ cp "${ROOT}/bin/SWG-Agent.exe" \
    "${ROOT}/scripts/pilot/Uninstall-SWG-Agent.bat" \
    "${ROOT}/scripts/pilot/Setup-SWG-Agent.ps1" \
    "${ROOT}/scripts/pilot/Setup-SWG-Agent.bat" \
-   "${ROOT}/scripts/pilot/Apply-SWG-Lab-Proxy.ps1" \
-   "${ROOT}/scripts/pilot/Fix-SWG-Lab-Now.bat" \
    "${ROOT}/scripts/pilot/Start-SWG-Tray.bat" \
    "${ROOT}/scripts/pilot/SWG-Agent-Windows-README.txt" \
    "${PKG}/"
@@ -80,6 +78,13 @@ cp "${ROOT}/scripts/pilot/SWG-Agent-Windows-README.txt" "${PKG}/README.txt"
 cp "${ROOT}/scripts/pilot/SWG-Agent.cmd" "${PKG}/SWG-Agent.cmd"
 if [[ -f "${ROOT}/certs/codesign-leaf.crt" ]]; then
   cp "${ROOT}/certs/codesign-leaf.crt" "${PKG}/"
+fi
+# W6F-INSTALL-R4: the lab-only scripts set the lab proxy and never ship to customers; a lab build
+# (SWG_AGENT_LAB=1, the same switch as -tags lab above) adds them. Fix-Firefox-Online-Install.ps1
+# and Update-SWG-Agent-InPlace.ps1 are lab tools that were never packaged. The appliance download
+# adds appliance.json (its data gateway) to this package; this script never writes one.
+if [[ "${SWG_AGENT_LAB:-}" == "1" ]]; then
+  cp "${ROOT}/scripts/pilot/Apply-SWG-Lab-Proxy.ps1" "${ROOT}/scripts/pilot/Fix-SWG-Lab-Now.bat" "${PKG}/"
 fi
 # F-117: package version file (installers copy into the install dir after success).
 printf '%s\n' "${SWG_AGENT_VERSION}" >"${PKG}/SWG-Agent.version"

@@ -15,6 +15,21 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 
+# W6F-INSTALL-R4: the enrolment address comes from this package (appliance.json, written by the
+# appliance download); a package without one leaves the Server box empty for the address the
+# Admin UI shows. Never a built-in address.
+$packageServer = ''
+try {
+  . (Join-Path $here 'SWG-Agent-Common.ps1')
+  $info = Get-SWGApplianceInfo -Dir $here
+} catch {
+  [System.Windows.Forms.MessageBox]::Show("This package cannot be used: $_", 'SWG Agent Setup') | Out-Null
+  exit 1
+}
+if ($info) {
+  $packageServer = $info.EnrollServerUrl
+}
+
 $form = New-Object System.Windows.Forms.Form
 $form.Text = 'SWG Agent Setup'
 $form.StartPosition = 'CenterScreen'
@@ -45,7 +60,8 @@ $body.Text = @"
 This installs the Amastan Endpoint Agent on this PC.
 
 It copies the agent, trusts the appliance CA, starts the Windows service,
-shows the tray icon, and writes proxy 192.168.122.79:80 in Settings.
+shows the tray icon, and sets the appliance proxy in Settings when this
+package came from your appliance (otherwise the agent sets it once enrolled).
 The last page asks for an enrollment code.
 "@
 $body.Size = New-Object System.Drawing.Size(460, 120)
@@ -96,12 +112,12 @@ $codeBox.Location = New-Object System.Drawing.Point(24, 142)
 $codeBox.Size = New-Object System.Drawing.Size(470, 24)
 $finish.Controls.Add($codeBox)
 $serverLabel = New-Object System.Windows.Forms.Label
-$serverLabel.Text = 'Server'
+$serverLabel.Text = 'Server (the enrolment address shown in the Admin UI)'
 $serverLabel.AutoSize = $true
 $serverLabel.Location = New-Object System.Drawing.Point(24, 176)
 $finish.Controls.Add($serverLabel)
 $serverBox = New-Object System.Windows.Forms.TextBox
-$serverBox.Text = 'http://192.168.122.79:8010'
+$serverBox.Text = $packageServer
 $serverBox.Location = New-Object System.Drawing.Point(24, 198)
 $serverBox.Size = New-Object System.Drawing.Size(470, 24)
 $finish.Controls.Add($serverBox)
@@ -204,7 +220,7 @@ $next.Add_Click({
       $next.Enabled = $true
       return
     }
-    $verifyText = "SWG Agent is installed and enrolled.`r`nService, tray, and proxy 192.168.122.79:80 are up.`r`nUse the Amastan tray or desktop app to install browsers."
+    $verifyText = "SWG Agent is installed and enrolled.`r`nService and tray are up; the agent keeps the appliance proxy set.`r`nUse the Amastan tray or desktop app to install browsers."
   }
   [System.Windows.Forms.MessageBox]::Show($verifyText, 'SWG Agent Setup') | Out-Null
   $form.Close()
