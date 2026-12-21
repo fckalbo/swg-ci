@@ -35,12 +35,6 @@ DEFAULT_PREFERENCES: dict[str, Any] = {
     "theme": "light",
     "locale": "en-US",
     "dashboard_refresh_sec": 30,
-    "metric_cards": {
-        "total_requests": True,
-        "block_rate": True,
-        "active_threats": True,
-        "rbi_sessions": True,
-    },
 }
 
 
@@ -55,6 +49,8 @@ class UserPreferencesBody(BaseModel):
     theme: str | None = Field(None, description="light | dark")
     locale: str | None = Field(None, description="BCP-47 locale code for admin UI")
     dashboard_refresh_sec: int | None = Field(None, ge=0, le=3600)
+    # W8C-2: dead (nothing reads it). Accepted and ignored for one release so an older Admin UI
+    # still saves; never stored, and stripped from stored docs on read. Drop after r1.1.x.
     metric_cards: dict[str, bool] | None = None
 
 
@@ -80,20 +76,22 @@ def _merge_prefs(stored: dict[str, Any] | None) -> dict[str, Any]:
     dr = stored.get("dashboard_refresh_sec")
     if dr in (0, 15, 30, 60):
         out["dashboard_refresh_sec"] = int(dr)
-    mc = stored.get("metric_cards")
-    if isinstance(mc, dict):
-        base = dict(DEFAULT_PREFERENCES["metric_cards"])
-        for k, v in mc.items():
-            if k in base and isinstance(v, bool):
-                base[k] = v
-        out["metric_cards"] = base
+    # metric_cards (W8C-2): no longer returned, whatever is stored.
     return out
 
 
+def _prefs_user(principal: Identity) -> str:
+    """The row key: refuse sessions without a subject ("anonymous" would share one row)."""
+    uid = str(getattr(principal, "user_id", "") or "")
+    if uid in ("", "anonymous"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="no user id on this session")
+    return uid
+
+
 @router.get("/preferences")
-async def get_preferences(principal: Identity = Depends(require_role("auditor"))):
-    """Return merged UI preferences for the authenticated user."""
-    username = principal.user_id
+async def get_preferences(principal: Identity = Depends(require_role("console"))):
+    """Return merged UI preferences for the authenticated user (any console role)."""
+    username = _prefs_user(principal)
     doc = await database.user_preferences_collection.find_one({"username": username})
     raw = doc.get("preferences") if doc else None
     return {"preferences": _merge_prefs(raw if isinstance(raw, dict) else None)}
@@ -102,10 +100,10 @@ async def get_preferences(principal: Identity = Depends(require_role("auditor"))
 @router.put("/preferences")
 async def put_preferences(
     body: UserPreferencesBody,
-    principal: Identity = Depends(require_role("auditor")),
+    principal: Identity = Depends(require_role("console")),
 ):
-    """Upsert UI preferences for the authenticated user."""
-    username = principal.user_id
+    """Upsert UI preferences for the authenticated user (any console role)."""
+    username = _prefs_user(principal)
     existing = await database.user_preferences_collection.find_one({"username": username})
     current = _merge_prefs((existing or {}).get("preferences") if existing else None)
     if body.theme is not None:
@@ -120,12 +118,7 @@ async def put_preferences(
         if body.dashboard_refresh_sec not in (0, 15, 30, 60):
             raise HTTPException(status_code=400, detail="dashboard_refresh_sec must be 0, 15, 30, or 60")
         current["dashboard_refresh_sec"] = body.dashboard_refresh_sec
-    if body.metric_cards is not None:
-        base = dict(DEFAULT_PREFERENCES["metric_cards"])
-        for k, v in body.metric_cards.items():
-            if k in base and isinstance(v, bool):
-                base[k] = v
-        current["metric_cards"] = base
+    # body.metric_cards: accepted and ignored (see UserPreferencesBody).
 
     now = datetime.now(timezone.utc)
     await database.user_preferences_collection.update_one(

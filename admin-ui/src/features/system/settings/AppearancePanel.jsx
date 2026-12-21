@@ -44,25 +44,12 @@ export default function PreferencesFeature({ embedded = false }) {
   const [theme, setThemeLocal] = useState('light')
   const [locale, setLocaleLocal] = useState('en-US')
   const [refreshSec, setRefreshSec] = useState(30)
-  const [cards, setCards] = useState({
-    total_requests: true,
-    block_rate: true,
-    active_threats: true,
-    rbi_sessions: true,
-  })
 
   useEffect(() => {
     if (!data) return
     setThemeLocal(normalizeTheme(data.theme))
     setLocaleLocal(data.locale ?? 'en-US')
     setRefreshSec(data.dashboard_refresh_sec ?? 30)
-    setCards({
-      total_requests: true,
-      block_rate: true,
-      active_threats: true,
-      rbi_sessions: true,
-      ...(data.metric_cards ?? {}),
-    })
   }, [data])
 
   const saveMut = useMutation({
@@ -85,19 +72,16 @@ export default function PreferencesFeature({ embedded = false }) {
       theme,
       locale,
       dashboard_refresh_sec: refreshSec,
-      metric_cards: cards,
     }),
-    [theme, locale, refreshSec, cards],
+    [theme, locale, refreshSec],
   )
 
   const dirty = useMemo(() => {
     if (!data) return false
     if (normalizeTheme(data.theme) !== theme) return true
     if ((data.locale ?? 'en-US') !== locale) return true
-    if ((data.dashboard_refresh_sec ?? 30) !== refreshSec) return true
-    const base = { total_requests: true, block_rate: true, active_threats: true, rbi_sessions: true, ...(data.metric_cards ?? {}) }
-    return Object.keys(base).some((k) => Boolean(base[k]) !== Boolean(cards[k]))
-  }, [data, theme, locale, refreshSec, cards])
+    return (data.dashboard_refresh_sec ?? 30) !== refreshSec
+  }, [data, theme, locale, refreshSec])
 
   const leaveChanges = useMemo(() => {
     if (!dirty || !data) return []
@@ -105,9 +89,8 @@ export default function PreferencesFeature({ embedded = false }) {
     if (normalizeTheme(data.theme) !== theme) out.push(t('preferences.theme'))
     if ((data.locale ?? 'en-US') !== locale) out.push(t('preferences.language'))
     if ((data.dashboard_refresh_sec ?? 30) !== refreshSec) out.push(t('preferences.dashboardRefresh'))
-    if (Object.keys(cards).some((k) => data.metric_cards?.[k] !== cards[k])) out.push(t('preferences.metricCards'))
     return out
-  }, [dirty, data, theme, locale, refreshSec, cards, t])
+  }, [dirty, data, theme, locale, refreshSec, t])
 
   function save() {
     saveMut.mutate(payload)
@@ -203,19 +186,6 @@ export default function PreferencesFeature({ embedded = false }) {
                   <SelectItem value="60">{t('preferences.refresh60')}</SelectItem>
                 </SelectContent>
               </Select>
-            </div>
-            <div className="space-y-3">
-              <Label>{t('preferences.metricCards')}</Label>
-              {Object.entries(cards).map(([key, on]) => (
-                <label key={key} className="flex cursor-pointer items-center gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    checked={on}
-                    onChange={(e) => setCards((c) => ({ ...c, [key]: e.target.checked }))}
-                  />
-                  <span className="font-mono text-xs">{key.replace(/_/g, ' ')}</span>
-                </label>
-              ))}
             </div>
             <Button type="button" onClick={save} disabled={saveMut.isPending}>
               {saveMut.isPending ? t('common.saving') : t('preferences.savePreferences')}

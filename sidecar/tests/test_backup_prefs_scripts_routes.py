@@ -84,7 +84,8 @@ def test_merge_prefs_defaults_and_merge() -> None:
         {"theme": "dark", "dashboard_refresh_sec": 30, "metric_cards": {"total_requests": False}}
     )
     assert merged["theme"] == "dark"
-    assert merged["metric_cards"]["total_requests"] is False
+    # W8C-2: metric_cards is dead; stripped on read whatever is stored.
+    assert "metric_cards" not in merged
 
 
 def test_merge_prefs_invalid_ignored() -> None:
