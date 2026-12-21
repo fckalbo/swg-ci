@@ -33,6 +33,10 @@ Save 'events.txt' { Get-WinEvent -FilterHashtable @{ LogName = 'Application'; St
 Get-ChildItem -Path $stateDir -Filter *.log -ErrorAction SilentlyContinue | ForEach-Object {
   Get-Content -Path $_.FullName -Tail 2000 | Out-File -FilePath (Join-Path $work "log-$($_.Name)") -Encoding utf8
 }
+# W6F-INSTALL-R5: the tray writes tray.log in the state folder's user subfolder.
+Get-ChildItem -Path (Join-Path $stateDir 'user') -Filter *.log -ErrorAction SilentlyContinue | ForEach-Object {
+  Get-Content -Path $_.FullName -Tail 2000 | Out-File -FilePath (Join-Path $work "log-user-$($_.Name)") -Encoding utf8
+}
 
 # State without secrets: after F-208 enrolment writes only device_token_enc (DPAPI).
 # Redact both forms so older state.json files are safe too. The token never leaves the PC.

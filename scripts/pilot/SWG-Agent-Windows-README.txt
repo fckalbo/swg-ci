@@ -16,13 +16,16 @@ Technician path
 ---------------
 1. Right-click Setup-SWG-Agent.bat -> Run as administrator
 2. Next (install). Finish with enrollment code.
-   Lab server: http://192.168.122.79:8010
-   Never 192.168.122.78 or Admin UI :8080
+   Server: filled in when this package was downloaded from your appliance's
+   Admin UI; otherwise the enrolment address the Admin UI shows
+   (http://DATA-ADDRESS:8010). Never the management address or the Admin UI (:8080).
 
 After a successful Setup you should have:
 - Amastan icon in the notification area (or ^ overflow)
 - Desktop / Start Menu shortcut "Amastan Agent"
-- Settings -> Network -> Proxy: 192.168.122.79 port 80 ON
+- Settings -> Network -> Proxy: the appliance's data address, port 80, ON
+  (set at install when the package came from your appliance; otherwise set
+  by the agent once the PC is enrolled)
 - Service SWGAgent Running
 
 To install a browser on this PC: tray -> Software, or open Amastan Agent
@@ -31,7 +34,7 @@ and use Download and install. Packages come from the appliance only.
 Silent path
 -----------
   Install-SWG-Agent.bat
-  Enroll-SWG-Agent.bat YOUR_CODE http://192.168.122.79:8010
+  Enroll-SWG-Agent.bat YOUR_CODE http://DATA-ADDRESS:8010
 
 Clean rebuild
 -------------

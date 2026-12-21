@@ -6,7 +6,7 @@ if not exist "%~dp0SWG-Agent.exe" (
   pause
   exit /b 1
 )
-echo open> "%PILOT_STATE_DIR%\open-ui"
+echo open> "%PILOT_STATE_DIR%\user\open-ui"
 start "" "%~dp0SWG-Agent.exe"
 echo Amastan tray started. If you do not see the icon, open the ^ overflow next to the clock.
 echo The Agent Troubleshooting window should also open.

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -254,10 +255,17 @@ func (a *App) handleIPC(msg ipc.Message) (*ipc.Message, error) {
 }
 
 func (a *App) healthBody() ipc.HealthBody {
-	id, _ := a.Store.Load(context.Background())
+	id, idErr := a.Store.Load(context.Background())
 	depth, _ := a.DLP.SpoolDepth(context.Background())
 	snap, checked := a.Health.LatestChecked()
 	rs, _ := state.LoadRuntimeStatus()
+	overall := health.Overall(snap, checked, rs.LastHeartbeat, time.Now(), health.StaleAfter(a.Cfg.ReconcileEvery))
+	switch {
+	case idErr != nil:
+		overall = "error"
+	case id.DeviceToken == "" || id.Server == "":
+		overall = "not_enrolled" // the service waits for the enrolment (W6F-INSTALL-R3)
+	}
 	body := ipc.HealthBody{
 		DeviceID:        id.DeviceID,
 		Server:          id.Server,
@@ -267,7 +275,7 @@ func (a *App) healthBody() ipc.HealthBody {
 		BrowserOK:       snap.BrowserOK,
 		DLPSpoolDepth:   depth,
 		LastDrift:       snap.LastDrift,
-		Overall:         health.Overall(snap, checked, rs.LastHeartbeat, time.Now(), health.StaleAfter(a.Cfg.ReconcileEvery)),
+		Overall:         overall,
 		LastHeartbeat:   rs.LastHeartbeat,
 		HeartbeatSource: "pipe",
 	}
@@ -276,16 +284,30 @@ func (a *App) healthBody() ipc.HealthBody {
 	return body
 }
 
+// enrolCheckEvery is how often a service that is not enrolled yet looks at state.json.
+const enrolCheckEvery = 2 * time.Second
+
 // RunService starts IPC + reconcile loop until ctx is cancelled.
+// W6F-INSTALL-R3: on a PC that is not enrolled yet it no longer stops (the installer's readiness
+// check needs the service Running with its pipe before anyone can enrol). It serves the pipe and
+// waits for the enrolment; nothing else runs until then.
 func (a *App) RunService(ctx context.Context) error {
-	if a.Clients == nil || a.Clients.Get() == nil {
-		return fmt.Errorf("not enrolled — run swg-agent-cli enroll first")
+	if a.Clients == nil {
+		return fmt.Errorf("swg-agent service: no control-plane client provider")
 	}
 	go func() {
 		if err := a.IPC.Run(ctx); err != nil {
 			log.Printf("ipc server: %v", err)
 		}
 	}()
+	if a.Clients.Get() == nil {
+		if err := a.waitForEnrolment(ctx); err != nil {
+			return err
+		}
+		if ctx.Err() != nil {
+			return nil
+		}
+	}
 	go a.broadcastProxyIntent(ctx)
 	a.resumeInflightSoftware()
 
@@ -294,6 +316,146 @@ func (a *App) RunService(ctx context.Context) error {
 	<-ctx.Done()
 	a.Reconciler.Stop()
 	_ = a.DLP.StopSensors(context.Background())
+	return nil
+}
+
+// stateStamp is what os.Stat says about state.json (no handle is opened on it).
+type stateStamp struct {
+	exists bool
+	size   int64
+	mtime  int64
+	mode   os.FileMode
+}
+
+func statState() (stateStamp, error) {
+	fi, err := os.Stat(state.Path())
+	if errors.Is(err, os.ErrNotExist) {
+		return stateStamp{}, nil
+	}
+	if err != nil {
+		return stateStamp{}, err
+	}
+	return stateStamp{exists: true, size: fi.Size(), mtime: fi.ModTime().UnixNano(), mode: fi.Mode()}, nil
+}
+
+// waitForEnrolment is the service on a PC that is not enrolled yet. Every enrolment (the CLI, run
+// by Enroll-SWG-Agent.ps1, the MSI, the setup wizard or by hand) ends in state.json written by
+// another process, so the service watches that file: no IPC message, no network call. It reads
+// the file only once its stamp is the same on two looks in a row, so it never holds it open while
+// the CLI renames its next write over it. It returns nil once the PC is enrolled and the
+// control-plane client is wired, or when ctx ends. A state.json it cannot stat, read or parse is an
+// error, never "not enrolled".
+func (a *App) waitForEnrolment(ctx context.Context) error {
+	log.Printf("swg-agent service: not enrolled yet, waiting for the enrolment (pipe up, nothing applied)")
+	tick := time.NewTicker(enrolCheckEvery)
+	defer tick.Stop()
+	var seen, read stateStamp
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-tick.C:
+		}
+		cur, err := statState()
+		if err != nil {
+			return fmt.Errorf("enrolment state %s: %w", state.Path(), err)
+		}
+		if cur != seen {
+			seen = cur // still changing, or the first look: look again next tick
+			continue
+		}
+		if cur == read {
+			continue
+		}
+		read = cur
+		enrolled, err := a.enrolmentOnDisk()
+		if err != nil {
+			return fmt.Errorf("enrolment state %s: %w", state.Path(), err)
+		}
+		if enrolled {
+			return a.wireEnrolment(ctx)
+		}
+	}
+}
+
+// clearTokenFileCheck vets a state.json that holds a clear device token on a platform with no
+// token protector (W6F-INSTALL-R6, Linux: clear_token_unix.go). nil on Windows, where a clear token
+// is never taken.
+var clearTokenFileCheck func(path string) error
+
+// enrolmentOnDisk says whether state.json holds an enrolment the waiting service may take
+// (W6F-INSTALL-R5, F-227). With a token protector (Windows DPAPI, the Linux agent's protector): a
+// device_id, a server and the device token only in its protected form (device_token_enc), which must
+// open on this machine; `swg-agent-cli enroll` (elevated) writes exactly that. A clear device_token is
+// refused and never read through the store: Store.Load would protect it as SYSTEM. Without a
+// protector (a platform with none, or tests that clear the hooks): see clearTokenEnrolment. Not enrolled yet is (false, nil); a file it cannot read or parse, or does
+// not trust, is an error.
+func (a *App) enrolmentOnDisk() (bool, error) {
+	raw, err := os.ReadFile(state.Path())
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	var f state.File
+	if err := json.Unmarshal(raw, &f); err != nil {
+		return false, err
+	}
+	if a.Store == nil || a.Store.UnprotectToken == nil {
+		return clearTokenEnrolment(state.Path(), f)
+	}
+	switch {
+	case strings.TrimSpace(f.DeviceToken) != "":
+		log.Printf("swg-agent service: state.json holds a clear device_token; only an enrolment by swg-agent-cli (device_token_enc) is taken")
+		return false, nil
+	case f.DeviceID == "" || f.Server == "" || len(f.DeviceTokenEnc) == 0:
+		return false, nil
+	}
+	tok, err := a.Store.UnprotectToken(f.DeviceTokenEnc)
+	if err != nil || len(tok) == 0 {
+		log.Printf("swg-agent service: device_token_enc in state.json does not open on this machine (%v); enrolment not taken", err)
+		return false, nil
+	}
+	return true, nil
+}
+
+// clearTokenEnrolment is the rule on a platform with no token protector (W6F-INSTALL-R6): the CLI
+// can only write the token in clear there, so a device_id, a server and a clear device_token are
+// taken only when clearTokenFileCheck trusts the file; a file it does not trust is an error that
+// names it. Without such a check nothing is taken.
+func clearTokenEnrolment(path string, f state.File) (bool, error) {
+	if f.DeviceID == "" || f.Server == "" || strings.TrimSpace(f.DeviceToken) == "" {
+		return false, nil
+	}
+	if clearTokenFileCheck == nil {
+		log.Printf("swg-agent service: no token protection on this platform: a clear device_token is not taken")
+		return false, nil
+	}
+	if err := clearTokenFileCheck(path); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// wireEnrolment does for an enrolment made while the service waited what New does for a PC
+// enrolled at start: the pin, the CA file the trust step checks, then the control-plane client.
+func (a *App) wireEnrolment(ctx context.Context) error {
+	ensurePin(ctx, a.Store, installDir())
+	id, err := a.Store.Load(ctx)
+	if err != nil {
+		return fmt.Errorf("enrolment state %s: %w", state.Path(), err)
+	}
+	if a.trust != nil && a.trust.CAPath == "" {
+		a.trust.CAPath = a.Cfg.CACertPath
+		if a.trust.CAPath == "" {
+			a.trust.CAPath = id.CACertPath
+		}
+	}
+	if err := a.rebuildClient(ctx); err != nil {
+		return fmt.Errorf("control-plane client after the enrolment: %w", err)
+	}
+	log.Printf("swg-agent service: enrolled as %s, starting", id.DeviceID)
 	return nil
 }
 
