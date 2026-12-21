@@ -336,8 +336,6 @@
     "regenerateRecoveryConfirm": "创建新代码",
     "regenerateRecoveryFailed": "无法创建新的恢复代码。",
     "regenerateRecoveryWorking": "正在创建…",
-    "identityStartingTitle": "身份服务正在启动",
-    "identityStartingBody": "身份服务就绪后将显示公司登录。您仍可使用本机设备账户登录。",
     "localOnlyHint": "仅限本机设备账户 — 此主机上的公司 SSO 已关闭。",
     "ssoUnknownTitle": "SSO 开关的值未知",
     "ssoUnknownBody": "SSO 开关的值未知，已按关闭处理。请在设备上将 SWG_SSO_ENABLED 设为 0 或 1。",

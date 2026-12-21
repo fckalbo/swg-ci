@@ -16,7 +16,21 @@ logger = logging.getLogger(__name__)
 
 
 async def directory_drift_task() -> None:
-    """Sleep, then reconcile the saved inventory with live AD under the selected OUs."""
+    """Sleep, then reconcile the saved inventory with live AD under the selected OUs.
+
+    LABA-11: the directory reachability check (``reachability.py``, one TCP connect a minute) runs
+    beside it on the same leader, and stops with it on demotion or shutdown.
+    """
+    from . import reachability
+
+    reach = asyncio.create_task(reachability.reachability_loop(), name="directory_reachability")
+    try:
+        await _directory_drift_loop()
+    finally:
+        reach.cancel()
+
+
+async def _directory_drift_loop() -> None:
     interval = max(60, int(getattr(config, "DIRECTORY_DRIFT_CHECK_SECONDS", 900) or 900))
     while True:
         if database.shutdown_event is not None and database.shutdown_event.is_set():

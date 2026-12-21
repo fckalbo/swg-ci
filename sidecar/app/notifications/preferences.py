@@ -80,6 +80,7 @@ _NAME_CATEGORY: dict[str, str] = {
     "mail.sync_failed": "security",
     "SwgAlertDeliveryDrill": "system",
     "SwgNotifyEmailDrill": "system",
+    "system.directory_unreachable": "system",  # LABA-11: reaches chat (dispatch.CHAT_CATEGORIES)
 }
 
 

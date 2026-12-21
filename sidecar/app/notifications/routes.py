@@ -49,17 +49,19 @@ async def notification_inbox(
     """Problems the admin can act on: open / acknowledged / resolved, with what to do.
 
     Read-only (the background loop runs the checks) and scoped to this person's role (W8 §5.3).
+    LABA-04: answers in seconds; when the database does not answer, this person's last good list,
+    marked ``stale_since`` (``stale_read.read_inbox``).
     """
+    from ..stale_read import read_inbox
+
     states = [s for s in (x.strip() for x in state.split(",")) if s in (inbox.OPEN, inbox.ACKED, inbox.RESOLVED)]
-    cats = categories_for(principal)
-    out = await inbox.list_items(
-        states=states or [inbox.OPEN, inbox.ACKED],
-        categories=cats,
+    return await read_inbox(
+        states or [inbox.OPEN, inbox.ACKED],
+        principal,
+        categories=categories_for(principal),
         user_id=_user_id(principal),
         include_snoozed=include_snoozed,
     )
-    out["scope"] = "all" if cats is None else cats
-    return out
 
 
 def _person(principal: Identity) -> str:

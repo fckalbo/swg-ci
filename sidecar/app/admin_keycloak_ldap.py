@@ -910,6 +910,11 @@ def _ldap_component_payload(
         "pagination": ["true"],
         "connectionPooling": ["true"],
         "startTls": ["true" if req.use_start_tls else "false"],
+        # LABA-09 (Lab A S48): without limits Keycloak waited on a domain controller that did not
+        # answer until the console proxy gave up with a bare 504. Milliseconds; Keycloak hands
+        # them to JNDI (com.sun.jndi.ldap.connect.timeout / read.timeout). Below the proxy's 15 s.
+        "connectionTimeout": [str(LDAP_CONNECT_TIMEOUT_MS)],
+        "readTimeout": [str(LDAP_READ_TIMEOUT_MS)],
     }
     bind_pw = (req.bind_password or "").strip()
     if bind_pw:
@@ -1341,3 +1346,9 @@ async def ldap_login_smoke(
         },
         "tls": fed.get("tls"),
     }
+
+
+# W6F-LABA-SIGNIN (LABA-09): Keycloak's time limits on the directory, set on every Save of the
+# LDAP provider (_ldap_component_payload). An existing provider gets them at its next Save.
+LDAP_CONNECT_TIMEOUT_MS = 5000
+LDAP_READ_TIMEOUT_MS = 10000

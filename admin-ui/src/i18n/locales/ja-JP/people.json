@@ -336,8 +336,6 @@
     "regenerateRecoveryConfirm": "新しいコードを作成",
     "regenerateRecoveryFailed": "新しいリカバリーコードを作成できませんでした。",
     "regenerateRecoveryWorking": "作成中…",
-    "identityStartingTitle": "ID サービスを起動しています",
-    "identityStartingBody": "ID サービスの準備が整うと、会社アカウントでのサインインが表示されます。ローカルのアプライアンスアカウントでもサインインできます。",
     "localOnlyHint": "ローカルのアプライアンスアカウントのみ — このホストでは会社の SSO がオフです。",
     "ssoUnknownTitle": "SSO スイッチの値が不明です",
     "ssoUnknownBody": "SSO スイッチに不明な値があり、オフとして扱われます。アプライアンスで SWG_SSO_ENABLED を 0 または 1 に設定してください。",

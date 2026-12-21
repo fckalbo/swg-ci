@@ -336,8 +336,6 @@
     "regenerateRecoveryConfirm": "Criar novos códigos",
     "regenerateRecoveryFailed": "Não foi possível criar novos códigos de recuperação.",
     "regenerateRecoveryWorking": "Criando…",
-    "identityStartingTitle": "O serviço de identidade está iniciando",
-    "identityStartingBody": "O login da empresa aparecerá quando o serviço de identidade estiver pronto. Você ainda pode entrar com uma conta local do appliance.",
     "localOnlyHint": "Somente contas locais do appliance — o SSO da empresa está desligado neste host.",
     "ssoUnknownTitle": "O interruptor de SSO tem um valor desconhecido",
     "ssoUnknownBody": "O interruptor de SSO tem um valor desconhecido e é tratado como desligado. Defina SWG_SSO_ENABLED como 0 ou 1 no appliance.",

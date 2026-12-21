@@ -16,6 +16,7 @@ import { useToast } from '@/components/ksar/ToastProvider.jsx'
 import { Link } from 'react-router-dom'
 import { useEdition } from '@/app/EditionContext.jsx'
 import { useSystemHealth } from '@/features/overview/api/useSystemHealth.js'
+import { healthStaleNotice } from '../lib/healthStale.js'
 import { loadSignInOptions } from '@/shared/config/oidc.js'
 import { formatApiError } from '@/shared/lib/formatApiError.js'
 import { api } from '@/shared/lib/api.js'
@@ -353,6 +354,7 @@ export default function HealthPage() {
   const groups = useMemo(() => groupHealthComponents(healthQ.data), [healthQ.data])
   const gw = useMemo(() => gatewayRedundancy(healthQ.data), [healthQ.data])
   const ssoUnknown = ssoQ.data?.sso_unknown === true
+  const staleNotice = healthStaleNotice(healthQ.data, t)
   const checkedAt = healthQ.data?.checked_at
     ? new Date(healthQ.data.checked_at).toLocaleString()
     : null
@@ -433,6 +435,14 @@ export default function HealthPage() {
       honesty={t('healthPage.honesty')}
       actions={actions}
     >
+      {staleNotice ? (
+        <div data-testid="health-read-only">
+          <Notice tone="warning" title={staleNotice.title}>
+            {staleNotice.body}
+          </Notice>
+        </div>
+      ) : null}
+
       {ssoUnknown ? (
         <Notice tone="warning" title={t('healthPage.ssoUnknownTitle')}>
           {t('healthPage.ssoUnknownBody')}

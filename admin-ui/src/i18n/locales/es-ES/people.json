@@ -336,8 +336,6 @@
     "regenerateRecoveryConfirm": "Crear códigos nuevos",
     "regenerateRecoveryFailed": "No se pudieron crear códigos de recuperación nuevos.",
     "regenerateRecoveryWorking": "Creando…",
-    "identityStartingTitle": "El servicio de identidad se está iniciando",
-    "identityStartingBody": "El inicio de sesión de la empresa aparecerá cuando el servicio de identidad esté listo. Puede seguir iniciando sesión con una cuenta local del appliance.",
     "localOnlyHint": "Solo cuentas locales del appliance: el SSO de la empresa está desactivado en este host.",
     "ssoUnknownTitle": "El conmutador SSO tiene un valor desconocido",
     "ssoUnknownBody": "El conmutador SSO tiene un valor desconocido y se trata como desactivado. Establezca SWG_SSO_ENABLED en 0 o 1 en el appliance.",

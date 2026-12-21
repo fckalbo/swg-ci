@@ -39,6 +39,7 @@ export function detailOf(data) {
  *   enrollmentToken?: string,
  *   passwordChanged?: boolean,
  *   retryAfterSeconds?: number,
+ *   clockNotSynchronised?: boolean,
  *   status?: number,
  * }}
  */
@@ -96,7 +97,11 @@ export function classifyAuthError(err) {
     return { kind: 'account_store_unavailable', detail, status }
   }
   if (detail === 'Invalid one-time code' || detail.toLowerCase().includes('invalid one-time')) {
-    return { kind: 'invalid_code', detail, status }
+    // LABA-14: only an explicit false from the server (Health's clock state) adds the clock hint.
+    const clockNotSynchronised = Boolean(
+      data && typeof data === 'object' && /** @type {{ clock_synchronised?: unknown }} */ (data).clock_synchronised === false,
+    )
+    return { kind: 'invalid_code', detail, status, clockNotSynchronised }
   }
   if (detail === 'Account is locked' || detail.toLowerCase().includes('locked')) {
     return { kind: 'locked', detail, status }

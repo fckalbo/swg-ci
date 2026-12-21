@@ -21,7 +21,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from prometheus_client import Gauge
 
-from . import classifier, config, database
+from . import classifier, config, database, stale_read
 from .admin_identity import get_admin_identity
 from .audit_chain import SIGNING_KEY_MIN_LENGTH, signing_key_problem
 from .auth import Identity, get_tenant_key
@@ -2319,7 +2319,7 @@ async def dashboard_disk_grow(principal: Identity = Depends(require_role("supera
     return data if isinstance(data, dict) else {"ok": True, "result": data}
 
 
-@router.get("/system-health")
+@stale_read.system_health_route(router, "/system-health")  # LABA-04: readable in a store outage
 async def dashboard_system_health(principal: Identity = Depends(get_admin_identity)):
     """Operator ``edge_ready`` board (valid session only — no extra RBAC).
 
@@ -2459,8 +2459,8 @@ async def dashboard_system_health(principal: Identity = Depends(get_admin_identi
             if cid == "keycloak":
                 components.append(await _keycloak_health_row(client, url))
                 # W5-SSO round 2: kerberos row only when SSO is on (SSO off = programme surface).
-                if config.SWG_SSO_ENABLED:
-                    components.append(await _kerberos_windows_login_health_row())
+                if config.SWG_SSO_ENABLED:  # LABA-10 / LABA-11: Kerberos follows Keycloak; company directory row
+                    components.extend(await _w6f_identity_rows(await _kerberos_windows_login_health_row(), components[-1]))
                 continue
             st, ms = await _system_health_probe_http(client, url, ok_if_status_lt=ok_lt)
             detail = None
@@ -3208,3 +3208,96 @@ async def dashboard_prometheus_funnel(
         _funnel_has_points(out.get(layer) or {}) for layer in ("l1", "l2", "l3")
     )
     return out
+
+
+# --- W6F-LABA-SIGNIN: identity rows of system-health (LABA-10, LABA-11) -------------------------
+# Kept at the end of the file so the line cites of earlier code stay valid.
+
+# Keytab present but the saved settings or the last probe read as absent: with Redis down (or its
+# circuit breaker still open) that absence is not known. Without a keytab the row stays as it is.
+_KERBEROS_UNREADABLE_DETAILS = frozenset({"kerberos_config_missing", "spnego_not_verified"})
+
+
+async def _w6f_identity_rows(kerberos_row: dict[str, Any], keycloak_row: dict[str, Any]) -> list[dict[str, Any]]:
+    """Kerberos row as it follows the Keycloak row, then the company directory row."""
+    return [await _kerberos_follows_keycloak(kerberos_row, keycloak_row), await _directory_reachability_row()]
+
+
+async def _kerberos_follows_keycloak(row: dict[str, Any], keycloak_row: dict[str, Any] | None) -> dict[str, Any]:
+    """LABA-10: the Windows login row never claims more than the reads behind it can show.
+
+    - Keycloak not answering: the Negotiate exchange runs in Keycloak, so Windows login cannot
+      work, whatever the last probe said (Lab A S43: the row stayed green with Keycloak stopped).
+    - Settings and last probe unreadable (Redis down, or its circuit breaker still open after a
+      restart): ``unknown``, never "settings missing" (Lab A S41: false ``kerberos_config_missing``
+      for ~30 s). A strict read raises on an outage where ``redis_call_or_none`` hid it as "absent".
+    """
+    if row.get("status") == "not_configured":
+        return row  # SSO off, Windows login not set up, or the row could not be built (probe_error)
+    kc_status = (keycloak_row or {}).get("status")
+    if (keycloak_row or {}).get("id") == "keycloak" and kc_status in ("unhealthy", "starting"):
+        out = dict(row)
+        out.update(
+            status="starting" if kc_status == "starting" else "unhealthy",
+            detail="Windows login needs the identity service, which is not answering",
+            windows_login_status="not_working",
+        )
+        _record_system_health_metrics("kerberos", out["status"], 0.0)
+        return out
+    if row.get("detail") in _KERBEROS_UNREADABLE_DETAILS:
+        from .admin_keycloak_kerberos import KERBEROS_CONFIG_REDIS_KEY, KERBEROS_LAST_PROBE_REDIS_KEY
+        from .redis_call import redis_call
+
+        try:
+            for key in (KERBEROS_CONFIG_REDIS_KEY, KERBEROS_LAST_PROBE_REDIS_KEY):
+                await asyncio.wait_for(redis_call(database.redis_client.get, key), timeout=2.0)
+        except Exception:
+            out = dict(row)
+            out.update(
+                status="unknown",
+                detail="Windows login settings cannot be read right now (policy cache not answering)",
+            )
+            out.pop("windows_login_status", None)
+            _record_system_health_metrics("kerberos", "unknown", 0.0)
+            return out
+    return row
+
+
+async def _directory_reachability_row() -> dict[str, Any]:
+    """LABA-11: is the company directory (AD / LDAP) behind company sign-in answering?
+
+    Read from the last background check (``directory_sync/reachability.py``, one TCP connect a
+    minute on the background leader; no bind, no password). A check that cannot be read, or that
+    stopped running, is ``unknown``: it never vouches for the directory.
+    """
+    from .directory_sync import reachability
+
+    row: dict[str, Any] = {"name": "Company directory (AD / LDAP)", "id": "directory", "latency_ms": 0.0}
+    if not config.SWG_SSO_ENABLED:
+        row.update(status="not_configured", detail="single sign-on is off")
+        return row
+    state = await reachability.read_state()
+    if state is None:
+        row.update(status="unknown", detail="the directory check result cannot be read")
+        _record_system_health_metrics("directory", "unknown", 0.0)
+        return row
+    checked = float(state.get("checked_at") or 0.0)
+    name = state.get("state")
+    if name == "not_configured":
+        row.update(status="not_configured", detail="no company directory is connected")
+        return row
+    if reachability._now() - checked > reachability.STALE_AFTER_SECONDS:
+        row.update(status="unknown", detail="the directory check has not run for several minutes")
+    elif name == "reachable":
+        row.update(status="healthy", detail="the directory answered the last check")
+    elif name == "unreachable":
+        row.update(
+            status="unhealthy",
+            detail=str(state.get("detail") or "the directory does not answer"),
+            unreachable_since=state.get("unreachable_since_iso"),
+        )
+    else:
+        row.update(status="unknown", detail=str(state.get("detail") or "the directory check could not tell"))
+    row["checked_at"] = state.get("checked_at_iso")
+    _record_system_health_metrics("directory", row["status"], 0.0)
+    return row

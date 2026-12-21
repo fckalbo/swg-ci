@@ -63,8 +63,9 @@ _EXPECTED_SENSORS = {
 _EXPECTED_TRAIL = {"audit_signing"}
 # Base ids from programme/r1.1.0 @ ea79bd13. Kerberos is added only when SSO is on
 # (conftest defaults SWG_SSO_ENABLED=True; SSO-off exact surface is test_w5_sso_off_surface.py).
+# LABA-11: so is the company directory reachability row (the directory lives in Keycloak).
 _EXPECTED_IDS_SSO_OFF = _EXPECTED_CORE | _EXPECTED_OPS | _EXPECTED_SENSORS | _EXPECTED_TRAIL
-_EXPECTED_IDS = _EXPECTED_IDS_SSO_OFF | {"kerberos"}
+_EXPECTED_IDS = _EXPECTED_IDS_SSO_OFF | {"kerberos", "directory"}
 
 
 def _user() -> Identity:

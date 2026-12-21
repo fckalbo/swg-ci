@@ -32,6 +32,8 @@ export const PLAIN_HEALTH_GROUPS = [
       'redis',
       'keycloak',
       'kerberos',
+      // LABA-11: is the company directory behind company sign-in answering?
+      'directory',
       'loki',
       'prometheus',
       'alertmanager',

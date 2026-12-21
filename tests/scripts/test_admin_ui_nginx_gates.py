@@ -354,3 +354,191 @@ def test_gate_behaviour_against_stub_upstreams(name: str, tmp_path: Path) -> Non
     else:
         # No Keycloak proxy on these files: /realms/* is never Keycloak.
         assert "keycloak-ok" not in got["master"], (name, got["master"])
+
+
+# --- LABA-09: company sign-in fails in plain words, within seconds --------------------------------
+# Lab A S43 / S48: Keycloak stopped mid sign-in gave a bare "502 Bad Gateway nginx/1.27.5", and a
+# domain controller that does not answer gave a bare "504 Gateway Time-out" after nginx's default
+# 60 s. The realm proxy must answer 502/503/504 with the console's own plain-words page, quickly,
+# and never with nginx's page (version string) or an internal host name.
+
+SIGNIN_PAGE = "/sign-in-unavailable.html"
+SIGNIN_PAGE_FILE = UI / "public" / "sign-in-unavailable.html"
+SIGNIN_PAGE_SCRIPT = UI / "public" / "sign-in-unavailable.js"
+SIGNIN_TITLES = {
+    "en": "Company sign-in is not answering",
+    "fr": "La connexion d’entreprise ne répond pas",
+    "ar": "تسجيل الدخول للشركة لا يستجيب",
+}
+SIGNIN_LOCAL_ACCOUNT = {
+    "en": "local appliance account",
+    "fr": "compte local de l’appliance",
+    "ar": "حساب الجهاز المحلي",
+}
+
+
+def _seconds(directive: str) -> float:
+    value = directive.rstrip(";").split()[-1]
+    m = re.fullmatch(r"(\d+)(ms|s|m)?", value)
+    assert m, directive
+    n = float(m.group(1))
+    return {"ms": n / 1000, "s": n, None: n, "m": n * 60}[m.group(2)]
+
+
+def test_realm_proxy_answers_errors_with_the_plain_words_page() -> None:
+    blocks = _blocks((UI / "nginx.https.conf.template").read_text(encoding="utf-8"))
+    realm = _directives(blocks["^~ /realms/ai-swg/"])
+    # A URI (not a named location): nginx turns a POST into a GET for the page, so a sign-in form
+    # POST to a stopped Keycloak gets the page, not 405.
+    assert f"error_page 502 503 504 {SIGNIN_PAGE};" in realm, realm
+    # Keycloak's own 503 while it starts gets the page too; its 4xx and 500 pages pass unchanged
+    # (only codes with an error_page are intercepted).
+    assert "proxy_intercept_errors on;" in realm, realm
+    page = _directives(blocks[f"= {SIGNIN_PAGE}"])
+    assert "internal;" in page, page
+    assert not any(d.startswith("proxy_pass") for d in page), page
+
+
+def test_realm_proxy_timeouts_answer_in_seconds() -> None:
+    """nginx's defaults (60 s) left an AD user staring at a spinner, then a bare 504 (S48)."""
+    realm = _directives(_blocks((UI / "nginx.https.conf.template").read_text(encoding="utf-8"))["^~ /realms/ai-swg/"])
+    got = {d.split()[0]: _seconds(d) for d in realm if d.split()[0].startswith("proxy_") and d.split()[0].endswith("_timeout")}
+    assert 0 < got.get("proxy_connect_timeout", 60) <= 5, got
+    # Keycloak waits at most 5 s to connect and 10 s to read from the directory (LDAP provider
+    # settings, admin_keycloak_ldap.py); nginx gives it a little more, never nginx's 60 s.
+    assert 10 < got.get("proxy_read_timeout", 60) <= 20, got
+    assert 10 < got.get("proxy_send_timeout", 60) <= 20, got
+
+
+def test_sign_in_unavailable_page_words() -> None:
+    text = SIGNIN_PAGE_FILE.read_text(encoding="utf-8")
+    for lang, title in SIGNIN_TITLES.items():
+        assert title in text, lang
+        assert SIGNIN_LOCAL_ACCOUNT[lang] in text, lang
+    assert 'href="/login"' in text
+    assert 'dir="rtl"' in text and 'lang="ar"' in text
+    low = text.lower()
+    # No stack details and no internal host names on a page any browser can reach.
+    for leak in ("nginx", "keycloak", "ldap://", "ldaps://", "sidecar", "502", "504", "gateway", ":8080", "dc01"):
+        assert leak not in low, leak
+    # CSP is script-src 'self': no inline script or handler, only the page's own file.
+    assert "<script>" not in low and "onclick" not in low and "onload" not in low
+    assert '<script src="/sign-in-unavailable.js"' in text
+    js = SIGNIN_PAGE_SCRIPT.read_text(encoding="utf-8")
+    assert "swg-ui-locale" in js  # the console's own language choice (src/i18n/index.js STORAGE_KEY)
+
+
+_SLOW_UPSTREAM = "http://127.0.0.1:18091"  # accepts, never answers (busybox nc)
+_DOWN_UPSTREAM = "http://127.0.0.1:18092"  # nothing listens: refused, as a stopped container
+
+
+def _run_realm_probes(work: Path, upstream: str, probes: dict[str, list[str]], *, slow: bool) -> dict[str, str]:
+    """Like ``_run_probes`` with the Keycloak upstream pointed at ``upstream``; timings in the line."""
+    _docker_ready()
+    name = "nginx.https.conf.template"
+    args = _render(name, work)
+    conf = work / "conf" / "default.conf"
+    text = conf.read_text(encoding="utf-8")
+    for real, stub in _UPSTREAMS.items():
+        text = text.replace(real, upstream if real == "http://keycloak:8080" else stub)
+    conf.write_text(text, encoding="utf-8")
+    (work / "conf" / "stub.conf").write_text(_STUB_CONF, encoding="utf-8")
+    html = work / "html"
+    html.mkdir()
+    for page in (SIGNIN_PAGE_FILE, SIGNIN_PAGE_SCRIPT):
+        if page.exists():  # absent before LABA-09: the probes then show what nginx answered
+            shutil.copyfile(page, html / page.name)
+    (html / "index.html").write_text("<!doctype html><title>console</title>\n", encoding="utf-8")
+    pdir = work / "probes"
+    pdir.mkdir()
+    head = _PROBE_HEAD
+    if slow:
+        head = "( sleep 120 | nc -l -s 127.0.0.1 -p 18091 ) >/dev/null 2>&1 &\n" + head
+    lines = []
+    for key, argv in probes.items():
+        opts, path = " ".join(_shell_quote(a) for a in argv[:-1]), _shell_quote(argv[-1])
+        lines.append(
+            f"{{ printf '%s|' {_shell_quote(key)}; curl -sk -m 40 -o /tmp/b -w '%{{http_code}} %{{time_total}} ' "
+            f"{opts} \"$BASE\"{path}; tr -d '\\r\\n' </tmp/b; echo; }} >>/tmp/out\n"
+        )
+    (pdir / "probes.sh").write_text(head + "".join(lines) + _PROBE_TAIL, encoding="utf-8")
+    proc = subprocess.run(
+        [
+            "docker", "run", "--rm", "--network", "none", "--pull", "never", *args,
+            "-v", f"{html}:/usr/share/nginx/html:ro",
+            "-v", f"{pdir}:/probes:ro", "-e", "BASE=https://127.0.0.1:8443", NGINX_IMAGE, "sh", "/probes/probes.sh",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=240,
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    out = proc.stdout.split("PROBES\n", 1)[-1]
+    got = dict(line.split("|", 1) for line in out.splitlines() if "|" in line)
+    assert set(got) == set(probes), (set(probes) - set(got), proc.stdout[-2000:])
+    return got
+
+
+_REALM_PROBES = {
+    "auth_get": ["-H", _HTML, "/realms/ai-swg/protocol/openid-connect/auth?client_id=admin-ui&response_type=code"],
+    "login_post": ["-X", "POST", "-H", _HTML, "-d", "username=u&password=p",
+                   "/realms/ai-swg/login-actions/authenticate?session_code=a&execution=b&client_id=admin-ui&tab_id=c"],
+    "discovery": ["/realms/ai-swg/.well-known/openid-configuration"],
+}
+
+
+def _assert_plain_page(key: str, line: str, status: str) -> float:
+    code, took, body = line.split(" ", 2)
+    assert code == status, (key, line[:300])
+    assert SIGNIN_TITLES["en"] in body, (key, body[:300])
+    assert "nginx" not in body.lower(), (key, body[:300])
+    return float(took)
+
+
+def test_keycloak_stopped_gives_the_plain_words_page(tmp_path: Path) -> None:
+    """S43: a sign-in already inside Keycloak when it stops (GET and the login form POST)."""
+    got = _run_realm_probes(tmp_path, _DOWN_UPSTREAM, _REALM_PROBES, slow=False)
+    for key, line in got.items():
+        took = _assert_plain_page(key, line, "502")
+        assert took < 5, (key, line[:80])
+
+
+def test_keycloak_not_answering_gives_the_plain_words_page_in_seconds(tmp_path: Path) -> None:
+    """S48: Keycloak waits on a domain controller that does not answer; nginx gives up first."""
+    got = _run_realm_probes(tmp_path, _SLOW_UPSTREAM, {"login_post": _REALM_PROBES["login_post"]}, slow=True)
+    took = _assert_plain_page("login_post", got["login_post"], "504")
+    assert took <= 21, got["login_post"][:80]
+
+
+# --- LABA-09 round 2 (review P4): the page's script is not cached for days -------------------------
+# The page itself is no-store; its language script went through the static files' rule
+# (expires 7d, "public, immutable"), so a fixed or changed script could reach browsers a week late.
+
+SIGNIN_SCRIPT = "/sign-in-unavailable.js"
+
+
+def test_sign_in_page_script_has_its_own_no_store_location() -> None:
+    blocks = _blocks((UI / "nginx.https.conf.template").read_text(encoding="utf-8"))
+    assert f"= {SIGNIN_SCRIPT}" in blocks, sorted(blocks)
+    got = _directives(blocks[f"= {SIGNIN_SCRIPT}"])
+    assert 'add_header Cache-Control "no-store" always;' in got, got
+    assert not any(d.startswith("expires") for d in got), got
+    # add_header in a location drops the server's: the security headers and CSP come back here.
+    assert "include /etc/nginx/conf.d/security-headers.inc;" in got, got
+    assert "include /etc/nginx/conf.d/security-csp-default.inc;" in got, got
+    # A public file (the page's <script src>), not internal, and nothing proxied.
+    assert "internal;" not in got and not any(d.startswith("proxy_pass") for d in got), got
+
+
+def test_sign_in_page_script_answers_no_store(tmp_path: Path) -> None:
+    probes = {"script_head": ["-I", SIGNIN_SCRIPT], "script_get": [SIGNIN_SCRIPT]}
+    got = _run_realm_probes(tmp_path, _DOWN_UPSTREAM, probes, slow=False)
+    code, _took, headers = got["script_head"].split(" ", 2)
+    assert code == "200", got["script_head"][:300]
+    low = headers.lower()  # curl -I: the header lines, joined
+    assert "cache-control: no-store" in low, headers[:600]
+    assert "immutable" not in low and "expires:" not in low and "cache-control: max-age" not in low, headers[:600]
+    assert "x-content-type-options: nosniff" in low and "content-security-policy:" in low, headers[:600]
+    code, _took, body = got["script_get"].split(" ", 2)
+    assert code == "200" and "swg-ui-locale" in body, got["script_get"][:300]
+

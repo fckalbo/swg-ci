@@ -544,6 +544,12 @@ async def login(body: LoginRequest, request: Request, response: Response):
     if not ok:
         await login_throttle.record_failure(client_ip=client_ip, username=username)
         await log_admin_auth_attempt(username=username, success=False, source="api_auth_login", detail="bad_totp")
+        # LABA-14: a correct authenticator code is refused when the appliance clock is off; say so.
+        clock_hint = await _clock_hint_for_refused_code() if totp_code else None
+        if clock_hint:
+            return JSONResponse(
+                status_code=status.HTTP_401_UNAUTHORIZED, content={"detail": "Invalid one-time code", **clock_hint}
+            )
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid one-time code")
 
     return await _finish_totp_login(response, user=user, username=username, client_ip=client_ip)
@@ -1022,3 +1028,30 @@ async def logout(request: Request, response: Response):
             path=config.ADMIN_SESSION_COOKIE_PATH,
         )
     return {"status": "logged_out"}
+
+
+# --- W6F-LABA-SIGNIN (LABA-14) --------------------------------------------------------------------
+# Kept at the end of the file so the line cites above stay valid.
+CLOCK_NOT_SYNCHRONISED_HINT = (
+    "This appliance's clock is not synchronised, so a correct code from your authenticator app can be "
+    "refused. Ask whoever looks after the appliance to fix the time (Health shows the clock), or use a "
+    "recovery code."
+)
+
+
+async def _clock_hint_for_refused_code() -> dict[str, Any] | None:
+    """``clock_synchronised: false`` plus a hint when Health's clock state says not synchronised.
+
+    Same source as Health (host-agent node facts, ``metrics_api.collect_node_facts``). Reached only
+    after a correct password, so a guesser learns nothing. Unknown or synchronised: nothing added.
+    """
+    from ..metrics_api import _read_host_node_facts
+
+    try:
+        facts = await asyncio.wait_for(_read_host_node_facts(), timeout=2.0)
+    except Exception:  # noqa: BLE001 — no hint is the safe answer
+        return None
+    clock = facts.get("clock_sync") if isinstance(facts, dict) else None
+    if isinstance(clock, dict) and clock.get("synchronised") is False:
+        return {"clock_synchronised": False, "hint": CLOCK_NOT_SYNCHRONISED_HINT}
+    return None

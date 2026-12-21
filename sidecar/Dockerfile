@@ -28,6 +28,9 @@ COPY scripts/runtime/patch-envoy-wasm-plugin-config.sh /app/scripts/runtime/patc
 RUN chmod +x /app/scripts/runtime/patch-envoy-wasm-plugin-config.sh
 ENV EDGE_POLICY_PATCH_SCRIPT=/app/scripts/runtime/patch-envoy-wasm-plugin-config.sh
 ENV PROMETHEUS_MULTIPROC_DIR=/tmp/prom-multiproc
+# LABA-04 / LABA-03: session leases and last good Health / bell copies shared by this container's
+# workers (sidecar/app/stale_read.py; created 0700 by the sidecar user, refused if not private).
+ENV SWG_STALE_READ_DIR=/tmp/swg-console-stale
 ENV HF_HOME=/var/cache/sidecar
 ENV TRANSFORMERS_CACHE=/var/cache/sidecar
 ENV XDG_CACHE_HOME=/var/cache/sidecar
