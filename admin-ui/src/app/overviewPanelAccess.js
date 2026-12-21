@@ -1,4 +1,4 @@
-import { consoleGate } from './consoleRoles.js'
+import { activityReadUi, consoleGate } from './consoleRoles.js'
 
 /**
  * Overview query / panel enablement vs Admin API gates.
@@ -14,7 +14,7 @@ import { consoleGate } from './consoleRoles.js'
 
 /**
  * Server gate metadata for each Overview panel. `admitsSoc` is true only when a
- * soc_analyst Bearer is accepted (soc_reader, admin_or_soc, or get_admin_identity).
+ * soc_analyst Bearer is accepted (soc_reader, activity_read, admin_or_soc, or get_admin_identity).
  */
 export const OVERVIEW_PANEL_SERVER = {
   systemHealth: {
@@ -49,13 +49,14 @@ export const OVERVIEW_PANEL_SERVER = {
   },
   latestBlocks: {
     route: 'GET /api/dashboard/traffic-requests',
-    gate: 'soc_reader',
+    gate: 'activity_read',
     cite: 'sidecar/app/metrics_api.py:755',
     admitsSoc: true,
   },
+  // appeals_read (rbac.py:61-62): admin, superadmin, auditor, policy_editor, helpdesk; not soc_analyst.
   appeals: {
     route: 'GET /admin/appeals',
-    gate: 'auditor',
+    gate: 'appeals_read',
     cite: 'sidecar/app/admin_appeals.py:57',
     admitsSoc: false,
   },
@@ -96,24 +97,28 @@ export function overviewPanelAccess(auth) {
   const audit = Boolean(auth?.canAuditRead)
   const policy = Boolean(auth?.canPolicyEdit)
   const admin = Boolean(auth?.isAdmin)
-  const soc = Boolean(auth?.isSocAnalyst)
+  const helpdesk = Boolean(auth?.isHelpdesk || auth?.canHelpdesk)
   // Server ``auditor`` admits elevated | auditor | policy_editor.
   const auditorGate = audit || policy || admin
-  // Server ``soc_reader`` admits elevated | auditor | policy_editor | soc_analyst.
-  // UI keeps policy-editor-without-audit off investigate traffic (C-2); soc is explicit.
-  const socReaderUi = audit || soc
+  // GET /api/dashboard/traffic-requests is ``activity_read`` (metrics_api.py:755; rbac.py:57-58). Ruling C-2:
+  // policy_editor alone stays off investigate traffic, as on /activity and its "View all" link (activityReadUi).
+  const activityRead = activityReadUi(auth)
+  // GET /admin/appeals is ``appeals_read`` (admin_appeals.py:57; rbac.py:61-62): elevated | auditor | policy_editor |
+  // helpdesk.
+  const appealsRead = admin || audit || policy || helpdesk
   return {
-    systemHealth: audit || policy || admin || soc,
+    // GET /api/dashboard/system-health is get_admin_identity (metrics_api.py:2332): any console session.
+    systemHealth: consoleGate(auth),
     healthDetails: audit,
     verdictCounts: audit,
     trafficSummary: audit,
     topBlocked: audit,
-    latestBlocks: socReaderUi,
-    appeals: audit || policy,
+    latestBlocks: activityRead,
+    appeals: appealsRead,
     license: auditorGate,
     // Server ``console``; rows scoped per role (notifications/scope.py, W8C-1).
     inbox: consoleGate(auth),
-    // Server ``console`` (user_prefs.py:92).
+    // GET /api/user/preferences is ``console`` (user_prefs.py:92).
     preferences: consoleGate(auth),
     cert: admin,
   }

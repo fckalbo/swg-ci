@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 /**
  * W4-R R4: soc must not mount auditor-gated shell panels (self-test, about, prefs). The bell is
- * console-gated and server-scoped since W8C-1 (notifications/routes.py:43), so soc polls it.
+ * console-gated and server-scoped since W8C-1 (GET /admin/notifications/inbox, notifications/routes.py:43), so soc
+ * polls it.
  * One assertion group per panel; each cites the server gate the panel would hit.
  */
 import { act } from 'react'

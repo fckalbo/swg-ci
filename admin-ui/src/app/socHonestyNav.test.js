@@ -122,7 +122,7 @@ const SOC_NAV_SERVER = [
   {
     path: '/activity',
     route: 'GET /api/dashboard/traffic-requests',
-    gate: 'soc_reader',
+    gate: 'activity_read',
     cite: 'sidecar/app/metrics_api.py:755',
   },
   {
@@ -221,10 +221,7 @@ describe('soc_analyst UI honesty (W4-R R3)', () => {
     for (const row of SOC_NAV_SERVER) {
       expect(paths, `missing soc surface ${row.path} (${row.cite})`).toContain(row.path)
       expect(
-        row.gate === 'soc_reader' ||
-          row.gate === 'admin_or_soc' ||
-          row.gate === 'get_admin_identity' ||
-          row.gate === 'console',
+        ['soc_reader', 'activity_read', 'admin_or_soc', 'get_admin_identity', 'console'].includes(row.gate),
       ).toBe(true)
       expect(row.cite).toMatch(/^sidecar\/app\/.+:\d+$/)
     }
@@ -252,7 +249,7 @@ describe('soc_analyst UI honesty (W4-R R3)', () => {
     expect(panels.verdictCounts).toBe(false) // metrics_api.py:366 auditor
     expect(panels.trafficSummary).toBe(false) // metrics_api.py:1133 auditor
     expect(panels.topBlocked).toBe(false) // metrics_api.py:1000 auditor
-    expect(panels.appeals).toBe(false) // admin_appeals.py:57 auditor
+    expect(panels.appeals).toBe(false) // admin_appeals.py:57 appeals_read
     expect(panels.license).toBe(false) // licensing/routes.py:51 auditor
     expect(panels.inbox).toBe(true) // notifications/routes.py:43 console, scoped (W8C-1)
     expect(panels.latestBlocks).toBe(true) // metrics_api.py:755 activity_read
@@ -309,7 +306,7 @@ describe('soc_analyst shell honesty (W4-R R4 P2/P3)', () => {
   it('panel healthAuditTrail offered iff server admits soc', () => {
     const meta = SHELL_SURFACE_SERVER.healthAuditTrail
     expect(shell.healthAuditTrail).toBe(meta.admitsSoc)
-    expect(meta.cite).toBe('sidecar/app/admin.py:1339')
+    expect(meta.cite).toBe('sidecar/app/admin.py:1340')
     expect(meta.admitsSoc).toBe(false)
   })
 

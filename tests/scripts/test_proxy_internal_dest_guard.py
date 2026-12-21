@@ -1475,14 +1475,14 @@ def _appeal_nft_live_mark_yaml() -> str:
     )
 
 
-# envoy-entrypoint.sh:118 — resolved-address deny prefixes are read only in this flow style.
+# envoy-entrypoint.sh:129 — resolved-address deny prefixes are read only in this flow style.
 _ENTRYPOINT_UPSTREAM_IP_FLOW = re.compile(
     r'upstream_ip: \{ address_prefix: "([0-9.]*)", prefix_len: ([0-9]*) \}'
 )
 
 
 def _to_entrypoint_upstream_ip_flow(body: str) -> str:
-    """Same transform AppealTlsEgressNftLiveTests applies so F-001's sed on :118 matches."""
+    """Same transform AppealTlsEgressNftLiveTests applies so the F-001 sed at envoy-entrypoint.sh:129 matches."""
     return re.sub(
         r"upstream_ip:\n\s+address_prefix:\s*([^\n]+)\n\s+prefix_len:\s*(\d+)",
         lambda m: (
@@ -1497,7 +1497,7 @@ def _to_entrypoint_upstream_ip_flow(body: str) -> str:
 
 
 class AppealTlsEgressNftLiveFixtureTests(unittest.TestCase):
-    """W3-R1 r8/r9: live nft fixture must satisfy F-001 mark + entrypoint :118 flow-style regex."""
+    """W3-R1 r8/r9: live nft fixture must satisfy F-001 mark + entrypoint :129 flow-style regex."""
 
     def test_mark_yaml_indent_satisfies_f001_egress_mark_check(self):
         # Reproduce the live setUpClass YAML shape without Docker.
@@ -1520,7 +1520,7 @@ class AppealTlsEgressNftLiveFixtureTests(unittest.TestCase):
         )
         flowed = _to_entrypoint_upstream_ip_flow(marked)
         found = _ENTRYPOINT_UPSTREAM_IP_FLOW.findall(flowed)
-        self.assertGreaterEqual(len(found), 1, "entrypoint :118 flow-style upstream_ip must appear after transform")
+        self.assertGreaterEqual(len(found), 1, "entrypoint :129 flow-style upstream_ip must appear after transform")
         self.assertTrue(
             any(addr == data and plen == "32" for addr, plen in found),
             f"data /32 must be among flow-style upstream_ip lines: {found}",
@@ -1528,8 +1528,22 @@ class AppealTlsEgressNftLiveFixtureTests(unittest.TestCase):
         # Block-style leftovers would not match the entrypoint sed — none may remain.
         self.assertIsNone(
             re.search(r"(?m)^[ \t]*upstream_ip:\n[ \t]+address_prefix:", flowed),
-            "block-style upstream_ip must be rewritten to flow style for envoy-entrypoint.sh:118",
+            "block-style upstream_ip must be rewritten to flow style for envoy-entrypoint.sh:129",
         )
+
+    def test_entrypoint_cites_in_this_file_name_the_deny_prefix_sed(self):
+        """W6F-P4 round 2: the comments and messages in this file cite the entrypoint line whose sed reads the
+        resolved-address deny prefixes (flow style). The W6R accept code moved that line; the cites kept the old one."""
+        src = Path(__file__).read_text(encoding="utf-8")
+        cites = [int(n) for n in re.findall(r"\bentrypoint(?:\.sh)?\s?:(\d+)", src)]
+        self.assertGreaterEqual(len(cites), 5, cites)
+        lines = (ROOT / "scripts/runtime/envoy-entrypoint.sh").read_text(encoding="utf-8").splitlines()
+        sed = [n for n, ln in enumerate(lines, 1)
+               if ln.startswith("mapfile -t denied < <(sed ") and "upstream_ip: { address_prefix:" in ln]
+        self.assertEqual(len(sed), 1, sed)
+        self.assertEqual(sorted(set(cites)), sed, f"cites {sorted(set(cites))}; the deny-prefix sed is at {sed}")
+        # ... and it reads the flow style _ENTRYPOINT_UPSTREAM_IP_FLOW mirrors.
+        self.assertIn(r'upstream_ip: { address_prefix: "\([0-9.]*\)", prefix_len: \([0-9]*\) }', lines[sed[0] - 1])
 
     def test_live_class_passes_swg_data_ip_into_envoy_container(self):
         src = Path(__file__).read_text(encoding="utf-8")
@@ -1543,7 +1557,7 @@ class AppealTlsEgressNftLiveFixtureTests(unittest.TestCase):
         self.assertRegex(
             chunk,
             r'(?s)upstream_ip: \{ address_prefix: |"\'\s*\+\s*m\.group\(1\).*prefix_len:',
-            "live class must rewrite upstream_ip to the flow style envoy-entrypoint.sh:118 parses",
+            "live class must rewrite upstream_ip to the flow style envoy-entrypoint.sh:129 parses",
         )
 
 

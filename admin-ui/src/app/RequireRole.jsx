@@ -2,7 +2,7 @@ import { Outlet } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useAuth } from '@/app/AuthContext.jsx'
 import { askRoleForNeed, roleLabel } from '@/app/capabilities.js'
-import { consoleGate } from '@/app/consoleRoles.js'
+import { activityReadUi, consoleGate } from '@/app/consoleRoles.js'
 import { Notice } from '@/components/ksar/Notice.jsx'
 import { viewsForAuth } from '@/features/role-views/access.js'
 
@@ -54,7 +54,7 @@ export function RequireRole({ need, pageName }) {
           : need === 'soc_reader'
             ? Boolean(canSocRead || canAuditRead || isSocAnalyst)
             : need === 'activity_read'
-              ? Boolean(canSocRead || canAuditRead || isSocAnalyst || canHelpdesk || isHelpdesk)
+              ? activityReadUi({ isAdmin, canSocRead, canAuditRead, isSocAnalyst, canHelpdesk, isHelpdesk })
               : need === 'endpoint_reader'
                 ? Boolean(isAdmin || canAuditRead || isHelpdesk || canHelpdesk)
                 : need === 'policy_editor'

@@ -257,5 +257,34 @@ class RuntimeSetReachesEnvoyTests(unittest.TestCase):
         self.assertIn("docker compose -p amastan-community -f docker-compose.yml ", argv)
 
 
+# PUBLIC CI COPY ONLY (fckalbo/swg-ci): docs/ is deliberately not published, so the hardening doc this class
+# reads is absent here. The private tree runs it unchanged (CTO run 2026-12-21).
+@unittest.skip("[public copy: docs/ not published] hardening connect-time guard row cites")
+class HardeningConnectTimeGuardCiteTests(unittest.TestCase):
+    """W6F-P4 (W6R envoy review 2, P4): the hardening row for the connect-time guard cites the entrypoint block
+    that installs and checks the nftables rules (from its W1-F comment to the end of the set check) and the
+    proxy_dest_guard.py line that defines the mark. The W6R accept code moved that block; the row kept old lines."""
+
+    def test_the_connect_time_guard_row_cites_the_nft_block_and_the_mark(self):
+        rows = [ln for ln in _read("docs/security/hardening-r1.1.md").splitlines()
+                if ln.startswith("| Connect-time guard:")]
+        self.assertEqual(len(rows), 1, rows)
+        where = rows[0].rstrip().rstrip("|").rsplit("|", 1)[1]
+        m = re.fullmatch(r"\s*`scripts/runtime/envoy-entrypoint\.sh:(\d+)-(\d+)`; `proxy_dest_guard\.py:(\d+)`\s*", where)
+        self.assertIsNotNone(m, where)
+        first, last, mark = (int(g) for g in m.groups())
+        lines = _read("scripts/runtime/envoy-entrypoint.sh").splitlines()
+        self.assertTrue(lines[first - 1].startswith("# W1-F connect-time egress guard"), lines[first - 1])
+        self.assertEqual(lines[last - 1], "done", f"line {last} is not the end of the set check")
+        self.assertIn("is not in the internal4 set", lines[last - 2])
+        block = "\n".join(lines[first - 1:last])
+        for want in ('elements+=("$s")', 'elements+=("${BASH_REMATCH[1]}/32")', "meta nfproto ipv6 counter drop",
+                     "ip daddr @internal4 meta l4proto tcp counter reject with tcp reset", "nft -f -",
+                     "nft list set inet amastan_egress internal4"):
+            self.assertIn(want, block, f"envoy-entrypoint.sh:{first}-{last}")
+        guard = _read("sidecar/app/proxy_dest_guard.py").splitlines()
+        self.assertTrue(guard[mark - 1].startswith("EGRESS_MARK = "), f"proxy_dest_guard.py:{mark}: {guard[mark - 1]}")
+
+
 if __name__ == "__main__":
     unittest.main()
