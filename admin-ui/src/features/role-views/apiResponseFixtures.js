@@ -9,8 +9,9 @@
 /** @type {Record<string, ApiFixture>} */
 export const API_RESPONSE_FIXTURES = {
   'noc.gateways': {
-    responseCite: 'sidecar/app/metrics_api.py:2583',
+    responseCite: 'sidecar/app/metrics_api.py:2680',
     keys: [
+      'upstream',
       'checked_at',
       'edge_ready',
       'proxy_down',
@@ -27,6 +28,7 @@ export const API_RESPONSE_FIXTURES = {
       'images_total',
     ],
     sample: {
+      upstream: { source: 'synthetic_gateway_probe', plane: 'data', checked_at: null, status: 'not_set_up' },
       checked_at: '2026-12-15T00:00:00Z',
       edge_ready: true,
       proxy_down: false,
@@ -48,7 +50,7 @@ export const API_RESPONSE_FIXTURES = {
     },
   },
   'noc.traffic': {
-    responseCite: 'sidecar/app/metrics_api.py:1139',
+    responseCite: 'sidecar/app/metrics_api.py:1228',
     keys: [
       'window_hours',
       'since_install',
@@ -69,7 +71,7 @@ export const API_RESPONSE_FIXTURES = {
     },
   },
   'noc.errors': {
-    responseCite: 'sidecar/app/metrics_api.py:2815',
+    responseCite: 'sidecar/app/metrics_api.py:2913',
     keys: [
       'swg_unhandled_errors_total',
       'swg_redis_errors_total',
@@ -86,8 +88,9 @@ export const API_RESPONSE_FIXTURES = {
     },
   },
   'noc.latency': {
-    responseCite: 'sidecar/app/metrics_api.py:2583',
+    responseCite: 'sidecar/app/metrics_api.py:2680',
     keys: [
+      'upstream',
       'checked_at',
       'edge_ready',
       'proxy_down',
@@ -104,6 +107,7 @@ export const API_RESPONSE_FIXTURES = {
       'images_total',
     ],
     sample: {
+      upstream: { source: 'synthetic_gateway_probe', plane: 'data', checked_at: null, status: 'not_set_up' },
       checked_at: '2026-12-15T00:00:00Z',
       edge_ready: true,
       proxy_down: false,
@@ -311,7 +315,7 @@ export const API_RESPONSE_FIXTURES = {
     },
   },
   'soc.blocks': {
-    responseCite: 'sidecar/app/metrics_api.py:796',
+    responseCite: 'sidecar/app/metrics_api.py:829',
     keys: ['items', 'has_more', 'next_after_id', 'hours', 'limit', 'total', 'noise_filter'],
     sample: {
       items: [{ id: '1' }],
@@ -368,8 +372,9 @@ export const API_RESPONSE_FIXTURES = {
     },
   },
   'systems.services': {
-    responseCite: 'sidecar/app/metrics_api.py:2583',
+    responseCite: 'sidecar/app/metrics_api.py:2680',
     keys: [
+      'upstream',
       'checked_at',
       'edge_ready',
       'proxy_down',
@@ -386,6 +391,7 @@ export const API_RESPONSE_FIXTURES = {
       'images_total',
     ],
     sample: {
+      upstream: { source: 'synthetic_gateway_probe', plane: 'data', checked_at: null, status: 'not_set_up' },
       checked_at: '2026-12-15T00:00:00Z',
       edge_ready: true,
       proxy_down: false,
@@ -406,8 +412,8 @@ export const API_RESPONSE_FIXTURES = {
     },
   },
   'systems.details': {
-    // Dynamic topology map; always includes these core probes (metrics_api.py:1330–1344 → return out:1426).
-    responseCite: 'sidecar/app/metrics_api.py:1426',
+    // Dynamic topology map; always includes these core probes (metrics_api.py:1419–1430 → return out:1515).
+    responseCite: 'sidecar/app/metrics_api.py:1515',
     keys: ['envoy-a', 'haproxy', 'proxy'],
     sample: {
       'envoy-a': { healthy: true },
@@ -585,8 +591,8 @@ export const API_RESPONSE_FIXTURES = {
     },
   },
   'manager.blocks': {
-    // Literal keys at :402; ondemand keys come from _ondemand_rbi_counts (:201).
-    responseCite: 'sidecar/app/metrics_api.py:402',
+    // Literal keys at :416; ondemand keys come from _ondemand_rbi_counts (:201).
+    responseCite: 'sidecar/app/metrics_api.py:416',
     relatedFiles: ['sidecar/app/metrics_api.py'],
     keys: [
       'allow',
@@ -610,14 +616,28 @@ export const API_RESPONSE_FIXTURES = {
     },
   },
   'manager.topBlocked': {
-    responseCite: 'sidecar/app/metrics_api.py:994',
-    keys: ['items', 'hours', 'limit', 'sample_limit', 'total_blocked_in_sample'],
+    responseCite: 'sidecar/app/metrics_api.py:1072',
+    keys: [
+      'items',
+      'hours',
+      'limit',
+      'sample_limit',
+      'total_blocked_in_sample',
+      'rows_scanned',
+      'window_complete',
+      'order',
+      'source',
+    ],
     sample: {
       items: [{ domain: 'evil.example', count: 3 }],
       hours: 168,
       limit: 8,
       sample_limit: 5000,
       total_blocked_in_sample: 3,
+      rows_scanned: 3,
+      window_complete: true,
+      order: 'newest_first',
+      source: 'database',
     },
   },
   'manager.cases': {

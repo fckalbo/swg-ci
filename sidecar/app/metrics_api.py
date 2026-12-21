@@ -366,46 +366,79 @@ async def dashboard_metrics(
 async def dashboard_verdict_counts(
     hours: int = Query(24, ge=0, le=168),
     all_tenants: bool = Query(False),
+    compare: Annotated[
+        str | None,
+        Query(pattern="^yesterday$", description="yesterday: also count the same window 24 h earlier"),
+    ] = None,
     principal: Identity = Depends(require_role("auditor")),
 ):
     """Counts of logged classify verdicts in MongoDB ``requests`` for the tenant (allow / block* / rbi).
 
     ``hours=0`` means since install (lifetime / all-time); no timestamp window filter.
+    ``compare=yesterday`` (W8C-3, R6) adds ``previous``: the same window shifted back 24 h, counted the
+    same way (a real offset query); ``null`` with ``previous_unavailable`` when that window is older
+    than activity retention.
     """
+    if compare and hours <= 0:
+        raise HTTPException(status_code=422, detail="compare needs a window: hours must be 1 or more")
     if database.mongo_collection is None:
         raise HTTPException(status_code=503, detail="MongoDB not available")
 
     tenant_f = _mongo_tenant_filter(principal, all_tenants=all_tenants)
+    now = datetime.now(timezone.utc)
+    since = now - timedelta(hours=hours)
     q_base: dict[str, Any] = {}
     if hours > 0:
-        since = datetime.now(timezone.utc) - timedelta(hours=hours)
         q_base["timestamp"] = {"$gte": since}
     q_base.update(tenant_f)
 
-    allow_n, block_n, rbi_n = await asyncio.wait_for(
-        asyncio.gather(
-            database.mongo_collection.count_documents({**q_base, "verdict": "allow"}),
-            database.mongo_collection.count_documents({**q_base, "verdict": {"$regex": "^block"}}),
-            database.mongo_collection.count_documents({**q_base, "verdict": "rbi"}),
-            return_exceptions=True,
-        ),
-        timeout=_MONGO_METRICS_TIMEOUT_SEC,
-    )
-    for label, result in (("allow", allow_n), ("block", block_n), ("rbi", rbi_n)):
-        if isinstance(result, BaseException):
-            raise result
+    async def _counts(q: dict[str, Any]) -> tuple[int, int, int]:
+        allow_n, block_n, rbi_n = await asyncio.wait_for(
+            asyncio.gather(
+                database.mongo_collection.count_documents({**q, "verdict": "allow"}),
+                database.mongo_collection.count_documents({**q, "verdict": {"$regex": "^block"}}),
+                database.mongo_collection.count_documents({**q, "verdict": "rbi"}),
+                return_exceptions=True,
+            ),
+            timeout=_MONGO_METRICS_TIMEOUT_SEC,
+        )
+        for result in (allow_n, block_n, rbi_n):
+            if isinstance(result, BaseException):
+                raise result
+        return int(allow_n), int(block_n), int(rbi_n)
+
+    allow_n, block_n, rbi_n = await _counts(q_base)
 
     ondemand = await asyncio.wait_for(
         _ondemand_rbi_counts(tenant_f),
         timeout=_MONGO_METRICS_TIMEOUT_SEC,
     )
-    return {
-        "allow": int(allow_n),
-        "block": int(block_n),
-        "rbi": int(rbi_n),
+    out: dict[str, Any] = {
+        "allow": allow_n,
+        "block": block_n,
+        "rbi": rbi_n,
         "window_hours": int(hours),
         **ondemand,
     }
+    if compare == "yesterday":
+        from .dashboard_trends import activity_retention_days
+
+        offset = timedelta(hours=24)
+        prev_from, prev_to = since - offset, now - offset
+        if prev_from < now - timedelta(days=await activity_retention_days()):
+            out["previous"] = None
+            out["previous_unavailable"] = "older_than_retention"
+        else:
+            p_allow, p_block, p_rbi = await _counts({**tenant_f, "timestamp": {"$gte": prev_from, "$lt": prev_to}})
+            out["previous"] = {
+                "allow": p_allow,
+                "block": p_block,
+                "rbi": p_rbi,
+                "from": prev_from.isoformat(),
+                "to": prev_to.isoformat(),
+                "offset_hours": 24,
+            }
+    return out
 
 
 def _destination_host_from_url(url: str) -> str:
@@ -967,11 +1000,16 @@ def _csv_escape(value: str) -> str:
 async def dashboard_top_blocked_domains(
     hours: int = Query(24, ge=1, le=168),
     limit: int = Query(10, ge=1, le=50),
-    sample_limit: int = Query(5000, ge=100, le=20000),
+    sample_limit: int = Query(50000, ge=100, le=200000),
     all_tenants: bool = Query(False),
     principal: Identity = Depends(require_role("auditor")),
 ):
-    """Top blocked destination hosts from Mongo ``requests`` (block* verdicts)."""
+    """Top blocked destination hosts from Mongo ``requests`` (block* verdicts).
+
+    W8C-3 / B14: one aggregate over the window, newest rows first, capped at ``sample_limit`` rows;
+    ``window_complete`` says whether the cap cut the window. Each domain is split by the ``decided_by``
+    stored on its rows (``not_recorded`` when a row has none): no other reason is claimed (R7 / R13).
+    """
     if database.mongo_collection is None:
         raise HTTPException(status_code=503, detail="MongoDB not available")
 
@@ -983,20 +1021,71 @@ async def dashboard_top_blocked_domains(
     }
     q.update(tenant_f)
 
+    url_str = {"$toString": {"$ifNull": ["$url", ""]}}
+    origin = {
+        "$ifNull": [
+            {
+                "$let": {
+                    "vars": {"m": {"$regexFind": {"input": url_str, "regex": "^[A-Za-z][A-Za-z0-9+.-]*://[^/?#]*"}}},
+                    "in": "$$m.match",
+                }
+            },
+            url_str,
+        ]
+    }
+    pipeline: list[dict[str, Any]] = [
+        {"$match": q},
+        {"$sort": {"timestamp": -1}},
+        {"$limit": sample_limit},
+        {
+            "$facet": {
+                "groups": [{"$group": {"_id": {"o": origin, "d": "$decided_by"}, "count": {"$sum": 1}}}],
+                "scanned": [{"$count": "n"}],
+            }
+        },
+    ]
+    try:
+        cursor = database.mongo_collection.aggregate(pipeline, maxTimeMS=int(_MONGO_METRICS_TIMEOUT_SEC * 1000))
+        rows = await asyncio.wait_for(cursor.to_list(length=None), timeout=_MONGO_METRICS_TIMEOUT_SEC)
+    except asyncio.TimeoutError as exc:
+        raise HTTPException(status_code=504, detail="MongoDB top blocked domains timed out") from exc
+    except pymongo_errors.PyMongoError as exc:
+        logger.warning("top-blocked-domains aggregation failed: %s", exc)
+        raise HTTPException(status_code=503, detail="MongoDB aggregation failed") from exc
+
+    facet = rows[0] if rows else {}
+    scanned = int(((facet.get("scanned") or [{}])[0] or {}).get("n") or 0)
     counts: dict[str, int] = {}
-    cursor = database.mongo_collection.find(q, {"url": 1}).limit(sample_limit)
-    async for doc in cursor:
-        host = _destination_host_from_url(doc.get("url") or "")
-        if host:
-            counts[host] = counts.get(host, 0) + 1
+    by_decided: dict[str, dict[str, int]] = {}
+    for row in facet.get("groups") or []:
+        rid = row.get("_id") or {}
+        host = _destination_host_from_url(str(rid.get("o") or ""))
+        if not host:
+            continue
+        n = int(row.get("count") or 0)
+        decided = str(rid.get("d") or "").strip() or "not_recorded"
+        counts[host] = counts.get(host, 0) + n
+        per = by_decided.setdefault(host, {})
+        per[decided] = per.get(decided, 0) + n
 
     ranked = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))[:limit]
     return {
-        "items": [{"domain": dom, "count": cnt} for dom, cnt in ranked],
+        "items": [
+            {
+                "domain": dom,
+                "count": cnt,
+                "by_decided_by": dict(sorted(by_decided[dom].items(), key=lambda kv: (-kv[1], kv[0]))),
+            }
+            for dom, cnt in ranked
+        ],
         "hours": hours,
         "limit": limit,
         "sample_limit": sample_limit,
         "total_blocked_in_sample": sum(counts.values()),
+        "rows_scanned": scanned,
+        "window_complete": scanned < sample_limit,
+        "order": "newest_first",
+        "source": "database",
     }
 
 
@@ -2579,8 +2668,17 @@ async def dashboard_system_health(principal: Identity = Depends(get_admin_identi
         await reconcile_nic_link_alerts()
     except Exception:
         logger.warning("NIC link alert reconcile failed", exc_info=True)
+    # W8C-3 / R5: Internet / upstream from the synthetic probe only; "not_set_up" until it reports.
+    try:
+        from .dashboard_trends import collect_upstream_status
+
+        upstream = await collect_upstream_status()
+    except Exception:
+        logger.warning("upstream probe status collect failed", exc_info=True)
+        upstream = {"status": "not_measured", "reason": "collect_failed", "checked_at": None}
 
     return {
+        "upstream": upstream,
         "checked_at": checked_at,
         "edge_ready": edge_ready,
         "proxy_down": proxy_down,

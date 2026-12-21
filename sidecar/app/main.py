@@ -54,6 +54,7 @@ from .auth_login import router as auth_login_router
 from .backup_api import router as backup_router
 from .update_api import router as update_router
 from .metrics_api import router as dashboard_metrics_router
+from .dashboard_trends import router as dashboard_trends_router
 from .search_api import router as search_router
 from .logs_api import router as logs_router
 from .user_prefs import router as user_prefs_router
@@ -730,6 +731,7 @@ ROUTER_GROUPS = [
         ("control", admin_directory_computers_router),
         ("control", directory_sync_router),
         ("control", dashboard_metrics_router),
+        ("control", dashboard_trends_router),
         ("control", admin_scripts_router),
         ("control", admin_ops_router),
         ("control", admin_models_router),
