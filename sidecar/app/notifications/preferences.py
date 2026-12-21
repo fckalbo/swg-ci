@@ -49,6 +49,7 @@ _NAME_CATEGORY: dict[str, str] = {
             "BlockyDown", "ClamAVDown", "dataplane.envoy_not_ready", "cert.leaf_critical",
             "rbi.unavailable", "licence.expired", "licence.invalid", "identity.sync_held",
             "alert.delivery_failing", "alert.dispatch_crashing", "system.selftest_failed",
+            "alert.chat_failing", "alert.snmp_failing",
         ),
         "system",
     ),
@@ -59,7 +60,8 @@ _NAME_CATEGORY: dict[str, str] = {
         "system",
     ),
     **dict.fromkeys(
-        ("licence.grace", "licence.expiring", "licence.seats_full", "licence.seats_high"), "licence"
+        ("licence.grace", "licence.expiring", "licence.seats_full", "licence.seats_high", "licence.clock_behind"),
+        "licence",
     ),
     **dict.fromkeys(
         (
@@ -71,6 +73,7 @@ _NAME_CATEGORY: dict[str, str] = {
         "identity",
     ),
     "endpoint.unreachable": "devices",
+    **dict.fromkeys(("licence.unverified", "licence.clock_reset"), "system"),  # W6F LABA-12 round 3
     "agent.not_checked_in": "devices",
     "dlp.files_flagged": "dlp",
     "security.lookalike_blocked": "security",

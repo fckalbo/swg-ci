@@ -6,6 +6,7 @@ const STATUS_STYLES = {
   GRACE: 'border-amber-500/40 bg-amber-500/15 text-amber-800 dark:text-amber-300',
   EXPIRED: 'border-destructive/40 bg-destructive/15 text-destructive',
   INVALID: 'border-destructive/40 bg-destructive/15 text-destructive',
+  UNVERIFIED: 'border-destructive/40 bg-destructive/15 text-destructive',
   MISSING: 'border-border bg-muted text-muted-foreground',
 }
 

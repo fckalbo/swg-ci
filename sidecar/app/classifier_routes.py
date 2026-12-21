@@ -14,7 +14,7 @@ from opentelemetry.propagate import extract
 from .auth import Identity, get_current_identity, get_tenant_key, require_envoy_wasm_identity
 from . import config, database, tracing, warn_proceed
 from .appliance_setup import enforce_appliance_configured
-from .block_page import block_payload_async, set_request_language
+from .block_page import _appeal_identity_for_block, block_payload_async, build_block_page_html, set_request_language
 from .block_page_i18n import DECIDED_BY_VALUES
 from .models import BlockPageRequest, ClassifyRequest, ClassifyResponse, TunnelAuditRequest
 from .traffic_host import is_subdomain_connect_noise
@@ -512,6 +512,9 @@ async def _execute_classify(
         request=request,
     )
     result = _with_warn_page(result, url=url, identity=identity, jwt_raw=classify_request.jwt_token, client_ip=peer_ip)
+    result = _with_check_unavailable_page(
+        result, url=url, identity=identity, jwt_raw=classify_request.jwt_token, method=method
+    )
     if connect_decision is not None:
         result = _with_connect_flags(
             result,
@@ -657,6 +660,57 @@ def _with_warn_page(result: Any, *, url: str, identity: Identity, jwt_raw: str |
     if not isinstance(body, dict) or str(body.get("verdict") or "").lower() != "warn":
         return result
     out = warn_proceed.attach_warn_page(body, url=url, identity=identity, jwt_raw=jwt_raw, client_ip=client_ip)
+    if isinstance(result, Response):
+        headers = {k: v for k, v in result.headers.items() if k.lower() not in ("content-length", "content-type")}
+        return JSONResponse(content=out, status_code=result.status_code, headers=headers)
+    return out
+
+
+def _is_check_unavailable_block(body: dict[str, Any]) -> bool:
+    """A fail-closed block given because the site check could not run (AI engine, Redis), with no page yet."""
+    return (
+        str(body.get("verdict") or "").lower() == "block"
+        and body.get("fail_closed") is True
+        and body.get("degraded") is True
+        and not body.get("block_html")
+    )
+
+
+def _with_check_unavailable_page(
+    result: Any, *, url: str, identity: Identity, jwt_raw: str | None, method: str | None
+) -> Any:
+    """W6F LABA-06: the person blocked because the site check could not run gets a page that says so
+    ("could not be checked right now"), in their language, instead of the filter's policy page.
+
+    Attached per request after coalescing: the shared outage answer carries no page (F-007, review
+    P3-1). The verdict and every other field are unchanged (still fail-closed). A CONNECT has no page.
+    """
+    if (method or "").upper() == "CONNECT":
+        return result
+    body = result
+    if isinstance(result, Response):
+        try:
+            body = json.loads(result.body)
+        except (TypeError, ValueError):
+            return result
+    if not isinstance(body, dict) or not _is_check_unavailable_block(body):
+        return result
+    try:
+        tenant_id, user_id = _appeal_identity_for_block(identity, jwt_raw)
+        page = build_block_page_html(
+            url,
+            tenant_id,
+            user_id,
+            "",
+            decided_by="degraded",
+            contact=str(body.get("block_contact") or "").strip() or None,
+            show_rbi=False,
+        )
+    except Exception:
+        # Still blocked: the filter shows its own local page, as before this change.
+        logger.warning("check-unavailable block page not built; the filter's local page is shown", exc_info=True)
+        return result
+    out = {**body, "block_html": page}
     if isinstance(result, Response):
         headers = {k: v for k, v in result.headers.items() if k.lower() not in ("content-length", "content-type")}
         return JSONResponse(content=out, status_code=result.status_code, headers=headers)

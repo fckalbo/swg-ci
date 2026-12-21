@@ -105,6 +105,9 @@ GUIDANCE: dict[str, tuple[str, str]] = {
     "BlockyDown": ("DNS blocking is down", "DNS blocking is on but Blocky is not answering. Check the blocky container."),
     "ClamAVDown": ("File scanning is down", "Downloads are not being scanned (fail-open). Check the clamav container."),
     "alert.delivery_failing": ("Notification emails are failing", "Check Settings › Email (server, password) and the Recent emails list. Alerts still show here."),
+    # W6F LABA-08: each channel names itself (a failing chat channel is not "emails are failing").
+    "alert.chat_failing": ("Chat alerts are failing", "Check Settings › Email › Chat channels (the channel address, or whether the chat service is up) and use Send test message. Alerts still show here and go out by email."),
+    "alert.snmp_failing": ("SNMP traps are failing", "Check Settings › Email › SNMP traps (trap receiver address and port) and use Send test trap. Alerts still show here and go out by email."),
     "alert.dispatch_crashing": (
         "Alert sending is failing",
         "The notification dispatcher is crashing repeatedly. Check sidecar logs for the exception; alerts still show here.",
@@ -158,6 +161,11 @@ GUIDANCE: dict[str, tuple[str, str]] = {
     "licence.seats_full": ("All licence seats used", "New enrolments are refused. Add seats or free some."),
     "licence.seats_high": ("Licence seats above 90 %", "Plan more seats before enrolments are refused."),
     "licence.expiring": ("Licence expires within 30 days", "Ask Amastan for the renewal token."),
+    # W6F LABA-12: a clock behind the licence clock is not a bad licence. Round 3: no copy of the licence
+    # clock can be read (fail closed), and every superadmin reset is announced (who, path, time, reason).
+    "licence.clock_behind": ("The appliance clock went back", "Nothing was switched off. Licence time never runs backwards, so the licence ends early by the time the clock went back (the summary says how much). Check the time settings (NTP) and who can change them. If time sync only corrected a clock that had run ahead, a superadmin can give the time back: Licence page, Reset licence clock (or swg-admin license clock-reset). The reset is kept in Admin changes."),
+    "licence.unverified": ("Licence cannot be verified right now", "No copy of the licence clock can be read (licence store, licence folder, database), so licensed features are off. Check System › Health: the database and the licence store must be running. If every copy was wiped, a superadmin can start the licence clock again from the appliance command line: swg-admin license clock-reset. That is kept in Admin changes and announced here."),
+    "licence.clock_reset": ("Licence clock reset by a superadmin", "Licence time was given back (the summary says who, how, how much and why). Check that this was expected: a reset after someone set the clock back would stretch the licence. Admin changes keeps the record."),
     "auth.totp_enrolled": (
         "Second-step authenticator enrolled",
         "Confirm this enrolment was expected. If not, reset that account's second step and its password.",
@@ -593,6 +601,7 @@ async def sync_alertmanager(client: httpx.AsyncClient, am_url: str) -> int | Non
 async def sync_licence() -> None:
     """Licence problems as inbox rows (one key per kind; resolved when the condition clears)."""
     from ..licensing.routes import _build_utilization
+    from ..licensing.clock_guard import human_duration
     from ..licensing.schema import LicenseStatus
     from ..licensing.store import resolve_license_context
 
@@ -600,7 +609,7 @@ async def sync_licence() -> None:
     util = await _build_utilization(ctx)
     seats = util.get("named_seats") or {}
     used, cap = int(seats.get("active") or 0), int(seats.get("max") or 0)
-    now = int(time.time())
+    now = int(ctx.licence_clock or time.time())  # W6F LABA-12: dates count on the licence clock
     active: dict[str, tuple[str, str]] = {}
     if ctx.status == LicenseStatus.GRACE:
         active["licence.grace"] = ("critical", ctx.message)
@@ -608,14 +617,22 @@ async def sync_licence() -> None:
         active["licence.expired"] = ("critical", ctx.message)
     elif ctx.status == LicenseStatus.INVALID:
         active["licence.invalid"] = ("critical", ctx.message)
+    elif ctx.status == LicenseStatus.UNVERIFIED:
+        active["licence.unverified"] = ("critical", ctx.message)
     elif ctx.status == LicenseStatus.ACTIVE and ctx.payload and 0 <= ctx.payload.expires_at - now <= 30 * 86400:
         active["licence.expiring"] = ("warning", f"Expires in {(ctx.payload.expires_at - now) // 86400} days")
+    if ctx.clock_behind_seconds:
+        lost = human_duration(ctx.clock_behind_seconds)
+        active["licence.clock_behind"] = (
+            "warning",
+            f"Licence time lost: {lost}. The appliance clock went back {lost}, so the licence ends {lost} early.",
+        )
     if cap and used >= cap:
         active["licence.seats_full"] = ("critical", f"{used}/{cap} seats")
     elif cap and used >= 0.9 * cap:
         active["licence.seats_high"] = ("warning", f"{used}/{cap} seats")
     for name in ("licence.grace", "licence.expired", "licence.invalid", "licence.expiring",
-                 "licence.seats_full", "licence.seats_high"):
+                 "licence.seats_full", "licence.seats_high", "licence.clock_behind", "licence.unverified"):
         if name in active:
             sev, summary = active[name]
             await upsert_firing(f"lic:{name}", source="licence", name=name, severity=sev, summary=summary)

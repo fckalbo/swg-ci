@@ -198,13 +198,22 @@ ERROR_CATALOG: dict[str, ErrorCodeEntry] = {
     "AMS-6004": ErrorCodeEntry(
         code="AMS-6004",
         area="licence",
-        severity="critical",
-        message_en="System clock is behind licence high-water mark",
-        message_fr="Horloge système en retard sur la licence",
-        what_to_check_en="Fix NTP/time sync; superadmin may use audited clock-reset if legitimate.",
-        what_to_check_fr="Corriger NTP ; reset horloge audité si légitime.",
-        support_detail_en="licensing.clock_guard rolled_back.",
-        support_detail_fr="licensing.clock_guard rolled_back.",
+        severity="warning",
+        message_en="Appliance clock is behind the licence clock",
+        message_fr="L'horloge de l'appliance est en retard sur l'horloge de licence",
+        what_to_check_en=(
+            "Licensed features stay on; licence dates count from the licence clock, which never goes back. "
+            "Check time sync (NTP) and who can change the time. If time sync corrected a clock that ran "
+            "ahead, a superadmin can reset the licence clock (audited)."
+        ),
+        what_to_check_fr=(
+            "Les fonctions sous licence restent actives ; les dates de licence suivent l'horloge de licence, "
+            "qui ne recule jamais. Vérifiez la synchronisation de l'heure (NTP) et qui peut changer l'heure. "
+            "Si la synchronisation a corrigé une horloge en avance, un superadmin peut réinitialiser "
+            "l'horloge de licence (action auditée)."
+        ),
+        support_detail_en="licensing.clock_guard rolled_back (wall clock behind licence clock beyond skew); ST-09 warn.",
+        support_detail_fr="licensing.clock_guard rolled_back (horloge en retard au-delà de la tolérance) ; ST-09 avertissement.",
     ),
     "AMS-6005": ErrorCodeEntry(
         code="AMS-6005",
@@ -217,6 +226,26 @@ ERROR_CATALOG: dict[str, ErrorCodeEntry] = {
         support_detail_en="LicenseStatus.invalid; ST-09 self-test.",
         support_detail_fr="LicenseStatus.invalid ; auto-test ST-09.",
         emitted=True,
+    ),
+    "AMS-6006": ErrorCodeEntry(
+        code="AMS-6006",
+        area="licence",
+        severity="critical",
+        message_en="Licence cannot be verified right now",
+        message_fr="Impossible de vérifier la licence pour le moment",
+        what_to_check_en=(
+            "No copy of the licence clock can be read (licence store, licence folder, database), so licensed "
+            "features are off. Check System › Health. If every copy was wiped, a superadmin can start the "
+            "licence clock again: swg-admin license clock-reset (audited, announced)."
+        ),
+        what_to_check_fr=(
+            "Aucune copie de l'horloge de licence n'est lisible (magasin de licence, dossier de licence, base "
+            "de données) : les fonctions sous licence sont coupées. Vérifiez Système › Santé. Si toutes les "
+            "copies ont été effacées, un superadmin peut redémarrer l'horloge de licence : "
+            "swg-admin license clock-reset (action auditée et annoncée)."
+        ),
+        support_detail_en="LicenseStatus.unverified (W6F LABA-12 round 3, clock_guard copies); ST-09 fail; inbox licence.unverified.",
+        support_detail_fr="LicenseStatus.unverified (W6F LABA-12 round 3) ; ST-09 échec ; inbox licence.unverified.",
     ),
     "AMS-7001": ErrorCodeEntry(
         code="AMS-7001",

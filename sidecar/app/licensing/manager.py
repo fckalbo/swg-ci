@@ -32,7 +32,15 @@ class LicenseManager:
         )
 
     async def activate(self, token: str, *, actor: str = "system") -> LicenseContext:
-        payload, status, message = self.verify_token(token)
+        from .clock_guard import UNVERIFIED_MESSAGE, advance_licence_clock
+
+        # W6F LABA-12: judged on the licence clock (never runs backwards), not refused for it.
+        clock = await advance_licence_clock()
+        if not clock.verified:
+            # Round 3: a licence is on the box and no copy of its licence clock can be read. Pasting
+            # a licence must not start the licence clock again from the wall clock.
+            return LicenseContext(status=LicenseStatus.UNVERIFIED, message=UNVERIFIED_MESSAGE)
+        payload, status, message = self.verify_token(token, now=clock.licence_now)
         if status not in (LicenseStatus.ACTIVE, LicenseStatus.GRACE):
             return LicenseContext(status=status, payload=payload, message=message)
 
@@ -42,16 +50,6 @@ class LicenseManager:
                 status=LicenseStatus.INVALID,
                 payload=payload,
                 message=problem,
-            )
-
-        from .clock_guard import check_and_bump_clock
-
-        clock_problem = await check_and_bump_clock()
-        if clock_problem:
-            return LicenseContext(
-                status=LicenseStatus.INVALID,
-                payload=payload,
-                message=clock_problem,
             )
 
         old_lic = await get_active_lic_id()

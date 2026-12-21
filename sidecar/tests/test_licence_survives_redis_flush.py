@@ -79,7 +79,7 @@ async def test_licence_reloaded_from_file_after_redis_flush(
     assert await license_store._load_token_from_redis() is None
 
     # resolve must refill Redis from the file
-    def fake_verify(tok: str):
+    def fake_verify(tok: str, **_kw):
         assert tok == token
         return payload, LicenseStatus.ACTIVE, "ok"
 

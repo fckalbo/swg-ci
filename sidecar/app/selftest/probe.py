@@ -111,7 +111,7 @@ def _licence_for_edition(title: str, status: str, pack: str, detail: str) -> dic
         return None
     if edition == "community":
         if status != "active":
-            if status == "grace":
+            if status in ("grace", "unverified"):
                 return None
             return result(
                 "ST-09",
@@ -136,27 +136,31 @@ def _licence_for_edition(title: str, status: str, pack: str, detail: str) -> dic
 
 async def check_licence() -> dict[str, Any]:
     title = "Licence valid"
-    from ..licensing.clock_guard import clock_state
+    from ..licensing.clock_guard import clock_state, human_duration
     from ..licensing.store import resolve_license_context
 
     ctx = await resolve_license_context(force_refresh=True)
     status = str(getattr(ctx.status, "value", ctx.status)).lower()
     clock = await clock_state()
-    if clock.get("rolled_back"):
-        return result(
-            "ST-09",
-            title,
-            FAIL,
-            f"clock is behind the licence high-water ({clock})",
-            "Fix the time (NTP), or: amastan licence clock-reset (superadmin, audited)",
-            ams_code="AMS-6004",
-        )
     pack = getattr(ctx.payload, "pack_type", "") if ctx.payload else ""
     seats = getattr(ctx.payload, "max_users", None) if ctx.payload else None
     detail = f"{status}" + (f" · {pack} · {seats} seats" if ctx.payload else "")
     edition_result = _licence_for_edition(title, status, pack, detail)
     if edition_result is not None:
         return edition_result
+    if status in ("active",) and clock.get("rolled_back"):
+        # W6F LABA-12: the licence is still valid (dates count on the licence clock): warn, do not fail.
+        return result(
+            "ST-09",
+            title,
+            WARN,
+            f"{detail} — appliance clock is {human_duration(int(clock.get('behind_seconds') or 0))} "
+            "behind the licence clock; licensed features stay on",
+            "Check time sync (NTP) and who can change the time. If time sync corrected a clock that ran "
+            "ahead, a superadmin gives the time back: Licence page, Reset licence clock, or "
+            "swg-admin license clock-reset --reason \"...\" --confirm (audited)",
+            ams_code="AMS-6004",
+        )
     if status in ("active",):
         return result("ST-09", title, PASS, detail)
     if status == "grace":
@@ -194,6 +198,16 @@ async def check_licence() -> dict[str, Any]:
             f"{detail} — {ctx.message}"[:300],
             "amastan licence show",
             ams_code="AMS-6005",
+        )
+    if status == "unverified":
+        return result(
+            "ST-09",
+            title,
+            FAIL,
+            f"{detail} — {ctx.message}"[:300],
+            "Check System › Health (database, licence store). If every copy of the licence clock was "
+            "wiped: swg-admin license clock-reset --reason \"...\" --confirm (audited, announced)",
+            ams_code="AMS-6006",
         )
     return result("ST-09", title, FAIL, f"{detail} — {ctx.message}"[:300], "amastan licence show")
 
