@@ -13,12 +13,15 @@
     "hostExternalBody": "Adressänderungen erfolgen über das Support-Menü dieser Edition (change-mgmt-address / change-data-address). Client-Gateway und DNS gelten hier weiterhin."
   },
   "detail": {
-    "lockProxyUnavailableBody": "Proxy-Einstellungen sperren: noch nicht verfügbar. Die Sperre pro PC ist nicht in der Konsole."
+    "lockProxyUnavailableBody": "Proxy-Einstellungen sperren: noch nicht verfügbar. Die Sperre pro PC ist nicht in der Konsole.",
+    "unsupportedOsTitle": "Auf diesem System noch nicht unterstützt",
+    "unsupportedOsBody": "Der Agent auf diesem Computer kann Folgendes auf seinem Betriebssystem noch nicht und hat es daher nicht angewendet:"
   },
   "agent": {
     "reason": {
       "noBundle": "Agentenpaket ist in diesem Image nicht enthalten — holen Sie es bei Amastan"
-    }
+    },
+    "linuxNotAvailable": "Linux-Agent: noch nicht verfügbar"
   },
   "rollout": {
     "tab": "Rollout",

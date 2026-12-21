@@ -65,7 +65,11 @@
       "checkFailed": "Impossible de vérifier si l’agent Windows est téléchargeable. Rechargez la page pour réessayer."
     },
     "openCertificates": "Ouvrir Certificats",
-    "technicalDetail": "Détail technique"
+    "technicalDetail": "Détail technique",
+    "linuxNotAvailable": "Agent Linux : pas encore disponible",
+    "linuxDownload": "Télécharger pour Linux (.deb)",
+    "linuxDownloadHelp": "Un .zip avec le paquet de cette appliance (double-clic pour installer), le paquet générique avec son fichier d’épinglage, et un guide de déploiement en masse.",
+    "linuxUnavailable": "Le paquet Linux ne peut pas être préparé sur cette appliance pour le moment."
   },
   "enroll": {
     "chooseTitle": "Ajouter des ordinateurs",
@@ -158,7 +162,58 @@
     "noControlCausePort": "Le port 8443 est bloqué entre ce PC et l’appliance.",
     "noControlNextTitle": "Que faire",
     "noControlNextBody": "Téléchargez à nouveau l’agent et réinstallez-le sur ce PC : le nouveau paquet contient le certificat de cette appliance. S’il ne se connecte toujours pas, ouvrez le port TCP 8443 du PC vers l’adresse données de l’appliance.",
-    "noControlNextHelp": "En attendant, le PC ne joint que le port d’inscription 8010, qui ne lui fournit aucune politique."
+    "noControlNextHelp": "En attendant, le PC ne joint que le port d’inscription 8010, qui ne lui fournit aucune politique.",
+    "unsupportedOsTitle": "Pas encore pris en charge sur ce système",
+    "unsupportedOsBody": "L’agent de cet ordinateur ne sait pas encore faire ceci sur son système d’exploitation ; il ne l’a donc pas appliqué :",
+    "channelErrorTitle": "Ne fonctionne pas sur cet ordinateur",
+    "channelErrorBody": "L’agent devrait pouvoir faire ceci sur cet ordinateur, mais cela ne fonctionne pas pour le moment :",
+    "refused": {
+      "line": "{{area}} : {{reason}}",
+      "area": {
+        "network": "Réglages du proxy web",
+        "ca": "Certificat de sécurité",
+        "dns": "Réglages DNS",
+        "firewall": "Pare-feu anti-contournement",
+        "browser": "Stratégies des navigateurs",
+        "software": "Installation de logiciels",
+        "session": "Session de bureau",
+        "rbi_launch": "Ouverture sécurisée (navigateur distant)",
+        "dlp_removable": "Surveillance des clés USB et disques amovibles",
+        "dlp_print": "Surveillance des impressions",
+        "dlp_clipboard": "Surveillance du presse-papiers",
+        "other": "Agent"
+      },
+      "reason": {
+        "unsupported_os": "l’agent ne sait pas encore le faire sur ce système d’exploitation",
+        "unsupported_wayland": "impossible sous Wayland, où le bureau ne laisse pas un programme en arrière-plan lire le presse-papiers",
+        "unsupported_no_display": "aucun affichage de bureau dans cette session",
+        "unsupported_no_session": "personne n’est connecté à un bureau avec l’assistant de session de l’agent en marche",
+        "unsupported_no_xfixes": "l’affichage X n’a pas l’extension XFixes nécessaire pour voir les copies",
+        "unsupported_remote_display": "l’affichage est distant (ssh -X ou serveur X distant)",
+        "unsupported_no_cups": "cet ordinateur n’a pas de service d’impression CUPS",
+        "unsupported_remote_cups_server": "cet ordinateur imprime via un serveur CUPS distant, que l’agent ne peut pas surveiller",
+        "unsupported_no_nftables": "nftables n’est pas disponible sur cet ordinateur",
+        "unsupported_logind_unavailable": "impossible de lister les utilisateurs connectés (logind indisponible)",
+        "unsupported_no_dialog": "zenity n’est pas installé : pas de fenêtres (une demande de justification passe en secours après 2 minutes ; pas de fenêtre d’inscription)",
+        "unsupported_no_graphical_session": "personne n’est connecté à un bureau sur cet ordinateur",
+        "unsupported_no_helper": "un utilisateur connecté n’a pas d’assistant de session de l’agent en marche",
+        "unsupported_no_notifications": "notify-send n’est pas installé : pas de notifications de bureau",
+        "unsupported_tray_no_host": "ce bureau n’a pas de zone de notification ; l’agent montre une fenêtre d’état et des notifications à la place",
+        "unsupported_tray_not_built": "cette version de l’agent n’a pas encore d’icône de notification ; elle montre une fenêtre d’état et des notifications à la place",
+        "unsupportedOther": "pas encore pris en charge sur ce système",
+        "error_x11_connect": "connexion à l’affichage X impossible",
+        "error_x11_lost": "la connexion à l’affichage X a été perdue ; l’agent réessaie",
+        "error_x11_setup": "l’affichage X a refusé la surveillance",
+        "error_bad_status": "l’agent a signalé un état que cette console ne sait pas lire",
+        "error_cups_unreachable": "le service d’impression CUPS de cet ordinateur ne répond pas",
+        "error_ipp_malformed": "le service d’impression a envoyé une réponse illisible pour l’agent",
+        "error_ipp_0x": "le service d’impression a répondu par une erreur",
+        "error_cups_http": "le service d’impression a répondu par une erreur HTTP",
+        "error_not_started": "pas encore démarré (démarre après la première mise à jour de la stratégie)",
+        "error_no_mount_table": "impossible de lire la liste des disques montés",
+        "errorOther": "ne fonctionne pas sur cet ordinateur"
+      }
+    }
   },
   "disconnect": {
     "title": "Déconnecter cet ordinateur ?",

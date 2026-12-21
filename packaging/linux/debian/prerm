@@ -1,0 +1,22 @@
+#!/bin/sh
+# amastan-agent prerm (W7-LINUX L1): on removal, stop the service (no repair while undoing), then
+# undo what the agent added to this PC (its install manifest) and print what was removed and what
+# is left. An undo that could not remove something never blocks the removal: it is listed.
+set -e
+
+unit=amastan-agent.service
+
+case "$1" in
+remove|deconfigure)
+	if [ -d "$DPKG_ROOT/run/systemd/system" ]; then
+		deb-systemd-invoke stop "$unit" >/dev/null || true
+	fi
+	if [ -x "$DPKG_ROOT/usr/bin/amastan-agent" ]; then
+		PILOT_STATE_DIR="$DPKG_ROOT/var/lib/amastan-agent" "$DPKG_ROOT/usr/bin/amastan-agent" uninstall || true
+	fi
+	;;
+upgrade|failed-upgrade)
+	;;
+esac
+
+exit 0

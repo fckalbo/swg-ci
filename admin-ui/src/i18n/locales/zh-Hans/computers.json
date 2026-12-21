@@ -13,12 +13,15 @@
     "hostExternalBody": "此版本中地址变更通过支持菜单进行（change-mgmt-address / change-data-address）。客户端网关与 DNS 仍在此页生效。"
   },
   "detail": {
-    "lockProxyUnavailableBody": "锁定代理设置：尚不可用。按电脑锁定不在此控制台中。"
+    "lockProxyUnavailableBody": "锁定代理设置：尚不可用。按电脑锁定不在此控制台中。",
+    "unsupportedOsTitle": "此系统尚不支持",
+    "unsupportedOsBody": "此计算机上的代理尚无法在其操作系统上执行以下操作，因此未应用："
   },
   "agent": {
     "reason": {
       "noBundle": "此镜像未包含代理程序包 — 请向 Amastan 获取"
-    }
+    },
+    "linuxNotAvailable": "Linux 代理：尚不可用"
   },
   "rollout": {
     "tab": "部署",

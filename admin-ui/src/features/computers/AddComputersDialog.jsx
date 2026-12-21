@@ -13,6 +13,7 @@ import { useToast } from '@/components/ksar/ToastProvider.jsx'
 import { api } from '@/shared/lib/api.js'
 import { formatApiError } from '@/shared/lib/formatApiError.js'
 import DownloadAgentButton from './DownloadAgentButton.jsx'
+import LinuxAgentNote from './LinuxAgentNote.jsx'
 import { useApplianceUrls } from './hooks/useApplianceUrls.js'
 import { buildEnrolCommand } from './lib/enrollUrls.js'
 import { enrollWaitlistState } from './lib/enrollWaitlist.js'
@@ -261,6 +262,7 @@ export default function AddComputersDialog({ open, onClose }) {
       <Waitlist liveItems={liveQ.data?.items} baselineIds={baselineIds} t={t} />
       <div className="mt-4 flex flex-wrap items-center gap-2">
         <DownloadAgentButton />
+        <LinuxAgentNote />
         {code?.code_id ? (
           <Button
             type="button"

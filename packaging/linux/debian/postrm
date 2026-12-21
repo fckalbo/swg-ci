@@ -1,0 +1,60 @@
+#!/bin/sh
+# amastan-agent postrm (W7-LINUX L1). remove: the state stays (re-install keeps the enrolment).
+# purge: the agent's own directories go; whatever the install manifest still names (left by the
+# uninstall in prerm: changed since the agent wrote it, or kept on purpose) is listed, not removed.
+# When the uninstall could not remove everything (uninstall-incomplete), the state directory and
+# the ledgers in it are kept and listed. A symlinked state or etc directory is not the agent's: it
+# is neither followed nor removed, and is listed (round 3).
+set -e
+
+unit=amastan-agent.service
+state="$DPKG_ROOT/var/lib/amastan-agent"
+etc="$DPKG_ROOT/etc/amastan-agent"
+
+if [ -d "$DPKG_ROOT/run/systemd/system" ]; then
+	systemctl --system daemon-reload >/dev/null || true
+fi
+
+case "$1" in
+remove)
+	deb-systemd-helper mask "$unit" >/dev/null || true
+	;;
+purge)
+	deb-systemd-helper purge "$unit" >/dev/null || true
+	deb-systemd-helper unmask "$unit" >/dev/null || true
+	left=""
+	if [ ! -L "$state" ] && [ -d "$state/install-manifest" ]; then
+		left=$(cat "$state"/install-manifest/*.jsonl 2>/dev/null | sed -n 's/.*"path":"\([^"]*\)".*/\1/p' | sort -u)
+	fi
+	echo "Removed:"
+	removed=0
+	kept=""
+	links=""
+	if [ -L "$state" ]; then
+		links="/var/lib/amastan-agent (kept: it is a symbolic link, not the agent's directory; check where it points and remove it by hand)"
+	elif [ -e "$state/uninstall-incomplete" ]; then
+		# The last uninstall (prerm) could not remove everything: the ledgers stay for a retry.
+		kept="/var/lib/amastan-agent (kept: the uninstall could not remove everything; its ledgers are there, see the 'Could not remove' list above)"
+	elif [ -d "$state" ]; then
+		rm -rf "$state"
+		echo "  /var/lib/amastan-agent (enrolment state and device token)"
+		removed=1
+	fi
+	if [ -L "$etc" ]; then
+		links="${links:+$links
+}/etc/amastan-agent (kept: it is a symbolic link, not the agent's directory; check where it points and remove it by hand)"
+	elif [ -d "$etc" ]; then
+		rm -rf "$etc"
+		echo "  /etc/amastan-agent"
+		removed=1
+	fi
+	[ "$removed" = 1 ] || echo "  (nothing)"
+	echo "Left on this PC:"
+	[ -z "$kept" ] || echo "  $kept"
+	[ -z "$links" ] || echo "$links" | sed 's/^/  /'
+	[ -z "$left" ] || echo "$left" | sed 's/^/  /'
+	[ -n "$kept" ] || [ -n "$links" ] || [ -n "$left" ] || echo "  (nothing)"
+	;;
+esac
+
+exit 0

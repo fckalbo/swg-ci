@@ -18,6 +18,7 @@ from ..rbac import require_role
 from ..util.timezone import utc_now
 from . import rollout, store
 from .agent_package import (
+    LINUX_NOT_RELEASED,
     agent_darwin_info,
     agent_linux_info,
     agent_package_info,
@@ -25,6 +26,7 @@ from .agent_package import (
     build_agent_zip_bytes,
     build_darwin_agent_zip_bytes,
     build_linux_agent_zip_bytes,
+    linux_agent_released,
 )
 from .software_signing import box_public_key_pem
 from .hostname_match import normalize_hostname
@@ -228,8 +230,10 @@ async def linux_agent_download(
 ):
     _ = principal
     try:
-        payload, filename = build_linux_agent_zip_bytes()
-    except FileNotFoundError as exc:
+        if not linux_agent_released():  # before the box key: say why, not that Mongo is down
+            raise FileNotFoundError(LINUX_NOT_RELEASED)
+        payload, filename = build_linux_agent_zip_bytes(await box_public_key_pem())
+    except (FileNotFoundError, ValueError, RuntimeError) as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     return StreamingResponse(
         iter([payload]),

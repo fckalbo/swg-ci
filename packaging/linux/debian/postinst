@@ -1,0 +1,65 @@
+#!/bin/sh
+# amastan-agent postinst (W7-LINUX L1, L7). DPKG_ROOT: dpkg's prefix for chrootless installs.
+set -e
+
+unit=amastan-agent.service
+helper=amastan-agent-session.service
+preseed="$DPKG_ROOT/etc/amastan-agent"
+
+# Row 23: (re)start the session helper of whoever is at the screen (a local x11/wayland session of
+# a real user), so a double-click install opens the first-run window without a new login. Other
+# sessions get it at their next graphical login (graphical-session.target.wants).
+session_helpers() {
+	command -v loginctl >/dev/null 2>&1 || return 0
+	loginctl list-sessions --no-legend 2>/dev/null | while read -r s _rest; do
+		[ -n "$s" ] || continue
+		type=$(loginctl show-session "$s" -p Type --value 2>/dev/null) || continue
+		class=$(loginctl show-session "$s" -p Class --value 2>/dev/null) || continue
+		remote=$(loginctl show-session "$s" -p Remote --value 2>/dev/null) || continue
+		name=$(loginctl show-session "$s" -p Name --value 2>/dev/null) || continue
+		case "$type" in x11 | wayland) ;; *) continue ;; esac
+		[ "$class" = user ] && [ "$remote" = no ] || continue
+		case "$name" in '' | *[!A-Za-z0-9._-]*) continue ;; esac
+		systemctl --user -M "$name@" "$1" "$helper" >/dev/null 2>&1 || true
+	done
+}
+
+case "$1" in
+configure)
+	# The state: root only (the device token and the install manifest live here).
+	install -d -m 0700 "$DPKG_ROOT/var/lib/amastan-agent"
+	# Row 22: a preseeded one-time code enrols the PC now, with nobody signed in, before the
+	# service first starts. A failure never fails the install: the PC stays not enrolled and says so.
+	enrolled=""
+	if [ -e "$preseed/enrol-code" ] && [ -x "$DPKG_ROOT/usr/bin/amastan-agent" ]; then
+		if PILOT_STATE_DIR="$DPKG_ROOT/var/lib/amastan-agent" "$DPKG_ROOT/usr/bin/amastan-agent" enroll --preseed "$preseed"; then
+			enrolled=1
+		else
+			echo "Amastan agent: this PC is not enrolled: the preseeded enrolment failed (see above)."
+			echo "The code file is kept; fix the cause, then run: sudo amastan-agent enroll --preseed /etc/amastan-agent"
+		fi
+	fi
+	deb-systemd-helper unmask "$unit" >/dev/null || true
+	deb-systemd-helper enable "$unit" >/dev/null || true
+	if [ -d "$DPKG_ROOT/run/systemd/system" ]; then
+		systemctl --system daemon-reload >/dev/null || true
+		if [ -n "$2" ]; then
+			deb-systemd-invoke restart "$unit" >/dev/null || true
+			session_helpers try-restart
+		else
+			deb-systemd-invoke start "$unit" >/dev/null || true
+			session_helpers start
+		fi
+	fi
+	if [ -z "$2" ] && [ -z "$enrolled" ] && [ ! -e "$preseed/enrol-code" ]; then
+		echo "Amastan agent installed. Enrol this PC on the appliance's data address:"
+		echo "  sudo amastan-agent enroll --server http://<data address>:8010 --code-file FILE"
+		echo "(FILE holds the one-time code, mode 600; '--code-file -' reads it from stdin.)"
+		echo "On a desktop: Amastan Agent > Enrol this PC. Mass deployment: /usr/share/doc/amastan-agent/README.md"
+	fi
+	;;
+abort-upgrade|abort-remove|abort-deconfigure)
+	;;
+esac
+
+exit 0

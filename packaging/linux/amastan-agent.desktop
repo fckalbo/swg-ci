@@ -1,0 +1,19 @@
+[Desktop Entry]
+Type=Application
+Name=Amastan Agent
+Name[fr]=Agent Amastan
+Name[ar]=وكيل Amastan
+Comment=Status of the Amastan agent on this PC
+Comment[fr]=État de l’agent Amastan sur ce PC
+Comment[ar]=حالة وكيل Amastan على هذا الحاسوب
+Exec=/usr/bin/amastan-agent session --status
+Icon=security-high
+Terminal=false
+Categories=System;Security;
+Actions=enrol;
+
+[Desktop Action enrol]
+Name=Enrol this PC
+Name[fr]=Inscrire ce PC
+Name[ar]=تسجيل هذا الحاسوب
+Exec=/usr/bin/amastan-agent session --enrol

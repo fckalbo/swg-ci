@@ -273,14 +273,15 @@ func (r *Reconciler) Once(ctx context.Context) error {
 				r.PromoteCA(ctx, sum)
 			}
 		}
+		hb := time.Now().UTC().Format(time.RFC3339)
 		_ = state.WriteRuntimeStatus(state.RuntimeStatus{
-			LastHeartbeat: time.Now().UTC().Format(time.RFC3339),
+			LastHeartbeat: hb,
 			BrowserOK:     summary.BrowserOK,
 			ProxyOK:       summary.ProxyOK,
 			CAOK:          summary.CAOK,
 			DNSOK:         summary.DNSOK,
 			LastDrift:     summary.LastDrift,
-			Overall:       "ok",
+			Overall:       Overall(summary, true, hb, time.Now(), StaleAfter(r.Interval)),
 			ProxyMode:     desired.Network.ProxyMode,
 			GatewayHost:   desired.Network.GatewayHost,
 			HTTPPort:      desired.Network.HTTPPort,

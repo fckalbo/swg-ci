@@ -1,0 +1,13 @@
+Package: amastan-agent
+Version: @VERSION@
+Architecture: @ARCH@
+Maintainer: Amastan <noreply@amastansolution.com>
+Section: net
+Priority: optional
+Depends: systemd, nftables, ca-certificates, libnss3-tools
+Recommends: dconf-cli, zenity, libnotify-bin, xdg-utils, pkexec | policykit-1
+Homepage: https://amastansolution.com
+Description: Amastan endpoint agent
+ Keeps a company PC on the Amastan secure web gateway: enrols with the
+ appliance, follows its desired state, and reports what it applied and
+ what this system cannot do yet.

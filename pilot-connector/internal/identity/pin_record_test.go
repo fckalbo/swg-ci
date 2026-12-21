@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"runtime"
 	"testing"
 
 	"github.com/Kabdi-Kalboddine/swg-project/pilot-connector/internal/pin/pintest"
@@ -50,7 +51,13 @@ func TestPinnedStateWithoutPinMaterialIsNotUnpinned(t *testing.T) {
 			}
 			ctx := context.Background()
 			b := pintest.New(t, "")
-			if err := s.Save(ctx, ports.Identity{DeviceID: "dev-1", DeviceToken: "tok", Server: "http://192.0.2.9:8010"}); err != nil {
+			tok, tok2 := "tok", "tok-2"
+			if !protect && runtime.GOOS == "linux" {
+				// W7-LINUX R2: Linux never writes a clear device token, so the plain form here
+				// carries none; the plain pin form is still exercised.
+				tok, tok2 = "", ""
+			}
+			if err := s.Save(ctx, ports.Identity{DeviceID: "dev-1", DeviceToken: tok, Server: "http://192.0.2.9:8010"}); err != nil {
 				t.Fatal(err)
 			}
 			if err := s.SavePin(ctx, b.Pin); err != nil {
@@ -61,7 +68,7 @@ func TestPinnedStateWithoutPinMaterialIsNotUnpinned(t *testing.T) {
 			for _, step := range []func() error{
 				func() error { return s.SetServer(ctx, "https://192.0.2.9:8443") },
 				func() error {
-					return s.Save(ctx, ports.Identity{DeviceID: "dev-1", DeviceToken: "tok-2", Server: "https://192.0.2.9:8443"})
+					return s.Save(ctx, ports.Identity{DeviceID: "dev-1", DeviceToken: tok2, Server: "https://192.0.2.9:8443"})
 				},
 				func() error { return state.SaveCACertPath("/tmp/x/appliance-ca.crt") },
 				func() error {
