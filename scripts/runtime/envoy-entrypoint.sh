@@ -30,7 +30,8 @@ if grep -Fq '__AMASTAN_PROXY_GUARD_REFUSED__' "$CONFIG"; then
   exit 1
 fi
 if grep -Fq -e '__AMASTAN_WASM_PLUGIN_CONFIG__' -e '__AMASTAN_PROXY_DNS_RESOLVERS__' \
-  -e '__AMASTAN_PROXY_DEST_GUARD' -e '__AMASTAN_ENVOY_ADMIN_READONLY' -e '__AMASTAN_PROXY_EGRESS_MARK__' "$CONFIG"; then
+  -e '__AMASTAN_PROXY_DEST_GUARD' -e '__AMASTAN_ENVOY_ADMIN_READONLY' -e '__AMASTAN_PROXY_EGRESS_MARK__' \
+  -e '__AMASTAN_LUA_FILE_SCAN__' -e '__PR15_' "$CONFIG"; then
   echo "ERROR: refusing to start Envoy with an unrendered template: $CONFIG" >&2
   exit 1
 fi

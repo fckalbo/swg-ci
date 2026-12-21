@@ -418,6 +418,10 @@ class ProxyGuardRenderTests(unittest.TestCase):
             ("resolvers: __AMASTAN_PROXY_DNS_RESOLVERS__\n", "unrendered template"),
             ("# __AMASTAN_PROXY_DEST_GUARD__\n", "unrendered template"),
             ("      # __AMASTAN_PROXY_EGRESS_MARK__\n", "unrendered template"),
+            # BE-03 round 3: the download-scan Lua placeholder and its settings placeholders.
+            ("                          __AMASTAN_LUA_FILE_SCAN__\n", "unrendered template"),
+            ("                          local FF_ENABLED = __PR15_ENABLED__\n", "unrendered template"),
+            ('                          local BEARER = "__PR15_BEARER__"\n', "unrendered template"),
             ('resolvers: [{socket_address: {address: "127.0.0.11", port_value: 53}}]\n', "127.0.0.11"),
         ):
             with tempfile.TemporaryDirectory() as temp_dir:
@@ -1765,6 +1769,94 @@ class InspectionCrlRouteTests(unittest.TestCase):
             self.crl_route(out, "backend")          # not vacuous: the route is there
             self.crl_route(out, "appeal_host")
             _envoy_validate(out)
+
+
+class DownloadScanEveryTemplateTests(unittest.TestCase):
+    """BE-03 (hunt P1): download scanning (fn_13) on every edition's Envoy, not envoy-standard only.
+
+    The HA layout runs envoy-a / envoy-b (docker-compose.yml) and the single-node profile runs
+    envoy.yaml; before this fix only envoy-standard carried the Lua hook, so HA showed
+    "Scanner ready" and never scanned a download.
+    """
+
+    LUA = "envoy.filters.http.lua"
+    WASM = "envoy.filters.http.wasm"
+    DFP = "envoy.filters.http.dynamic_forward_proxy"
+
+    def _forward_proxy_listeners(self, doc: dict) -> dict:
+        """listener name -> http filter names, for every static listener that forward-proxies."""
+        out = {}
+        for listener in doc["static_resources"]["listeners"]:
+            for chain in listener.get("filter_chains") or []:
+                for f in chain.get("filters") or []:
+                    if f.get("name") != "envoy.filters.network.http_connection_manager":
+                        continue
+                    names = [h["name"] for h in f["typed_config"].get("http_filters") or []]
+                    if self.DFP in names:
+                        out[listener["name"]] = names
+        return out
+
+    def test_every_template_carries_the_hook_alone_on_its_line(self):
+        for name in renderer.CONFIGS:
+            lines = [ln.strip() for ln in (ROOT / "config" / f"{name}.tmpl").read_text(encoding="utf-8").splitlines()]
+            with self.subTest(template=name):
+                self.assertIn(renderer.LUA_SCAN_PLACEHOLDER, lines, f"{name}: no download-scan hook")
+
+    def test_hook_sits_after_wasm_and_right_before_the_forward_proxy(self):
+        for name in renderer.CONFIGS:
+            with self.subTest(template=name):
+                out = _render_named(name)
+                self.assertNotIn(renderer.LUA_SCAN_PLACEHOLDER, out)
+                self.assertNotIn("__PR15_", out)
+                listeners = self._forward_proxy_listeners(_doc(out))
+                self.assertTrue(listeners, f"{name}: no forward-proxy listener found")
+                for listener, names in listeners.items():
+                    self.assertIn(self.LUA, names, f"{name}/{listener}: downloads are never scanned")
+                    lua, dfp = names.index(self.LUA), names.index(self.DFP)
+                    self.assertEqual(lua, dfp - 1, f"{name}/{listener}: Lua must sit right before the forward proxy")
+                    self.assertLess(names.index(self.WASM), lua, f"{name}/{listener}: Lua must follow the Wasm filter")
+                self.assertEqual(out.count("local FF_ENABLED = true"), len(listeners), name)
+
+    def test_hook_follows_the_edition_flag(self):
+        for name in renderer.CONFIGS:
+            with self.subTest(template=name):
+                off = _render_named(name, {**BASE_PLUGIN_CONFIG, "file_scan_enabled": False})
+                n = len(self._forward_proxy_listeners(_doc(off)))
+                self.assertTrue(n, name)
+                self.assertEqual(off.count("local FF_ENABLED = false"), n, name)
+                self.assertNotIn("local FF_ENABLED = true", off, name)
+
+    def test_cluster_the_lua_calls_exists_in_every_template(self):
+        lua_src = (ROOT / renderer.LUA_SCAN_SOURCE).read_text(encoding="utf-8")
+        called = set(re.findall(r'httpCall\(\s*"([^"]+)"', lua_src))
+        self.assertTrue(called, "Lua source moved? no httpCall cluster found")
+        for name in renderer.CONFIGS:
+            with self.subTest(template=name):
+                clusters = {c["name"] for c in _doc(_render_named(name))["static_resources"]["clusters"]}
+                self.assertFalse(called - clusters, f"{name}: Lua calls undefined cluster(s) {called - clusters}")
+
+    def test_envoy_accepts_every_rendered_template(self):
+        for name in renderer.CONFIGS:
+            for enabled in (True, False):
+                with self.subTest(template=name, file_scan_enabled=enabled):
+                    _envoy_validate(_render_named(name, {**BASE_PLUGIN_CONFIG, "file_scan_enabled": enabled}))
+
+    def test_ha_sidecars_default_to_the_registry_filescan_flag(self):
+        """The Lua is armed only when the sidecar's FF_FILE_SCAN_ENABLED is on (wasm_bundle.py). The
+        registry turns filescan on for HA with FF_FILE_SCAN_ENABLED=1, but resolve_modules.py exports
+        flags_on only when the operator names modules, so the HA compose default is what HA runs."""
+        import yaml
+
+        registry = yaml.safe_load((ROOT / "config/modules/registry.yaml").read_text(encoding="utf-8"))["modules"]
+        spec = registry["filescan"]
+        self.assertIn(str(spec["default"]["ha"]).lower(), ("on", "true"))
+        self.assertEqual(str(spec["flags_on"]["FF_FILE_SCAN_ENABLED"]), "1")
+        text = (ROOT / "docker-compose.lab-appliance.yml").read_text(encoding="utf-8")
+        defaults = re.findall(r"^\s*- FF_FILE_SCAN_ENABLED=\$\{FF_FILE_SCAN_ENABLED:-([^}]*)\}\s*$", text, re.M)
+        self.assertEqual(len(defaults), 4, "sidecar-a..d each set FF_FILE_SCAN_ENABLED")
+        for value in defaults:
+            self.assertIn(value.strip().lower(), ("1", "true", "yes"),
+                          "HA sidecars must default FF_FILE_SCAN_ENABLED on (registry filescan ha: on)")
 
 
 if __name__ == "__main__":

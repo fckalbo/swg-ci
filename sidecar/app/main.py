@@ -669,7 +669,8 @@ async def health_v1():
 
 # Phase 4 / X4: mount by SWG_SIDECAR_ROLE (classify | control | jobs | all).
 # "classify" = everything Envoy's sidecar_cluster (b/c/d) and the Wasm filter call:
-# /classify*, /dlp/tap/*, /audit/tunnel, /edge-policy/bundle, /appeal, /lab/benchmark/*.
+# /classify*, /dlp/tap/*, /audit/tunnel, /edge-policy/bundle, /appeal, /lab/benchmark/*,
+# and the download-scan Lua's /scan/file.
 # Control replicas mount classify too. Guarded by tests/test_sidecar_route_contract_x4.py.
 ROUTER_GROUPS = [
         ("control", api_v1),
@@ -681,7 +682,8 @@ ROUTER_GROUPS = [
         ("classify", user_rbi_router),
         ("classify", classifier_router),
         ("classify", dlp_tap_router),
-        ("control", scan_router),
+        # BE-03: the download-scan Lua (every Envoy template) posts to sidecar_cluster (b/c/d on HA).
+        ("classify", scan_router),
         ("control", scan_admin_router),
         ("control", dns_router),
         ("control", dns_admin_router),

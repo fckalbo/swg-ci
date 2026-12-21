@@ -30,6 +30,8 @@ COMPOSE_FILES = [
     "compose/layout/standard.yml",  # later file wins (sidecar-a role=all on standard)
 ]
 WASM_SRC = REPO / "my-wasm-filter/src/lib.rs"
+# BE-03: the download-scan Lua (every Envoy template) posts each download to sidecar_cluster too.
+LUA_SCAN_SRC = REPO / "config/envoy/lua/pr15_response_scan.lua"
 
 # Paths the edge sends to sidecar_cluster. Prefix entries end with "/".
 EDGE_PATHS = [
@@ -41,6 +43,7 @@ EDGE_PATHS = [
     "/edge-policy/bundle",
     "/appeal",
     "/lab/benchmark/",
+    "/scan/file",
 ]
 
 
@@ -143,6 +146,16 @@ def test_edge_paths_cover_wasm_calls():
     assert literals, "Wasm source moved? update WASM_SRC"
     for lit in literals:
         assert any(lit == p or (p.endswith("/") and lit.startswith(p)) or lit + "/" == p for p in EDGE_PATHS), lit
+
+
+def test_edge_paths_cover_lua_scan_calls():
+    """BE-03: the Lua hook's sidecar calls are part of the contract (HA pool b/c/d serves them)."""
+    src = LUA_SCAN_SRC.read_text()
+    assert re.search(r'httpCall\(\s*"sidecar_cluster"', src), "Lua no longer calls sidecar_cluster? update this test"
+    literals = set(re.findall(r'\[":path"\]\s*=\s*"([^"?]+)"', src))
+    assert literals, "Lua source moved? update LUA_SCAN_SRC"
+    for lit in literals:
+        assert lit in EDGE_PATHS, lit
 
 
 def test_classify_role_has_no_admin_or_pilot():

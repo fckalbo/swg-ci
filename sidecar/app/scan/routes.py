@@ -134,6 +134,11 @@ async def ext_proc_decide(
             "reason": "upload_path_hold",
             "honesty": "PR15 upload/request-body scan is HOLD.",
         }
+    # BE-03 r3: ff_file_scan_enabled means what it means in the admin status: downloads are really
+    # checked (the install flag that arms the Envoy Lua AND the admin's runtime switch).
+    if not service.install_flag_on():
+        bump_ext_proc_skip("install_flag_off")
+        return {"scan": False, "reason": "install_flag_off", "ff_file_scan_enabled": False}
     if not await runtime.enabled():
         bump_ext_proc_skip("file_scan_disabled")
         return {"scan": False, "reason": "file_scan_disabled", "ff_file_scan_enabled": False}

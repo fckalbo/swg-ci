@@ -1,15 +1,24 @@
 /** @typedef {'ready' | 'down' | 'off'} FileScanChip */
+/** @typedef {'inspected' | 'plainHttpOnly' | 'unknown'} FileScanHttpsCoverage */
 
 /**
- * @param {{ ff_file_scan_enabled?: boolean, clamav_up?: boolean } | null | undefined} status
- * @returns {{ chip: FileScanChip, scannerAnswering: boolean, scanningOn: boolean }}
+ * BE-03: "ready" only when downloads are really checked. ``install_flag_on === false`` means the
+ * proxy's download check is off at install (FF_FILE_SCAN_ENABLED): the admin switch alone does
+ * nothing, so the chip says off. ``https_downloads_scanned`` comes from the sidecar's HTTPS
+ * inspection setting; without inspection only plain-HTTP downloads are scanned.
+ * @param {{ ff_file_scan_enabled?: boolean, clamav_up?: boolean, install_flag_on?: boolean, https_downloads_scanned?: boolean } | null | undefined} status
+ * @returns {{ chip: FileScanChip, scannerAnswering: boolean, scanningOn: boolean, installOff: boolean, httpsCoverage: FileScanHttpsCoverage }}
  */
 export function deriveFileScanUi(status) {
-  const scanningOn = Boolean(status?.ff_file_scan_enabled)
+  const installOff = status?.install_flag_on === false
+  const scanningOn = Boolean(status?.ff_file_scan_enabled) && !installOff
   const scannerAnswering = Boolean(status?.clamav_up)
-  if (!scanningOn) return { chip: 'off', scannerAnswering, scanningOn }
-  if (!scannerAnswering) return { chip: 'down', scannerAnswering, scanningOn }
-  return { chip: 'ready', scannerAnswering, scanningOn }
+  const https = status?.https_downloads_scanned
+  const httpsCoverage = https === true ? 'inspected' : https === false ? 'plainHttpOnly' : 'unknown'
+  const base = { scannerAnswering, scanningOn, installOff, httpsCoverage }
+  if (!scanningOn) return { chip: 'off', ...base }
+  if (!scannerAnswering) return { chip: 'down', ...base }
+  return { chip: 'ready', ...base }
 }
 
 /**
