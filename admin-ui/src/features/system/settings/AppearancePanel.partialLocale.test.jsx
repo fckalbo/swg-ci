@@ -141,4 +141,35 @@ describe('AppearancePanel language picker (F-051, P3)', () => {
     expect(localePuts.length).toBeGreaterThan(0)
     expect(localePuts[0][1].locale).toBe('fr-FR')
   })
+
+  it('has no metric-card toggles and never sends metric_cards (W8C-2, spec §5.2-2)', async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={qc}>
+          <AppearancePanel embedded />
+        </QueryClientProvider>,
+      )
+    })
+    for (let i = 0; i < 15; i++) {
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 20))
+      })
+      if (host.querySelector('select')) break
+    }
+    expect(host.querySelectorAll('input[type="checkbox"]').length).toBe(0)
+    expect(host.textContent || '').not.toMatch(/total requests|block rate|active threats|rbi sessions/i)
+    // The previous test may leave the app in French: match the label in en / fr / ar.
+    const saveButton = [...host.querySelectorAll('button')].find((el) =>
+      /save preferences|enregistrer les préférences|حفظ التفضيلات/i.test(el.textContent || ''),
+    )
+    expect(saveButton).toBeTruthy()
+    await act(async () => {
+      saveButton.click()
+      await Promise.resolve()
+    })
+    const puts = apiMock.put.mock.calls.filter((c) => c[0] === '/api/user/preferences')
+    expect(puts.length).toBeGreaterThan(0)
+    for (const c of puts) expect(c[1]).not.toHaveProperty('metric_cards')
+  })
 })

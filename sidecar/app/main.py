@@ -57,6 +57,7 @@ from .metrics_api import router as dashboard_metrics_router
 from .search_api import router as search_router
 from .logs_api import router as logs_router
 from .user_prefs import router as user_prefs_router
+from .dashboard.routes import router as dashboard_layout_router
 from .classifier import router as classifier_router
 from .dlp_tap_routes import router as dlp_tap_router
 from .scan import router as scan_router
@@ -705,6 +706,7 @@ ROUTER_GROUPS = [
         ("classify", lab_benchmark_router),
         ("control", auth_login_router),
         ("control", user_prefs_router),
+        ("control", dashboard_layout_router),
         ("control", search_router),
         ("control", logs_router),
         ("control", backup_router),
