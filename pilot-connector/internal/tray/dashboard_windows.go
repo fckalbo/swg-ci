@@ -177,6 +177,11 @@ func handleJustifyAPI(w http.ResponseWriter, r *http.Request) {
 	if resp.Method == "" {
 		resp.Method = "dashboard"
 	}
+	resp, refusal := checkJustifyReply(resp)
+	if refusal != "" {
+		http.Error(w, refusal, http.StatusBadRequest)
+		return
+	}
 	mu.Lock()
 	c := ipcClient
 	mu.Unlock()

@@ -538,6 +538,27 @@ def _strict_http_listener(request: Request) -> bool:
     return bool(getattr(config, "PILOT_HTTP_STRICT", False)) and bool(data_port) and port == data_port
 
 
+async def _record_desired_proxy_mode(device: dict[str, Any], body: dict[str, Any]) -> None:
+    """Keep on the endpoint what this appliance tells the PC to do with its proxy.
+
+    "none" means the appliance has no client gateway address: the agent sets no proxy and the PC
+    is off the path whatever proxy_ok an older agent reports (hunt-p2-agent round 2). Written only
+    when it changes.
+    """
+    mode = str((body.get("network") or {}).get("proxy_mode") or "")
+    try:
+        from .. import database
+
+        coll = database.authenticated_collection("pilot_endpoints")
+        if coll is not None:
+            await coll.update_one(
+                {"device_id": device["device_id"], "tenant_id": device["tenant_id"], "desired_proxy_mode": {"$ne": mode}},
+                {"$set": {"desired_proxy_mode": mode}},
+            )
+    except Exception:
+        logger.debug("desired_proxy_mode record failed", exc_info=True)
+
+
 @router.get("/desired-state")
 async def get_desired_state(
     request: Request,
@@ -545,6 +566,7 @@ async def get_desired_state(
 ) -> dict[str, Any]:
     """Versioned Desired State for the endpoint reconcile loop (bootstrap view on strict 8001)."""
     body = await build_desired_state(device["tenant_id"], device["device_id"])
+    await _record_desired_proxy_mode(device, body)
     if _strict_http_listener(request) and device["device_id"] not in config.PILOT_HTTP_VALVE_DEVICES:
         return bootstrap_view(body)
     return body

@@ -92,6 +92,19 @@ def _serialize_endpoint(
         telem.get("control_plane_url_rejected") or ack.get("control_plane_url_rejected")
     )
     row["installed_browsers"] = doc.get("installed_browsers") or telem.get("installed_browsers") or []
+    # AG-04: the interactive Windows user the agent reports (heartbeat telemetry, else the row).
+    row["user"] = str(telem.get("os_user") or doc.get("os_user") or "").strip()[:128] or None
+    # AG-07: written by the ack on every tick (desired_state.py); the console shows these PCs as
+    # "needs agent update" / "refusing orders", never "on the path".
+    # Round 2: "none" = this appliance has no client gateway address, so the PC has no proxy.
+    row["desired_proxy_mode"] = doc.get("desired_proxy_mode")
+    row["no_gateway"] = doc.get("desired_proxy_mode") == "none"
+    row["appliance_pin"] = telem.get("appliance_pin")
+    row["needs_agent_update"] = telem.get("needs_agent_update") is True
+    refused = telem.get("refused")
+    row["refused"] = (
+        [str(code)[:128] for code in refused[:32] if isinstance(code, str)] if isinstance(refused, list) else []
+    )
     try:
         from ..certificates import load_trust_material
 
@@ -166,7 +179,7 @@ async def list_endpoints(
     """List enrolled pilot endpoints (W4-H: helpdesk may read agent status).
 
     C-06 / AG-06: the console pages on the server. ``q`` (hostname, device id, AD name, user, UPN, IP)
-    and ``health`` (onPath | silent | offPath | controlUnreachable | oldCert) filter every row of the
+    and ``health`` (onPath | silent | offPath | controlUnreachable | oldCert | agentRefusing) filter every row of the
     view, ``order=problems`` sorts problems first (default: last heartbeat first). ``total`` counts the
     rows that match, ``status_total`` the whole view, ``health`` the tiles over the whole view.
     """

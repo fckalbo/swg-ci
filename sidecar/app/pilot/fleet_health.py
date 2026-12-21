@@ -4,11 +4,13 @@ Same rules as the console's ``admin-ui/src/features/computers/lib/fleetHealth.js
 step): the Computers page now pages on the server, so the tiles, the health filter, the search and
 the "problems first" order must be computed over every PC here, not over the page the console holds.
 Input rows are ``_serialize_endpoint`` output (``proxy_ok``, ``bypass_alert``, ``protection_state``,
-``ca_trust``, ``telemetry``, ``desired_state_ack``, ISO ``last_heartbeat``).
+``ca_trust``, ``telemetry``, ``desired_state_ack``, ISO ``last_heartbeat``, and the AG-07 fields
+``refused``, ``needs_agent_update``, ``no_gateway``, ``desired_proxy_mode``).
 """
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable
 from datetime import datetime, timezone
 from typing import Any
@@ -21,8 +23,18 @@ SILENT = "silent"
 OFF_PATH = "offPath"
 CONTROL_UNREACHABLE = "controlUnreachable"
 OLD_CERT = "oldCert"
-HEALTH_FILTERS = frozenset({ON_PATH, SILENT, OFF_PATH, CONTROL_UNREACHABLE, OLD_CERT})
-_RANK = {OFF_PATH: 0, CONTROL_UNREACHABLE: 1, SILENT: 2, ON_PATH: 3}
+NEEDS_AGENT_UPDATE = "needsAgentUpdate"
+REFUSING_ORDERS = "refusingOrders"
+AGENT_REFUSING = "agentRefusing"
+HEALTH_FILTERS = frozenset({ON_PATH, SILENT, OFF_PATH, CONTROL_UNREACHABLE, OLD_CERT, AGENT_REFUSING})
+_RANK = {OFF_PATH: 0, CONTROL_UNREACHABLE: 1, SILENT: 2, NEEDS_AGENT_UPDATE: 3, REFUSING_ORDERS: 3, ON_PATH: 4}
+
+# The Linux pack's system codes in the ack's refused list (admin-ui computers/lib/unsupportedOs.js):
+# what the agent cannot do on this system, or should do and cannot right now. Not refusals. Anchored,
+# two segments, matched whole (fullmatch: "$" alone would accept a trailing newline). Kept in step
+# with the console by tests/fixtures/fleet-health/parity.json.
+_UNSUPPORTED_RE = re.compile(r"[a-z][a-z0-9_]*:unsupported_[a-z0-9_]+")
+_ERROR_RE = re.compile(r"[a-z][a-z0-9_]*:error_[a-z0-9_]+")
 SEARCH_FIELDS = ("hostname", "device_id", "ad_computer_name", "user", "upn", "os_user", "last_ip", "client_ip")
 
 
@@ -49,8 +61,48 @@ def is_control_unreachable(row: dict[str, Any]) -> bool:
     return _bootstrap_only(row.get("telemetry")) or _bootstrap_only(row.get("desired_state_ack"))
 
 
+def refused_code_class(code: str) -> str:
+    """``unsupported`` | ``error`` | ``refusal``. Anything not a system code, known or not, is a refusal."""
+    if _UNSUPPORTED_RE.fullmatch(code):
+        return "unsupported"
+    if _ERROR_RE.fullmatch(code):
+        return "error"
+    return "refusal"
+
+
+def refused_orders(row: dict[str, Any]) -> list[str]:
+    """AG-07: the orders the PC's last ack refused (``refused``), without the Linux pack's system codes."""
+    refused = row.get("refused")
+    if not isinstance(refused, list):
+        return []
+    return [c for c in refused if isinstance(c, str) and c and refused_code_class(c) == "refusal"]
+
+
+def needs_agent_update(row: dict[str, Any]) -> bool:
+    """AG-07: the agent has not pinned this appliance, so it refuses CA and package changes."""
+    return row.get("needs_agent_update") is True
+
+
+def is_agent_refusing(row: dict[str, Any]) -> bool:
+    return needs_agent_update(row) or bool(refused_orders(row))
+
+
+def refuses_network(row: dict[str, Any]) -> bool:
+    """The agent refused the proxy order: proxy_ok=false then says nothing about a change on the PC."""
+    return any(c.startswith("network:") for c in refused_orders(row))
+
+
+def is_no_gateway(row: dict[str, Any]) -> bool:
+    """The appliance has no client gateway address (proxy_mode "none"): the PC has no proxy."""
+    return row.get("no_gateway") is True or row.get("desired_proxy_mode") == "none"
+
+
 def is_off_path(row: dict[str, Any]) -> bool:
     if is_control_unreachable(row):
+        return False
+    if is_no_gateway(row):
+        return True
+    if refuses_network(row):
         return False
     return bool(row.get("bypass_alert")) or row.get("proxy_ok") is False or row.get("protection_state") == "endpoint_only"
 
@@ -75,6 +127,10 @@ def path_status(row: dict[str, Any], now: float) -> str:
         return CONTROL_UNREACHABLE
     if is_silent(row, now):
         return SILENT
+    if needs_agent_update(row):
+        return NEEDS_AGENT_UPDATE
+    if is_agent_refusing(row):
+        return REFUSING_ORDERS
     return ON_PATH
 
 
@@ -89,6 +145,8 @@ def matches_health(row: dict[str, Any], health: str, now: float) -> bool:
         return is_control_unreachable(row)
     if health == OLD_CERT:
         return is_old_cert(row)
+    if health == AGENT_REFUSING:
+        return is_agent_refusing(row)
     return True
 
 
@@ -110,11 +168,12 @@ def _host(row: dict[str, Any]) -> str:
 
 def health_counts(rows: Iterable[dict[str, Any]], now: float, *, samples: int = 2) -> dict[str, Any]:
     """Tile counts over every row, with the first hostnames of the problem tiles."""
-    out: dict[str, Any] = {"total": 0, ON_PATH: 0, SILENT: 0, OFF_PATH: 0, CONTROL_UNREACHABLE: 0, OLD_CERT: 0}
-    names: dict[str, list[str]] = {SILENT: [], OFF_PATH: [], CONTROL_UNREACHABLE: []}
+    keys = (ON_PATH, SILENT, OFF_PATH, CONTROL_UNREACHABLE, OLD_CERT, AGENT_REFUSING)
+    out: dict[str, Any] = {"total": 0, **{key: 0 for key in keys}}
+    names: dict[str, list[str]] = {SILENT: [], OFF_PATH: [], CONTROL_UNREACHABLE: [], AGENT_REFUSING: []}
     for row in rows:
         out["total"] += 1
-        for key in (ON_PATH, SILENT, OFF_PATH, CONTROL_UNREACHABLE, OLD_CERT):
+        for key in keys:
             if matches_health(row, key, now):
                 out[key] += 1
                 if key in names and len(names[key]) < samples and _host(row):

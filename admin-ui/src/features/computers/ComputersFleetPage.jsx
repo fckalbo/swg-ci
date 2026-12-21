@@ -25,7 +25,7 @@ import ComputerDetailDrawer from './ComputerDetailDrawer.jsx'
 import DownloadAgentButton from './DownloadAgentButton.jsx'
 import RolloutPanel from './RolloutPanel.jsx'
 import { assertArchiveOnlyIds } from './lib/endpointRegistry.js'
-import { isCaReenrolNeeded, isOldCertificate, pathStatus } from './lib/fleetHealth.js'
+import { isCaReenrolNeeded, isNoGateway, isOldCertificate, pathStatus, refusedOrders } from './lib/fleetHealth.js'
 import { formatRelativeHeartbeat } from './lib/formatRelative.js'
 import { parseUtilization } from './lib/utilization.js'
 
@@ -45,8 +45,8 @@ async function fetchEndpoints(params) {
 
 function pathChipTone(status) {
   if (status === 'offPath') return 'block'
-  if (status === 'silent' || status === 'controlUnreachable') return 'safe'
-  return 'allow'
+  if (status === 'onPath') return 'allow'
+  return 'safe'
 }
 
 function certChipTone(row) {
@@ -213,7 +213,7 @@ export default function ComputersFleetPage() {
       <SectionBoundary label={t('fleet.healthLabel')}>
         <section
           aria-label={t('fleet.healthLabel')}
-          className={`grid gap-2 sm:grid-cols-2 ${health.controlUnreachable ? 'lg:grid-cols-6' : 'lg:grid-cols-5'}`}
+          className={`grid gap-2 sm:grid-cols-2 ${['lg:grid-cols-5', 'lg:grid-cols-6', 'lg:grid-cols-7'][(health.controlUnreachable ? 1 : 0) + (health.agentRefusing ? 1 : 0)]}`}
         >
           <HealthStat
             title={t('health.onPath')}
@@ -238,6 +238,16 @@ export default function ComputersFleetPage() {
             onClick={() => setHealthFilter(healthFilter === 'offPath' ? null : 'offPath')}
             tone="block"
           />
+          {health.agentRefusing ? (
+            <HealthStat
+              title={t('health.agentRefusing')}
+              primary={String(health.agentRefusing)}
+              hint={t('health.agentRefusingHint', { host: health.samples.agentRefusing[0] || '' })}
+              selected={healthFilter === 'agentRefusing'}
+              onClick={() => setHealthFilter(healthFilter === 'agentRefusing' ? null : 'agentRefusing')}
+              tone="safe"
+            />
+          ) : null}
           {health.controlUnreachable ? (
             <HealthStat
               title={t('health.controlUnreachable')}
@@ -326,7 +336,7 @@ export default function ComputersFleetPage() {
                     </TableCell>
                   ) : null}
                   <TableCell header>{t('cols.computer')}</TableCell>
-                  <TableCell header>{t('cols.signedIn')}</TableCell>
+                  <TableCell header>{t('cols.reportedUser')}</TableCell>
                   <TableCell header>{t('cols.webPath')}</TableCell>
                   <TableCell header>{t('cols.certificate')}</TableCell>
                   <TableCell header>{t('cols.lastSeen')}</TableCell>
@@ -372,6 +382,14 @@ export default function ComputersFleetPage() {
                       <TableCell>{row.user || '—'}</TableCell>
                       <TableCell>
                         {registryView === 'live' && pStatus ? <Chip tone={pathChipTone(pStatus)}>{t(`path.${pStatus}`)}</Chip> : archivePathLabel(row, t)}
+                        {registryView === 'live' && pStatus === 'offPath' && isNoGateway(row) ? (
+                          <div className="mt-1 text-xs text-ink-slate">{t('path.noGatewayHint')}</div>
+                        ) : null}
+                        {registryView === 'live' && (pStatus === 'needsAgentUpdate' || pStatus === 'refusingOrders') && refusedOrders(row).length ? (
+                          <div className="mt-1 text-xs text-ink-slate">
+                            <MonoText>{refusedOrders(row).slice(0, 2).join(', ')}</MonoText>
+                          </div>
+                        ) : null}
                       </TableCell>
                       <TableCell>
                         <Chip tone={certChipTone(row)}>
@@ -498,6 +516,12 @@ function serverHealth(h) {
     offPath: n(h?.offPath),
     controlUnreachable: n(h?.controlUnreachable),
     oldCert: n(h?.oldCert),
-    samples: { silent: list(samples.silent), offPath: list(samples.offPath), controlUnreachable: list(samples.controlUnreachable) },
+    agentRefusing: n(h?.agentRefusing),
+    samples: {
+      silent: list(samples.silent),
+      offPath: list(samples.offPath),
+      controlUnreachable: list(samples.controlUnreachable),
+      agentRefusing: list(samples.agentRefusing),
+    },
   }
 }

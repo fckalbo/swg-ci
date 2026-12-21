@@ -4,7 +4,7 @@
     "subtitle": "PC Windows avec l’agent Amastan. Chacun maintient son trafic web sur le chemin passerelle et utilise un siège de licence.",
     "add": "Ajouter des ordinateurs",
     "search": "Rechercher un ordinateur",
-    "searchPlaceholder": "Ordinateur, personne ou adresse IP",
+    "searchPlaceholder": "Ordinateur, utilisateur signalé ou adresse IP",
     "loadError": "Impossible de charger les ordinateurs",
     "retry": "Réessayer",
     "emptyTitle": "Aucun ordinateur",
@@ -30,7 +30,9 @@
     "seatsLeft": "{{left}} restants",
     "seatsUnavailable": "Non disponible",
     "controlUnreachable": "Port 8443 injoignable",
-    "controlUnreachableHint": "Ancien paquet ou port bloqué · {{host}}"
+    "controlUnreachableHint": "Ancien paquet ou port bloqué · {{host}}",
+    "agentRefusing": "Agent à mettre à jour / refus",
+    "agentRefusingHint": "L’agent refuse des ordres de l’appliance · {{host}}"
   },
   "tabs": {
     "label": "Vue du registre",
@@ -39,7 +41,7 @@
   },
   "cols": {
     "computer": "Ordinateur",
-    "signedIn": "Connecté",
+    "reportedUser": "Utilisateur signalé",
     "webPath": "Chemin web",
     "certificate": "Certificat",
     "lastSeen": "Vu pour la dernière fois",
@@ -50,7 +52,10 @@
     "onPath": "Sur le chemin",
     "silent": "Silencieux 3+ jours",
     "offPath": "Hors du chemin",
-    "controlUnreachable": "Port 8443 injoignable"
+    "controlUnreachable": "Port 8443 injoignable",
+    "needsAgentUpdate": "Agent à mettre à jour",
+    "refusingOrders": "Refuse des ordres",
+    "noGatewayHint": "Aucune passerelle définie sur l’appliance"
   },
   "cert": {
     "current": "À jour",
@@ -120,7 +125,8 @@
     "gateHeading": "Comment ce PC atteint le web",
     "nextTitle": "Prochaine étape",
     "nextBody": "L’agent remettra le proxy en direct vers les données à la prochaine visite. Verrouillez les réglages quand l’action sera disponible.",
-    "signedIn": "Connecté",
+    "reportedUser": "Utilisateur signalé",
+    "reportedUserHint": "C’est le compte Windows que l’agent de ce PC signale, pas une connexion vérifiée.",
     "directoryName": "Nom annuaire",
     "os": "Windows",
     "address": "Adresse",
@@ -156,7 +162,11 @@
       "gatewaysNotReached": "Non atteintes",
       "agentNoControl": "Port 8443 injoignable",
       "proxyUnknown": "Inconnu : aucune politique reçue",
-      "gatewaysUnknown": "Inconnu"
+      "gatewaysUnknown": "Inconnu",
+      "agentNeedsUpdate": "Agent à mettre à jour",
+      "agentRefusing": "Refus : {{codes}}",
+      "proxyRefused": "Inconnu : l’agent a refusé l’ordre proxy",
+      "proxyNoGateway": "Aucun : pas de passerelle sur l’appliance"
     },
     "noControlTitle": "Appliance injoignable sur le port 8443",
     "noControlBody": "Ce PC est inscrit, mais il n’arrive pas à ouvrir le lien de contrôle sécurisé vers l’adresse données de l’appliance sur le port 8443 : il ne reçoit donc aucune mise à jour de politique. Deux causes probables :",
@@ -165,6 +175,14 @@
     "noControlNextTitle": "Que faire",
     "noControlNextBody": "Téléchargez à nouveau l’agent et réinstallez-le sur ce PC : le nouveau paquet contient le certificat de cette appliance. S’il ne se connecte toujours pas, ouvrez le port TCP 8443 du PC vers l’adresse données de l’appliance.",
     "noControlNextHelp": "En attendant, le PC ne joint que le port d’inscription 8010, qui ne lui fournit aucune politique.",
+    "agentRefusingTitle": "L’agent de ce PC refuse des ordres de l’appliance",
+    "needsUpdateBody": "L’agent n’a pas épinglé cette appliance : il ne peut pas vérifier ce qu’il reçoit. Il refuse les changements de certificat et de paquets, et aussi le proxy et les autres réglages une fois son épinglage perdu. Mettez à jour ou réinstallez l’agent à partir d’un paquet récent.",
+    "refusingBody": "Le dernier rapport de l’agent cite des ordres refusés : la clé de cette appliance ne les a pas signés, ou ils ne sont pas arrivés par le lien sécurisé épinglé.",
+    "refusedLabel": "Refusé dans le dernier rapport",
+    "refusedNone": "Rien de cité",
+    "noGatewayTitle": "Hors du chemin : l’appliance n’a pas d’adresse de passerelle pour les PC",
+    "noGatewayBody": "Aucune adresse de passerelle client n’est définie sur cette appliance : l’agent ne pose donc aucun proxy sur ce PC. Son trafic web part directement vers Internet, sans les contrôles de la passerelle.",
+    "noGatewayNextBody": "Un super administrateur définit l’adresse dans Système → Réseau → profil de passerelle client. Les PC la reçoivent à leur prochaine visite (environ une minute).",
     "unsupportedOsTitle": "Pas encore pris en charge sur ce système",
     "unsupportedOsBody": "L’agent de cet ordinateur ne sait pas encore faire ceci sur son système d’exploitation ; il ne l’a donc pas appliqué :",
     "channelErrorTitle": "Ne fonctionne pas sur cet ordinateur",

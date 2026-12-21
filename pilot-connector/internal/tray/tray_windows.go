@@ -116,6 +116,13 @@ func onReady() {
 	// Second SetIcon after the shell is ready — Win11 can drop the first one.
 	go func() {
 		time.Sleep(1500 * time.Millisecond)
+		mu.Lock()
+		snap := lastSnap
+		mu.Unlock()
+		if snap.ServiceChecked {
+			applySnapshot(snap) // never repaint a known problem as OK (AG-08)
+			return
+		}
 		systray.SetIcon(iconOK)
 		systray.SetTooltip("Amastan Endpoint Agent")
 	}()
@@ -124,12 +131,12 @@ func onReady() {
 		for {
 			select {
 			case <-mRefresh.ClickedCh:
-				applySnapshot(agent.Refresh())
+				applySnapshot(currentSnapshot())
 			case <-mBeat.ClickedCh:
 				if err := agent.SendHeartbeat(); err != nil {
 					systray.SetTooltip("Heartbeat failed: " + err.Error())
 				}
-				applySnapshot(agent.Refresh())
+				applySnapshot(currentSnapshot())
 			case <-mAdmin.ClickedCh:
 				mu.Lock()
 				url := adminURL(lastSnap.Server)
@@ -246,11 +253,11 @@ func sessionChannelLoop() {
 }
 
 func refreshLoop() {
-	applySnapshot(agent.Refresh())
+	applySnapshot(currentSnapshot())
 	tick := time.NewTicker(60 * time.Second)
 	defer tick.Stop()
 	for range tick.C {
-		applySnapshot(agent.Refresh())
+		applySnapshot(currentSnapshot())
 		mu.Lock()
 		c := ipcClient
 		mu.Unlock()
@@ -258,6 +265,21 @@ func refreshLoop() {
 			_ = c.GetHealth()
 		}
 	}
+}
+
+// currentSnapshot is the appliance licence/CA probe (agent.Refresh) folded with what the agent
+// service itself reports over the named pipe (health.get: device_id, proxy_ok, last_drift,
+// last_heartbeat). The tray never says "Connected" or "Web filtering: active" from the licence
+// probe alone (AG-08).
+func currentSnapshot() agent.Snapshot {
+	snap := agent.Refresh()
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	h, err := ipc.QueryHealth(ctx)
+	if err != nil {
+		log.Printf("service health over pipe: %v", err)
+	}
+	return agent.ApplyServiceHealth(snap, h, err, time.Now())
 }
 
 func applySnapshot(snap agent.Snapshot) {
@@ -307,11 +329,7 @@ func applySnapshot(snap agent.Snapshot) {
 		mCA.SetTitle(fmt.Sprintf("Gateway CA: %s — %s", caState, snap.CADetail))
 	}
 	if mWeb != nil {
-		w := "off"
-		if snap.WebFiltering {
-			w = "active (appliance)"
-		}
-		mWeb.SetTitle("Web filtering: " + w)
+		mWeb.SetTitle("Web filtering: " + snap.WebFilteringLabel())
 	}
 	if mEmail != nil {
 		e := "off"

@@ -41,3 +41,51 @@ describe('pcGateSteps', () => {
     expect(steps[1].variant).toBe('passed')
   })
 })
+
+describe('pcGateSteps: agents that need an update or refuse orders (AG-07)', () => {
+  it('does not show the agent as simply running, and says nothing about a refused proxy', () => {
+    const steps = pcGateSteps(
+      {
+        status: 'active',
+        proxy_ok: false,
+        bypass_alert: true,
+        protection_state: 'endpoint_only',
+        appliance_pin: 'missing',
+        needs_agent_update: true,
+        refused: ['network:pin_lost'],
+        last_heartbeat: Date.now(),
+      },
+      t,
+    )
+    expect(steps[0].variant).toBe('timeout')
+    expect(steps[0].note).toBe('detail.gate.agentNeedsUpdate')
+    expect(steps[1].variant).toBe('skipped')
+    expect(steps[1].note).toBe('detail.gate.proxyRefused')
+    expect(steps[3].variant).toBe('skipped')
+  })
+
+  it('a pinned agent refusing a package keeps its proxy gate', () => {
+    const steps = pcGateSteps(
+      {
+        status: 'active',
+        proxy_ok: true,
+        appliance_pin: 'pinned',
+        needs_agent_update: false,
+        refused: ['software:chrome:bad_signature'],
+        last_heartbeat: Date.now(),
+      },
+      t,
+    )
+    expect(steps[0].variant).toBe('timeout')
+    expect(steps[0].note).toBe('detail.gate.agentRefusing')
+    expect(steps[1].variant).toBe('passed')
+  })
+})
+
+describe('pcGateSteps: no client gateway (round 2)', () => {
+  it('says the appliance set no gateway, not that the PC was changed', () => {
+    const steps = pcGateSteps({ status: 'active', proxy_ok: true, no_gateway: true, desired_proxy_mode: 'none', last_heartbeat: Date.now() }, t)
+    expect(steps[1].variant).toBe('decided-block')
+    expect(steps[1].note).toBe('detail.gate.proxyNoGateway')
+  })
+})

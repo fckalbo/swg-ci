@@ -1,4 +1,13 @@
-import { isControlPlaneUnreachable, isOldCertificate, isOffPath } from './fleetHealth.js'
+import {
+  isAgentRefusing,
+  isControlPlaneUnreachable,
+  isNoGateway,
+  isOldCertificate,
+  isOffPath,
+  needsAgentUpdate,
+  refusedOrders,
+  refusesNetwork,
+} from './fleetHealth.js'
 
 /**
  * Four arches for a PC: Agent → Proxy settings → Certificate → Gateways.
@@ -26,7 +35,9 @@ export function pcGateSteps(row, t) {
     : t('detail.gate.agentNotRunning')
 
   let proxyNote = t('detail.gate.proxyOk')
-  if (offPath) {
+  if (offPath && isNoGateway(row)) {
+    proxyNote = t('detail.gate.proxyNoGateway')
+  } else if (offPath) {
     proxyNote = row?.proxy_changed_at
       ? t('detail.gate.proxyChangedAt', { time: row.proxy_changed_at })
       : t('detail.gate.proxyChangedUnknown')
@@ -43,6 +54,21 @@ export function pcGateSteps(row, t) {
     proxyNote = t('detail.gate.proxyUnknown')
     gwVariant = 'skipped'
     gwNote = t('detail.gate.gatewaysUnknown')
+  }
+
+  // AG-07: the agent took the answer but refused orders in it (or needs an update to verify
+  // them). It is not simply "Running", and a refused proxy order says nothing about the proxy.
+  if (!noControl && row && isAgentRefusing(row)) {
+    agentVariant = 'timeout'
+    agentNote = needsAgentUpdate(row)
+      ? t('detail.gate.agentNeedsUpdate')
+      : t('detail.gate.agentRefusing', { codes: refusedOrders(row).join(', ') })
+    if (refusesNetwork(row)) {
+      proxyVariant = 'skipped'
+      proxyNote = t('detail.gate.proxyRefused')
+      gwVariant = 'skipped'
+      gwNote = t('detail.gate.gatewaysUnknown')
+    }
   }
 
   return [
