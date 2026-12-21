@@ -1,0 +1,19 @@
+# Amastan agent session helper (W7-LINUX L4): one per graphical session, run as the signed-in user,
+# never as root. It talks to the root service on /run/amastan-agent/agent.sock: status window and
+# notifications, DLP justify dialog, safe-browsing open (xdg-open), the user's browser CA (NSS),
+# and the first-run enrolment window. Enabled for every user by the package
+# (graphical-session.target.wants); the XDG autostart entry is the fallback outside systemd sessions.
+[Unit]
+Description=Amastan agent session helper
+PartOf=graphical-session.target
+After=graphical-session.target
+ConditionUser=!@system
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/amastan-agent session
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=graphical-session.target

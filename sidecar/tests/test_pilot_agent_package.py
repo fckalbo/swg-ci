@@ -99,10 +99,19 @@ def test_build_linux_agent_zip_includes_native_subdir(
     (native / "fanotifyd").write_bytes(b"fan")
     (native / "nft").write_bytes(b"nft")
     monkeypatch.setenv("SWG_AGENT_LINUX_DIR", str(pkg))
-    payload, filename = agent_package.build_linux_agent_zip_bytes()
+    # W7-LINUX P1a: a Linux bundle is built only once released, and carries the appliance pin.
+    monkeypatch.setenv("SWG_AGENT_LINUX_RELEASED", "1")
+    # W7-LINUX L7: and the appliance's data address (appliance-address.json).
+    monkeypatch.setattr(agent_package.config, "SWG_APPLIANCE_MODE", True)
+    monkeypatch.setattr(agent_package.config, "SWG_DATA_IP", "203.0.113.79")
+    appliance_ca = _write_appliance_ca(monkeypatch, tmp_path)
+    key = Ed25519PrivateKey.generate().public_key().public_bytes(Encoding.PEM, PublicFormat.SubjectPublicKeyInfo)
+    payload, filename = agent_package.build_linux_agent_zip_bytes(box_public_pem=key)
     assert filename == "SWG-Agent-Linux.zip"
     with zipfile.ZipFile(BytesIO(payload)) as zf:
         names = set(zf.namelist())
+        assert zf.read("ca.crt") == appliance_ca
+        assert zf.read("box-public-key.pem") == key
     assert "swg-agent" in names
     assert "native/fanotifyd" in names
     assert "native/nft" in names

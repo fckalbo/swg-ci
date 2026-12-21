@@ -442,11 +442,7 @@
     "openEndpoints": "Enrollment codes",
     "hostPath": "Appliance path",
     "colFile": "File",
-    "colSize": "Size",
-    "crossOsTitle": "Linux & macOS packages",
-    "crossOsHint": "Wave 4 download endpoints for SystemsAgent builds (set SWG_AGENT_LINUX_DIR / SWG_AGENT_DARWIN_DIR on the appliance).",
-    "downloadLinux": "Download Linux agent",
-    "downloadDarwin": "Download macOS agent"
+    "colSize": "Size"
   },
   "dev": {
     "previewNote": "People Ksar preview (dev only)."

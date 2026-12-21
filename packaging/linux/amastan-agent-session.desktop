@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Amastan Agent session helper
+Name[fr]=Assistant de session de l’agent Amastan
+Name[ar]=مساعد جلسة وكيل Amastan
+Comment=Status, justify dialog and safe-browsing open for the Amastan agent
+Exec=/usr/bin/amastan-agent session
+Icon=security-high
+NoDisplay=true
+Terminal=false
+X-GNOME-Autostart-enabled=true
+X-GNOME-HiddenUnderSystemd=true

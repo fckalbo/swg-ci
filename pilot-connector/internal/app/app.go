@@ -256,7 +256,7 @@ func (a *App) handleIPC(msg ipc.Message) (*ipc.Message, error) {
 func (a *App) healthBody() ipc.HealthBody {
 	id, _ := a.Store.Load(context.Background())
 	depth, _ := a.DLP.SpoolDepth(context.Background())
-	snap := a.Health.Latest()
+	snap, checked := a.Health.LatestChecked()
 	rs, _ := state.LoadRuntimeStatus()
 	body := ipc.HealthBody{
 		DeviceID:        id.DeviceID,
@@ -267,7 +267,7 @@ func (a *App) healthBody() ipc.HealthBody {
 		BrowserOK:       snap.BrowserOK,
 		DLPSpoolDepth:   depth,
 		LastDrift:       snap.LastDrift,
-		Overall:         "ok",
+		Overall:         health.Overall(snap, checked, rs.LastHeartbeat, time.Now(), health.StaleAfter(a.Cfg.ReconcileEvery)),
 		LastHeartbeat:   rs.LastHeartbeat,
 		HeartbeatSource: "pipe",
 	}

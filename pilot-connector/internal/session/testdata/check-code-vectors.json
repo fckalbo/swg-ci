@@ -1,0 +1,38 @@
+{
+ "comment": "Copied from feat/w7-setup e10b3305 pilot-connector/internal/setup/testdata/setup-vectors.json (domain, code_vectors, anchors): public test material only, no private key. The Linux enrolment window must show the same check code as the Windows setup and the console.",
+ "domain": "amastan-setup-pin/v1",
+ "code_vectors": [
+  {
+   "ca_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+   "box_key_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+   "check_code": "uisyevfnm23ojeuxagvarfxbke"
+  },
+  {
+   "ca_sha256": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+   "box_key_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+   "check_code": "aksgbxc2cgww37pdskfkpe7cqe"
+  },
+  {
+   "ca_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+   "box_key_sha256": "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210",
+   "check_code": "qxjr7tfjv6jt3fe7pzzbvk6mxm"
+  },
+  {
+   "ca_sha256": "44c0aae0d003f4f931546c0032854fa85d452d2b636b52a156d33ea2d04abae4",
+   "box_key_sha256": "4becd20675762c676779f07a826a4c93120175fee6976c1468897843817d2d23",
+   "check_code": "nlgdctycpqs3ngag3xldtct3ny"
+  },
+  {
+   "ca_sha256": "44C0AAE0D003F4F931546C0032854FA85D452D2B636B52A156D33EA2D04ABAE4",
+   "box_key_sha256": "4BECD20675762C676779F07A826A4C93120175FEE6976C1468897843817D2D23",
+   "check_code": "nlgdctycpqs3ngag3xldtct3ny"
+  }
+ ],
+ "anchors": {
+  "ca_pem": "-----BEGIN CERTIFICATE-----\nMIIBZjCCAQygAwIBAgICBecwCgYIKoZIzj0EAwIwMDEuMCwGA1UEAwwlQW1hc3Rh\nbiBTZXR1cCBUZXN0IENBIChub3QgYSByZWFsIENBKTAeFw0yNjAxMDEwMDAwMDBa\nFw0zNTEyMzAwMDAwMDBaMDAxLjAsBgNVBAMMJUFtYXN0YW4gU2V0dXAgVGVzdCBD\nQSAobm90IGEgcmVhbCBDQSkwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAASQ5PxO\n27qpXi/bF+5/tDrQPM+YYYJ0daYwdavqRIt6yPKvGtBDeOAeD5je84cyzNV7NLVw\nYMirLg1UIq8/VMjcoxYwFDASBgNVHRMBAf8ECDAGAQH/AgEAMAoGCCqGSM49BAMC\nA0gAMEUCIBfT3avUEcL68JaRfF07wrVinVY2C/iNgY4EOrGf2u8oAiEAtp+qjKHp\nAftiv2hRyjYS8GD/uBf9BLWzeORzUY5bEhA=\n-----END CERTIFICATE-----\n",
+  "box_public_key_pem": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAK6ArmIxIo7MtXMU0VWfdX0j1aRpgApL0PqHkpuem3mA=\n-----END PUBLIC KEY-----\n",
+  "ca_sha256": "44c0aae0d003f4f931546c0032854fa85d452d2b636b52a156d33ea2d04abae4",
+  "box_key_sha256": "4becd20675762c676779f07a826a4c93120175fee6976c1468897843817d2d23",
+  "check_code": "nlgdctycpqs3ngag3xldtct3ny"
+ }
+}

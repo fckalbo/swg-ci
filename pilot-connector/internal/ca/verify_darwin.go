@@ -2,27 +2,11 @@
 
 package ca
 
-import (
-	"os"
-	"os/exec"
-	"strings"
-)
-
+// verifyTrusted: the macOS agent does not read the keychain yet (W7-LINUX R2). It said "trusted"
+// when `security find-certificate` printed anything for the CA file, or when any certificate in a
+// keychain carried the name of the Amastan Appliance CA, the interception CA or the legacy Pilot
+// CA, whoever issued it and whatever its trust settings. Nothing checked is not trusted.
 func verifyTrusted(caPath string) (bool, string) {
-	if caPath != "" {
-		if _, err := os.Stat(caPath); err == nil {
-			out, _ := exec.Command("security", "find-certificate", "-a", "-p", caPath).CombinedOutput()
-			if len(out) > 0 && strings.Contains(string(out), "BEGIN CERTIFICATE") {
-				return true, "keychain trust"
-			}
-		}
-	}
-	// W4-CA: accept Amastan Appliance CA and Amastan Interception CA, plus legacy Pilot.
-	for _, nick := range []string{ApplianceCACN, LegacyPilotCACN, InterceptionCACN} {
-		out, _ := exec.Command("security", "find-certificate", "-a", "-c", nick).CombinedOutput()
-		if len(out) > 0 {
-			return true, "login keychain"
-		}
-	}
-	return false, "not found — run: pilot-connect install-ca"
+	_ = caPath
+	return false, "not checked: the macOS agent does not read the keychain yet"
 }

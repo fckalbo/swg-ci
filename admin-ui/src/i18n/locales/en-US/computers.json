@@ -65,7 +65,11 @@
       "checkFailed": "Could not check whether the Windows agent can be downloaded. Reload the page to try again."
     },
     "openCertificates": "Open Certificates",
-    "technicalDetail": "Technical detail"
+    "technicalDetail": "Technical detail",
+    "linuxNotAvailable": "Linux agent: not available yet",
+    "linuxDownload": "Download for Linux (.deb)",
+    "linuxDownloadHelp": "A .zip with the package for this appliance (double-click to install), the generic package with its pin file, and a mass-deployment guide.",
+    "linuxUnavailable": "The Linux bundle cannot be built on this appliance right now."
   },
   "enroll": {
     "chooseTitle": "Add computers",
@@ -158,7 +162,58 @@
     "noControlCausePort": "Port 8443 is blocked between this PC and the appliance.",
     "noControlNextTitle": "What to do",
     "noControlNextBody": "Download the agent again and reinstall it on this PC: the new bundle carries this appliance's certificate. If it still cannot connect, open TCP port 8443 from the PC to the appliance's data address.",
-    "noControlNextHelp": "Until then the PC only reaches the enrolment port 8010, which gives it no policy."
+    "noControlNextHelp": "Until then the PC only reaches the enrolment port 8010, which gives it no policy.",
+    "unsupportedOsTitle": "Not supported on this system yet",
+    "unsupportedOsBody": "The agent on this computer cannot do the following on its operating system yet, so it did not apply them:",
+    "channelErrorTitle": "Not working on this computer",
+    "channelErrorBody": "The agent should be able to do the following on this computer, but it is not working right now:",
+    "refused": {
+      "line": "{{area}}: {{reason}}",
+      "area": {
+        "network": "Web proxy settings",
+        "ca": "Security certificate",
+        "dns": "DNS settings",
+        "firewall": "Anti-bypass firewall",
+        "browser": "Browser policies",
+        "software": "Software installs",
+        "session": "Desktop session",
+        "rbi_launch": "Safe open (remote browser)",
+        "dlp_removable": "USB and removable drive watch",
+        "dlp_print": "Print watch",
+        "dlp_clipboard": "Clipboard watch",
+        "other": "Agent"
+      },
+      "reason": {
+        "unsupported_os": "the agent cannot do this on this operating system yet",
+        "unsupported_wayland": "not possible on Wayland, where the desktop does not let a background program read the clipboard",
+        "unsupported_no_display": "no desktop display in this session",
+        "unsupported_no_session": "nobody is signed in to a desktop with the agent's session helper running",
+        "unsupported_no_xfixes": "the X display lacks the XFixes extension needed to see copies",
+        "unsupported_remote_display": "the display is a remote one (ssh -X or a remote X server)",
+        "unsupported_no_cups": "this computer has no CUPS print service",
+        "unsupported_remote_cups_server": "this computer prints through a remote CUPS server, which the agent cannot watch",
+        "unsupported_no_nftables": "nftables is not available on this computer",
+        "unsupported_logind_unavailable": "the signed-in users cannot be listed (logind is not available)",
+        "unsupported_no_dialog": "zenity is not installed: no dialogs (a justify request falls back after 2 minutes; no enrolment window)",
+        "unsupported_no_graphical_session": "nobody is signed in to a desktop on this computer",
+        "unsupported_no_helper": "a signed-in user has no agent session helper running",
+        "unsupported_no_notifications": "notify-send is not installed: no desktop notifications",
+        "unsupported_tray_no_host": "this desktop has no tray area; the agent shows a status window and notifications instead",
+        "unsupported_tray_not_built": "this agent version has no tray icon yet; it shows a status window and notifications instead",
+        "unsupportedOther": "not supported on this system yet",
+        "error_x11_connect": "cannot connect to the X display",
+        "error_x11_lost": "the connection to the X display was lost; the agent retries",
+        "error_x11_setup": "the X display refused the watch",
+        "error_bad_status": "the agent reported a status this console cannot read",
+        "error_cups_unreachable": "cannot reach the CUPS print service on this computer",
+        "error_ipp_malformed": "the print service sent an answer the agent cannot read",
+        "error_ipp_0x": "the print service answered with an error",
+        "error_cups_http": "the print service answered with an HTTP error",
+        "error_not_started": "not started yet (it starts after the first policy update)",
+        "error_no_mount_table": "cannot read the list of mounted drives",
+        "errorOther": "not working on this computer"
+      }
+    }
   },
   "disconnect": {
     "title": "Disconnect this computer?",

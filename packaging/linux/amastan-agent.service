@@ -1,0 +1,61 @@
+# Amastan agent for Linux (W7-LINUX L1). Root, because it changes machine-wide settings, but with
+# only what it needs: CAP_NET_ADMIN for its nftables table (network area). Writes: its state
+# (/var/lib/amastan-agent, 0700), its socket directory (/run/amastan-agent), and ReadWritePaths:
+#   /etc                              network area: /etc/environment is replaced by a rename (a
+#                                     temp file next to it), dconf, apt.conf.d, browser policy
+#                                     folders it may create; trust area: /etc/ssl/certs and the
+#                                     Firefox policy folders. Exact paths cannot do the rename.
+#   -/var/snap/chromium               network area: the Chromium snap's policy folder.
+#   -/usr/local/share/ca-certificates trust area: the CA files.
+# /usr and /boot stay read-only, /home read-only. Each area records what it adds in its ledger in
+# the state directory; `amastan-agent uninstall` (prerm) undoes it.
+# No PrivateDevices, DeviceAllow or ProtectClock: they would hide the TPM2 that seals the token.
+
+[Unit]
+Description=Amastan agent (endpoint agent of the Amastan secure web gateway)
+Documentation=https://amastansolution.com/features
+Wants=network-online.target
+After=network-online.target
+# Never give up restarting (the Windows service restarts for ever too).
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=root
+ExecStart=/usr/bin/amastan-agent run
+Environment=PILOT_STATE_DIR=/var/lib/amastan-agent
+# Backoff like the Windows service failure actions (restart after 5 s, 5 s, then 60 s): 5 s rising
+# to 60 s (RestartSteps/RestartMaxDelaySec need systemd 254; older systemd warns, keeps 5 s).
+Restart=on-failure
+RestartSec=5s
+RestartSteps=2
+RestartMaxDelaySec=60s
+
+StateDirectory=amastan-agent
+StateDirectoryMode=0700
+RuntimeDirectory=amastan-agent
+RuntimeDirectoryMode=0755
+UMask=0077
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/etc
+ReadWritePaths=-/var/snap/chromium
+ReadWritePaths=-/usr/local/share/ca-certificates
+ProtectHome=read-only
+PrivateTmp=yes
+CapabilityBoundingSet=CAP_NET_ADMIN
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+
+[Install]
+WantedBy=multi-user.target

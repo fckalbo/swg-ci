@@ -2,45 +2,13 @@
 
 package ca
 
-import (
-	"fmt"
-	"os"
-	"os/exec"
-	"path/filepath"
-)
+import "github.com/Kabdi-Kalboddine/swg-project/pilot-connector/internal/pin"
 
+// installDarwin: the macOS agent is not supported (the appliance refuses its download, W7-LINUX
+// P1a). It ran `security add-trusted-cert` and returned nil even when nothing was imported ("OK: CA
+// path saved"), and nothing checked the result. Until a macOS agent is built and proven, it says so
+// and changes nothing (W7-LINUX R2).
 func installDarwin(caPath string, system bool) error {
-	fmt.Printf("==> Installing pilot CA from %s (macOS)\n", caPath)
-	installed := false
-
-	home, _ := os.UserHomeDir()
-	userKC := filepath.Join(home, "Library", "Keychains", "login.keychain-db")
-	if _, err := exec.LookPath("security"); err == nil {
-		cmd := exec.Command("security", "add-trusted-cert", "-d", "-r", "trustRoot", "-k", userKC, caPath)
-		if err := cmd.Run(); err == nil {
-			fmt.Println("OK: user keychain — security add-trusted-cert")
-			installed = true
-		} else {
-			fmt.Printf("NOTE: user keychain import failed (%v)\n", err)
-		}
-	}
-
-	if system {
-		if _, err := exec.LookPath("sudo"); err != nil {
-			fmt.Println("NOTE: --system requires sudo; run:")
-			fmt.Printf("  sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain %s\n", caPath)
-		} else {
-			cmd := exec.Command("sudo", "security", "add-trusted-cert", "-d", "-r", "trustRoot",
-				"-k", "/Library/Keychains/System.keychain", caPath)
-			if err := cmd.Run(); err == nil {
-				fmt.Println("OK: system keychain updated")
-				installed = true
-			}
-		}
-	}
-
-	if !installed {
-		fmt.Println("OK: CA path saved for TLS pinning (install-ca recorded ca_cert_path)")
-	}
-	return nil
+	_, _ = caPath, system
+	return &pin.Refusal{Code: "ca:unsupported_os", Reason: "the macOS agent does not put a CA in the keychain yet"}
 }

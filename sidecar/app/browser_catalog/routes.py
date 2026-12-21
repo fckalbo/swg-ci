@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile, status
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
@@ -288,9 +288,15 @@ async def pilot_software_request(
 async def pilot_package_download(
     browser_id: str,
     version: str,
+    request: Request,
     device: dict[str, Any] = Depends(get_pilot_device),
 ):
-    _ = device
+    if browser_id == "amastan-agent":
+        # W7-LINUX L7: the Linux agent's own signed update, on the data TLS listener (:8443) only,
+        # for the calling PC's recorded architecture only.
+        from ..pilot import agent_update
+
+        return await agent_update.serve(request, version, device)
     try:
         get_entry(browser_id)
     except KeyError as exc:

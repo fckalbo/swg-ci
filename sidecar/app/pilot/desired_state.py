@@ -60,6 +60,8 @@ class TelemetryAck(BaseModel):
     # rotation (lowercase hex SHA-256 of the CA's DER; "" for none). Older agents send neither.
     pinned_ca_sha256: str | None = None
     next_ca_sha256: str | None = None
+    # W7-LINUX L7 round 2: the Linux agent's GOARCH; the agent update is offered for it only.
+    arch: str | None = None
 
 
 async def _trust_with_next() -> dict[str, Any]:
@@ -402,13 +404,29 @@ async def build_desired_state(tenant_id: str, device_id: str) -> dict[str, Any]:
     version = int(dlp_pol.get("version") or 1)
     from ..browser_catalog.policy import browser_policy_keys
     from ..browser_catalog.deploy import desired_software
+    from .agent_update import is_linux_device
 
     software = {"browsers": []}
+    if is_linux_device(device_doc):
+        # W7-LINUX round 3: the browser catalogue is Windows installers (.msi) only; a Linux PC
+        # is never offered its rows (it would download each one, then refuse it, every tick).
+        software = {"browsers": [], "available": []}
+    else:
+        try:
+            # Relative URL: agent joins against its enrolled data-plane server (.79:8010).
+            software = await desired_software(tenant_id, device_id)
+        except Exception:
+            logger.debug("desired-state software lookup failed", exc_info=True)
+    # W7-LINUX L7 (row 17): a Linux PC is offered its own agent's update, signed below with the
+    # other rows; Windows never sees the row (and never installs from "available").
     try:
-        # Relative URL: agent joins against its enrolled data-plane server (.79:8010).
-        software = await desired_software(tenant_id, device_id)
+        from .agent_update import linux_update_row
+
+        agent_row = await linux_update_row(device_doc)
+        if agent_row:
+            software = {**software, "available": [*(software.get("available") or []), agent_row]}
     except Exception:
-        logger.debug("desired-state software lookup failed", exc_info=True)
+        logger.warning("desired-state: Linux agent update row skipped", exc_info=True)
     body: dict[str, Any] = {
         "version": version,
         "control_plane_url": resolve_control_plane_url(redis_control_plane),
@@ -625,6 +643,8 @@ async def ack_desired_state(
             }
             if body.os:
                 set_fields["os"] = body.os[:64]
+            if body.arch in ("amd64", "arm64"):
+                set_fields["arch"] = body.arch
             # Peek current doc for state derivation after merge
             existing = await coll.find_one(
                 {"device_id": device["device_id"], "tenant_id": device["tenant_id"]}

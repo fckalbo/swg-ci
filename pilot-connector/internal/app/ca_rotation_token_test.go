@@ -20,14 +20,20 @@ func TestPromotePathPreservesDeviceTokenEnc(t *testing.T) {
 	box.serve(liveOrder(t, b, b.CAPEM))
 	g := enrolledAgent(t, box.srv.URL, &b, b.CAPEM)
 
-	enc := []byte{0xde, 0xad, 0xbe, 0xef, 0x01}
+	// Where the token is protected at rest (Windows DPAPI; Linux key file, W7-LINUX P1a) the
+	// enrolled agent already holds a real device_token_enc, and that one must survive. Elsewhere
+	// an opaque value kept next to the clear token must.
 	st, err := state.Load()
 	if err != nil {
 		t.Fatal(err)
 	}
-	st.DeviceTokenEnc = enc
-	if err := state.Save(st); err != nil {
-		t.Fatal(err)
+	enc := st.DeviceTokenEnc
+	if len(enc) == 0 {
+		enc = []byte{0xde, 0xad, 0xbe, 0xef, 0x01}
+		st.DeviceTokenEnc = enc
+		if err := state.Save(st); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	box.serve(rotationOrder(t, b, b.CAPEM, newCA))

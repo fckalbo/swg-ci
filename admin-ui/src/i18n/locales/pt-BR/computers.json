@@ -13,12 +13,15 @@
     "hostExternalBody": "Alterações de endereço são feitas pelo menu de suporte nesta edição (change-mgmt-address / change-data-address). O gateway do cliente e o DNS ainda se aplicam aqui."
   },
   "detail": {
-    "lockProxyUnavailableBody": "Bloquear configurações de proxy: ainda não disponível. O bloqueio por PC não está no console."
+    "lockProxyUnavailableBody": "Bloquear configurações de proxy: ainda não disponível. O bloqueio por PC não está no console.",
+    "unsupportedOsTitle": "Ainda não compatível com este sistema",
+    "unsupportedOsBody": "O agente deste computador ainda não consegue fazer o seguinte no sistema operacional, por isso não aplicou:"
   },
   "agent": {
     "reason": {
       "noBundle": "Pacote do agente não incluído nesta imagem — obtenha-o com a Amastan"
-    }
+    },
+    "linuxNotAvailable": "Agente Linux: ainda não disponível"
   },
   "rollout": {
     "tab": "Implantação",

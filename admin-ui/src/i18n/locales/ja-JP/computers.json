@@ -13,12 +13,15 @@
     "hostExternalBody": "このエディションではアドレス変更はサポートメニューから行います（change-mgmt-address / change-data-address）。クライアントゲートウェイと DNS はここで引き続き適用されます。"
   },
   "detail": {
-    "lockProxyUnavailableBody": "プロキシ設定のロック: まだ利用できません。PC 単位のロックはこのコンソールにありません。"
+    "lockProxyUnavailableBody": "プロキシ設定のロック: まだ利用できません。PC 単位のロックはこのコンソールにありません。",
+    "unsupportedOsTitle": "このシステムではまだサポートされていません",
+    "unsupportedOsBody": "このコンピューターのエージェントは、OS 上で次の操作をまだ実行できないため、適用していません:"
   },
   "agent": {
     "reason": {
       "noBundle": "エージェントパッケージはこのイメージに含まれていません — Amastan から入手してください"
-    }
+    },
+    "linuxNotAvailable": "Linux エージェント: まだ利用できません"
   },
   "rollout": {
     "tab": "展開",

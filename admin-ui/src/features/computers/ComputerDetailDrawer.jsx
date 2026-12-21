@@ -19,6 +19,24 @@ import DownloadAgentButton from './DownloadAgentButton.jsx'
 import { formatRelativeHeartbeat } from './lib/formatRelative.js'
 import { isCaReenrolNeeded, isControlPlaneUnreachable, isOffPath, isOldCertificate, pathStatus } from './lib/fleetHealth.js'
 import { pcGateSteps } from './lib/gateSteps.js'
+import { channelErrorCodes, refusalText, unsupportedOsCodes } from './lib/unsupportedOs.js'
+
+/**
+ * W7-LINUX L7: each refused code in plain words, with the code itself for support.
+ * @param {{ codes: string[], t: (key: string, opts?: Record<string, unknown>) => string }} props
+ */
+function RefusalList({ codes, t }) {
+  return (
+    <ul className="mt-2 space-y-1.5">
+      {codes.map((code) => (
+        <li key={code} className="text-sm">
+          <span>{refusalText(code, t)}</span>{' '}
+          <MonoText>{code}</MonoText>
+        </li>
+      ))}
+    </ul>
+  )
+}
 
 function pathChipTone(status) {
   if (status === 'offPath') return 'block'
@@ -55,6 +73,8 @@ export default function ComputerDetailDrawer({ row, open, onClose, locale }) {
   const offPath = isOffPath(row)
   const noControl = isControlPlaneUnreachable(row)
   const steps = pcGateSteps(row, t)
+  const unsupported = unsupportedOsCodes(row)
+  const channelErrors = channelErrorCodes(row)
   const host = row.hostname || row.device_id
   const relative = formatRelativeHeartbeat(row.last_heartbeat, locale)
 
@@ -95,6 +115,20 @@ export default function ComputerDetailDrawer({ row, open, onClose, locale }) {
                 <li>{t('detail.noControlCauseBundle')}</li>
                 <li>{t('detail.noControlCausePort')}</li>
               </ul>
+            </Notice>
+          ) : null}
+
+          {unsupported.length ? (
+            <Notice tone="info" title={t('detail.unsupportedOsTitle')}>
+              <p>{t('detail.unsupportedOsBody')}</p>
+              <RefusalList codes={unsupported} t={t} />
+            </Notice>
+          ) : null}
+
+          {channelErrors.length ? (
+            <Notice tone="warning" title={t('detail.channelErrorTitle')}>
+              <p>{t('detail.channelErrorBody')}</p>
+              <RefusalList codes={channelErrors} t={t} />
             </Notice>
           ) : null}
 
