@@ -145,6 +145,8 @@ def licence_plain_words(ctx: LicenseContext) -> dict[str, str]:
         plain = "Licence expired"
     elif status == "INVALID":
         plain = "Licence invalid"
+    elif status == "UNVERIFIED":
+        plain = "Licence cannot be verified right now"
     else:
         plain = msg or status
     # Never surface Redis / store internals to the console.

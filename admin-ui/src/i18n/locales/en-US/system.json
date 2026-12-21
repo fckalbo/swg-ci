@@ -201,7 +201,19 @@
     "seatsSplit": "Named users {{users}} · Enrolled endpoints {{endpoints}} (contract seats)",
     "graceUntil": "Grace until",
     "noLicenceNeeded": "This pack needs no licence file",
-    "statusNotRequired": "Not required"
+    "statusNotRequired": "Not required",
+    "clockBehindTitle": "The appliance clock went back",
+    "clockBehindLost": "Licence time lost: {{lost}}. The appliance clock went back {{lost}}, and licence time never runs backwards, so this licence ends {{lost}} early. Nothing was switched off.",
+    "clockBehindWhat": "Check the time settings (NTP) and who can change them. If time sync only corrected a clock that had run ahead, a superadmin can give this time back with Reset licence clock.",
+    "clockResetButton": "Reset licence clock",
+    "clockResetConfirmTitle": "Give back {{lost}} of licence time?",
+    "clockResetConfirmBody": "This lines the licence clock up with the appliance clock and gives back {{lost}} of licence time. Do it only if time sync corrected a clock that had run ahead, not if someone set the clock back. The reset and your reason are kept in Admin changes.",
+    "clockResetReason": "Reason (at least 8 characters, kept in Admin changes)",
+    "clockResetConfirm": "Give back {{lost}}",
+    "clockResetDone": "Licence clock reset: {{lost}} of licence time given back. The reset is in Admin changes.",
+    "clockResetFailed": "The licence clock was not reset",
+    "unverifiedTitle": "Licence cannot be verified right now",
+    "unverifiedBody": "No copy of the licence clock can be read: not the licence store, the licence folder or the database. The licence dates cannot be checked, so licensed features are off until one copy can be read again. Check System › Health: the database and the licence store must be running. If every copy was wiped, a superadmin can start the licence clock again from the appliance command line ({{command}}). That is kept in Admin changes and announced to every admin."
   },
   "backup": {
     "title": "Policy backup",

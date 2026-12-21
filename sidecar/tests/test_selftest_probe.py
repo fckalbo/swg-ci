@@ -77,12 +77,31 @@ async def test_licence_invalid_uses_6005(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_licence_clock_rollback_fails(monkeypatch):
+async def test_licence_clock_behind_warns_and_does_not_fail_a_valid_licence(monkeypatch):
+    """W6F LABA-12: a clock behind the licence clock (time sync corrected a clock that ran ahead, or it
+    was set back) does not invalidate the licence any more, so ST-09 "Licence valid" must not FAIL."""
     monkeypatch.setattr(lic_store, "resolve_license_context", AsyncMock(return_value=_ctx(LicenseStatus.ACTIVE)))
-    monkeypatch.setattr(clock_guard, "clock_state", AsyncMock(return_value={"rolled_back": True}))
+    monkeypatch.setattr(
+        clock_guard,
+        "clock_state",
+        AsyncMock(return_value={"rolled_back": True, "behind_seconds": 1200, "skew_seconds": 300}),
+    )
     r = await probe.check_licence()
-    assert r["status"] == "fail" and "clock" in r["detail"]
+    assert r["status"] == "warn" and "clock" in r["detail"]
+    assert "20 min" in r["detail"]
     assert r["ams_code"] == "AMS-6004"
+
+
+@pytest.mark.asyncio
+async def test_licence_clock_behind_does_not_hide_an_expired_licence(monkeypatch):
+    monkeypatch.setattr(lic_store, "resolve_license_context", AsyncMock(return_value=_ctx(LicenseStatus.EXPIRED)))
+    monkeypatch.setattr(
+        clock_guard,
+        "clock_state",
+        AsyncMock(return_value={"rolled_back": True, "behind_seconds": 1200, "skew_seconds": 300}),
+    )
+    r = await probe.check_licence()
+    assert r["status"] == "fail" and r["ams_code"] == "AMS-6001"
 
 
 # ---------- certificates ----------

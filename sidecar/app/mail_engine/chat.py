@@ -102,16 +102,35 @@ async def remove(index: int, *, actor: str) -> dict[str, Any]:
     return await save(urls, actor=actor)
 
 
-def _notify_sync(urls: list[str], title: str, body: str) -> bool:
+# W6F LABA-17: the alert's severity reaches the channel (Apprise colour / icon), not always "info".
+_NOTIFY_TYPE_BY_SEVERITY = {"critical": "failure", "warning": "warning", "info": "info"}
+
+
+def notify_type_for(severity: str | None, state: str | None = None) -> str:
+    """Apprise notify type: critical → failure, warning → warning, cleared → success, else info."""
+    if str(state or "").lower() == "cleared":
+        return "success"
+    return _NOTIFY_TYPE_BY_SEVERITY.get(str(severity or "").lower(), "info")
+
+
+def _notify_sync(urls: list[str], title: str, body: str, notify_type: str = "info") -> bool:
     import apprise
 
     a = apprise.Apprise()
     for u in urls:
         a.add(u)
-    return bool(a.notify(title=title[:250], body=body[:4000]))
+    return bool(a.notify(title=title[:250], body=body[:4000], notify_type=notify_type))
 
 
-async def notify(*, title: str, body: str, idempotency_key: str | None = None) -> dict[str, Any]:
+async def notify(
+    *,
+    title: str,
+    body: str,
+    idempotency_key: str | None = None,
+    severity: str | None = None,
+    state: str | None = None,
+) -> dict[str, Any]:
+    notify_type = notify_type_for(severity, state)
     urls = await load()
     coll = outbound._coll()
     row: dict[str, Any] = {"_id": uuid.uuid4().hex, "kind": "chat", "to": [mask(u) for u in urls],
@@ -136,7 +155,7 @@ async def notify(*, title: str, body: str, idempotency_key: str | None = None) -
     if not urls:
         return await finish("failed", reason="no_channels")
     try:
-        ok = await asyncio.wait_for(asyncio.to_thread(_notify_sync, urls, title, body), timeout=30)
+        ok = await asyncio.wait_for(asyncio.to_thread(_notify_sync, urls, title, body, notify_type), timeout=30)
     except Exception as exc:  # noqa: BLE001
         logger.warning("chat notify failed: %s", type(exc).__name__)
         return await finish("failed", reason="unreachable")

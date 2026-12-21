@@ -29,7 +29,7 @@ from .entitlements import (
     is_free_pack,
     licence_plain_words,
 )
-from .schema import FEATURE_CATALOGUE, LicenseContext, LicenseStatus
+from .schema import FEATURE_CATALOGUE, ClockResetBody, LicenseContext, LicenseStatus
 from .seats import proxy_source_utilization
 from .store import list_msp_tenants, resolve_license_context
 
@@ -43,8 +43,8 @@ class ActivateLicenseBody(BaseModel):
     token: str = Field(..., min_length=32, max_length=65536)
 
 
-class ClockResetBody(BaseModel):
-    reason: str = Field(..., min_length=8, max_length=500)
+# The licence-clock reset body (ClockResetBody) is in schema.py: the reason plus the declared origin
+# fields via / os_user / ssh_client; any other field is refused with 422 (W6F LABA-12 round 4).
 
 
 @license_router.get("/status")
@@ -174,7 +174,7 @@ async def reset_license_clock(
     Audited before it acts: if the audit write fails, nothing is reset.
     """
     from ..admin_audit_chain import append_admin_audit_entry
-    from .clock_guard import clock_state, reset_highwater
+    from .clock_guard import clock_state
     from .store import _bump_cache_epoch, _invalidate_cache
 
     coll = getattr(database, "admin_audit_collection", None)
@@ -184,7 +184,7 @@ async def reset_license_clock(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail={"code": "LICENSE_STORE_ERROR", "message": "audit or licence store unavailable"},
         )
-    before = await clock_state()
+    before = _clock_reset_audit_details(await clock_state(), body, principal)
     try:
         await append_admin_audit_entry(
             coll,
@@ -192,17 +192,17 @@ async def reset_license_clock(
             user_id=str(getattr(principal, "user_id", "") or "admin"),
             tenant_id="global",
             action="license.clock_reset",
-            details={"reason": body.reason.strip(), "highwater": before["highwater"], "now": before["now"]},
+            details=before,
         )
     except Exception as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail={"code": "AUDIT_WRITE_FAILED", "message": "not reset: audit write failed"},
         ) from exc
-    result = await reset_highwater(int(before["now"]))
+    result = await _reset_every_copy(int(before["now"]))
     await _bump_cache_epoch()
     _invalidate_cache()
-    return {"status": "reset", **result}
+    return {"status": "reset", **result, "notice_raised": await _announce_clock_reset(before, principal)}
 
 
 def _context_to_dict(ctx: LicenseContext) -> dict[str, Any]:
@@ -388,6 +388,112 @@ async def about_box(principal: Identity = Depends(require_role("auditor"))) -> d
         },
         "max_users": effective_max_users(ctx),
     }
+
+
+
+def _clock_reset_audit_details(clock: dict[str, Any], body: ClockResetBody, principal: Identity) -> dict[str, Any]:
+    """What the audit row keeps about a licence-clock reset: the licence time it gives back, the reason,
+    and (round 3) the path it came through, with the OS user and SSH client of a CLI reset."""
+    return {
+        "reason": body.reason.strip(),
+        "highwater": clock["highwater"],
+        "now": clock["now"],
+        "licence_clock": clock["licence_clock"],
+        "given_back_seconds": clock["behind_seconds"],
+        **_clock_reset_origin(body.model_dump(), str(getattr(principal, "user_id", "") or "")),
+    }
+
+
+_CLI_PRINCIPAL = "swg-admin-cli"  # the subject of the token swg-admin signs on the appliance
+
+
+def _clock_reset_origin(extra: dict[str, Any], principal_id: str = "") -> dict[str, Any]:
+    """Where a reset came from: ``console``, ``cli`` or ``api``. Round 5: the CLI's own token means
+    ``cli`` (from the token, whatever the body says). Otherwise the path is what the client states and
+    ``client_stated`` lists it, as it lists the OS user (SUDO_USER, else USER) and the SSH client address
+    of a CLI reset, kept only when well formed. Who reset it is always the signed-in principal."""
+    import ipaddress
+    import re
+
+    via = str(extra.get("via") or "")
+    out: dict[str, Any] = {"via": "api", "client_stated": []}
+    if principal_id == _CLI_PRINCIPAL:
+        out["via"] = "cli"
+    elif via in ("console", "cli"):
+        out["via"] = via
+        out["client_stated"].append("via")
+    if out["via"] != "cli":
+        return out
+    user = str(extra.get("os_user") or "")
+    if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.-]{0,63}", user):
+        out["os_user"] = user
+        out["client_stated"].append("os_user")
+    try:
+        out["ssh_client"] = str(ipaddress.ip_address(str(extra.get("ssh_client") or "")))
+        out["client_stated"].append("ssh_client")
+    except ValueError:
+        pass
+    return out
+
+
+async def _reset_every_copy(ts: int) -> dict[str, Any]:
+    """Reset every copy of the licence clock; a copy that cannot be reset refuses the whole reset."""
+    from .clock_guard import reset_highwater
+
+    try:
+        return await reset_highwater(ts)
+    except RuntimeError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={"code": "LICENSE_STORE_ERROR", "message": f"licence clock not reset: {exc}"},
+        ) from exc
+
+
+async def _announce_clock_reset(details: dict[str, Any], principal: Identity) -> bool:
+    """Round 3: every reset raises a bell row and a System chat notice that say who reset it, through
+    which path, the licence time given back and the reason. No cap: audit plus visibility is the
+    control. One row per reset (a unique key), so a reset is never folded into an earlier one."""
+    import logging
+    import secrets
+
+    from ..notifications import inbox
+    from .clock_guard import human_duration
+
+    who = str(getattr(principal, "user_id", "") or "admin")
+    if details["via"] == "console":
+        path = "the console (Licence page)"
+    elif details["via"] == "cli":
+        path = "the command line (swg-admin license clock-reset"
+        if details.get("os_user"):
+            path += f", OS user {details['os_user']}"
+        if details.get("ssh_client"):
+            path += f", SSH from {details['ssh_client']}"
+        path += ")"
+    else:
+        path = "the admin API"
+    if "via" in (details.get("client_stated") or []):
+        path += " (as the client states)"
+    reason = " ".join(str(details.get("reason") or "").split())
+    given_back = human_duration(int(details.get("given_back_seconds") or 0))
+    summary = f"{who} reset the licence clock from {path}: {given_back} of licence time given back. Reason: {reason}"
+    try:
+        await inbox.upsert_firing(
+            f"lic:licence.clock_reset:{int(time.time())}:{secrets.token_hex(4)}",
+            source="licence",
+            name="licence.clock_reset",
+            severity="warning",
+            summary=summary,
+            labels={
+                "principal": who,
+                "via": details["via"],
+                "client_stated": ",".join(details.get("client_stated") or []),  # round 6: the client's own fields
+                "given_back_seconds": str(details.get("given_back_seconds")),
+            },
+        )
+    except Exception:
+        logging.getLogger(__name__).warning("Licence clock reset notice not raised", exc_info=True)
+        return False
+    return True
 
 
 router.include_router(license_router)

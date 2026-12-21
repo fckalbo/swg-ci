@@ -33,7 +33,7 @@ REASON_EN: dict[str, str] = {
     "default_block": "Default policy blocked this site.",
     "connect_policy": "The proxy refused this connection by policy.",
     "port_refused": "This destination port is not allowed through the proxy.",
-    "degraded": "The security service was degraded; access was blocked.",
+    "degraded": "The site check is temporarily unavailable. This is not a decision about this site: try again in a few minutes.",
     "l2_cache": "A cached security decision blocked this site.",
 }
 
@@ -52,7 +52,7 @@ REASON_I18N: dict[str, dict[str, str]] = {
         "default_block": "La politique par défaut a bloqué ce site.",
         "connect_policy": "Le proxy a refusé cette connexion selon la politique.",
         "port_refused": "Ce port de destination n'est pas autorisé via le proxy.",
-        "degraded": "Le service de sécurité était dégradé ; l'accès a été bloqué.",
+        "degraded": "La vérification des sites est temporairement indisponible. Ce n'est pas une décision sur ce site : réessayez dans quelques minutes.",
         "l2_cache": "Une décision de sécurité en cache a bloqué ce site.",
     },
     "ar-SA": {
@@ -68,7 +68,7 @@ REASON_I18N: dict[str, dict[str, str]] = {
         "default_block": "السياسة الافتراضية حظرت هذا الموقع.",
         "connect_policy": "رفض الوكيل هذا الاتصال بموجب السياسة.",
         "port_refused": "منفذ الوجهة هذا غير مسموح عبر الوكيل.",
-        "degraded": "كانت خدمة الأمان متدهورة؛ تم حظر الوصول.",
+        "degraded": "فحص المواقع غير متاح مؤقتاً. هذا ليس قراراً بشأن هذا الموقع: أعد المحاولة بعد بضع دقائق.",
         "l2_cache": "قرار أمني مخزّن حظر هذا الموقع.",
     },
     "de-DE": {
@@ -84,7 +84,7 @@ REASON_I18N: dict[str, dict[str, str]] = {
         "default_block": "Die Standardrichtlinie hat diese Website blockiert.",
         "connect_policy": "Der Proxy hat diese Verbindung gemäß Richtlinie abgelehnt.",
         "port_refused": "Dieser Zielport ist über den Proxy nicht erlaubt.",
-        "degraded": "Der Sicherheitsdienst war eingeschränkt; der Zugriff wurde blockiert.",
+        "degraded": "Die Website-Prüfung ist vorübergehend nicht verfügbar. Dies ist keine Entscheidung über diese Website: Versuchen Sie es in einigen Minuten erneut.",  # MACHINE_DRAFT (W6F LABA-06): locale owner to review
         "l2_cache": "Eine zwischengespeicherte Sicherheitsentscheidung hat diese Website blockiert.",
     },
     "es-ES": {
@@ -100,7 +100,7 @@ REASON_I18N: dict[str, dict[str, str]] = {
         "default_block": "La política predeterminada bloqueó este sitio.",
         "connect_policy": "El proxy rechazó esta conexión según la política.",
         "port_refused": "Este puerto de destino no está permitido a través del proxy.",
-        "degraded": "El servicio de seguridad estaba degradado; se bloqueó el acceso.",
+        "degraded": "La comprobación de sitios no está disponible temporalmente. No es una decisión sobre este sitio: inténtelo de nuevo en unos minutos.",  # MACHINE_DRAFT (W6F LABA-06): locale owner to review
         "l2_cache": "Una decisión de seguridad en caché bloqueó este sitio.",
     },
     "pt-BR": {
@@ -116,7 +116,7 @@ REASON_I18N: dict[str, dict[str, str]] = {
         "default_block": "A política padrão bloqueou este site.",
         "connect_policy": "O proxy recusou esta conexão conforme a política.",
         "port_refused": "Esta porta de destino não é permitida pelo proxy.",
-        "degraded": "O serviço de segurança estava degradado; o acesso foi bloqueado.",
+        "degraded": "A verificação de sites está temporariamente indisponível. Isto não é uma decisão sobre este site: tente novamente em alguns minutos.",  # MACHINE_DRAFT (W6F LABA-06): locale owner to review
         "l2_cache": "Uma decisão de segurança em cache bloqueou este site.",
     },
     "ja-JP": {
@@ -132,7 +132,7 @@ REASON_I18N: dict[str, dict[str, str]] = {
         "default_block": "デフォルトポリシーがこのサイトをブロックしました。",
         "connect_policy": "ポリシーによりプロキシがこの接続を拒否しました。",
         "port_refused": "この宛先ポートはプロキシ経由で許可されていません。",
-        "degraded": "セキュリティサービスが低下していたため、アクセスがブロックされました。",
+        "degraded": "サイトの確認が一時的に利用できません。これはこのサイトに対する判定ではありません。数分後にもう一度お試しください。",  # MACHINE_DRAFT (W6F LABA-06): locale owner to review
         "l2_cache": "キャッシュされたセキュリティ判定がこのサイトをブロックしました。",
     },
     "zh-Hans": {
@@ -148,7 +148,7 @@ REASON_I18N: dict[str, dict[str, str]] = {
         "default_block": "默认策略阻止了此站点。",
         "connect_policy": "代理按策略拒绝了此连接。",
         "port_refused": "不允许通过代理访问此目标端口。",
-        "degraded": "安全服务降级；访问已被阻止。",
+        "degraded": "网站检查暂时不可用。这不是针对此网站的判定：请几分钟后重试。",  # MACHINE_DRAFT (W6F LABA-06): locale owner to review
         "l2_cache": "缓存的安全判定阻止了此站点。",
     },
 }

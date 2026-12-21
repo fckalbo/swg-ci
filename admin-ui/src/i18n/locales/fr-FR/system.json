@@ -192,7 +192,19 @@
     "seatsSplit": "Utilisateurs nommés {{users}} · Terminaux inscrits {{endpoints}} (sièges contractuels)",
     "graceUntil": "Délai de grâce jusqu'au",
     "noLicenceNeeded": "Ce pack n'a pas besoin de fichier de licence",
-    "statusNotRequired": "Non requis"
+    "statusNotRequired": "Non requis",
+    "clockBehindTitle": "L'horloge de l'appliance a reculé",
+    "clockBehindLost": "Temps de licence perdu : {{lost}}. L'horloge de l'appliance a reculé de {{lost}} et le temps de licence ne recule jamais : cette licence se termine donc {{lost}} plus tôt. Rien n'a été désactivé.",
+    "clockBehindWhat": "Vérifiez le réglage de l'heure (NTP) et qui peut le modifier. Si la synchronisation de l'heure n'a fait que corriger une horloge qui avançait, un super admin peut rendre ce temps avec « Réinitialiser l'horloge de licence ».",
+    "clockResetButton": "Réinitialiser l'horloge de licence",
+    "clockResetConfirmTitle": "Rendre {{lost}} de temps de licence ?",
+    "clockResetConfirmBody": "L'horloge de licence est alignée sur l'horloge de l'appliance et {{lost}} de temps de licence sont rendus. Ne le faites que si la synchronisation de l'heure a corrigé une horloge qui avançait, pas si quelqu'un a reculé l'horloge. La réinitialisation et votre motif sont conservés dans « Changements des administrateurs ».",
+    "clockResetReason": "Motif (8 caractères au moins, conservé dans « Changements des administrateurs »)",
+    "clockResetConfirm": "Rendre {{lost}}",
+    "clockResetDone": "Horloge de licence réinitialisée : {{lost}} de temps de licence rendus. La réinitialisation figure dans « Changements des administrateurs ».",
+    "clockResetFailed": "L'horloge de licence n'a pas été réinitialisée",
+    "unverifiedTitle": "Impossible de vérifier la licence pour le moment",
+    "unverifiedBody": "Aucune copie de l'horloge de licence n'est lisible : ni le magasin de licence, ni le dossier de licence, ni la base de données. Les dates de la licence ne peuvent pas être contrôlées, donc les fonctions sous licence sont coupées jusqu'à ce qu'une copie soit de nouveau lisible. Vérifiez Système › Santé : la base de données et le magasin de licence doivent fonctionner. Si toutes les copies ont été effacées, un super admin peut redémarrer l'horloge de licence depuis la ligne de commande de l'appliance ({{command}}). C'est conservé dans « Changements des administrateurs » et annoncé à tous les administrateurs."
   },
   "backup": {
     "title": "Sauvegarde de politiques",

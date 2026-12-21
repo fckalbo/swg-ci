@@ -150,7 +150,7 @@ export const ROLE_VIEWS = {
         api: {
           route: 'GET /admin/notifications/inbox',
           // Response body built in inbox.list_items (severity→count for state=open).
-          cite: 'sidecar/app/notifications/inbox.py:549',
+          cite: 'sidecar/app/notifications/inbox.py:557',
           gate: 'auditor',
         },
       },

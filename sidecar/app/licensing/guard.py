@@ -99,7 +99,7 @@ async def enforce_classify_license(*, channel: str) -> None:
             raise _licensing_fault_http(
                 status.HTTP_402_PAYMENT_REQUIRED, ctx, include_license_page=True
             )
-        if ctx.status == LicenseStatus.EXPIRED:
+        if ctx.status in (LicenseStatus.EXPIRED, LicenseStatus.UNVERIFIED):
             raise _licensing_fault_http(
                 status.HTTP_402_PAYMENT_REQUIRED, ctx, include_license_page=True
             )

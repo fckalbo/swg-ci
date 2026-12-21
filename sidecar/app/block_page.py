@@ -217,7 +217,11 @@ def build_block_page_html(
     root_data = (
         f'data-decided-by="{esc(db)}" data-copy-ref="{esc(copy["copy_ref"])}" data-copied="{esc(copy["copied"])}"'
     )
-    headline = esc_body(copy["headline"]).replace("{host}", f"<bdi>{host_label}</bdi>")
+    # W6F LABA-06: a block because the site check could not run says so, not "blocked by policy".
+    check_unavailable = db == "degraded"
+    page_title = copy["unavailable_title"] if check_unavailable else copy["title"]
+    headline_copy = copy["headline_unavailable"] if check_unavailable else copy["headline"]
+    headline = esc_body(headline_copy).replace("{host}", f"<bdi>{host_label}</bdi>")
     contact_text = esc_body(copy["contact_line"]).replace("{contact}", esc_body(contact_line))
     http_note = ""
     if plain_http:
@@ -238,7 +242,7 @@ def build_block_page_html(
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <meta http-equiv="Content-Security-Policy" content="{esc(csp)}"/>
   <meta name="referrer" content="origin"/>
-  <title>{esc_body(copy['title'])}</title>
+  <title>{esc_body(page_title)}</title>
   <style>{BLOCK_PAGE_STYLES}</style>
 </head>
 <body>

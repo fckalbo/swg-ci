@@ -2533,6 +2533,64 @@ def cmd_license_rotate_keys(_args: argparse.Namespace) -> int:
     return 0
 
 
+def _licence_time(seconds: int) -> str:
+    """Same plain words as the sidecar notice: ``95 s``, ``20 min``, ``6 h``, ``3 days``."""
+    s = max(0, int(seconds))
+    if s < 120:
+        return f"{s} s"
+    if s < 2 * 3600:
+        return f"{round(s / 60)} min"
+    if s < 2 * 86400:
+        return f"{round(s / 3600)} h"
+    return f"{round(s / 86400)} days"
+
+
+def cmd_license_clock_reset(args: argparse.Namespace) -> int:
+    """W6F LABA-12: POST /admin/license/clock/reset (superadmin; the sidecar writes Admin changes first).
+
+    Shows the licence time it gives back; without --confirm it changes nothing.
+    """
+    reason = (getattr(args, "reason", "") or "").strip()
+    if len(reason) < 8:
+        print("error: --reason needs at least 8 characters (it is kept in Admin changes)", file=sys.stderr)
+        return 2
+    try:
+        token = _require_token("superadmin")
+    except RuntimeError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    status, clock = _http_json("GET", "/admin/license/clock", token=token)
+    if status >= 400 or not isinstance(clock, dict):
+        _json_dumps(clock)
+        return _status_to_code(status)
+    given_back = _licence_time(int(clock.get("behind_seconds") or 0))
+    print(f"Licence time this gives back: {given_back} (the appliance clock is that far behind the licence clock).")
+    if not getattr(args, "confirm", False):
+        print(
+            "Nothing was reset. Only reset when time sync corrected a clock that had run ahead, not when someone "
+            "set the clock back. Re-run with --confirm; the reset and the reason are kept in Admin changes.",
+            file=sys.stderr,
+        )
+        return 2
+    return _json_call_with_roles(
+        "POST", "/admin/license/clock/reset", body={"reason": reason, **_cli_origin()}, roles="superadmin"
+    )
+
+
+def _cli_origin() -> dict[str, str]:
+    """Round 3: who ran the CLI on the appliance, for the audit row next to swg-admin-cli: SUDO_USER,
+    else USER, and the client address of SSH_CONNECTION when set (the sidecar keeps only well-formed
+    values)."""
+    out = {"via": "cli"}
+    user = (os.environ.get("SUDO_USER") or os.environ.get("USER") or "").strip()
+    if user:
+        out["os_user"] = user[:64]
+    ssh = (os.environ.get("SSH_CONNECTION") or "").split()
+    if ssh:
+        out["ssh_client"] = ssh[0][:64]
+    return out
+
+
 def cmd_cache_flush_tenant(args: argparse.Namespace) -> int:
     """Drop cached policy lookups and category mappings for one tenant."""
     tenant_id = (args.tenant_id or "").strip()
@@ -3837,6 +3895,12 @@ def build_parser(interactive: bool = False) -> argparse.ArgumentParser:
     p_license = sub.add_parser("license", help="Break-glass licensing operations")
     license_sub = p_license.add_subparsers(dest="license_cmd", required=True)
     license_sub.add_parser("rotate-keys", help="Regenerate Ed25519 vendor keypair")
+    clock_reset = license_sub.add_parser(
+        "clock-reset",
+        help="Give back licence time lost when time sync corrected a fast clock (superadmin, audited)",
+    )
+    clock_reset.add_argument("--reason", required=True, help="why (8+ characters, kept in Admin changes)")
+    clock_reset.add_argument("--confirm", action="store_true", help="really reset (otherwise only shows the time)")
 
     p_sku = sub.add_parser("sku", help="SKU capacity pack (read-only; no apply)")
     sku_sub = p_sku.add_subparsers(dest="sku_cmd", required=True)
@@ -4118,6 +4182,8 @@ def execute(args: argparse.Namespace) -> int:
             return cmd_models_fetch_edge(args)
     if args.command == "license" and args.license_cmd == "rotate-keys":
         return cmd_license_rotate_keys(args)
+    if args.command == "license" and args.license_cmd == "clock-reset":
+        return cmd_license_clock_reset(args)
     if args.command == "sku" and args.sku_cmd == "show":
         return cmd_show_sku(args)
     if args.command == "cache" and args.cache_cmd == "flush-tenant":

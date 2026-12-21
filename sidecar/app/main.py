@@ -238,6 +238,7 @@ _LEADER_BACKGROUND_TASK_NAMES = frozenset(
         "selftest_notify",
         "ai_pack",
         "rule_expiry",
+        "licence_clock_tick",
     }
 )
 
@@ -392,6 +393,9 @@ async def _start_leader_background_workers() -> None:
 
     create_tracked_task(directory_drift_task(), name="directory_drift")
     create_tracked_task(selftest_notification_task(), name="selftest_notify")
+    from .licensing.clock_guard import licence_clock_tick_task
+
+    create_tracked_task(licence_clock_tick_task(), name="licence_clock_tick")
 
 
 async def background_leader_election_loop() -> None:

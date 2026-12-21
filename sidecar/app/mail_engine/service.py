@@ -212,7 +212,13 @@ async def chat_notify(body: dict = Body(...)) -> dict[str, Any]:
     title, text = str(body.get("title") or ""), str(body.get("body") or "")
     if not title:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "title is required")
-    return await chat.notify(title=title, body=text, idempotency_key=body.get("idempotency_key") or None)
+    return await chat.notify(
+        title=title,
+        body=text,
+        idempotency_key=body.get("idempotency_key") or None,
+        severity=str(body.get("severity") or "") or None,
+        state=str(body.get("state") or "") or None,
+    )
 
 
 async def require_alertmanager_token(authorization: str | None = Header(default=None)) -> None:

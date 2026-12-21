@@ -49,6 +49,8 @@ BLOCK_PAGE_STRINGS: dict[str, dict[str, str]] = {
         "blocked": "This site is blocked by your organisation's security policy.",
         "unavailable_title": "Security check unavailable",
         "unavailable": "This site could not be checked, so access is blocked for now. Try again in a moment.",
+        # W6F LABA-06: page headline when the site check could not run (fail-closed outage).
+        "headline_unavailable": "{host} could not be checked right now, so it is blocked for the moment.",
     },
     "ar-SA": {
         "lang": "ar",
@@ -84,6 +86,8 @@ BLOCK_PAGE_STRINGS: dict[str, dict[str, str]] = {
         "blocked": "هذا الموقع محظور بموجب سياسة الأمان في مؤسستك.",
         "unavailable_title": "فحص الأمان غير متاح",
         "unavailable": "تعذر فحص هذا الموقع، لذلك تم حظر الوصول مؤقتاً. أعد المحاولة بعد قليل.",
+        # W6F LABA-06: page headline when the site check could not run (fail-closed outage).
+        "headline_unavailable": "تعذّر فحص {host} حالياً، لذلك حُظر الوصول إليه مؤقتاً.",
     },
     "fr-FR": {
         "lang": "fr",
@@ -119,6 +123,8 @@ BLOCK_PAGE_STRINGS: dict[str, dict[str, str]] = {
         "blocked": "Ce site est bloqué par la politique de sécurité de votre organisation.",
         "unavailable_title": "Contrôle de sécurité indisponible",
         "unavailable": "Ce site n'a pas pu être vérifié ; l'accès est donc bloqué pour le moment. Réessayez dans un instant.",
+        # W6F LABA-06: page headline when the site check could not run (fail-closed outage).
+        "headline_unavailable": "{host} n'a pas pu être vérifié pour l'instant ; l'accès est donc bloqué pour le moment.",
     },
     "de-DE": {
         "lang": "de",
@@ -154,6 +160,8 @@ BLOCK_PAGE_STRINGS: dict[str, dict[str, str]] = {
         "blocked": "Diese Website ist durch die Sicherheitsrichtlinie Ihrer Organisation gesperrt.",
         "unavailable_title": "Sicherheitsprüfung nicht verfügbar",
         "unavailable": "Diese Website konnte nicht geprüft werden, daher ist der Zugriff vorerst gesperrt. Versuchen Sie es gleich noch einmal.",
+        # W6F LABA-06: page headline when the site check could not run (fail-closed outage). MACHINE_DRAFT: locale owner to review.
+        "headline_unavailable": "{host} konnte gerade nicht geprüft werden und ist deshalb vorerst gesperrt.",
     },
     "es-ES": {
         "lang": "es",
@@ -189,6 +197,8 @@ BLOCK_PAGE_STRINGS: dict[str, dict[str, str]] = {
         "blocked": "Este sitio está bloqueado por la política de seguridad de su organización.",
         "unavailable_title": "Comprobación de seguridad no disponible",
         "unavailable": "No se pudo comprobar este sitio, por lo que el acceso está bloqueado por ahora. Inténtelo de nuevo en un momento.",
+        # W6F LABA-06: page headline when the site check could not run (fail-closed outage). MACHINE_DRAFT: locale owner to review.
+        "headline_unavailable": "No se pudo comprobar {host} en este momento, por lo que está bloqueado por ahora.",
     },
     "pt-BR": {
         "lang": "pt-BR",
@@ -224,6 +234,8 @@ BLOCK_PAGE_STRINGS: dict[str, dict[str, str]] = {
         "blocked": "Este site está bloqueado pela política de segurança da sua organização.",
         "unavailable_title": "Verificação de segurança indisponível",
         "unavailable": "Não foi possível verificar este site, por isso o acesso está bloqueado por enquanto. Tente novamente em instantes.",
+        # W6F LABA-06: page headline when the site check could not run (fail-closed outage). MACHINE_DRAFT: locale owner to review.
+        "headline_unavailable": "Não foi possível verificar {host} agora, por isso ele está bloqueado por enquanto.",
     },
     "ja-JP": {
         "lang": "ja",
@@ -259,6 +271,8 @@ BLOCK_PAGE_STRINGS: dict[str, dict[str, str]] = {
         "blocked": "このサイトは、組織のセキュリティポリシーによりブロックされています。",
         "unavailable_title": "セキュリティチェックを利用できません",
         "unavailable": "このサイトを確認できなかったため、現在アクセスをブロックしています。しばらくしてからもう一度お試しください。",
+        # W6F LABA-06: page headline when the site check could not run (fail-closed outage). MACHINE_DRAFT: locale owner to review.
+        "headline_unavailable": "{host} を現在確認できないため、一時的にブロックしています。",
     },
     "zh-Hans": {
         "lang": "zh-Hans",
@@ -294,6 +308,8 @@ BLOCK_PAGE_STRINGS: dict[str, dict[str, str]] = {
         "blocked": "此网站已被您组织的安全策略封锁。",
         "unavailable_title": "安全检查不可用",
         "unavailable": "无法检查此网站，因此暂时封锁访问。请稍后重试。",
+        # W6F LABA-06: page headline when the site check could not run (fail-closed outage). MACHINE_DRAFT: locale owner to review.
+        "headline_unavailable": "目前无法检查 {host}，因此暂时封锁访问。",
     },
 }
 

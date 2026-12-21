@@ -39,6 +39,9 @@ class LicenseStatus(str, Enum):
     EXPIRED = "EXPIRED"
     INVALID = "INVALID"
     MISSING = "MISSING"
+    #: W6F LABA-12 round 3: a licence is on the box but no copy of the licence clock can be read, so
+    #: its dates cannot be checked. Fails closed: not valid, licensed features off.
+    UNVERIFIED = "UNVERIFIED"
 
 
 class LicensePayload(BaseModel):
@@ -102,6 +105,10 @@ class LicenseContext(BaseModel):
     payload: LicensePayload | None = None
     verified_at: int | None = None
     message: str = ""
+    #: W6F LABA-12: the licence clock dates were judged against (never runs backwards), and how far
+    #: the wall clock is behind it (0 within ``SWG_LICENSE_CLOCK_SKEW_SECONDS``).
+    licence_clock: int | None = None
+    clock_behind_seconds: int = 0
 
     @property
     def is_valid(self) -> bool:
@@ -111,3 +118,15 @@ class LicenseContext(BaseModel):
         if not self.is_valid or self.payload is None:
             return False
         return self.payload.has_feature(feature)
+
+
+class ClockResetBody(BaseModel, extra="forbid"):
+    """``POST /admin/license/clock/reset``: the reason, and where the reset comes from as the client
+    states it (the Licence page sends ``via="console"``; ``swg-admin`` sends ``via="cli"``, ``os_user``
+    and ``ssh_client``). Any other field is refused (422). Malformed origin values are not refused but
+    dropped by the route (``routes._clock_reset_origin``); who reset it is the signed-in principal."""
+
+    reason: str = Field(..., min_length=8, max_length=500)
+    via: str | None = Field(None, max_length=64)
+    os_user: str | None = Field(None, max_length=256)
+    ssh_client: str | None = Field(None, max_length=256)

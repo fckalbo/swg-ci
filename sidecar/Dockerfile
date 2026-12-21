@@ -37,15 +37,16 @@ ENV XDG_CACHE_HOME=/var/cache/sidecar
 # process of this image writes (sidecar, Community mail engine / e-mail ingester, SaaS
 # posture worker), else a new volume is root's and the worker cannot write it.
 # W2-PF10: /data/report-artifacts and /data/audit-bundles (Reports "Run now", audit evidence).
+# W6F LABA-12 round 3: /data/license (0700) holds the licence token copy and the licence clock copy.
 # Hunt P2: /var/lib/swg-siem-queue (SIEM events held while the SIEM is down; survives updates).
 RUN mkdir -p /tmp/prom-multiproc /var/cache/sidecar /etc/envoy/policy /var/lib/swg-backups \
       /data/eml-inbox /data/eml-outbox /var/lib/ai-swg/quarantine /var/lib/ai-swg/email-archive \
       /var/lib/ai-swg/email-dead-letter /var/lib/swg/mail-engine /var/lib/swg/saas-posture-vault \
-      /data/report-artifacts /data/audit-bundles /var/lib/swg-siem-queue \
-    && chmod 1777 /tmp/prom-multiproc \
+      /data/report-artifacts /data/audit-bundles /data/license /var/lib/swg-siem-queue \
+    && chmod 1777 /tmp/prom-multiproc && chmod 0700 /data/license \
     && chown -R 10005:10005 /var/cache/sidecar /etc/envoy/policy /var/lib/swg-backups \
       /data/eml-inbox /data/eml-outbox /var/lib/ai-swg/quarantine /var/lib/ai-swg/email-archive \
       /var/lib/ai-swg/email-dead-letter /var/lib/swg/mail-engine /var/lib/swg/saas-posture-vault \
-      /data/report-artifacts /data/audit-bundles /var/lib/swg-siem-queue
+      /data/report-artifacts /data/audit-bundles /data/license /var/lib/swg-siem-queue
 USER 10005
 CMD ["gunicorn", "-c", "gunicorn_conf.py", "main:app", "-w", "4", "-k", "uvicorn.workers.UvicornWorker", "--bind", "0.0.0.0:8000"]

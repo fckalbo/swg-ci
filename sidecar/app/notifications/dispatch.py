@@ -306,12 +306,14 @@ def chat_plan(state: dict[str, Any] | None, items: list[dict[str, Any]], now: da
             subject, text = _immediate_mail({**it, "category": cat}, "en")
             posts.append({
                 "title": subject, "body": text, "idempotency_key": f"chat:{key}:{occ}",
+                "severity": it.get("severity") or "warning", "state": "open",
                 "mark": ("imm", key, occ),
             })
         elif state_name == inbox.RESOLVED:
             # Cleared notice only if we announced the open (imm_at set on successful send,
-            # not on baseline-only imm marks).
-            if key not in st.get("imm_at", {}):
+            # not on baseline-only imm marks) — of *this* occurrence (W6F LABA-01: not one an
+            # earlier post's cooldown held back).
+            if key not in st.get("imm_at", {}) or int(st["imm"].get(key, 0)) < occ:
                 continue
             if int(st.get("resolved", {}).get(key, 0)) >= occ:
                 continue
@@ -322,6 +324,7 @@ def chat_plan(state: dict[str, Any] | None, items: list[dict[str, Any]], now: da
             subject, text = _cleared_chat({**it, "category": cat}, "en")
             posts.append({
                 "title": subject, "body": text, "idempotency_key": f"chat-resolved:{key}:{occ}",
+                "severity": it.get("severity") or "warning", "state": "cleared",
                 "mark": ("resolved", key, occ),
             })
     return posts, st
@@ -494,6 +497,14 @@ async def dispatch_tick(holder: str, now: datetime | None = None) -> dict[str, i
     return await run_once(holder, now=now)
 
 
+# W6F LABA-08: (channel, inbox name, what failed) — one bell row per channel.
+_CHANNEL_FAILING = (
+    ("mail", "alert.delivery_failing", "notification email(s)"),
+    ("chat", "alert.chat_failing", "chat post(s)"),
+    ("snmp", "alert.snmp_failing", "SNMP trap(s)"),
+)
+
+
 async def run_once(holder: str, now: datetime | None = None) -> dict[str, int]:
     from ..mail import client as mail_client
 
@@ -506,7 +517,10 @@ async def run_once(holder: str, now: datetime | None = None) -> dict[str, int]:
                  {"state": inbox.RESOLVED, "resolved_at": {"$gte": now - timedelta(days=8)}}]}
     ).to_list(length=2000)
     items = [{**{k: v for k, v in r.items() if k != "_id"}, "id": r["_id"]} for r in rows]
-    tz, sent, failed, halt = _tz(), 0, 0, ""
+    tz, halt = _tz(), ""
+    # W6F LABA-08: counted per channel, so a failing chat channel is not reported as failing email.
+    sent_by = {"mail": 0, "chat": 0, "snmp": 0}
+    failed_by = {"mail": 0, "chat": 0, "snmp": 0}
     try:
         async for doc in db[preferences._COLLECTION].find({}):
             uid = str(doc["_id"])
@@ -524,14 +538,14 @@ async def run_once(holder: str, now: datetime | None = None) -> dict[str, int]:
                     res = {"status": "failed", "reason": type(exc).__name__}
                 if res.get("status") == "sent":
                     apply_mark(st, mark, now)
-                    sent += 1
+                    sent_by["mail"] += 1
                     # Persist immediately so a mid-tick takeover cannot resend this occurrence.
                     st.pop("_id", None)
                     await db[_STATE].update_one({"_id": uid}, {"$set": st}, upsert=True)
                 elif res.get("reason") == "not_configured":
                     halt = "not_configured"  # mail server not set up yet: nothing is "failing"
                 else:
-                    failed += 1
+                    failed_by["mail"] += 1
                     logger.warning("notification mail not sent (%s)", res.get("reason"))
                     if res.get("reason") in ("unreachable", "auth_failed", "tls_error", "tls_not_supported") or "Unavailable" in str(res.get("reason")):
                         halt = str(res.get("reason"))
@@ -558,11 +572,11 @@ async def run_once(holder: str, now: datetime | None = None) -> dict[str, int]:
                     res = {"status": "failed", "reason": type(exc).__name__}
                 if res.get("status") == "sent":
                     apply_mark(cst, mark, now)
-                    sent += 1
+                    sent_by["chat"] += 1
                     cst.pop("_id", None)
                     await db[_STATE].update_one({"_id": CHAT_STATE_ID}, {"$set": cst}, upsert=True)
                 else:
-                    failed += 1
+                    failed_by["chat"] += 1
                     logger.warning("chat notification not sent (%s)", res.get("reason"))
                     break
             cst.pop("_id", None)
@@ -595,26 +609,30 @@ async def run_once(holder: str, now: datetime | None = None) -> dict[str, int]:
                     res = {"status": "failed", "reason": type(exc).__name__}
                 if res.get("status") == "sent":
                     apply_mark(sst, mark, now)
-                    sent += 1
+                    sent_by["snmp"] += 1
                     sst.pop("_id", None)
                     await db[_STATE].update_one({"_id": SNMP_STATE_ID}, {"$set": sst}, upsert=True)
                 else:
-                    failed += 1
+                    failed_by["snmp"] += 1
+                    logger.warning("SNMP trap not sent (%s)", res.get("reason"))
                     break
             sst.pop("_id", None)
             await db[_STATE].update_one({"_id": SNMP_STATE_ID}, {"$set": sst}, upsert=True)
     except _LeaseLost:
+        sent = sum(sent_by.values())
         logger.info("notify dispatch lease lost for holder=%s; aborting tick (sent=%s)", holder, sent)
-        return {"sent": sent, "failed": failed}
+        return {"sent": sent, "failed": sum(failed_by.values())}
 
-    if failed:
-        await inbox.upsert_firing(
-            "sidecar:alert.delivery_failing", source="sidecar", name="alert.delivery_failing",
-            severity="critical", summary=f"{failed} notification email(s) could not be sent",
-        )
-    elif sent:
-        await inbox.resolve("sidecar:alert.delivery_failing")
-    return {"sent": sent, "failed": failed}
+    for channel, name, what in _CHANNEL_FAILING:
+        if failed_by[channel]:
+            await inbox.upsert_firing(
+                f"sidecar:{name}", source="sidecar", name=name,
+                severity="critical", summary=f"{failed_by[channel]} {what} could not be sent",
+            )
+        elif sent_by[channel]:
+            await inbox.resolve(f"sidecar:{name}")
+    return {"sent": sum(sent_by.values()), "failed": sum(failed_by.values())}
+
 
 
 # Consecutive dispatch_tick exceptions before surfacing sidecar:alert.dispatch_crashing.

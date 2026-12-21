@@ -124,7 +124,14 @@ async def _current_cache_epoch() -> int:
 
 
 async def save_active_license(token: str, payload: LicensePayload) -> None:
-    """Persist verified token + payload JSON to Redis and the durable licence file."""
+    """Persist verified token + payload JSON to Redis and the durable licence file.
+
+    W6F LABA-12 round 3: the licence clock is started (or advanced) on every copy first: a licence
+    with no licence clock anywhere cannot be verified.
+    """
+    from .clock_guard import advance_licence_clock
+
+    await advance_licence_clock()
     cleaned = token.strip()
     _write_token_file(cleaned)
     if database.redis_client is None:
@@ -196,7 +203,14 @@ async def resolve_license_context(*, force_refresh: bool = False) -> LicenseCont
         _cache_epoch = epoch
         return ctx
 
-    payload, status, message = verify_license_token(token)
+    # W6F LABA-12: dates are judged on the licence clock, which never runs backwards. A clock set
+    # back gains nothing; a clock corrected by time sync no longer makes the licence "invalid".
+    from .clock_guard import UNVERIFIED_MESSAGE, advance_licence_clock
+
+    clock = await advance_licence_clock(int(now))
+    # Round 3: with no readable copy of the licence clock (``clock.verified`` False) ``licence_now`` is
+    # only the wall clock: the signature and the binding are still checked, the dates are not trusted.
+    payload, status, message = verify_license_token(token, now=clock.licence_now)
     if status in (LicenseStatus.ACTIVE, LicenseStatus.GRACE):
         # Binding + sealed-image rules on every resolve, not only at activation: a token already in
         # Redis (from before an upgrade, or written there directly) must not outlive the rules.
@@ -205,17 +219,20 @@ async def resolve_license_context(*, force_refresh: bool = False) -> LicenseCont
         problem = await binding_problem(payload.deployment_id, pack_type=payload.pack_type)
         if problem:
             status, message = LicenseStatus.INVALID, problem
-        else:
-            from .clock_guard import check_and_bump_clock
-
-            clock_problem = await check_and_bump_clock(int(now))
-            if clock_problem:
-                status, message = LicenseStatus.INVALID, clock_problem
+    if not clock.verified and status != LicenseStatus.INVALID:
+        # Fail closed: a bad or wrong-box token stays INVALID; any other licence cannot be verified.
+        status, message = LicenseStatus.UNVERIFIED, UNVERIFIED_MESSAGE
+    if clock.rolled_back and status in (LicenseStatus.GRACE, LicenseStatus.EXPIRED):
+        message = f"{message} {clock.describe()}".strip()
+    if status != LicenseStatus.INVALID:
+        _copy_token_to_folder(token)
     ctx = LicenseContext(
         status=status,
         payload=payload if status != LicenseStatus.INVALID else payload,
         verified_at=int(now),
         message=message,
+        licence_clock=clock.licence_now,
+        clock_behind_seconds=clock.behind_seconds if clock.rolled_back else 0,
     )
     _cache = ctx
     _cache_at = now
@@ -250,3 +267,17 @@ def context_from_payload_dict(data: dict[str, Any], *, status: LicenseStatus) ->
     """Build a LicenseContext from decoded claims (tests / admin API)."""
     payload = LicensePayload.model_validate(data)
     return LicenseContext(status=status, payload=payload, verified_at=int(time.time()))
+
+
+_token_file_tried: str | None = None  # the token this process last tried to copy to the licence folder
+
+
+def _copy_token_to_folder(token: str) -> None:
+    """W6F LABA-12 round 5: a licence that is only in Redis (a box licensed before the licence folder
+    became a volume) is written to the licence folder once, with the same write as activation, so a
+    Redis flush no longer loses it (F-036). A file already there is left as it is."""
+    global _token_file_tried
+    if _token_file_tried == token or _read_token_file():
+        return
+    _token_file_tried = token
+    _write_token_file(token)

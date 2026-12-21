@@ -66,6 +66,9 @@ volumes:
   # W2-PF10: Reports and audit evidence (the sidecar, uid 10005; the image owns the mount points).
   report_artifacts:
   audit_bundles:
+  # W6F LABA-12 round 4: the licence folder (licence clock copy + F-036 token), 0700 uid 10005 from
+  # the image; one volume for every sidecar of the box, so a recreate keeps both files.
+  license_data:
   # Hunt P2: SIEM held-events queue (bounded 50 MB). Its own volume: not licence or backup data.
   siem_export_queue:
   prometheus_ha_data:
@@ -468,6 +471,7 @@ services:
       - box_key_data:/var/lib/swg-box-key
       - report_artifacts:/data/report-artifacts
       - audit_bundles:/data/audit-bundles
+      - license_data:/data/license
       # W5-SSO (a): control plane writes IdP keytab (0640 group G); Keycloak mounts the dir :ro.
       - ${SWG_KERBEROS_DIR:-/var/lib/amastan/kerberos}:/var/lib/amastan/kerberos
     tmpfs:
@@ -943,6 +947,7 @@ services:
       - box_key_data:/var/lib/swg-box-key
       - report_artifacts:/data/report-artifacts
       - audit_bundles:/data/audit-bundles
+      - license_data:/data/license
       # W5-SSO: the console writes the IdP keytab here (0640, group SWG_KERBEROS_GID); keycloak mounts the same
       # host dir :ro. Without this mount an uploaded keytab stayed inside the container (proof33 reading, CTO).
       - ${SWG_KERBEROS_DIR:-/var/lib/amastan/kerberos}:/var/lib/amastan/kerberos
@@ -1080,6 +1085,7 @@ services:
       - box_key_data:/var/lib/swg-box-key
       - report_artifacts:/data/report-artifacts
       - audit_bundles:/data/audit-bundles
+      - license_data:/data/license
       # W5-SSO: the console writes the IdP keytab here (0640, group SWG_KERBEROS_GID); keycloak mounts the same
       # host dir :ro. Without this mount an uploaded keytab stayed inside the container (proof33 reading, CTO).
       - ${SWG_KERBEROS_DIR:-/var/lib/amastan/kerberos}:/var/lib/amastan/kerberos
@@ -1172,6 +1178,7 @@ services:
       - ./config/license/vendor_ed25519.pub:/config/license/vendor_ed25519.pub:ro
       - ./config/dynamic:/etc/envoy/dynamic
       - edge_policy_data:/etc/envoy/policy
+      - license_data:/data/license
     depends_on:
       redis:
         condition: service_healthy
@@ -1246,6 +1253,7 @@ services:
       - ./config/license/vendor_ed25519.pub:/config/license/vendor_ed25519.pub:ro
       - ./config/dynamic:/etc/envoy/dynamic
       - edge_policy_data:/etc/envoy/policy
+      - license_data:/data/license
     depends_on:
       redis:
         condition: service_healthy

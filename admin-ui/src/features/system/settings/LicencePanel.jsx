@@ -1,23 +1,51 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CreditCardIcon, Loader2Icon } from 'lucide-react'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
+import { Dialog } from '@/components/ksar/Dialog.jsx'
+import { Field } from '@/components/ksar/Field.jsx'
 import { cn } from '@/lib/utils'
 import { useAuth } from '@/app/AuthContext.jsx'
 import { api } from '@/shared/lib/api.js'
 import { formatApiError } from '@/shared/lib/formatApiError.js'
 import { useEntitlements } from '@/features/billing/api/useEntitlements.js'
 
+/** The sidecar needs this many characters of reason for the audit trail (licensing/routes.py ClockResetBody). */
+const CLOCK_RESET_REASON_MIN = 8
+
+/**
+ * Licence time in plain words in the console language ("20 minutes", "20 minutes", "٢٠ دقيقة"),
+ * with the same steps as the sidecar notice (s under 2 min, min under 2 h, h under 2 days, days).
+ * @param {number} seconds @param {string} locale
+ */
+function licenceTime(seconds, locale) {
+  const s = Math.max(0, Math.round(Number(seconds) || 0))
+  const [value, unit] =
+    s < 120
+      ? [s, 'second']
+      : s < 7200
+        ? [Math.round(s / 60), 'minute']
+        : s < 172800
+          ? [Math.round(s / 3600), 'hour']
+          : [Math.round(s / 86400), 'day']
+  try {
+    return new Intl.NumberFormat(locale, { style: 'unit', unit, unitDisplay: 'long' }).format(value)
+  } catch {
+    return new Intl.NumberFormat('en-US', { style: 'unit', unit, unitDisplay: 'long' }).format(value)
+  }
+}
+
 const STATUS_STYLES = {
   ACTIVE: 'text-emerald-500 bg-emerald-500/10',
   GRACE: 'text-amber-500 bg-amber-500/10',
   EXPIRED: 'text-destructive bg-destructive/10',
   INVALID: 'text-destructive bg-destructive/10',
+  UNVERIFIED: 'text-destructive bg-destructive/10',
   MISSING: 'text-muted-foreground bg-muted',
 }
 
@@ -135,13 +163,51 @@ function activationErrorMessage(err, t) {
  * License & billing workspace — status, utilization, and token activation.
  */
 export default function BillingFeature() {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const { isSuperadmin } = useAuth()
   const qc = useQueryClient()
   const { isLoading, isError, error, status, maxUsers, activeUsers, license } = useEntitlements()
   const [token, setToken] = useState('')
   const [toast, setToast] = useState('')
   const [toastError, setToastError] = useState('')
+  const [clockResetOpen, setClockResetOpen] = useState(false)
+  const [clockResetReason, setClockResetReason] = useState('')
+  const [clockResetError, setClockResetError] = useState('')
+
+  // W6F LABA-12: GET /admin/license/clock is require_role("auditor"); the reset is superadmin only.
+  const clockQ = useQuery({
+    queryKey: ['admin', 'license', 'clock'],
+    queryFn: async () => {
+      const { data } = await api.get('/admin/license/clock')
+      return data
+    },
+    staleTime: 60_000,
+    retry: 1,
+    refetchOnWindowFocus: false,
+  })
+  const clockBehind = clockQ.data?.rolled_back ? Number(clockQ.data.behind_seconds) || 0 : 0
+  const lost = licenceTime(clockBehind, i18n.language)
+
+  const clockResetMut = useMutation({
+    mutationFn: async () => {
+      // via: the bell row and the System chat notice say which path the reset came through (round 3).
+      const { data } = await api.post('/admin/license/clock/reset', { reason: clockResetReason.trim(), via: 'console' })
+      return data
+    },
+    onSuccess: () => {
+      setClockResetOpen(false)
+      setClockResetReason('')
+      setClockResetError('')
+      setToastError('')
+      setToast(t('billing.clockResetDone', { lost }))
+      qc.invalidateQueries({ queryKey: ['admin', 'license', 'clock'] })
+      qc.invalidateQueries({ queryKey: ['admin', 'license', 'status'] })
+    },
+    onError: (err) => {
+      setClockResetOpen(false)
+      setClockResetError(formatApiError(err))
+    },
+  })
 
   useEffect(() => {
     if (!toast && !toastError) return undefined
@@ -219,6 +285,63 @@ export default function BillingFeature() {
         </Alert>
       ) : null}
 
+      {status === 'UNVERIFIED' ? (
+        // W6F LABA-12 round 3: no copy of the licence clock can be read; the server fails closed.
+        <Alert variant="destructive" data-testid="licence-unverified-notice">
+          <AlertTitle>{t('billing.unverifiedTitle')}</AlertTitle>
+          <AlertDescription>{t('billing.unverifiedBody', { command: 'swg-admin license clock-reset' })}</AlertDescription>
+        </Alert>
+      ) : null}
+
+      {clockBehind > 0 ? (
+        <Alert className="border-amber-500/40 bg-amber-500/10" data-testid="licence-clock-notice">
+          <AlertTitle>{t('billing.clockBehindTitle')}</AlertTitle>
+          <AlertDescription className="space-y-2">
+            <p>{t('billing.clockBehindLost', { lost })}</p>
+            <p>{t('billing.clockBehindWhat')}</p>
+            {isSuperadmin ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={clockResetMut.isPending}
+                onClick={() => {
+                  setClockResetError('')
+                  setClockResetOpen(true)
+                }}
+              >
+                {t('billing.clockResetButton')}
+              </Button>
+            ) : null}
+            {clockResetError ? (
+              <p className="text-destructive text-xs">
+                {t('billing.clockResetFailed')}: {clockResetError}
+              </p>
+            ) : null}
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
+      <Dialog
+        open={clockResetOpen && isSuperadmin}
+        title={t('billing.clockResetConfirmTitle', { lost })}
+        description={t('billing.clockResetConfirmBody', { lost })}
+        confirmLabel={t('billing.clockResetConfirm', { lost })}
+        confirmDisabled={clockResetReason.trim().length < CLOCK_RESET_REASON_MIN || clockResetMut.isPending}
+        danger
+        onClose={() => setClockResetOpen(false)}
+        onConfirm={() => clockResetMut.mutate()}
+      >
+        <Field
+          id="licence-clock-reset-reason"
+          label={t('billing.clockResetReason')}
+          value={clockResetReason}
+          maxLength={500}
+          autoComplete="off"
+          onChange={(e) => setClockResetReason(e.target.value)}
+        />
+      </Dialog>
+
       <Card>
         <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3 space-y-0">
           <div className="space-y-1">
@@ -279,7 +402,7 @@ export default function BillingFeature() {
             /* Contract seats = named users + enrolled endpoints (S7 order form, seats.py). */
             activeUsers={data.utilization?.named_seats?.active ?? activeUsers}
             maxUsers={data.utilization?.named_seats?.max ?? maxUsers}
-            unlicensed={status === 'MISSING' || status === 'EXPIRED' || status === 'INVALID'}
+            unlicensed={status === 'MISSING' || status === 'EXPIRED' || status === 'INVALID' || status === 'UNVERIFIED'}
           />
           {data.utilization?.users && data.utilization?.endpoints ? (
             <p className="text-muted-foreground text-xs">
