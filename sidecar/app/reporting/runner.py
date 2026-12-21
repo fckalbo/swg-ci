@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from .. import config, database
+from ..retention_settings import activity_days_for_reads
 from . import artifact_store, generators
 from .catalog import get_report
 from .time_window import compute_window, period_exceeds_retention
@@ -46,7 +47,7 @@ async def run_report_job(
     if fmt_l not in (meta.get("formats") or ["csv"]):
         return {"ok": False, "error": "format_not_allowed", "status": 400}
 
-    retention = int(getattr(config, "TRAFFIC_RETENTION_DAYS", 30) or 30)
+    retention = await activity_days_for_reads()
     tz_name = (getattr(config, "REPORT_TZ", None) or getattr(config, "TZ", None) or "UTC")
 
     blocked = period_exceeds_retention(period, retention)

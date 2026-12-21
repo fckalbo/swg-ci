@@ -20,26 +20,28 @@ def test_parse_sentinel_hosts() -> None:
 
 @pytest.mark.asyncio
 async def test_sync_active_wildcard_bases_empty(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Verify sync active wildcard bases empty."""
-    redis = MagicMock()
-    redis.smembers = AsyncMock(return_value=set())
+    """No wildcard and no base: nothing is written (BE-01: the bases key stays absent)."""
+    from sidecar.tests.conftest import FakeRedis
+
+    redis = FakeRedis()
     monkeypatch.setattr(db, "redis_client", redis)
-    await db.sync_active_wildcard_bases()
-    redis.sadd.assert_not_called()
+    change = await db.sync_active_wildcard_bases(tenant_id="global")
+    assert not change
+    assert "tenant:global:swg:active_wildcard_bases" not in redis.sets
 
 
 @pytest.mark.asyncio
 async def test_sync_active_wildcard_bases_adds_bases(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Verify sync active wildcard bases adds bases."""
+    """Request-context tenant: ``*.a.com`` -> ``a.com``; a bare name is its own base."""
+    from sidecar.tests.conftest import FakeRedis
+
     auth_mod.set_identity_context("global", "u")
-    redis = MagicMock()
-    redis.smembers = AsyncMock(return_value={"*.a.com", "plain.org"})
-    redis.sadd = AsyncMock()
+    redis = FakeRedis()
+    await redis.sadd("tenant:global:swg:active_wildcards", "*.a.com", "plain.org")
     monkeypatch.setattr(db, "redis_client", redis)
-    await db.sync_active_wildcard_bases()
-    redis.sadd.assert_called_once()
-    args = redis.sadd.call_args[0]
-    assert "tenant:global:swg:active_wildcard_bases" in args
+    change = await db.sync_active_wildcard_bases()
+    assert redis.sets["tenant:global:swg:active_wildcard_bases"] == {"a.com", "plain.org"}
+    assert change.added == {"a.com", "plain.org"}
 
 
 @pytest.mark.asyncio

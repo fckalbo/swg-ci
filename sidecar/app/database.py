@@ -36,10 +36,13 @@ async def ensure_ttl_index(
     keys: str | Sequence[tuple[str, int]],
     expire_after_seconds: int,
     name: str | None = None,
+    keep_existing_ttl: bool = False,
 ) -> None:
     """Create a TTL index; if a non-TTL index already covers the same key, drop and recreate it.
 
-    Fail closed: never drop ``_id`` or a unique index that shares the key pattern.
+    A TTL index with another day count is changed in place with ``collMod`` (or left as it is
+    with ``keep_existing_ttl``). Fail closed: never drop ``_id`` or a unique index that shares
+    the key pattern.
     """
     key_dict = _index_key_dict(keys)
     index_name = name or ("_".join(f"{k}_{v}" for k, v in key_dict.items()))
@@ -73,6 +76,24 @@ async def ensure_ttl_index(
             exc_info=True,
         )
     if existing_name is not None and existing_ttl == int(expire_after_seconds):
+        return
+    if existing_name is not None and existing_ttl is not None and keep_existing_ttl:
+        return
+    if existing_name is not None and existing_ttl is not None:
+        # BE-02: a TTL index whose day count changed is moved in place with collMod: no window
+        # without the index, no rebuild, nothing dropped.
+        logger.info(
+            "Updating Mongo TTL index %s on %s: expireAfterSeconds %s -> %s (collMod)",
+            existing_name,
+            getattr(coll, "name", "?"),
+            existing_ttl,
+            expire_after_seconds,
+        )
+        await coll.database.command(
+            "collMod",
+            coll.name,
+            index={"name": existing_name, "expireAfterSeconds": int(expire_after_seconds)},
+        )
         return
     if existing_name is not None:
         is_id = (
@@ -260,22 +281,152 @@ async def init_redis(*, tolerate_outage: bool = False) -> bool:
     return False
 
 
-async def sync_active_wildcard_bases(tenant_id: str | None = None):
-    """Ensure wildcard base set matches active wildcard patterns for ``tenant_id`` (default: request context)."""
+_WILDCARD_SYNC_ATTEMPTS = 20
+
+
+class WildcardBasesChange:
+    """What ``sync_active_wildcard_bases`` changed in ``swg:active_wildcard_bases``."""
+
+    __slots__ = ("tenant_id", "added", "removed")
+
+    def __init__(self, tenant_id: str, added: set[str], removed: set[str]) -> None:
+        self.tenant_id = tenant_id
+        self.added = added
+        self.removed = removed
+
+    def __bool__(self) -> bool:
+        return bool(self.added or self.removed)
+
+
+class WildcardBasesSyncConflict(RuntimeError):
+    """The active wildcards kept changing under the sync; the bases set was not replaced."""
+
+
+def _member_text(m: Any) -> str:
+    return m.decode("utf-8") if isinstance(m, (bytes, bytearray)) else str(m)
+
+
+def wildcard_bases_for(wildcards: Any) -> set[str]:
+    """The bases set that exactly matches ``wildcards`` (``*.x`` -> ``x``; a bare name is its own base)."""
+    bases: set[str] = set()
+    for raw in wildcards or ():
+        w = _member_text(raw).strip()
+        base = w[2:] if w.startswith("*.") else w
+        if base:
+            bases.add(base)
+    return bases
+
+
+async def sync_active_wildcard_bases(
+    tenant_id: str | None = None, *, all_tenants: bool = False
+) -> "WildcardBasesChange | list[WildcardBasesChange]":
+    """Make ``swg:active_wildcard_bases`` exactly match ``swg:active_wildcards`` for ``tenant_id``.
+
+    BE-01: classify (``policy/repository.py``) and the edge suffix rules allow a whole site when
+    its base is in this set, so a base whose wildcard was removed or expired must go. The set is
+    replaced in one MULTI under WATCH of both keys (DEL, then SADD of the derived bases): readers
+    never see it half-built, and a wildcard added or removed meanwhile makes EXEC abort and the
+    sync start again. No wildcard left: the key is deleted. Returns what was added and removed
+    (callers bump the policy generation and rebuild the edge snapshot when anything changed).
+    Raises ``WildcardBasesSyncConflict`` when the wildcards keep changing for every attempt.
+
+    ``all_tenants=True`` (start-up repair) syncs every tenant: see ``sync_all_active_wildcard_bases``.
+    """
+    if all_tenants:
+        return await sync_all_active_wildcard_bases()
     resolved = (tenant_id or get_tenant_id() or "global").strip() or "global"
+    return await _sync_tenant_wildcard_bases(resolved)
+
+
+async def remove_active_wildcard(wildcard: str, *, tenant_id: str) -> WildcardBasesChange | None:
+    """Remove ``wildcard`` from the active set, its ``wildcard_meta`` entry and its base, atomically.
+
+    Round 2 (review P2): the SREM, the HDEL and the bases replace are one WATCH/MULTI, so a swap
+    that fails leaves the wildcard and its base both in place (still listed, so the remove can be
+    retried) instead of a gone wildcard whose base keeps allowing the site. Returns None when the
+    wildcard is not active (nothing changed).
+    """
+    resolved = (tenant_id or "global").strip() or "global"
+    return await _sync_tenant_wildcard_bases(resolved, remove=wildcard)
+
+
+async def _sync_tenant_wildcard_bases(resolved: str, *, remove: str | None = None) -> WildcardBasesChange | None:
+    """One tenant's exact replace (see ``sync_active_wildcard_bases``); with ``remove``, also the removal."""
+    from redis.exceptions import WatchError
+
     tenant_key = get_tenant_key("swg:active_wildcards", tenant_id=resolved)
     base_key = get_tenant_key("swg:active_wildcard_bases", tenant_id=resolved)
-    active_wildcards = await redis_client.smembers(tenant_key)
-    if not active_wildcards:
-        return
-    bases = []
-    for wildcard in active_wildcards:
-        if wildcard.startswith("*."):
-            bases.append(wildcard[2:])
-        else:
-            bases.append(wildcard)
-    if bases:
-        await redis_client.sadd(base_key, *bases)
+    meta_key = get_tenant_key("swg:wildcard_meta", tenant_id=resolved)
+    for _attempt in range(_WILDCARD_SYNC_ATTEMPTS):
+        async with redis_client.pipeline(transaction=True) as pipe:
+            try:
+                await pipe.watch(tenant_key, base_key)
+                wildcards = {_member_text(m) for m in (await pipe.smembers(tenant_key) or ())}
+                if remove is not None:
+                    if remove not in wildcards:
+                        await pipe.unwatch()
+                        return None
+                    wildcards.discard(remove)
+                current = {_member_text(m) for m in (await pipe.smembers(base_key) or ())}
+                want = wildcard_bases_for(wildcards)
+                if remove is None and want == current:
+                    await pipe.unwatch()
+                    return WildcardBasesChange(resolved, set(), set())
+                pipe.multi()
+                if remove is not None:
+                    pipe.srem(tenant_key, remove)
+                    pipe.hdel(meta_key, remove)
+                if want != current:
+                    pipe.delete(base_key)
+                    if want:
+                        pipe.sadd(base_key, *sorted(want))
+                await pipe.execute()
+                return WildcardBasesChange(resolved, want - current, current - want)
+            except WatchError:
+                continue
+    raise WildcardBasesSyncConflict(
+        f"active wildcards for tenant {resolved!r} changed during {_WILDCARD_SYNC_ATTEMPTS} sync attempts"
+    )
+
+
+_WILDCARD_KEY_SUFFIXES = (":swg:active_wildcards", ":swg:active_wildcard_bases")
+
+
+async def sync_all_active_wildcard_bases() -> list[WildcardBasesChange]:
+    """Start-up repair: sync the bases set of every tenant that has wildcards or bases.
+
+    Boxes that ran the add-only sync hold bases of removed wildcards; this drops them. For each
+    tenant whose set changed, the policy generation is bumped (classify caches) and the edge
+    snapshot rebuild is scheduled.
+    """
+    tenants: set[str] = {"global"}
+    for suffix in _WILDCARD_KEY_SUFFIXES:
+        async for raw in redis_client.scan_iter(match=f"tenant:*{suffix}", count=500):
+            key = _member_text(raw)
+            if key.startswith("tenant:") and key.endswith(suffix):
+                tid = key[len("tenant:") : -len(suffix)]
+                if tid:
+                    tenants.add(tid)
+    changes: list[WildcardBasesChange] = []
+    for tid in sorted(tenants):
+        change = await _sync_tenant_wildcard_bases(tid)
+        if not change:
+            continue
+        logger.warning(
+            "Wildcard bases repaired tenant=%s removed=%s added=%s",
+            tid,
+            sorted(change.removed),
+            sorted(change.added),
+        )
+        from .policy.cache_invalidation import invalidate_domain_cache_pattern
+
+        await invalidate_domain_cache_pattern(tid, "*")
+        if config.EDGE_POLICY_ENABLED:
+            from .edge_policy.hooks import schedule_edge_policy_rebuild
+
+            schedule_edge_policy_rebuild(tid)
+        changes.append(change)
+    return changes
 
 
 async def _connect_mongo():
@@ -362,11 +513,15 @@ async def init_mongo():
     await db["threat_feed_ingestion"].create_index([("timestamp", -1)])
     # TTL only — a prior non-TTL create_index on the same key causes IndexOptionsConflict (85)
     # on second start / upgrade once the TTL index already exists.
+    # BE-02: created at the install value only when missing. A TTL already there may carry the
+    # day count saved in Settings > Retention: the start-up step (retention_settings) moves it to
+    # the saved value once Redis answers, and it is never reset to the install value here.
     await ensure_ttl_index(
         db["admin_auth_log"],
         keys=[("timestamp", -1)],
         expire_after_seconds=config.ADMIN_AUTH_LOG_RETENTION_DAYS * 86400,
         name="timestamp_1",
+        keep_existing_ttl=True,
     )
     await script_executions_collection.create_index([("started_at", -1)])
     await script_executions_collection.create_index([("script_name", 1), ("started_at", -1)])

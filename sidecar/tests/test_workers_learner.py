@@ -130,8 +130,14 @@ async def test_janitor_removes_stale_wildcard(monkeypatch: pytest.MonkeyPatch) -
 
     monkeypatch.setattr(database_mod, "mongo_collection", MagicMock(database=DB()))
 
+    from sidecar.app.database import WildcardBasesChange
+
+    remove = AsyncMock(return_value=WildcardBasesChange("global", set(), {"stale.com"}))
+    monkeypatch.setattr(database_mod, "remove_active_wildcard", remove)
+
     await learner_mod.janitor_task()
-    r.srem.assert_called()
+    # Round 2: wildcard, meta and bases go in one transaction (database.remove_active_wildcard).
+    remove.assert_awaited_once_with("*.stale.com", tenant_id="global")
     ins.assert_called()
 
 

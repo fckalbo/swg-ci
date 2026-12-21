@@ -11,6 +11,7 @@ from sidecar.app.auth import Identity
 from sidecar.app.edge_policy import hooks as edge_hooks
 from sidecar.tests.coalesce_fakes import ClockRedis
 from sidecar.tests.test_policy_generation_writers_r1 import (
+    _stub_remove_active_wildcard,
     APP_ROOT,
     _iter_functions,
     _writes_policy_set,
@@ -116,6 +117,7 @@ async def test_appeal_and_wildcard_approve_remove_schedule_edge_rebuild(monkeypa
     monkeypatch.setattr(database, "appeals_collection", _Appeals())
     monkeypatch.setattr(database, "sync_active_wildcard_bases", AsyncMock())
     monkeypatch.setattr(admin_appeals, "_audit", AsyncMock())
+    _stub_remove_active_wildcard(monkeypatch, redis)
     monkeypatch.setattr(admin_wildcards, "_audit", AsyncMock())
     await redis.sadd("tenant:global:swg:suggested_wildcards", "*.ok.example")
 

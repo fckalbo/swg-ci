@@ -118,26 +118,90 @@ RSA_PUBLIC_KEY_PATH = _JWT_DIR / "public.pem.example"
 
 
 class FakeRedisPipeline:
-    """Minimal async pipeline stub for repository batch tests."""
+    """Minimal async pipeline stub for repository batch tests.
+
+    Also models redis-py WATCH / MULTI / EXEC: after ``watch`` commands run at once (immediate
+    mode); after ``multi`` they are queued; ``execute`` raises ``WatchError`` when a watched key
+    changed since ``watch`` (compared by value snapshot) and applies nothing.
+    """
 
     def __init__(self, parent: FakeRedis) -> None:
         self._parent = parent
         self._ops: list[tuple[str, tuple[Any, ...]]] = []
+        self._watched: dict[str, Any] | None = None
+        self._immediate = False
 
-    def exists(self, key: str) -> None:
-        self._ops.append(("exists", (key,)))
+    async def __aenter__(self) -> "FakeRedisPipeline":
+        return self
 
-    def sismember(self, key: str, member: str) -> None:
-        self._ops.append(("sismember", (key, member)))
+    async def __aexit__(self, *_exc: Any) -> None:
+        await self.reset()
 
-    def hget(self, key: str, field: str) -> None:
-        self._ops.append(("hget", (key, field)))
+    async def reset(self) -> None:
+        self._ops = []
+        self._watched = None
+        self._immediate = False
 
-    async def execute(self) -> list[Any]:
+    async def watch(self, *keys: str) -> None:
+        self._watched = {k: self._parent._snapshot_key(k) for k in keys}
+        self._immediate = True
+
+    async def unwatch(self) -> None:
+        self._watched = None
+        self._immediate = False
+
+    def multi(self) -> None:
+        self._immediate = False
+
+    def _cmd(self, op: str, *args: Any):
+        if self._immediate:
+            return getattr(self._parent, op)(*args)
+        self._ops.append((op, args))
+        return self
+
+    def exists(self, key: str):
+        return self._cmd("exists", key)
+
+    def sismember(self, key: str, member: str):
+        return self._cmd("sismember", key, member)
+
+    def hget(self, key: str, field: str):
+        return self._cmd("hget", key, field)
+
+    def smembers(self, key: str):
+        return self._cmd("smembers", key)
+
+    def sadd(self, key: str, *members: str):
+        return self._cmd("sadd", key, *members)
+
+    def srem(self, key: str, *members: str):
+        return self._cmd("srem", key, *members)
+
+    def delete(self, *keys: str):
+        return self._cmd("delete", *keys)
+
+    def hdel(self, key: str, *fields: str):
+        return self._cmd("hdel", key, *fields)
+
+    def incr(self, key: str):
+        return self._cmd("incr", key)
+
+    async def execute(self, raise_on_error: bool = True) -> list[Any]:
+        _ = raise_on_error
+        if self._watched is not None:
+            changed = [k for k, snap in self._watched.items() if self._parent._snapshot_key(k) != snap]
+            if changed:
+                self._ops = []
+                self._watched = None
+                from redis.exceptions import WatchError
+
+                raise WatchError(f"watched keys changed: {changed}")
         out: list[Any] = []
         for op, args in self._ops:
             fn = getattr(self._parent, op)
             out.append(await fn(*args))
+        self._ops = []
+        self._watched = None
         return out
 
 
@@ -398,6 +462,18 @@ class FakeRedis:
     async def publish(self, channel: str, message: str) -> int:
         _ = (channel, message)
         return 1
+
+    def _snapshot_key(self, key: str) -> Any:
+        """Value copy of ``key`` for the fake pipeline's WATCH check."""
+        if key in self.sets:
+            return ("set", frozenset(self.sets[key]))
+        if key in self.hashes:
+            return ("hash", tuple(sorted(self.hashes[key].items())))
+        if key in self.kv:
+            return ("kv", self.kv[key])
+        if key in self.lists:
+            return ("list", tuple(self.lists[key]))
+        return None
 
     def pipeline(self, transaction: bool = False) -> FakeRedisPipeline:
         return FakeRedisPipeline(self)
