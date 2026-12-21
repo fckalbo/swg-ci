@@ -5,6 +5,7 @@ import { useAuth } from '@/app/AuthContext.jsx'
 import { shellSurfaceAccess } from '@/app/shellSurfaceAccess.js'
 import { StandardPage } from '@/components/ksar/StandardPage.jsx'
 import AlertItemPage from '@/features/alerts/bell/AlertItemPage.jsx'
+import { useConsoleW8 } from '@/app/consoleW8.js'
 import OpenProblemsPanel from './OpenProblemsPanel.jsx'
 import HowOftenPanel from './HowOftenPanel.jsx'
 import WhereTheyGoPanel from './WhereTheyGoPanel.jsx'
@@ -23,8 +24,10 @@ export default function AlertsPage() {
   const offeredKey = TAB_IDS.filter((id) => shell[TAB_SURFACE[id]]).join(',')
   const offered = offeredKey.split(',')
   const tab = offered.includes(params.get('tab') || '') ? params.get('tab') : 'open'
-  // /alerts?item=<id>: that alert in full (bell, emails and the dashboard link here).
-  const itemId = params.get('item') || ''
+  // /alerts?item=<id>: that alert in full (the W8 bell and dashboard link here). Its read
+  // (GET /admin/notifications/inbox/{id}) exists only with the W8 console on; off, the list shows.
+  const { on: consoleW8 } = useConsoleW8()
+  const itemId = consoleW8 ? params.get('item') || '' : ''
 
   const tabs = useMemo(
     () => offeredKey.split(',').map((id) => ({ id, label: t(`alerts.tabs.${id}`) })),

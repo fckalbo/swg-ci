@@ -97,7 +97,7 @@ describe('/views and /wallboard are role-gated like viewsForAuth (no silent rema
       ['auditor', 'helpdesk'],
     ]
     for (const roles of sets) {
-      const auth = { ...roleFlagsFromRoles(roles), roles }
+      const auth = { ...roleFlagsFromRoles(roles), roles, consoleW8: true }
       const views = viewsForAuth(auth)
       const want = { '/views': views.length > 0, '/wallboard': views.includes('noc') }
       for (const path of ['/views', '/wallboard']) {

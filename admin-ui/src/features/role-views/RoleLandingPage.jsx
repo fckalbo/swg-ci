@@ -1,3 +1,4 @@
+import { useConsoleW8, withoutW8Read } from '@/app/consoleW8.js'
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
@@ -37,7 +38,9 @@ export default function RoleLandingPage({ view } = {}) {
   }, [auth.hydrated, auth.isAdmin, auth.isSocAnalyst, auth.canAuditRead, available.join('|')])
 
   const wallboard = Boolean(viewId && ROLE_VIEWS[viewId]?.wallboard)
-  const tiles = viewId ? tilesForView(auth, viewId) : []
+  // W8 console off (or not known): a tile that reads a W8-only route is "not measured" (app/consoleW8.js).
+  const { on: consoleW8 } = useConsoleW8()
+  const tiles = (viewId ? tilesForView(auth, viewId) : []).map((tile) => (consoleW8 ? tile : withoutW8Read(tile)))
 
   // GET /api/user/preferences is require_role("console") (user_prefs.py:92): the shared shell gate.
   const prefsEnabled = Boolean(shellSurfaceAccess(auth).preferences)

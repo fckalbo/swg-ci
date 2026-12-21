@@ -25,7 +25,7 @@ from typing import Any, Callable, Literal
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from .. import database
+from .. import console_switch, database
 from ..admin_audit_chain import append_admin_audit_entry
 from ..auth import Identity
 from ..modules.effective import module_enabled
@@ -34,7 +34,7 @@ from . import registry as reg
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(tags=["dashboard-layout"])
+router = APIRouter(tags=["dashboard-layout"], dependencies=[Depends(console_switch.require_console_w8)])
 
 LAYOUTS_COLLECTION = "dashboard_layouts"
 DEFAULTS_COLLECTION = "dashboard_defaults"

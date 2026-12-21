@@ -59,6 +59,7 @@ from .search_api import router as search_router
 from .logs_api import router as logs_router
 from .user_prefs import router as user_prefs_router
 from .dashboard.routes import router as dashboard_layout_router
+from .console_switch import ConsoleW8OffGate, router as console_switch_router
 from .classifier import router as classifier_router
 from .dlp_tap_routes import router as dlp_tap_router
 from .scan import router as scan_router
@@ -646,6 +647,9 @@ def _api_docs_kwargs() -> dict:
 
 app = FastAPI(lifespan=lifespan, **_api_docs_kwargs())
 register_validation_error_handler(app)
+# Added first = innermost: with SWG_CONSOLE_W8 off, W8-only paths reach the router as an unknown path
+# (before body parsing and method matching; console_switch.ConsoleW8OffGate).
+app.add_middleware(ConsoleW8OffGate)
 app.add_middleware(AdminSessionMiddleware)
 app.add_middleware(EnrolJwtGuard)
 # Added last = outermost: refuse non-agent paths on the data-plane port before anything else runs.
@@ -726,6 +730,7 @@ ROUTER_GROUPS = [
         ("control", auth_login_router),
         ("control", user_prefs_router),
         ("control", dashboard_layout_router),
+        ("control", console_switch_router),
         ("control", search_router),
         ("control", logs_router),
         ("control", backup_router),

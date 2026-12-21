@@ -43,7 +43,8 @@ const superadmin = { isSuperadmin: true, isAdmin: true, canAuditRead: true, canP
 
 /** Visible rail as "Section: page, page" lines, advanced tools shown. */
 function rail(edition) {
-  const access = { ...superadmin, moduleState: editionModuleState(edition) }
+  // W8 console switch: the rail shows the W8 entries only for consoleW8 === true (AppLayout passes it).
+  const access = { ...superadmin, moduleState: editionModuleState(edition), consoleW8: true }
   return visibleSections(access, { advanced: true }).map(({ section, items }) =>
     [section.fallback, ...items.map((item) => item.fallback)].join(' | '),
   )

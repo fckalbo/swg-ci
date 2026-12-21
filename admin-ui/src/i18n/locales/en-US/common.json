@@ -525,6 +525,9 @@
     "tabPatterns": "Suggested patterns"
   },
   "edition": {
+    "consoleW8Label": "Your console",
+    "consoleW8Off": "Preview, off",
+    "consoleW8On": "Preview, on",
     "thisEdition": "This edition",
     "notIncludedTitle": "Not included in this edition",
     "notIncludedDetail": "{{name}} does not have this page. The rest of the console works as usual.",

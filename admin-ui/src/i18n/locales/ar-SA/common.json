@@ -474,6 +474,9 @@
     "tabPatterns": "أنماط مقترحة"
   },
   "edition": {
+    "consoleW8Label": "لوحتك",
+    "consoleW8Off": "معاينة، متوقفة",
+    "consoleW8On": "معاينة، مفعّلة",
     "thisEdition": "هذا الإصدار",
     "notIncludedTitle": "غير مضمّن في هذا الإصدار",
     "notIncludedDetail": "لا يتضمن {{name}} هذه الصفحة. باقي وحدة التحكم يعمل كالمعتاد.",

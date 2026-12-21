@@ -973,3 +973,25 @@ def _default_sso_enabled_for_oidc_unit_tests(monkeypatch):
     # Tests that need SSO off set SWG_SSO_ENABLED False themselves after this runs... actually
     # autouse runs before test body, so test body monkeypatch wins. Good.
     monkeypatch.setattr(cfg, "SWG_SSO_ENABLED", True, raising=False)
+
+
+# W8 console switch (SWG_CONSOLE_W8, off by default): the W8 tests describe the console as shipped with
+# the switch on, so they run with it on and keep their assertions unchanged. The switch's own behaviour,
+# off and on, is test_w8_console_switch.py (it sets the variable itself). Literal list on purpose.
+_W8_CONSOLE_ON_MODULES = frozenset({
+    "test_w8c_dashboard_layout",
+    "test_w8c_dashboard_registry",
+    "test_w8c_honest_metrics",
+    "test_w8c_inbox_item",
+    "test_w8c_registry_round2",
+    "test_w8c_trends",
+    "test_w8c_ui_api_paths_mounted",
+})
+
+
+@pytest.fixture(autouse=True)
+def _w8_console_on_for_w8_tests(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    module = getattr(request, "module", None)
+    name = (getattr(module, "__name__", "") or "").rsplit(".", 1)[-1]
+    if name in _W8_CONSOLE_ON_MODULES:
+        monkeypatch.setenv("SWG_CONSOLE_W8", "1")

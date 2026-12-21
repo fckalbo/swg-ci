@@ -69,7 +69,8 @@ describe('Your dashboard route and the wallboard route', () => {
 
 describe('Overview nav entries follow the existing gates', () => {
   const ROLES = ['superadmin', 'admin', 'auditor', 'policy_editor', 'soc_analyst', 'helpdesk']
-  const shown = (role) => visibleItems(overviewSection.items, { ...roleFlagsFromRoles([role]), roles: [role] }).map((i) => i.to)
+  // consoleW8: true — the W8 console switch on (nav/overview.js shows W8 entries only for true).
+  const shown = (role) => visibleItems(overviewSection.items, { ...roleFlagsFromRoles([role]), roles: [role], consoleW8: true }).map((i) => i.to)
 
   it('keeps "/" (Your dashboard) first for every role and offers the role views where the role has one', () => {
     for (const role of ROLES) {
@@ -89,6 +90,6 @@ describe('Overview nav entries follow the existing gates', () => {
   })
 
   it('offers nothing to a session without a console role', () => {
-    expect(visibleItems(overviewSection.items, { ...roleFlagsFromRoles([]), roles: [] }).map((i) => i.to)).toEqual(['/'])
+    expect(visibleItems(overviewSection.items, { ...roleFlagsFromRoles([]), roles: [], consoleW8: true }).map((i) => i.to)).toEqual(['/'])
   })
 })

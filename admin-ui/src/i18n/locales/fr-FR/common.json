@@ -487,6 +487,9 @@
     "tabPatterns": "Motifs suggérés"
   },
   "edition": {
+    "consoleW8Label": "Votre console",
+    "consoleW8Off": "Aperçu, désactivé",
+    "consoleW8On": "Aperçu, activé",
     "thisEdition": "Cette édition",
     "notIncludedTitle": "Non inclus dans cette édition",
     "notIncludedDetail": "{{name}} ne comprend pas cette page. Le reste de la console fonctionne normalement.",
