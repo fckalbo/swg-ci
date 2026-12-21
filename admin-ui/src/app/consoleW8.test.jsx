@@ -105,8 +105,7 @@ describe('useConsoleW8 (fail closed)', () => {
 /**
  * Review P3 (w8-switch-review): the console state is read again, so a flip of SWG_CONSOLE_W8 on -> off
  * takes effect without a full reload. The answer is fresh for 60 s; after that a window focus or a
- * reconnect reads it again. Unknown is off: while that read runs, or when it fails, the hook says
- * {ready: true, on: false} (the classic console), never "on".
+ * reconnect reads it again. See the CTO ruling below for what shows while a read runs.
  */
 /**
  * CTO ruling on the refetch: no answer yet (first load) = off; an error (404/403/503/network) = off; a
