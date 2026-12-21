@@ -1062,3 +1062,12 @@ async def background_alertmanager_sync_task() -> None:
             raise
         except Exception:
             logger.warning("inbox: background alertmanager sync failed", exc_info=True)
+
+
+# W6F-LABA-SIGNIN (LABA-11). Kept at the end of the file so the line cites above stay valid.
+GUIDANCE["system.directory_unreachable"] = (
+    "Company directory (AD / LDAP) not answering",
+    "Users who sign in with their company account cannot sign in; a local appliance account still works. "
+    "Check that the domain controller is running and reachable from the appliance (network, firewall). "
+    "Health shows the Company directory row; this clears by itself when the directory answers again.",
+)

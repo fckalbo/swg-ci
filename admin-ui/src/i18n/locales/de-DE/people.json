@@ -336,8 +336,6 @@
     "regenerateRecoveryConfirm": "Neue Codes erstellen",
     "regenerateRecoveryFailed": "Neue Wiederherstellungscodes konnten nicht erstellt werden.",
     "regenerateRecoveryWorking": "Wird erstellt…",
-    "identityStartingTitle": "Identitätsdienst startet",
-    "identityStartingBody": "Die Unternehmensanmeldung erscheint, sobald der Identitätsdienst bereit ist. Sie können sich weiterhin mit einem lokalen Appliance-Konto anmelden.",
     "localOnlyHint": "Nur lokale Appliance-Konten — Unternehmens-SSO ist auf diesem Host aus.",
     "ssoUnknownTitle": "Unbekannter Wert für den SSO-Schalter",
     "ssoUnknownBody": "Der SSO-Schalter hat einen unbekannten Wert und wird als aus behandelt. Setzen Sie SWG_SSO_ENABLED auf dem Appliance auf 0 oder 1.",

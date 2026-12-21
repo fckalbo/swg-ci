@@ -35,6 +35,8 @@ export function healthRowNote(row, t) {
     if (row.reason === 'too_short') return t('healthPage.auditSigningTooShort')
     return row.detail ? String(row.detail) : null
   }
+  // LABA-11: company sign-in fails for every AD user while the directory does not answer.
+  if (row.id === 'directory' && row.status === 'unhealthy') return t('healthPage.directoryUnreachable')
   if (row.status === 'unknown' && row.detail) return t('healthPage.unknownReason', { reason: row.detail })
   return null
 }

@@ -103,6 +103,13 @@ _EVENT_CATALOG_SSO: dict[str, CatalogEntry] = {
         default_severity=Severity.WARNING,
         summary_template="Windows login (Kerberos) not working: {detail}",
     ),
+    # LABA-11: background check (directory_sync/reachability.py). A System item, so it reaches chat:
+    # every AD user's company sign-in fails while the directory does not answer.
+    "system.directory_unreachable": CatalogEntry(
+        domain=Domain.SYSTEM,
+        default_severity=Severity.WARNING,
+        summary_template="Company directory (AD / LDAP) not answering: {detail}",
+    ),
 }
 
 

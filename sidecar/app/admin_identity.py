@@ -136,11 +136,24 @@ def _parse_basic_credentials(request: Request) -> tuple[str, str] | None:
 
 
 async def get_admin_identity(request: Request) -> Identity:
-    """Resolve BFF session cookie, Bearer JWT, or optional legacy HTTP Basic."""
+    """Resolve BFF session cookie, Bearer JWT, or optional legacy HTTP Basic.
+
+    LABA-04 / LABA-03: during an account-store or session-store outage, an already-checked console
+    session may still GET the session probe, Health and the bell, read-only (``stale_read``).
+    """
+    from . import stale_read
+
     try:
-        identity = await _resolve_admin_identity(request)
+        identity = None
+        if not request.headers.get("Authorization"):
+            # The session middleware already met the outage on this request: do not wait for it twice.
+            identity = stale_read.read_only_identity(request)
+        if identity is None:
+            identity = await _resolve_admin_identity(request)
     except HTTPException:
-        raise
+        identity = stale_read.read_only_identity(request)
+        if identity is None:
+            raise
     except Exception as exc:
         logger.warning(
             "Admin identity resolution failed path=%s: %s",

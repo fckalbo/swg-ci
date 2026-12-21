@@ -128,7 +128,8 @@ export default function LoginFeature() {
       return
     }
     if (c.kind === 'invalid_code') {
-      setError(t('signIn.invalidCode'))
+      // LABA-14: the server says when its clock is not synchronised (a right code then fails).
+      setError(c.clockNotSynchronised ? t('signIn.invalidCodeClock') : t('signIn.invalidCode'))
       return
     }
     if (c.kind === 'locked') {
@@ -270,8 +271,9 @@ export default function LoginFeature() {
 
               {step === 'password' && identityStarting ? (
                 <div data-testid="identity-starting">
-                  <Notice tone="info" title={t('signIn.identityStartingTitle')}>
-                    {t('signIn.identityStartingBody')}
+                  {/* LABA-09: it may be starting, or stopped: say "not answering", not "starting". */}
+                  <Notice tone="info" title={t('signIn.identityNotAnsweringTitle')}>
+                    {t('signIn.identityNotAnsweringBody')}
                   </Notice>
                 </div>
               ) : null}

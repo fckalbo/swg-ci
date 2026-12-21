@@ -241,7 +241,7 @@ export const SERVICE_GROUPS = [
     ids: ['goblin', 'rbi', legacyRbiHealthComponentId()],
   },
   { id: 'data', label: 'Database & cache', hint: 'Policies, cases, settings', ids: ['mongodb', 'redis'] },
-  { id: 'login', label: 'Admin login & directory', hint: 'Sign-in to this console, AD / LDAP', ids: ['keycloak', 'kerberos'] },
+  { id: 'login', label: 'Admin login & directory', hint: 'Sign-in to this console, AD / LDAP', ids: ['keycloak', 'kerberos', 'directory'] },
   { id: 'files', label: 'File scanning', hint: 'Known-bad downloads', ids: ['clamav'] },
   { id: 'dns', label: 'DNS blocking', hint: 'Blocks bad domains at lookup time', ids: ['blocky'] },
   { id: 'dlp', label: 'Data leak checks', hint: 'Flags secret files leaving', ids: ['dlp_engine', 'dlp_worker'] },

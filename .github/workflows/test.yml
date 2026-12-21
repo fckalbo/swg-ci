@@ -489,6 +489,15 @@ jobs:
       - name: ":8443 certificate re-issue at stack start (prep_tls)"
         run: python -m pytest tests/scripts/test_w6r_cert_8443_reissue_at_start.py -q -p no:cacheprovider -o addopts=
 
+      # W6F-LABA-SIGNIN (LABA-09): the Admin UI nginx files under nginx -t and against stub upstreams
+      # on the container loopback (--network none): Keycloak stopped or not answering gives the
+      # plain-words sign-in page within seconds, never nginx's bare 502/504. Needs the cryptography
+      # step above (test certificates) and the pinned nginx image the Admin UI runs on.
+      - name: Admin UI nginx gates (nginx -t, stub upstreams)
+        run: |
+          docker pull -q nginx:1.27-alpine
+          python -m pytest tests/scripts/test_admin_ui_nginx_gates.py -q -p no:cacheprovider -o addopts=
+
       - name: Goblin compose lock tests (Docker)
         run: |
           chmod +x scripts/goblin/test-compose-locks.sh scripts/goblin/render-appliance-env.sh

@@ -6,6 +6,7 @@ import { useAuth } from '@/app/AuthContext.jsx'
 import { shellSurfaceAccess } from '@/app/shellSurfaceAccess.js'
 import { Button } from '@/components/ui/button'
 import { getNotificationInbox } from '@/shared/lib/adminApi.js'
+import { shortTime } from '../lib/healthStale.js'
 import { cn } from '@/lib/utils'
 
 /** Header bell: open problems, red when any is critical. Opens the inbox.
@@ -29,7 +30,10 @@ export default function NotificationBell() {
   const counts = q.data?.counts ?? {}
   const open = Object.values(counts).reduce((a, b) => a + Number(b || 0), 0)
   const critical = Number(counts.critical || 0) > 0
-  const label = open ? t('notifications.bellOpen', { count: open }) : t('notifications.bellNone')
+  const base = open ? t('notifications.bellOpen', { count: open }) : t('notifications.bellNone')
+  // LABA-04: during a database outage the count is the last good list; say from when.
+  const asOf = shortTime(q.data?.stale_since)
+  const label = asOf ? t('notifications.bellAsOf', { label: base, when: asOf }) : base
 
   return (
     <Button

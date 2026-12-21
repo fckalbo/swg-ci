@@ -156,6 +156,33 @@ server {
         proxy_set_header X-Forwarded-Host $http_host;
         proxy_set_header X-Forwarded-Proto https;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        # LABA-09 (Lab A S43 / S48): Keycloak stopped gave nginx's bare 502, and a domain
+        # controller that does not answer kept the browser waiting 60 s for a bare 504. Answer in
+        # seconds with the console's plain-words page instead. Keycloak itself gives up on the
+        # directory after 5 s (connect) / 10 s (read) (admin_keycloak_ldap.py LDAP provider limits),
+        # so 15 s here leaves it room to answer with its own words first. Only 502/503/504 are
+        # intercepted; Keycloak's own 4xx and 500 pages pass unchanged. A URI (not a named
+        # location): nginx turns a sign-in form POST into a GET for the page.
+        proxy_connect_timeout 3s;
+        proxy_send_timeout 15s;
+        proxy_read_timeout 15s;
+        proxy_intercept_errors on;
+        error_page 502 503 504 /sign-in-unavailable.html;
+    }
+
+    location = /sign-in-unavailable.html {
+        internal;
+        include /etc/nginx/conf.d/security-headers.inc;
+        include /etc/nginx/conf.d/security-csp-default.inc;
+        add_header Cache-Control "no-store" always;
+    }
+
+    # The page's language script changes with the page: no-store like it, not the 7 days
+    # "immutable" the static files' rule below gives other .js files (LABA-09 round 2).
+    location = /sign-in-unavailable.js {
+        include /etc/nginx/conf.d/security-headers.inc;
+        include /etc/nginx/conf.d/security-csp-default.inc;
+        add_header Cache-Control "no-store" always;
     }
 
     location ^~ /realms/ {

@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Company sign-in is not answering</title>
+<link rel="icon" type="image/png" href="/favicon.png">
+<!--
+  W6F-LABA-SIGNIN (LABA-09). The console's web server answers with this page when company
+  sign-in does not answer in time or is stopped. Static on purpose: it must work while the
+  services behind the console are down.
+  No host names, versions or error codes: any browser that reaches the sign-in page can see it.
+  English, French and Arabic are written by hand; without the script all three show.
+-->
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    background: #f2f5f7;
+    color: #0f1e2c;
+    font-family: "Readex Pro", system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Noto Sans Arabic", sans-serif;
+    font-size: 15px;
+    line-height: 1.55;
+  }
+  .card {
+    width: 100%;
+    max-width: 520px;
+    background: #fff;
+    border: 1px solid #dce3e8;
+    border-radius: 6px;
+    padding: 28px;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; margin-bottom: 20px; font-weight: 600; }
+  .brand img { width: 28px; height: 28px; }
+  section + section { margin-top: 28px; padding-top: 24px; border-top: 1px solid #dce3e8; }
+  section[hidden] { display: none; }
+  h1 { font-size: 20px; line-height: 1.3; margin: 0 0 12px; }
+  p { margin: 0 0 10px; color: #4a5a69; }
+  p.key { color: #0f1e2c; font-weight: 500; }
+  a.button {
+    display: inline-block;
+    margin-top: 8px;
+    padding: 9px 16px;
+    border-radius: 6px;
+    background: #0e5a6e;
+    color: #fff;
+    text-decoration: none;
+    font-weight: 500;
+  }
+  a.button:focus-visible { outline: 3px solid #0f1e2c; outline-offset: 2px; }
+</style>
+</head>
+<body>
+<main class="card">
+  <div class="brand"><img src="/amastan-mark.png" alt="" width="28" height="28"><span>Amastan</span></div>
+
+  <section lang="en" data-lang="en">
+    <h1>Company sign-in is not answering</h1>
+    <p>The appliance asked the company sign-in service and got no answer in time. The service may be stopped or restarting, or the company directory (Active Directory) behind it may not be answering. Your sign-in did not go through and nothing was changed.</p>
+    <p class="key">A local appliance account still works: go back to the sign-in page and sign in with it.</p>
+    <p>If this keeps happening, ask whoever looks after the appliance to check Sign-in and Company directory on the Health page.</p>
+    <a class="button" href="/login">Back to sign-in</a>
+  </section>
+
+  <section lang="fr" data-lang="fr">
+    <h1>La connexion d’entreprise ne répond pas</h1>
+    <p>L’appliance a interrogé le service de connexion d’entreprise sans obtenir de réponse à temps. Le service est peut-être arrêté ou en cours de redémarrage, ou l’annuaire de l’entreprise (Active Directory) qu’il utilise ne répond pas. Votre connexion n’a pas abouti et rien n’a été modifié.</p>
+    <p class="key">Un compte local de l’appliance fonctionne toujours : revenez à la page de connexion et connectez-vous avec ce compte.</p>
+    <p>Si cela se reproduit, demandez à la personne qui gère l’appliance de vérifier « Connexion » et « Annuaire de l’entreprise » sur la page Santé.</p>
+    <a class="button" href="/login">Retour à la connexion</a>
+  </section>
+
+  <section lang="ar" dir="rtl" data-lang="ar">
+    <h1>تسجيل الدخول للشركة لا يستجيب</h1>
+    <p>طلب الجهاز خدمة تسجيل الدخول للشركة ولم يتلقَّ ردًا في الوقت المحدد. قد تكون الخدمة متوقفة أو قيد إعادة التشغيل، أو قد لا يستجيب دليل الشركة (Active Directory) الذي تعتمد عليه. لم يكتمل تسجيل دخولك ولم يتغير أي شيء.</p>
+    <p class="key">حساب الجهاز المحلي ما زال يعمل: عد إلى صفحة تسجيل الدخول وسجّل الدخول به.</p>
+    <p>إذا تكرر ذلك، اطلب من المسؤول عن الجهاز التحقق من «تسجيل الدخول» و«دليل الشركة» في صفحة الصحة.</p>
+    <a class="button" href="/login">العودة إلى تسجيل الدخول</a>
+  </section>
+</main>
+<script src="/sign-in-unavailable.js" defer></script>
+</body>
+</html>

@@ -26,7 +26,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import Response
 
-from . import config, database
+from . import config, database, stale_read
 from .auth import (
     Identity,
     OidcRefreshRefused,
@@ -262,6 +262,7 @@ async def _load_admin_session_payload(session_id: str) -> tuple[dict[str, Any] |
 
 async def delete_admin_session(session_id: str, *, user_id: str | None = None) -> None:
     """Remove a session lease from Redis (and from its user's index when known)."""
+    stale_read.forget(session_id)  # LABA-04: an ended session never reads during an outage
     if not session_id or database.redis_client is None:
         return
     try:
@@ -282,6 +283,7 @@ async def revoke_user_sessions(user_id: str, *, except_session_id: str | None = 
         first, so a session that survives a failed call still ends on its next check.
     """
     forget_session_user(user_id)
+    stale_read.forget_user(user_id)
     client = database.redis_client
     if client is None:
         raise RuntimeError("Redis unavailable for admin session store")
@@ -496,6 +498,11 @@ async def resolve_identity_from_session_cookie(request: Request) -> Identity | N
     if not session:
         if failure_reason:
             _record_session_auth_failure(failure_reason)
+        if failure_reason == "redis_unavailable":
+            # LABA-03: get_admin_identity may answer an allowed read from this session's lease.
+            request.state.session_store_outage = "redis"
+        elif failure_reason == "expired_or_missing":
+            stale_read.forget(session_id)
         return None
     user_id = str(session["user_id"])
     if _now() - float(session["created_at"]) > config.ADMIN_SESSION_MAX_AGE_SECONDS:
@@ -525,7 +532,12 @@ async def resolve_identity_from_session_cookie(request: Request) -> Identity | N
         await delete_admin_session(session_id, user_id=user_id)
         _record_session_auth_failure("invalid_jwt")
         return None
-    changed = await _account_change_reason(session)
+    try:
+        changed = await _account_change_reason(session)
+    except HTTPException as exc:
+        if exc.status_code == status.HTTP_503_SERVICE_UNAVAILABLE:
+            request.state.session_store_outage = "mongo"  # LABA-04, as above
+        raise
     if changed:
         await delete_admin_session(session_id, user_id=user_id)
         _record_session_auth_failure(changed)
@@ -536,6 +548,10 @@ async def resolve_identity_from_session_cookie(request: Request) -> Identity | N
     identity.claims["display_name"] = str(session.get("username") or user_id)
     identity.claims["must_acknowledge_recovery"] = bool(session.get("must_acknowledge_recovery"))
     enforce_tenant_header_matches_identity(request, identity)
+    try:
+        await stale_read.remember(session_id, identity, session)
+    except Exception:  # noqa: BLE001 — never fails a checked session
+        logger.warning("stale-read lease not kept", exc_info=True)
     return identity
 
 
