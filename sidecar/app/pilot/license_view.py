@@ -33,6 +33,12 @@ def enrich_endpoint(doc: dict[str, Any], ctx: LicenseContext, *, stale_cutoff: d
     row = attach_protection_fields(doc, stale_cutoff=stale_cutoff)
     row["appliance_license_valid"] = appliance_ok
     row["license_status"] = ctx.status.value
+    from ..licensing.floor import licence_story
+
+    story = licence_story(ctx)
+    if story:  # OPS-05 r3: never a bare ACTIVE while the paid licence is expired/invalid
+        row["license_status"] = story["status"]
+        row["licence_story"] = story["story"]
     row["seat_counts_toward_limit"] = consumes
     row["license_valid"] = license_valid
     return row

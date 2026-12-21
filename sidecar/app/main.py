@@ -86,7 +86,7 @@ from .lab_benchmark_routes import router as lab_benchmark_router
 from .redaction import set_redaction_config
 from .workers.learner import learner_task, janitor_task
 from .workers.offline import offline_heavy_worker, init_offline_heavy_stream_group
-from .workers.threat_feed import threat_feed_ingestion_task
+from .intel.scheduler import intel_sync_task
 from .workers.whitelist_feed import whitelist_feed_task
 from .workers.domain_blocklist_feed import domain_blocklist_feed_task
 from .workers.edge_policy_snapshot import edge_policy_snapshot_task
@@ -352,8 +352,10 @@ async def _start_leader_background_workers() -> None:
     if config.OFFLINE_HEAVY_ENABLED:
         await init_offline_heavy_stream_group()
         create_tracked_task(offline_heavy_worker(), name="offline_heavy")
-    if config.THREAT_FEED_ENABLED:
-        create_tracked_task(threat_feed_ingestion_task(), name="threat_feed")
+    if config.THREAT_FEED_ENABLED or config.FF_INTEL_ENABLED:
+        # OPS-06: the full intel sync (ioc:* for phishing / email-link checks + legacy threat:*),
+        # same switch as POST /intel/refresh. Name kept: it is in _LEADER_BACKGROUND_TASK_NAMES.
+        create_tracked_task(intel_sync_task(), name="threat_feed")
     if config.WHITELIST_TRANCO_AUTO_REFRESH:
         create_tracked_task(whitelist_feed_task(), name="whitelist_feed")
         # Pub/Sub starts on every worker via whitelist_local.start_background_tasks (F-108).

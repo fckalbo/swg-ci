@@ -15,6 +15,7 @@ from .. import config, database
 from ..auth import Identity
 from ..pilot import store as pilot_store
 from ..rbac import require_role
+from .floor import FlooredLicenseContext, licence_story
 from .identity import get_box_identity
 from .manager import LicenseManager
 from .entitlements import (
@@ -57,6 +58,10 @@ async def license_status(
         out["status"] = plain["status"]
         out["message"] = plain["plain"]
     out["licence_plain"] = plain["plain"]
+    if isinstance(ctx, FlooredLicenseContext):
+        for key in (*_HELD_KEYS, "addons"):
+            out.pop(key, None)
+        out.update(_held_licence_view(ctx))
     out["effective_pack"] = effective_pack_display(ctx)
     out["effective_pack_type"] = effective_pack_type(ctx)
     out["edition"] = about_edition_name(ctx)
@@ -231,6 +236,40 @@ def _context_to_dict(ctx: LicenseContext) -> dict[str, Any]:
     return out
 
 
+# Identity of the stored licence shown at the top of Settings > Licence; limits and features shown
+# there stay those the box runs with (the shipped Community pack while it is floored).
+_HELD_KEYS = (
+    "status", "message", "lic_id", "deployment_id", "expires_at", "grace_until", "customer_name",
+    "customer_id", "order_ref", "pack_type", "trial", "renewal_contact",
+)
+_HELD_PLAIN = {"EXPIRED": "Licence expired", "INVALID": "Licence invalid"}
+
+
+def _held_licence_view(ctx: FlooredLicenseContext) -> dict[str, Any]:
+    """OPS-05 round 2: the stored licence keeps saying EXPIRED / INVALID while the box runs on the
+    shipped Community pack."""
+    held = _context_to_dict(
+        LicenseContext(status=ctx.held_status, payload=ctx.held_payload, message=ctx.held_message)
+    )
+    view: dict[str, Any] = {k: held[k] for k in _HELD_KEYS if k in held}
+    word = _HELD_PLAIN.get(ctx.held_status.value, f"Licence {ctx.held_status.value.lower()}")
+    story = licence_story(ctx) or {}
+    view["licence_plain"] = view["message"] = story.get("story", word)
+    view["reason"] = ctx.held_message
+    view["warning"] = (
+        f"{word} ({view.get('lic_id') or '?'}). The appliance runs with the Community pack's limits "
+        "and features until you activate a valid licence here. Your licence stays stored."
+    )
+    view["running_on"] = {
+        "lic_id": ctx.payload.lic_id if ctx.payload else None,
+        "pack_type": ctx.payload.pack_type if ctx.payload else None,
+        "max_users": ctx.payload.max_users if ctx.payload else None,
+        "max_endpoints": ctx.payload.max_endpoints if ctx.payload else None,
+        "enabled_features": list(ctx.payload.enabled_features) if ctx.payload else [],
+    }
+    return view
+
+
 def _feature_catalogue(ctx: LicenseContext) -> list[dict[str, Any]]:
     enabled = effective_enabled_features(ctx)
     addons = set(ctx.payload.addons) if ctx.payload else set()
@@ -291,6 +330,14 @@ async def _build_utilization(ctx: LicenseContext) -> dict[str, Any]:
     }
 
 
+def _about_licence(ctx: LicenseContext, plain: dict[str, str]) -> dict[str, Any]:
+    out: dict[str, Any] = {"status": plain["status"], "plain": plain["plain"], "message": plain["plain"]}
+    story = licence_story(ctx)
+    if story:  # OPS-05 r3: never a bare ACTIVE while the paid licence is expired/invalid
+        out.update(status=story["status"], plain=story["story"], message=story["story"], running_on=story["running_on"])
+    return out
+
+
 def _appliance_display_name() -> str:
     return (
         (os.getenv("SWG_APPLIANCE_NAME") or "").strip()
@@ -332,11 +379,7 @@ async def about_box(principal: Identity = Depends(require_role("auditor"))) -> d
         "pack": about_pack_label(ctx),
         "layout": snap.get("layout"),
         "modules_on": modules_on,
-        "licence": {
-            "status": plain["status"],
-            "plain": plain["plain"],
-            "message": plain["plain"],
-        },
+        "licence": _about_licence(ctx, plain),
         "seats": {
             "named": named,
             "users": users,

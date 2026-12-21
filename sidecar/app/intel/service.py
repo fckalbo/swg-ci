@@ -20,6 +20,7 @@ from . import mirror
 from .metrics import (
     amastan_intel_airgap,
     amastan_intel_ioc_total,
+    set_last_sync_epoch,
     set_sync_age_from_epoch,
 )
 
@@ -124,6 +125,25 @@ async def _write_blocky_intel_list(urls: list[str]) -> int:
     return len(domains)
 
 
+async def _stored_last_sync_epoch() -> float | None:
+    """Time of the last sync that brought lists, as stored in Redis (None = never / unreadable)."""
+    if database.redis_client is None:
+        return None
+    raw = await redis_call_or_none(database.redis_client.get, _META_LAST_SYNC)
+    try:
+        value = float(raw.decode() if isinstance(raw, bytes) else raw) if raw else None
+    except (TypeError, ValueError):
+        return None
+    return value or None
+
+
+async def publish_last_sync_from_store() -> float | None:
+    """After a restart the gauge starts empty: publish the stored last sync time (OPS-06)."""
+    epoch = await _stored_last_sync_epoch()
+    set_last_sync_epoch(epoch)
+    return epoch
+
+
 async def _set_meta(
     *,
     synced_at: float,
@@ -132,26 +152,36 @@ async def _set_meta(
     airgap_inhibit: bool,
     errors: list[str],
     mode: str,
+    fetched: bool = True,
 ) -> None:
+    """Record a sync attempt. ``synced_at`` moves only when the sync brought lists (``fetched``).
+
+    OPS-06: an attempt that fetched nothing (all feeds down, empty mirror) must not look fresh, or
+    the stale badge and IntelFeedsStale never show while the lists run out (48 h TTL).
+    """
     if database.redis_client is None:
         return
+    last_good = synced_at if fetched else await _stored_last_sync_epoch()
     status = {
-        "synced_at": datetime.fromtimestamp(synced_at, tz=timezone.utc).isoformat(),
-        "synced_at_epoch": synced_at,
+        "synced_at": datetime.fromtimestamp(last_good, tz=timezone.utc).isoformat() if last_good else None,
+        "synced_at_epoch": last_good,
+        "last_attempt_at": datetime.fromtimestamp(synced_at, tz=timezone.utc).isoformat(),
         "airgap": airgap,
         "airgap_inhibit_stale": airgap_inhibit,
         "mode": mode,
         "errors": errors[:20],
         "ff_intel_enabled": bool(config.FF_INTEL_ENABLED),
     }
-    await redis_call_or_none(database.redis_client.set, _META_LAST_SYNC, str(synced_at))
+    if fetched:
+        await redis_call_or_none(database.redis_client.set, _META_LAST_SYNC, str(synced_at))
     await redis_call_or_none(
         database.redis_client.set, _META_STATUS, json.dumps(status, separators=(",", ":"))
     )
     await redis_call_or_none(
         database.redis_client.set, _META_COUNTS, json.dumps(counts, separators=(",", ":"))
     )
-    set_sync_age_from_epoch(synced_at)
+    set_sync_age_from_epoch(last_good)
+    set_last_sync_epoch(last_good)
     amastan_intel_airgap.set(1 if airgap else 0)
     amastan_intel_ioc_total.labels(kind="url").set(counts.get("urls", 0))
     amastan_intel_ioc_total.labels(kind="domain").set(counts.get("domains", 0))
@@ -220,6 +250,7 @@ async def get_status() -> dict[str, Any]:
                 if epoch:
                     out["sync_age_seconds"] = max(0.0, time.time() - float(epoch))
                     set_sync_age_from_epoch(float(epoch))
+                    set_last_sync_epoch(float(epoch))
         except (TypeError, ValueError, json.JSONDecodeError):
             pass
     elif raw_epoch:
@@ -228,6 +259,7 @@ async def get_status() -> dict[str, Any]:
             out["synced_at"] = datetime.fromtimestamp(epoch, tz=timezone.utc).isoformat()
             out["sync_age_seconds"] = max(0.0, time.time() - epoch)
             set_sync_age_from_epoch(epoch)
+            set_last_sync_epoch(epoch)
         except (TypeError, ValueError):
             pass
     if raw_counts:
@@ -414,6 +446,7 @@ async def refresh(*, force_airgap: bool = False) -> dict[str, Any]:
             airgap_inhibit=airgap_inhibit,
             errors=errors,
             mode=mode,
+            fetched=bool(unique),
         )
         if database.redis_client is not None:
             await redis_call_or_none(

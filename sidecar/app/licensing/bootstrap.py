@@ -8,9 +8,11 @@ from pathlib import Path
 
 from .. import config
 from ..redis_call import REDIS_OUTAGE_ERRORS
+from . import store as license_store
+from .entitlements import FREE_PACKS, normalize_pack_type
 from .manager import LicenseManager
 from .schema import LicenseStatus
-from .verify import issue_license_token_for_tests
+from .verify import issue_license_token_for_tests, parse_license_token
 
 logger = logging.getLogger(__name__)
 
@@ -69,6 +71,58 @@ def mint_dev_license_token() -> str | None:
     return issue_license_token_for_tests(payload, private_key_pem=priv)
 
 
+def _claimed_pack(token: str) -> str | None:
+    """Pack type a token claims, read WITHOUT trusting it (None = not a licence token at all).
+
+    Used only to decide whether start-up may replace the stored licence; whether the stored
+    licence is valid is still decided by the full check (signature, dates, binding).
+    """
+    try:
+        _header, claims, _sig = parse_license_token(token)
+    except (ValueError, UnicodeDecodeError):
+        return None
+    if not isinstance(claims, dict):
+        return None
+    return normalize_pack_type(str(claims.get("pack_type") or ""))
+
+
+async def _stored_licence_wins(start_token: str) -> bool:
+    """OPS-05: keep a licence the admin activated instead of re-installing the start-up token.
+
+    The start-up token (the shipped Community token) is installed only when no licence is stored,
+    when the same token is stored, or when the stored one is a free (Community) pack, e.g. an older
+    shipped token that an image update renews. Any other stored licence (paid) wins whatever its
+    state: when it is expired or invalid the box says so; it does not fall back to Community in
+    silence.
+    """
+    stored = await license_store._load_token_from_redis() or license_store._read_token_file()
+    if not stored or stored.strip() == start_token.strip():
+        return False
+    pack = _claimed_pack(stored)
+    if pack is None or pack in FREE_PACKS:
+        return False
+    ctx = await license_store.resolve_license_context(force_refresh=True)
+    # Round 2: a stored licence that is not valid is "held" while the box runs on the shipped pack.
+    held = getattr(ctx, "held_status", None)
+    status = held or ctx.status
+    stored_payload = ctx.held_payload if held else ctx.payload
+    lic_id = stored_payload.lic_id if stored_payload else "?"
+    if status in (LicenseStatus.ACTIVE, LicenseStatus.GRACE):
+        logger.info("Stored licence lic_id=%s (%s) kept; start-up licence not applied", lic_id, pack or "?")
+    else:
+        logger.warning(
+            "Stored licence lic_id=%s (%s) is %s (%s); kept so Settings > Licence shows it. %s",
+            lic_id,
+            pack or "?",
+            status.value,
+            ctx.held_message if held else ctx.message,
+            "Running with the shipped Community pack until a valid licence is activated."
+            if held
+            else "No shipped Community licence to fall back on: activate a valid licence.",
+        )
+    return True
+
+
 async def ensure_license_from_env() -> None:
     """Activate ``SWG_LICENSE_KEY`` (or auto-mint in DEV_MODE) once Redis is ready."""
     shipped = bool(getattr(config, "SWG_LICENSE_ACTIVATE_SHIPPED", False))
@@ -83,6 +137,8 @@ async def ensure_license_from_env() -> None:
         return
 
     try:
+        if await _stored_licence_wins(token):
+            return
         mgr = LicenseManager()
         ctx = await mgr.activate(token)
     except REDIS_OUTAGE_ERRORS:

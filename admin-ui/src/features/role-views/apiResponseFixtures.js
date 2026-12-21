@@ -416,7 +416,7 @@ export const API_RESPONSE_FIXTURES = {
     },
   },
   'systems.about': {
-    responseCite: 'sidecar/app/licensing/routes.py:327',
+    responseCite: 'sidecar/app/licensing/routes.py:374',
     keys: [
       'version',
       'build_date',
@@ -551,8 +551,8 @@ export const API_RESPONSE_FIXTURES = {
     sample: { ok: true, issues: [], status: null, incomplete_started: [] },
   },
   'manager.licence': {
-    // Always-present keys after license_status mutations (routes.py:53–75); payload fields optional.
-    responseCite: 'sidecar/app/licensing/routes.py:75',
+    // Always-present keys after license_status mutations (routes.py:54–80); payload fields optional.
+    responseCite: 'sidecar/app/licensing/routes.py:80',
     keys: [
       'status',
       'message',

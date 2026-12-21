@@ -119,6 +119,9 @@ INTEL_BLOCKY_LIST_PATH = (os.getenv("INTEL_BLOCKY_LIST_PATH") or "/data/blocky/i
 INTEL_BLOCKY_DOMAIN_CAP = int(os.getenv("INTEL_BLOCKY_DOMAIN_CAP", "5000"))
 # R28-B: freshness SLO for intel feed stale badges (default 24h)
 INTEL_FRESHNESS_SLO_SECONDS = int(os.getenv("INTEL_FRESHNESS_SLO_SECONDS", "86400"))
+# OPS-06: the leader syncs intel every THREAT_FEED_INTERVAL_SECONDS (+ up to 10 % jitter). After a
+# failed sync it retries after this delay, doubling up to the interval.
+INTEL_SYNC_RETRY_SECONDS = int(os.getenv("INTEL_SYNC_RETRY_SECONDS", "300"))
 
 # ---------- Trap-page warn (road_27 lite) — local IOC / demo; warn-only ----------
 # Default on so Admin/CLI surfaces are honest "warn_ready" without compose churn.

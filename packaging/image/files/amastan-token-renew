@@ -8,7 +8,7 @@ ROOT=${AMASTAN_ROOT:-/opt/amastan}
 LIB=${AMASTAN_STACK_PREPARE_LIB:-$ROOT/scripts/appliance/stack-prepare/lib-stack-prepare.sh}
 WASM_JSON="$ROOT/config/generated/wasm_plugin_config.json"
 log() { echo "amastan-token-renew: $*"; }
-[[ -f ${AMASTAN_SETUP_DONE:-/var/lib/amastan/setup.done} ]] || { log "setup not done: nothing to renew"; exit 0; }
+[[ -f ${AMASTAN_SETUP_DONE:-/etc/amastan/setup.done} ]] || { log "setup not done: nothing to renew"; exit 0; }
 [[ -s $WASM_JSON ]] || { log "no generated Wasm config yet: nothing to renew"; exit 0; }
 # shellcheck source=/dev/null
 source "$LIB"

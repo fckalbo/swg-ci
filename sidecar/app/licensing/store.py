@@ -13,6 +13,7 @@ from typing import Any
 from .. import config, database
 from ..redis_call import redis_call, redis_call_or_none
 from .schema import LicenseContext, LicensePayload, LicenseStatus
+from .floor import apply_free_tier_floor
 from .verify import verify_license_token
 
 logger = logging.getLogger(__name__)
@@ -30,8 +31,9 @@ _cache_epoch: int = -1
 
 
 def peek_license_context() -> LicenseContext | None:
-    """Return the in-process licence cache without loading Redis (sync RBI cap helper)."""
-    return _cache
+    """Return the in-process licence cache without loading Redis (sync RBI cap helper), floored like
+    ``resolve_license_context`` (OPS-05 r4)."""
+    return apply_free_tier_floor(_cache) if _cache is not None else None
 
 
 def _invalidate_cache() -> None:
@@ -180,7 +182,7 @@ async def resolve_license_context(*, force_refresh: bool = False) -> LicenseCont
         and (now - _cache_at) < _CACHE_TTL_SECONDS
     )
     if cache_fresh:
-        return _cache
+        return apply_free_tier_floor(_cache)
 
     token = await _load_token_from_redis()
     if not token:
@@ -218,7 +220,7 @@ async def resolve_license_context(*, force_refresh: bool = False) -> LicenseCont
     _cache = ctx
     _cache_at = now
     _cache_epoch = epoch
-    return ctx
+    return apply_free_tier_floor(ctx)
 
 
 async def get_active_lic_id() -> str | None:
