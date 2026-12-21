@@ -215,6 +215,19 @@ GUIDANCE: dict[str, tuple[str, str]] = {
         "Password checks cannot run: the common-password list is missing",
         "Every console password set or change is refused until the list is back; sign-in and browsing keep working. The list ships inside the sidecar image (app/data/common_passwords.txt): reinstall or roll back the sidecar image, then check Health again.",
     ),
+    # W8 bell (review R1): counts only; the linked page has the detail behind its own role and licence gates (R2).
+    "dlp.files_flagged": (
+        "Files flagged as a possible data leak",
+        "Open Data leaks to see which files, who sent them and where. Data leak protection flags and alerts: it does not stop the upload.",
+    ),
+    "agent.not_checked_in": (
+        "PCs have not checked in",
+        "Open Computers and sort by last check-in. The PC may be off or away from the network, or its agent stopped: repair or re-enrol it from there.",
+    ),
+    "security.lookalike_blocked": (
+        "Look-alike sites blocked",
+        "Someone opened a site that imitates a known brand (a digit in place of a letter, for example) and it was blocked. Open Activity and look at the blocked sites: a phishing message may be going round.",
+    ),
     # W6F-LABA-ALERTS (Lab A): outages that raised nothing (alert-rules-w6f-outage.yml).
     "MongoDBDown": (
         "Database not answering",
@@ -237,6 +250,10 @@ GUIDANCE: dict[str, tuple[str, str]] = {
         "No reading has been stored for several minutes, so alerts that need fresh readings cannot fire. Check the clock and the disks on System › Health, then the prometheus container.",
     ),
 }
+
+# W8 review R3: these catalog events say that something is fine again. They are events, not problems: they go to
+# the alert channels and the log, never into the inbox (an old open row is resolved when the event comes again).
+EVENT_ONLY_NAMES = frozenset({"network.management_link_up", "network.data_link_up"})
 
 # W2-G verify_chain_report status → inbox guidance name.
 _AUDIT_STATUS_GUIDANCE = {
@@ -355,6 +372,7 @@ async def upsert_firing(
     summary: str = "",
     labels: dict | None = None,
     first_seen: datetime | None = None,
+    link: str | None = None,
 ) -> None:
     """Record that a problem is (still) happening. Resolved rows reopen; acknowledged stay acknowledged.
 
@@ -377,6 +395,8 @@ async def upsert_firing(
             "state": state, "last_seen": now, "category": category_for(name, severity),
         },
     }
+    if link:
+        update["$set"]["link"] = link  # console route of the page with the detail (W8 bell "Go to fix")
     # count = how many times the problem started (first time + each reopen), not sync ticks.
     # (Mongo refuses one field in both $setOnInsert and $inc, so they are never combined.)
     if existing is None:
@@ -459,15 +479,59 @@ def _duration_seconds(row: dict[str, Any]) -> int | None:
     return max(0, int((end - start).total_seconds()))
 
 
-async def list_items(*, states: list[str], limit: int = 200) -> dict[str, Any]:
+async def scoped_counts(coll: Any, scope: dict[str, Any]) -> list[tuple[str, str, str, int]]:
+    """``(state, category, severity, n)`` for open and acknowledged rows in ``scope``, uncapped.
+
+    The list's ``counts`` and the bell summary both read this one aggregate, so the badge never trails the
+    list (a capped row scan undercounted above its cap). Snooze is personal and never changes it.
+    """
+    out: list[tuple[str, str, str, int]] = []
+    pipeline = [
+        {"$match": {"state": {"$in": [OPEN, ACKED]}, **scope}},
+        {"$group": {"_id": {"state": "$state", "category": "$category", "severity": "$severity"},
+                    "n": {"$sum": 1}}},
+    ]
+    async for c in coll.aggregate(pipeline):
+        k = c["_id"] or {}
+        out.append((str(k.get("state")), str(k.get("category") or ""), str(k.get("severity")), int(c["n"])))
+    return out
+
+
+async def list_items(
+    *,
+    states: list[str],
+    limit: int = 200,
+    categories: list[str] | None = None,
+    user_id: str = "",
+    include_snoozed: bool = True,
+) -> dict[str, Any]:
+    """Inbox rows. ``categories`` (W8 scoped bell) is a Mongo filter: ``None`` = every category.
+
+    With ``user_id``, each row says whether this person has read it since it last (re)opened, and rows this
+    person snoozed are left out unless ``include_snoozed`` (then they carry ``snoozed_until``).
+    """
+    from . import personal
+
     coll = _coll()
     if coll is None:
         return {"items": [], "counts": {}, "available": False}
-    rows = await coll.find({"state": {"$in": states}}).sort("last_seen", -1).limit(limit).to_list(length=limit)
+    scope: dict[str, Any] = {} if categories is None else {"category": {"$in": list(categories)}}
+    rows = await coll.find({"state": {"$in": states}, **scope}).sort("last_seen", -1).limit(limit).to_list(
+        length=limit
+    )
+    reads = await personal.read_map(user_id, [str(r["_id"]) for r in rows]) if user_id else {}
+    snoozed = await personal.snoozed_map(user_id) if user_id else {}
     items = []
     for r in rows:
+        until = snoozed.get(str(r["_id"]))
+        if until is not None and not include_snoozed:
+            continue
         item = {k: v for k, v in r.items() if k != "_id"}
         item["id"] = r["_id"]
+        if user_id:
+            item["read"] = not personal.is_unread(r, reads.get(str(r["_id"])))
+            if until is not None:
+                item["snoozed_until"] = until.isoformat()
         duration = _duration_seconds(r)
         if duration is not None:
             item["duration_seconds"] = duration
@@ -479,8 +543,9 @@ async def list_items(*, states: list[str], limit: int = 200) -> dict[str, Any]:
                 item[t] = item[t].isoformat()
         items.append(item)
     counts: dict[str, int] = {}
-    async for c in coll.aggregate([{"$match": {"state": OPEN}}, {"$group": {"_id": "$severity", "n": {"$sum": 1}}}]):
-        counts[str(c["_id"])] = int(c["n"])
+    for state, _cat, sev, n in await scoped_counts(coll, scope):
+        if state == OPEN:
+            counts[sev] = counts.get(sev, 0) + n
     return {"items": items, "counts": counts, "available": True}
 
 
@@ -804,7 +869,115 @@ async def sync_password_list() -> None:
     )
 
 
+# W8 bell (spec §8): every check the background loop runs, with the name the bell shows when it did not answer.
+CHECK_LABELS: dict[str, str] = {
+    "alertmanager": "Alert rules (Alertmanager)",
+    "licence": "Licence",
+    "ai_guard": "AI guard",
+    "audit_trail": "Admin Changes trail check",
+    "envoy_certs": "Proxy certificate folder",
+    "intranet": "Intranet ranges",
+    "unknown_modules": "Module names in the appliance settings",
+    "appeal_base": "Block page appeal address",
+    "password_list": "Common-password list",
+    "dlp_flags": "Data leak flags",
+    "agents": "PC agent check-ins",
+    "lookalike": "Look-alike site blocks",
+}
+# A check older than this (three loop intervals) is reported as not checked lately.
+STALE_AFTER_SECONDS = 3 * SYNC_MIN_SECONDS
+_META_COLLECTION = "notifications_inbox_meta"
+
+
+def _meta_coll():
+    if database.mongo_collection is None:
+        return None
+    return database.mongo_collection.database[_META_COLLECTION]
+
+
+async def _record_checks(results: dict[str, bool], *, full: bool) -> None:
+    """Store what each check found (shared by every sidecar) and, after a full run, the bell's ``as_of``."""
+    meta = _meta_coll()
+    if meta is None:
+        return
+    now = _now()
+    for name, ok in results.items():
+        await meta.update_one({"_id": f"check:{name}"}, {"$set": {"ok": bool(ok), "at": now}}, upsert=True)
+    if full:
+        await meta.update_one({"_id": "sync"}, {"$set": {"as_of": now}}, upsert=True)
+
+
+async def sync_status() -> tuple[datetime | None, list[dict[str, str]]]:
+    """(time of the last full background run, checks that did not answer / never ran / not lately)."""
+    meta = _meta_coll()
+    if meta is None:
+        return None, [{"id": k, "label": v, "reason": "never_ran"} for k, v in CHECK_LABELS.items()]
+    docs = {str(d.get("_id")): d async for d in meta.find({})}
+
+    def _aware(v: Any) -> datetime | None:
+        if not isinstance(v, datetime):
+            return None
+        return v if v.tzinfo is not None else v.replace(tzinfo=UTC)
+
+    now = _now()
+    unchecked: list[dict[str, str]] = []
+    for name, label in CHECK_LABELS.items():
+        d = docs.get(f"check:{name}")
+        at = _aware((d or {}).get("at"))
+        if d is None or at is None:
+            reason = "never_ran"
+        elif not d.get("ok"):
+            reason = "failed"
+        elif (now - at).total_seconds() > STALE_AFTER_SECONDS:
+            reason = "stale"
+        else:
+            continue
+        unchecked.append({"id": name, "label": label, "reason": reason})
+    return _aware((docs.get("sync") or {}).get("as_of")), unchecked
+
+
+async def sync_producers() -> dict[str, bool]:
+    """Every inbox check except Alertmanager (run by the background loop on the leader). Never raises."""
+    from . import producers
+
+    steps: list[tuple[str, Any, Any]] = [
+        ("licence", sync_licence, None),
+        ("ai_guard", sync_ai_guard, None),
+        ("audit_trail", sync_audit_trail, None),
+        ("envoy_certs", sync_envoy_certs_incomplete, lambda r: r != "unknown"),
+        ("intranet", sync_intranet_not_applied, None),
+        ("unknown_modules", sync_unknown_modules, None),
+        ("appeal_base", sync_appeal_base, None),
+        ("password_list", sync_password_list, None),
+        ("dlp_flags", producers.sync_dlp_flags, lambda r: r is not None),
+        ("agents", producers.sync_agents_not_checked_in, lambda r: r is not None),
+        ("lookalike", producers.sync_lookalike_blocks, lambda r: r is not None),
+    ]
+    results: dict[str, bool] = {}
+    for name, fn, judge in steps:
+        try:
+            r = await fn()
+            results[name] = True if judge is None else bool(judge(r))
+        except Exception:
+            logger.warning("inbox: %s sync failed", name, exc_info=True)
+            results[name] = False
+    for event_name in EVENT_ONLY_NAMES:  # R3: clear rows an older build opened for an event
+        try:
+            await resolve(f"evt:{event_name}")
+        except Exception:
+            logger.warning("inbox: could not clear the %s event row", event_name, exc_info=True)
+    try:
+        await _record_checks(results, full=True)
+    except Exception:
+        logger.warning("inbox: could not record the check results", exc_info=True)
+    return results
+
+
 async def sync_if_due(client: httpx.AsyncClient, am_url: str, *, force: bool = False) -> None:
+    """Alertmanager + every other check, at most every SYNC_MIN_SECONDS in this process.
+
+    No GET handler calls this any more (W8, spec §8): the background loop runs the checks.
+    """
     global _last_sync
     if not force and time.monotonic() - _last_sync < SYNC_MIN_SECONDS:
         return
@@ -813,38 +986,7 @@ async def sync_if_due(client: httpx.AsyncClient, am_url: str, *, force: bool = F
         await sync_alertmanager(client, am_url)
     except Exception:
         logger.warning("inbox: alertmanager sync failed", exc_info=True)
-    try:
-        await sync_licence()
-    except Exception:
-        logger.warning("inbox: licence sync failed", exc_info=True)
-    try:
-        await sync_ai_guard()
-    except Exception:
-        logger.warning("inbox: ai guard sync failed", exc_info=True)
-    try:
-        await sync_audit_trail()
-    except Exception:
-        logger.warning("inbox: audit trail sync failed", exc_info=True)
-    try:
-        await sync_envoy_certs_incomplete()
-    except Exception:
-        logger.warning("inbox: envoy certs sync failed", exc_info=True)
-    try:
-        await sync_intranet_not_applied()
-    except Exception:
-        logger.warning("inbox: intranet sync failed", exc_info=True)
-    try:
-        await sync_unknown_modules()
-    except Exception:
-        logger.warning("inbox: unknown modules sync failed", exc_info=True)
-    try:
-        await sync_appeal_base()
-    except Exception:
-        logger.warning("inbox: appeal address sync failed", exc_info=True)
-    try:
-        await sync_password_list()
-    except Exception:
-        logger.warning("inbox: password list sync failed", exc_info=True)
+    await sync_producers()
 
 
 async def _alertmanager_sync_sleep(seconds: float) -> None:
@@ -867,18 +1009,35 @@ def _alertmanager_http_client(**kwargs: Any) -> httpx.AsyncClient:
 async def background_alertmanager_sync_task() -> None:
     """Pull Alertmanager into Mongo without waiting for a console bell GET (N25c / F-347).
 
-    Runs on every sidecar: upsert-by-fingerprint is idempotent across workers, so this must
-    not depend on the Redis background-leader lock (unavailable during a Redis outage).
+    Runs on every sidecar: upsert-by-fingerprint is idempotent across workers, so the Alertmanager
+    pull must not depend on the Redis background-leader lock (unavailable during a Redis outage).
+    W8 (spec §8): the bell's GETs are read-only, so the other checks run here too, on the leader only
+    (one run per interval for the whole appliance); the summary says when they last ran.
     Bounded by ``SYNC_MIN_SECONDS``; never raises out of the loop when AM or Mongo is down.
     """
+    indexes_ready = False
     while True:
         try:
             await _alertmanager_sync_sleep(float(SYNC_MIN_SECONDS))
             if database.shutdown_event is not None and database.shutdown_event.is_set():
                 return
+            if not indexes_ready:
+                try:
+                    from . import personal
+
+                    await personal.ensure_indexes()
+                    indexes_ready = database.mongo_collection is not None
+                except Exception:
+                    logger.warning("inbox: bell index setup failed; retried next tick", exc_info=True)
             am_url = _alertmanager_url_for_sync()
             async with _alertmanager_http_client() as client:
-                await sync_alertmanager(client, am_url)
+                found = await sync_alertmanager(client, am_url)
+            try:
+                await _record_checks({"alertmanager": found is not None}, full=False)
+            except Exception:
+                logger.warning("inbox: could not record the alertmanager check", exc_info=True)
+            if database.background_leader:
+                await sync_producers()
         except asyncio.CancelledError:
             raise
         except StopAsyncIteration:
