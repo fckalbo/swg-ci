@@ -1,0 +1,90 @@
+# W6F-LABA-ALERTS (Lab A outage day, 2026-12-20): outages that raised nothing.
+#
+# - LABA-02: MongoDB stopped 4 min (S42), Keycloak stopped 3 min (S43): no alert. No layout ships a
+#   MongoDB exporter or scrapes Keycloak, and no exporter image is in the shipped image set, so the
+#   sidecar probes both every 15 s (sidecar/app/dependency_probe.py, amastan_dependency_up). The
+#   bell and the chat/email dispatch live in MongoDB: MongoDBDown carries delivery="direct", which
+#   Alertmanager sends straight to the mail engine's /v1/alertmanager (it posts to the chat
+#   channels from its own copy of the list, without the database).
+# - LABA-15: a power loss (S39) raised no "appliance restarted" alert.
+# - LABA-13: after the clock was set back (S08) Prometheus refused every reading for ~15 min and
+#   an absent() rule fired falsely. prometheus-*.yml now accept readings up to 2 h behind the newest
+#   one (storage.tsdb.out_of_order_time_window); the readings stamped ahead of the clock then mix
+#   with new ones, so ApplianceClockSetBack holds (Alertmanager inhibit rule) the alerts that
+#   compare readings over time until those readings are out of their windows.
+#
+# Loaded by the Prometheus configurations that scrape the sidecar, node-exporter and Prometheus
+# itself (prometheus-ha.yml, prometheus-standard.yml; mounted by docker-compose.yml prometheus_ha
+# and compose/layout/standard.yml). obs-lite (prometheus.yml) and deploy/k8s scrape neither
+# node-exporter nor Prometheus itself: not loaded there.
+# promtool: tests/prometheus/alert-rules-w6f-outage.test.yml.
+groups:
+  - name: amastan-outage
+    rules:
+      - alert: MongoDBDown
+        # 0 from any sidecar = that sidecar cannot reach MongoDB (ping, 3 s timeout). min(): one
+        # sidecar cut off is enough. No reading at all (sidecar down) is SidecarDown's case.
+        # for 1m: a replica-set election (seconds) does not page.
+        expr: min(amastan_dependency_up{dependency="mongodb"}) == 0
+        for: 1m
+        labels:
+          severity: critical
+          delivery: direct
+        annotations:
+          summary: "Database (MongoDB) not answering"
+          description: "The appliance's database has not answered for 1 minute. Changes cannot be saved, and the console's bell and alert emails are not updated while it is down; this chat message is sent without the database. Check System › Health and the database containers (mongo-rs)."
+
+      - alert: KeycloakDown
+        # The sidecar writes a keycloak reading only when single sign-on is on and the identity
+        # service is past its 3-minute start (the Health row's rule); amastan_sso_enabled gates it
+        # again, so a box with single sign-on off (no Keycloak, by design) never raises this.
+        expr: min(amastan_dependency_up{dependency="keycloak"}) == 0 and on() max(amastan_sso_enabled) == 1
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Single sign-on (Keycloak) not answering"
+          description: "Single sign-on is on and its identity service (Keycloak) has not answered for 1 minute. People who sign in through single sign-on cannot sign in; local appliance accounts still can. Check System › Health and the keycloak container."
+
+      - alert: ApplianceRestarted
+        # A host CPU counter went back to zero (the host booted) within the last day, and the host
+        # has been up less than 30 minutes. Silent on the very first boot (nothing stored before)
+        # and on a clock change (uptime = clock - boot time is unaffected). Misses a restart after
+        # more than a day without readings.
+        expr: |
+          max by (instance) (resets(node_cpu_seconds_total{job="node-exporter",mode="idle"}[24h])) > 0
+          and on(instance)
+          (node_time_seconds{job="node-exporter"} - node_boot_time_seconds{job="node-exporter"}) < 1800
+        labels:
+          severity: warning
+        annotations:
+          summary: "Appliance restarted"
+          description: "The appliance started again less than 30 minutes ago (power loss, reboot or crash). Check on System › Health that every service came back. If nobody restarted it, check its power and the host it runs on."
+
+      # How far the newest stored reading is ahead of the clock. About 0 (a scrape behind) normally;
+      # after the clock is set back, the size of the step, shrinking as the clock catches up.
+      - record: amastan:tsdb_newest_reading_ahead_seconds
+        expr: max(prometheus_tsdb_head_max_time_seconds{job="prometheus"} - timestamp(prometheus_tsdb_head_max_time_seconds{job="prometheus"}))
+
+      - alert: ApplianceClockSetBack
+        # Held while readings stamped ahead of the clock exist, and 10 minutes more: the longest
+        # window most rules compare (5-10 min) then holds only readings stamped after the step.
+        # 15 s = one scrape; less cannot shift a comparison (EnvoyRestarted needs a 15 s drop).
+        expr: max_over_time(amastan:tsdb_newest_reading_ahead_seconds[10m]) > 15
+        labels:
+          severity: warning
+        annotations:
+          summary: "Appliance clock was set back"
+          description: "Monitoring holds readings stamped up to {{ $value | humanizeDuration }} ahead of the appliance clock. Until they are 10 minutes old, alerts that compare readings over time (restarts, error and block rates) are held; alerts on what is down or full now still work. Check the clock source on System › Health."
+
+      - alert: MonitoringNotRecording
+        # Every scrape stores up; none stored for 5 minutes (staleness) + 2 = nothing reaches storage:
+        # clock set back more than the out-of-order window, a full disk, or no scrape at all. Alerts
+        # on fresh readings cannot fire meanwhile; this one still does (absent() of nothing).
+        expr: absent(up)
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Monitoring is not recording"
+          description: "Prometheus has stored no reading for several minutes, for example after the clock was set back by more than 2 hours or when the disk under /var/lib/docker is full. Alerts that need fresh readings cannot fire meanwhile. Check the clock and the disks on System › Health, and the prometheus container."

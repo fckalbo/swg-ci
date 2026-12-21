@@ -837,6 +837,12 @@ def patch_local_policy_lifespan(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(blocklist_local, "bootstrap_from_config", AsyncMock())
     monkeypatch.setattr(blocklist_local, "start_background_tasks", MagicMock())
     monkeypatch.setattr(blocklist_local, "shutdown_background_tasks", AsyncMock())
+    # W6F-LABA-ALERTS: the MongoDB / Keycloak reachability loop would make real HTTP calls from every
+    # TestClient start-up (and land in tests that record outbound requests). Its start is pinned by
+    # test_w6f_laba_alerts (source check) and its behaviour by the probe_once tests there.
+    from sidecar.app import dependency_probe
+
+    monkeypatch.setattr(dependency_probe, "dependency_probe_loop", AsyncMock())
 
 
 @pytest.fixture

@@ -267,7 +267,8 @@ jobs:
             test_sku_no_product_image_tag.sh \
             test_verify_image_digests_require_live.sh \
             test_verify_manifest_bundles.sh \
-            test_w4hwd_grow_later.sh; do
+            test_w4hwd_grow_later.sh \
+            test_w6f_journald_cap.sh; do
             echo "== $t"
             bash "tests/productization/image/$t"
           done
@@ -468,6 +469,15 @@ jobs:
           [ -n "$image" ] || { echo "no digest-pinned prom/prometheus image in docker-compose.yml" >&2; exit 1; }
           docker pull -q "$image"
           AMASTAN_REQUIRE_LIVE=1 python -m pytest tests/scripts/test_alert_rules_promtool_live.py -q -p no:cacheprovider -o addopts=
+
+      # W6F-LABA-ALERTS: the Alertmanager files (direct MongoDB route, clock hold) load and route in
+      # the pinned Alertmanager (amtool); the Prometheus configs (out-of-order window) load in promtool.
+      - name: Alertmanager and Prometheus config checks (amtool, promtool)
+        run: |
+          image=$(grep -m1 -oE 'prom/alertmanager:[^[:space:]#]+@sha256:[0-9a-f]{64}' docker-compose.yml)
+          [ -n "$image" ] || { echo "no digest-pinned prom/alertmanager image in docker-compose.yml" >&2; exit 1; }
+          docker pull -q "$image"
+          AMASTAN_REQUIRE_LIVE=1 python -m pytest tests/scripts/test_w6f_alertmanager_amtool_live.py -q -p no:cacheprovider -o addopts=
 
       # W6R-CERT round 3: a stack start (prep_tls) re-issues the data :8443 certificate once less
       # than 30 % of its lifetime is left. The test runs prep_tls with a stub compose, so

@@ -440,9 +440,16 @@ export default function HealthPage() {
       ) : null}
 
       {healthQ.data && healthQ.data.models_ready === false ? (
-        <Notice tone="warning" title={t('health.modelsNotLoadedTitle')}>
-          {t('health.modelsNotLoadedDetail')}
-        </Notice>
+        // W6F-LABA-ALERTS (LABA-07): Triton stopped is its own case (the AI service does not answer).
+        healthQ.data.models_detail === 'ai_service_unreachable' ? (
+          <Notice tone="warning" title={t('health.aiServiceDownTitle')}>
+            {t('health.aiServiceDownDetail')}
+          </Notice>
+        ) : (
+          <Notice tone="warning" title={t('health.modelsNotLoadedTitle')}>
+            {t('health.modelsNotLoadedDetail')}
+          </Notice>
+        )
       ) : null}
 
       {(healthQ.data?.settings_warnings?.length || healthQ.data?.warnings?.length) ? (

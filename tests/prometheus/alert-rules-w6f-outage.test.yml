@@ -1,0 +1,220 @@
+# promtool unit tests for W6F-LABA-ALERTS rules in alert-rules-w6f-outage.yml:
+# - LABA-02: a 4-minute MongoDB outage (S42) and a 3-minute Keycloak outage (S43) raised nothing.
+# - LABA-15: a power loss (S39) raised no "appliance restarted" alert.
+# - LABA-13: after the clock was set back (S08) readings stamped ahead of the clock made alerts
+#   that compare readings over time unreliable, and an empty store raised nothing honest.
+# Run by tests/scripts/test_alert_rules_promtool_live.py (or: promtool test rules this-file).
+rule_files:
+  - alert-rules.yml
+  - alert-rules-w6f-outage.yml
+evaluation_interval: 15s
+tests:
+  # --- LABA-02: database and single sign-on ----------------------------------------------------
+  - name: MongoDB stopped (S42) raises MongoDBDown for direct delivery within 2 minutes
+    interval: 15s
+    input_series:
+      - series: 'amastan_dependency_up{instance="sidecar-a:8000",job="sidecar",dependency="mongodb"}'
+        values: '1x7 0x16'
+      - series: 'amastan_dependency_up{instance="sidecar-b:8000",job="sidecar",dependency="mongodb"}'
+        values: '1x7 0x16'
+    alert_rule_test:
+      - alertname: MongoDBDown
+        eval_time: 1m30s
+        exp_alerts: []
+      - alertname: MongoDBDown
+        eval_time: 3m
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              delivery: direct
+            exp_annotations:
+              summary: "Database (MongoDB) not answering"
+              description: "The appliance's database has not answered for 1 minute. Changes cannot be saved, and the console's bell and alert emails are not updated while it is down; this chat message is sent without the database. Check System › Health and the database containers (mongo-rs)."
+  - name: one sidecar that cannot reach MongoDB is enough to raise MongoDBDown
+    interval: 15s
+    input_series:
+      - series: 'amastan_dependency_up{instance="sidecar-a:8000",job="sidecar",dependency="mongodb"}'
+        values: '1x24'
+      - series: 'amastan_dependency_up{instance="sidecar-b:8000",job="sidecar",dependency="mongodb"}'
+        values: '0x24'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="MongoDBDown",alertstate="firing"})
+        eval_time: 3m
+        exp_samples: [{labels: '{}', value: 1}]
+  - name: MongoDB answering, or a 30-second election blip, raises nothing
+    interval: 15s
+    input_series:
+      - series: 'amastan_dependency_up{instance="sidecar-a:8000",job="sidecar",dependency="mongodb"}'
+        values: '1x8 0 0 1x14'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="MongoDBDown"}) or vector(0)
+        eval_time: 5m
+        exp_samples: [{labels: '{}', value: 0}]
+
+  - name: Keycloak stopped with single sign-on on (S43) raises KeycloakDown
+    interval: 15s
+    input_series:
+      - series: 'amastan_sso_enabled{instance="sidecar-a:8000",job="sidecar"}'
+        values: '1x24'
+      - series: 'amastan_dependency_up{instance="sidecar-a:8000",job="sidecar",dependency="keycloak"}'
+        values: '1x4 0x20'
+    alert_rule_test:
+      - alertname: KeycloakDown
+        eval_time: 3m
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: "Single sign-on (Keycloak) not answering"
+              description: "Single sign-on is on and its identity service (Keycloak) has not answered for 1 minute. People who sign in through single sign-on cannot sign in; local appliance accounts still can. Check System › Health and the keycloak container."
+  - name: single sign-on off never raises KeycloakDown, even with a stale 0
+    interval: 15s
+    input_series:
+      - series: 'amastan_sso_enabled{instance="sidecar-a:8000",job="sidecar"}'
+        values: '0x24'
+      - series: 'amastan_dependency_up{instance="sidecar-a:8000",job="sidecar",dependency="keycloak"}'
+        values: '0x24'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="KeycloakDown"}) or vector(0)
+        eval_time: 5m
+        exp_samples: [{labels: '{}', value: 0}]
+  - name: Keycloak still starting (no reading yet) raises nothing
+    interval: 15s
+    input_series:
+      - series: 'amastan_sso_enabled{instance="sidecar-a:8000",job="sidecar"}'
+        values: '1x24'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="KeycloakDown"}) or vector(0)
+        eval_time: 5m
+        exp_samples: [{labels: '{}', value: 0}]
+
+  # --- LABA-15: power loss / reboot -------------------------------------------------------------
+  - name: a power loss (S39) raises ApplianceRestarted for the first 30 minutes after the boot
+    interval: 1m
+    input_series:
+      # Wall clock and boot time: up 100,000 s, 3 minutes without readings, booted again at 1,002,000.
+      - series: 'node_time_seconds{instance="node-exporter:9100",job="node-exporter"}'
+        values: '1000000+60x30 _x3 1002040+60x40'
+      - series: 'node_boot_time_seconds{instance="node-exporter:9100",job="node-exporter"}'
+        values: '900000x30 _x3 1002000x40'
+      - series: 'node_cpu_seconds_total{instance="node-exporter:9100",job="node-exporter",cpu="0",mode="idle"}'
+        values: '50000+50x30 _x3 30+50x40'
+    alert_rule_test:
+      - alertname: ApplianceRestarted
+        eval_time: 30m
+        exp_alerts: []
+      - alertname: ApplianceRestarted
+        eval_time: 40m
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              instance: node-exporter:9100
+            exp_annotations:
+              summary: "Appliance restarted"
+              description: "The appliance started again less than 30 minutes ago (power loss, reboot or crash). Check on System › Health that every service came back. If nobody restarted it, check its power and the host it runs on."
+      - alertname: ApplianceRestarted
+        eval_time: 70m
+        exp_alerts: []
+  - name: the very first boot (no reading before it) does not raise ApplianceRestarted
+    interval: 1m
+    input_series:
+      - series: 'node_time_seconds{instance="node-exporter:9100",job="node-exporter"}'
+        values: '1000060+60x40'
+      - series: 'node_boot_time_seconds{instance="node-exporter:9100",job="node-exporter"}'
+        values: '1000000x40'
+      - series: 'node_cpu_seconds_total{instance="node-exporter:9100",job="node-exporter",cpu="0",mode="idle"}'
+        values: '30+50x40'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="ApplianceRestarted"}) or vector(0)
+        eval_time: 20m
+        exp_samples: [{labels: '{}', value: 0}]
+  - name: a clock set back without a reboot does not raise ApplianceRestarted
+    interval: 1m
+    input_series:
+      # The wall clock and the boot time move back together (uptime unchanged); readings stored out
+      # of order make the CPU counter look reset.
+      - series: 'node_time_seconds{instance="node-exporter:9100",job="node-exporter"}'
+        values: '1000000+60x20 998860+60x20'
+      - series: 'node_boot_time_seconds{instance="node-exporter:9100",job="node-exporter"}'
+        values: '900000x20 898800x20'
+      - series: 'node_cpu_seconds_total{instance="node-exporter:9100",job="node-exporter",cpu="0",mode="idle"}'
+        values: '50000+50x20 49000+50x20'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="ApplianceRestarted"}) or vector(0)
+        eval_time: 35m
+        exp_samples: [{labels: '{}', value: 0}]
+
+  # --- LABA-13: clock set back --------------------------------------------------------------------
+  - name: readings stamped ahead of the clock (S08) raise ApplianceClockSetBack until 10 minutes after the clock catches up
+    interval: 15s
+    input_series:
+      # Newest stored reading = the self-scrape time for 10 minutes; then the clock goes back 20
+      # minutes and the newest reading stays at 1800 s until the clock reaches it again.
+      - series: 'prometheus_tsdb_head_max_time_seconds{instance="swg-prometheus:9090",job="prometheus"}'
+        values: '0+15x39 1800x79 1800+15x80'
+    alert_rule_test:
+      - alertname: ApplianceClockSetBack
+        eval_time: 9m
+        exp_alerts: []
+      - alertname: ApplianceClockSetBack
+        eval_time: 11m
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "Appliance clock was set back"
+              description: "Monitoring holds readings stamped up to 20m 0s ahead of the appliance clock. Until they are 10 minutes old, alerts that compare readings over time (restarts, error and block rates) are held; alerts on what is down or full now still work. Check the clock source on System › Health."
+      - alertname: ApplianceClockSetBack
+        eval_time: 45m
+        exp_alerts: []
+    promql_expr_test:
+      # Still held while the clock catches up (30 min) and for 10 minutes after.
+      - expr: count(ALERTS{alertname="ApplianceClockSetBack",alertstate="firing"})
+        eval_time: 25m
+        exp_samples: [{labels: '{}', value: 1}]
+      - expr: count(ALERTS{alertname="ApplianceClockSetBack",alertstate="firing"})
+        eval_time: 39m
+        exp_samples: [{labels: '{}', value: 1}]
+  - name: a few seconds of scrape jitter, or no self-scrape at all, raises nothing
+    interval: 15s
+    input_series:
+      - series: 'prometheus_tsdb_head_max_time_seconds{instance="swg-prometheus:9090",job="prometheus"}'
+        values: '3+15x80'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="ApplianceClockSetBack"}) or vector(0)
+        eval_time: 20m
+        exp_samples: [{labels: '{}', value: 0}]
+
+  - name: nothing stored for minutes raises MonitoringNotRecording, not ModuleEditionGaugesAbsent
+    interval: 1m
+    input_series:
+      - series: 'up{instance="sc:8000",job="sidecar"}'
+        values: '1x4 _x15'
+      - series: 'amastan_ai_module_enabled{instance="sc:8000",job="sidecar"}'
+        values: '1x4 _x15'
+      - series: 'amastan_filescan_module_enabled{instance="sc:8000",job="sidecar"}'
+        values: '1x4 _x15'
+    alert_rule_test:
+      - alertname: MonitoringNotRecording
+        eval_time: 6m
+        exp_alerts: []
+      - alertname: MonitoringNotRecording
+        eval_time: 15m
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: "Monitoring is not recording"
+              description: "Prometheus has stored no reading for several minutes, for example after the clock was set back by more than 2 hours or when the disk under /var/lib/docker is full. Alerts that need fresh readings cannot fire meanwhile. Check the clock and the disks on System › Health, and the prometheus container."
+      - alertname: ModuleEditionGaugesAbsent
+        eval_time: 15m
+        exp_alerts: []
+  - name: readings stored normally raise no MonitoringNotRecording
+    interval: 1m
+    input_series:
+      - series: 'up{instance="sc:8000",job="sidecar"}'
+        values: '1x20'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="MonitoringNotRecording"}) or vector(0)
+        eval_time: 15m
+        exp_samples: [{labels: '{}', value: 0}]

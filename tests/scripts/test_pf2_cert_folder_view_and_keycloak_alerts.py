@@ -114,15 +114,28 @@ def test_the_certificate_manager_reports_the_folder_in_its_status() -> None:
     assert '_TOKEN_GATED_GETS = frozenset({"/v1/certs/status"' in api
 
 
-def test_nothing_alerts_on_or_scrapes_a_keycloak_that_may_not_exist() -> None:
-    """With single sign-on off there is no Keycloak container. A rule or a scrape job that names
-    it would be a false alert on every such box: gate it on the switch before adding one."""
-    files = [ROOT / "monitoring/prometheus/alert-rules.yml", *sorted((ROOT / "monitoring/prometheus").glob("prometheus*.yml"))]
-    assert len(files) >= 2
-    for p in files:
+def test_keycloak_is_alerted_on_only_behind_the_sso_switch_and_never_scraped() -> None:
+    """With single sign-on off there is no Keycloak container: a rule or a scrape job that names it
+    must follow the switch. W6F-LABA-ALERTS (LABA-02, S43): a 3-minute Keycloak outage with single
+    sign-on on raised nothing, so a rule now exists, gated on amastan_sso_enabled (the sidecar's
+    copy of the switch); Keycloak itself is still never scraped."""
+    import yaml
+
+    prom = ROOT / "monitoring/prometheus"
+    for p in sorted(prom.glob("prometheus*.yml")):
         text = p.read_text(encoding="utf-8").lower()
         assert "keycloak" not in text, p.relative_to(ROOT)
-        assert 'component="keycloak"' not in text and "component='keycloak'" not in text
-    # No rule reads the per-component health gauge at all today (so none can count Keycloak).
-    rules = (ROOT / "monitoring/prometheus/alert-rules.yml").read_text(encoding="utf-8")
-    assert "swg_system_health_up" not in rules
+    keycloak_rules = []
+    for p in sorted(prom.glob("alert-rules*.yml")):
+        text = p.read_text(encoding="utf-8")
+        assert 'component="keycloak"' not in text and "component='keycloak'" not in text, p.relative_to(ROOT)
+        # The per-component health gauge is written only when someone opens Health: never alert on it.
+        assert "swg_system_health_up" not in text, p.relative_to(ROOT)
+        for group in (yaml.safe_load(text) or {}).get("groups") or []:
+            for rule in group.get("rules") or []:
+                body = f"{rule.get('alert') or rule.get('record')} {rule.get('expr')}".lower()
+                if "keycloak" in body:
+                    keycloak_rules.append((p.name, rule))
+    assert keycloak_rules, "no rule raises an alert when Keycloak stops (LABA-02)"
+    for name, rule in keycloak_rules:
+        assert "amastan_sso_enabled" in str(rule["expr"]), f"{name}: {rule.get('alert')} is not gated on single sign-on"

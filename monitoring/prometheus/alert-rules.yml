@@ -172,8 +172,12 @@ groups:
           description: "The sidecar cannot reach the AI service (Triton) while AI is in this edition. Allow, block and remote-browser rules still apply; sites the rules do not know get the degraded verdict until the AI is back. Check the triton container."
 
       - alert: ModuleEditionGaugesAbsent
+        # W6F-LABA-ALERTS (LABA-13): only while Prometheus stores readings at all. After the clock was
+        # set back it stored nothing for ~15 min and this fired falsely; an empty store is
+        # MonitoringNotRecording's case (alert-rules-w6f-outage.yml).
         expr: |
-          absent(amastan_ai_module_enabled) or absent(amastan_filescan_module_enabled)
+          (absent(amastan_ai_module_enabled) or absent(amastan_filescan_module_enabled))
+          and on() count(up) > 0
         for: 5m
         labels:
           severity: warning
@@ -259,33 +263,37 @@ groups:
           description: "Node memory utilization exceeded 80% for 10m. Review container memory on SWG Resources and consider scaling or eviction."
 
       # 2026-11-01 incident: / filled up, all three mongo-rs members crashed (WiredTiger
-      # ENOSPC on the journal) and nothing alerted. Root filesystem only; tmpfs excluded.
+      # ENOSPC on the journal) and nothing alerted. W6F-LABA-ALERTS (LABA-16): /var/log then sat at
+      # 100 % with no alert (these rules watched "/" only). Every real filesystem of the appliance:
+      # / (settings, certificates), /var/log (logs), /var/lib/docker (databases, monitoring,
+      # container logs), /var/log/audit, /boot (kernels), any data disk. In-memory and container
+      # filesystems and the EFI system partition (vfat /boot/efi, the firmware's) are excluded.
       - alert: HostDiskSpaceLow
-        expr: (1 - node_filesystem_avail_bytes{mountpoint="/",fstype!~"tmpfs|overlay"} / node_filesystem_size_bytes{mountpoint="/",fstype!~"tmpfs|overlay"}) * 100 > 85
+        expr: (1 - node_filesystem_avail_bytes{fstype!~"tmpfs|ramfs|overlay|squashfs|nsfs|iso9660|fuse.*|vfat",mountpoint!~"/boot/efi"} / node_filesystem_size_bytes{fstype!~"tmpfs|ramfs|overlay|squashfs|nsfs|iso9660|fuse.*|vfat",mountpoint!~"/boot/efi"}) * 100 > 85
         for: 10m
         labels:
           severity: warning
         annotations:
-          summary: "Appliance disk above 85%"
-          description: "Root filesystem is {{ $value | printf \"%.0f\" }}% full. MongoDB and Redis stop writing when it fills. Free space (old images, logs, artefacts) before it reaches 95%."
+          summary: "Appliance disk above 85%: {{ $labels.mountpoint }}"
+          description: "{{ $labels.mountpoint }} is {{ $value | printf \"%.0f\" }}% full. {{ if eq $labels.mountpoint \"/boot\" }}It holds the system kernels: remove old kernels before it reaches 93%, where the critical alert comes.{{ else }}Free space (old images, logs, exports) before it reaches 93%, where the critical alert comes.{{ end }}"
 
       - alert: HostDiskSpaceCritical
-        expr: (1 - node_filesystem_avail_bytes{mountpoint="/",fstype!~"tmpfs|overlay"} / node_filesystem_size_bytes{mountpoint="/",fstype!~"tmpfs|overlay"}) * 100 > 93
+        expr: (1 - node_filesystem_avail_bytes{fstype!~"tmpfs|ramfs|overlay|squashfs|nsfs|iso9660|fuse.*|vfat",mountpoint!~"/boot/efi"} / node_filesystem_size_bytes{fstype!~"tmpfs|ramfs|overlay|squashfs|nsfs|iso9660|fuse.*|vfat",mountpoint!~"/boot/efi"}) * 100 > 93
         for: 2m
         labels:
           severity: critical
         annotations:
-          summary: "Appliance disk almost full"
-          description: "Root filesystem is {{ $value | printf \"%.0f\" }}% full. MongoDB will crash on the next journal write when it reaches 100%. Act now."
+          summary: "Appliance disk almost full: {{ $labels.mountpoint }}"
+          description: "{{ $labels.mountpoint }} is {{ $value | printf \"%.0f\" }}% full. {{ if eq $labels.mountpoint \"/boot\" }}It holds the system kernels: when it is full, a system update cannot install a new kernel. Remove old kernels now.{{ else }}When it reaches 100% the appliance stops saving what is written there. Free space now.{{ end }}"
 
       - alert: HostDiskWillFillIn6h
-        expr: predict_linear(node_filesystem_avail_bytes{mountpoint="/",fstype!~"tmpfs|overlay"}[2h], 6 * 3600) < 0
+        expr: predict_linear(node_filesystem_avail_bytes{fstype!~"tmpfs|ramfs|overlay|squashfs|nsfs|iso9660|fuse.*|vfat",mountpoint!~"/boot/efi"}[2h], 6 * 3600) < 0
         for: 15m
         labels:
           severity: warning
         annotations:
-          summary: "Appliance disk will be full within 6 hours"
-          description: "At the current write rate the root filesystem fills in under 6 hours."
+          summary: "Appliance disk will be full within 6 hours: {{ $labels.mountpoint }}"
+          description: "At the current write rate {{ $labels.mountpoint }} fills in under 6 hours."
 
       - alert: EdgePolicySnapshotStale
         # max without (pid): under Gunicorn multiproc each sample carries a pid label;
@@ -419,6 +427,10 @@ groups:
       # source on any layout it fired on every healthy box (F-075 class), and there is no scrape job
       # to make it depend on. When the exporter lands, add with it a rule on that job, e.g.
       # `up{job="<its job>"} == 0 or absent(up{job="<its job>"})`, and a promtool test.
+      # W6F-LABA-ALERTS (LABA-02): MongoDB stopped for 4 min raised nothing. No exporter image ships
+      # in the appliance image set, so the sidecar pings MongoDB every 15 s instead
+      # (amastan_dependency_up{dependency="mongodb"}): MongoDBDown in alert-rules-w6f-outage.yml
+      # alerts when MongoDB does not answer at all. Replica-set member health is still not watched.
 
   # M1 PR5 — ClamAV / Blocky / threat intel sensors (fail-open honesty; never claim /ready)
   - name: swg-m1-security-sensors

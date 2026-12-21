@@ -505,6 +505,14 @@ async def lifespan(app: FastAPI):
             create_tracked_task(_edition_gauge_loop(), name="edition_module_gauges")
         except Exception:
             logger.warning("edition module gauge bootstrap failed", exc_info=True)
+        # W6F-LABA-ALERTS (LABA-02): MongoDB / Keycloak reachability for MongoDBDown / KeycloakDown every
+        # 15 s from the start (not Health-page gated; no leader lock, so a Redis outage cannot stop it).
+        try:
+            from .dependency_probe import dependency_probe_loop
+
+            create_tracked_task(dependency_probe_loop(), name="dependency_probe")
+        except Exception:
+            logger.warning("dependency probe failed to start", exc_info=True)
         # N25c / F-347: pull Alertmanager → Mongo without a console GET. Must not wait on the
         # Redis leader lock — during a Redis outage the lock is unavailable, but AM + Mongo still work.
         try:

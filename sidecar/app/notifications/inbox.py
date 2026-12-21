@@ -52,8 +52,11 @@ OPEN, ACKED, RESOLVED = "open", "acknowledged", "resolved"
 
 # P1 / P2 guidance (doc 13 §2). Unknown alerts still appear, with Alertmanager's own summary.
 GUIDANCE: dict[str, tuple[str, str]] = {
-    "HostDiskSpaceCritical": ("Appliance disk almost full", "Free space now (old images, logs, artefacts). MongoDB stops at 100 %."),
-    "HostDiskSpaceLow": ("Appliance disk above 85 %", "Plan a clean-up or a bigger disk before it reaches 95 %."),
+    "HostDiskSpaceCritical": (
+        "Appliance disk almost full",
+        "Free space now on the disk the alert names. /var/log holds the logs: new lines are lost when it is full. /var/lib/docker holds the databases, monitoring and container logs: they stop saving. / holds the settings and certificates. Remove old exports, images or log archives; keep /var/log/audit and /var/log/ai-swg (sign-in and admin evidence). /boot holds the system kernels: remove old kernels.",
+    ),
+    "HostDiskSpaceLow": ("Appliance disk above 85 %", "Plan a clean-up or a bigger disk before it reaches 93 %, where the critical alert comes. On /boot (the system kernels), remove old kernels."),
     "HostDiskWillFillIn6h": ("Disk will be full within 6 hours", "Find what is writing (logs, evidence, backups) and free space."),
     "MongoReplicaSetNoPrimary": ("Database has no primary", "Check the mongo-rs containers and disk; the product cannot save state."),
     "MongoReplicaSetMemberDown": ("A database member is down", "Check the mongo-rs container logs and disk space."),
@@ -211,6 +214,27 @@ GUIDANCE: dict[str, tuple[str, str]] = {
     "security.password_list_missing": (
         "Password checks cannot run: the common-password list is missing",
         "Every console password set or change is refused until the list is back; sign-in and browsing keep working. The list ships inside the sidecar image (app/data/common_passwords.txt): reinstall or roll back the sidecar image, then check Health again.",
+    ),
+    # W6F-LABA-ALERTS (Lab A): outages that raised nothing (alert-rules-w6f-outage.yml).
+    "MongoDBDown": (
+        "Database not answering",
+        "Changes cannot be saved and this list is not updated while the database is down; chat channels, if set up, were told directly. Check System › Health and the database containers (mongo-rs); free disk space if /var/lib/docker is full.",
+    ),
+    "KeycloakDown": (
+        "Single sign-on not answering",
+        "People who sign in through single sign-on cannot sign in; local appliance accounts still can. Check System › Health and the keycloak container.",
+    ),
+    "ApplianceRestarted": (
+        "Appliance restarted",
+        "It started again less than 30 minutes ago (power loss, reboot or crash). Check on System › Health that every service came back; if nobody restarted it, check its power and the host it runs on.",
+    ),
+    "ApplianceClockSetBack": (
+        "Appliance clock was set back",
+        "Alerts that compare readings over time (restarts, error and block rates) are held until the readings taken before the change are 10 minutes old. Alerts on what is down or full now still work. Check the clock source on System › Health.",
+    ),
+    "MonitoringNotRecording": (
+        "Monitoring is not recording",
+        "No reading has been stored for several minutes, so alerts that need fresh readings cannot fire. Check the clock and the disks on System › Health, then the prometheus container.",
     ),
 }
 
@@ -482,6 +506,10 @@ async def sync_alertmanager(client: httpx.AsyncClient, am_url: str) -> int | Non
         name = str(labels.get("alertname") or "alert")
         key = f"am:{a.get('fingerprint') or name}"
         firing.add(key)
+        if (a.get("status") or {}).get("inhibitedBy"):
+            # W6F-LABA-ALERTS (LABA-13): held by an inhibit rule (e.g. the clock was set back, the
+            # comparison may be false): neither open a row for it nor clear the one already open.
+            continue
         await upsert_firing_if_module(
             key,
             source="alertmanager",

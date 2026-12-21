@@ -18,7 +18,7 @@ from typing import Any
 from pymongo.errors import DuplicateKeyError
 
 from .. import database
-from . import outbound
+from . import direct_alerts, outbound
 from . import settings as mail_settings
 
 logger = logging.getLogger(__name__)
@@ -63,9 +63,13 @@ async def load() -> list[str]:
     doc = await coll.find_one({"_id": _DOC_ID}) if coll is not None else None
     raw = mail_settings.decrypt((doc or {}).get("urls_enc", ""))
     try:
-        return list(json.loads(raw)) if raw else []
+        urls = list(json.loads(raw)) if raw else []
     except ValueError:
         return []
+    if coll is not None:
+        # W6F-LABA-ALERTS (LABA-02): the copy MongoDBDown is posted from while the database is down.
+        direct_alerts.remember_channels(urls)
+    return urls
 
 
 async def public() -> dict[str, Any]:

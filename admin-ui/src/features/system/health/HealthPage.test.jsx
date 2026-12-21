@@ -85,3 +85,27 @@ describe('HealthPage disk card (W4 exit: host volumes)', () => {
     }
   })
 })
+
+// W6F-LABA-ALERTS (LABA-07): with Triton stopped the API now says models_detail
+// "ai_service_unreachable". The banner must say the AI service is not answering, not "missing
+// Triton weights or SWG_ML_DISABLED" (which is a different problem with a different fix).
+describe('HealthPage AI service down banner', () => {
+  it('shows its own banner when the AI service does not answer', () => {
+    expect(pageSrc).toMatch(/models_detail === 'ai_service_unreachable'/)
+    expect(pageSrc).toMatch(/health\.aiServiceDownTitle/)
+    expect(pageSrc).toMatch(/health\.aiServiceDownDetail/)
+  })
+
+  it('has the banner in English, French and Arabic, in plain words', () => {
+    for (const loc of ['en-US', 'fr-FR', 'ar-SA']) {
+      const data = JSON.parse(readFileSync(join(localesDir, loc, 'system.json'), 'utf8'))
+      const title = data.health?.aiServiceDownTitle || ''
+      const detail = data.health?.aiServiceDownDetail || ''
+      expect(title, loc).toBeTruthy()
+      expect(detail, loc).toBeTruthy()
+      for (const jargon of ['SWG_ML_DISABLED', '/ready', 'fail closed', 'weights']) {
+        expect(detail, `${loc} ${jargon}`).not.toContain(jargon)
+      }
+    }
+  })
+})

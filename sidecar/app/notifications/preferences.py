@@ -51,6 +51,11 @@ _NAME_CATEGORY: dict[str, str] = {
         "system",
     ),
     **dict.fromkeys(("CertificateExpiryWarning", "cert.leaf_expiring"), "system"),
+    # W6F-LABA-ALERTS: outages of the appliance itself (alert-rules-w6f-outage.yml).
+    **dict.fromkeys(
+        ("MongoDBDown", "KeycloakDown", "ApplianceRestarted", "ApplianceClockSetBack", "MonitoringNotRecording"),
+        "system",
+    ),
     **dict.fromkeys(
         ("licence.grace", "licence.expiring", "licence.seats_full", "licence.seats_high"), "licence"
     ),
