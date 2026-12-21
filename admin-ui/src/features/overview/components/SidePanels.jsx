@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 import { useAuth } from '@/app/AuthContext.jsx'
 import { canPerform } from '@/app/capabilities.js'
+import { overviewPanelAccess } from '@/app/overviewPanelAccess.js'
 import { Table, TableCell, TableFrame, TableHead, TableRow } from '@/components/ksar/Table.jsx'
 import { State } from '@/components/ksar/State.jsx'
 import { formatTrafficSource } from '@/shared/lib/trafficSource.js'
@@ -38,9 +39,10 @@ export function SidePanels({
 }) {
   const { t } = useTranslation('overview')
   const auth = useAuth()
-  const { canAuditRead, isSocAnalyst, canSocRead } = auth
+  const { canAuditRead } = auth
   const showActivityLink = canPerform(auth, 'investigate.activityLink')
-  const showLatest = Boolean(canAuditRead || isSocAnalyst || canSocRead)
+  // Same rule as the Overview query (server activity_read): never fetch a hidden list or hide a fetched one.
+  const showLatest = overviewPanelAccess(auth).latestBlocks
   const showTopBlocked = Boolean(canAuditRead)
 
   if (!showLatest && !showTopBlocked) {

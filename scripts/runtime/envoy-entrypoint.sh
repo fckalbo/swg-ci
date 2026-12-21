@@ -144,7 +144,7 @@ accept_bad() {
   refuse "$ACCEPT_KEY has $1, which is not an IPv4 subnet in CIDR form (like 192.168.16.0/20; comma-separated, no host bits, no leading zeros, prefix 1-32). Correct or clear it: $(accept_howto '<exact subnets, or nothing to clear it>')"
 }
 accepted=()
-# ASCII only, whatever the locale: in a UTF-8 locale [:space:] and [:blank:] also take U+3000 and others.
+# ASCII only, whatever the locale: in a UTF-8 locale [:space:] and [:blank:] also take U+3000, and [0-9] U+0660 (so digits are spelled out).
 accept_blank=$' \t' accept_nonblank_re=$'[^ \t\n\r\v\f]' accept_chars_re=$'^[0123456789./, \t]*$'
 if [[ $accept_raw =~ $accept_nonblank_re ]]; then
   ((${#accept_raw} <= ACCEPT_MAX_LENGTH)) ||
@@ -156,7 +156,7 @@ if [[ $accept_raw =~ $accept_nonblank_re ]]; then
     item="${item#"${item%%[!$accept_blank]*}"}"
     item="${item%"${item##*[!$accept_blank]}"}"
     [[ -n $item ]] || accept_bad "an empty entry (two commas, or one at the start or the end)"
-    [[ $item =~ ^(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})/([1-9]|[12][0-9]|3[0-2])$ ]] ||
+    [[ $item =~ ^(0|[123456789][0123456789]{0,2})\.(0|[123456789][0123456789]{0,2})\.(0|[123456789][0123456789]{0,2})\.(0|[123456789][0123456789]{0,2})/([123456789]|[12][0123456789]|3[012])$ ]] ||
       accept_bad "'$item'"
     for o in 1 2 3 4; do ((BASH_REMATCH[o] <= 255)) || accept_bad "'$item'"; done
     a=$(ip2int "${item%/*}") l=${item#*/}
@@ -257,10 +257,13 @@ fi
 for p in "${denied[@]}"; do read -r pip pl <<<"$p"; elements+=("$pip/$pl"); done
 for s in "${attached[@]}"; do elements+=("$s"); done
 for h in "${unapplied_holes[@]}"; do elements+=("$h"); done
-# Host addresses discovered after the last render still need /32 denies in nft even when a hole covers them.
+# A /32 for each IPv4 address of Envoy's own network namespace. It adds cover only for an address with no connected
+# route, and runs only when `ip` exists: the shipped image has none, and on Docker bridge networks every address of
+# the namespace is inside an attached subnet (denied above). The appliance's host addresses come from the rendered
+# deny list; one that changes after the render is not picked up here.
 if command -v ip >/dev/null 2>&1; then
-  while read -r _ _ cidr _; do
-    [[ $cidr =~ ^([0-9.]+)/[0-9]+$ ]] || continue
+  while read -r _ _ family cidr _; do  # "2: eth0    inet 172.18.0.5/16 brd ...": the address is the 4th field
+    [[ $family == inet && $cidr =~ ^([0123456789]{1,3}(\.[0123456789]{1,3}){3})/[0123456789]{1,2}$ ]] || continue
     elements+=("${BASH_REMATCH[1]}/32")
   done < <(ip -4 -o addr show 2>/dev/null || true)
 fi
@@ -273,10 +276,10 @@ appeal_rule=""
 ipv4_octet_ok() {
   # Strict dotted-decimal IPv4: four octets 0..255, no leading zeros (01), no extras.
   local ip=$1 a b c d
-  [[ $ip =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)\.([0-9]+)$ ]] || return 1
+  [[ $ip =~ ^([0123456789]+)\.([0123456789]+)\.([0123456789]+)\.([0123456789]+)$ ]] || return 1
   a=${BASH_REMATCH[1]} b=${BASH_REMATCH[2]} c=${BASH_REMATCH[3]} d=${BASH_REMATCH[4]}
   for o in "$a" "$b" "$c" "$d"; do
-    [[ $o =~ ^(0|[1-9][0-9]{0,2})$ ]] || return 1
+    [[ $o =~ ^(0|[123456789][0123456789]{0,2})$ ]] || return 1
     ((10#$o <= 255)) || return 1
   done
   # Reject loopback 127.* and unspecified 0.* (CONNECT hole must never target these).
@@ -346,7 +349,7 @@ set_listing=$(nft list set inet amastan_egress internal4 2>&1) || refuse "cannot
 have=()
 while read -r tok || [[ -n $tok ]]; do   # the last element has no newline after it
   [[ -n $tok ]] || continue
-  [[ $tok =~ ^[0-9]+(\.[0-9]+){3}(/[0-9]+|-[0-9]+(\.[0-9]+){3})?$ ]] ||
+  [[ $tok =~ ^[0123456789]+(\.[0123456789]+){3}(/[0123456789]+|-[0123456789]+(\.[0123456789]+){3})?$ ]] ||
     refuse "cannot verify the egress rules: unexpected element '$tok' in the internal4 set"
   case $tok in
     */*) lo=$(ip2int "${tok%/*}") hi=$((lo | ((1 << (32 - ${tok#*/})) - 1))) ;;

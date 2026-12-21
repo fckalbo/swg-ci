@@ -52,7 +52,7 @@ export const SHELL_SURFACE_SERVER = {
   alertsHowOften: {
     route: 'GET /admin/notifications/preferences',
     gate: 'auditor',
-    cite: 'sidecar/app/notifications/routes.py:195',
+    cite: 'sidecar/app/notifications/routes.py:197',
     admitsSoc: false,
   },
   alertsWhere: {
@@ -70,7 +70,7 @@ export const SHELL_SURFACE_SERVER = {
   healthAuditTrail: {
     route: 'GET /admin/audit/verify',
     gate: 'audit_reader',
-    cite: 'sidecar/app/admin.py:1339',
+    cite: 'sidecar/app/admin.py:1340',
     admitsSoc: false,
   },
   overviewAbout: {

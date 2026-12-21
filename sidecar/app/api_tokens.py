@@ -24,7 +24,7 @@ from . import database, login_throttle
 from .admin_rate_limit import with_write_limit
 from .audit_chain import write_audit_entry
 from .auth import Identity
-from .http_client_ip import console_client_ip
+from .http_client_ip import _parse_ip, console_client_ip
 from .rbac import require_role
 
 logger = logging.getLogger(__name__)
@@ -131,6 +131,31 @@ def _mint_token() -> tuple[str, str, str]:
     return full, digest, full[len(_TOKEN_PREFIX) : len(_TOKEN_PREFIX) + 8]
 
 
+_console_ip_fault_logged = False
+
+
+def _tcp_peer(request: Request) -> str:
+    """The TCP peer, never a header: what client_ip_for_rate_limit gives with proxy trust off."""
+    try:
+        peer = str(request.client.host) if request.client and request.client.host else ""
+    except Exception:
+        peer = ""
+    return (_parse_ip(peer) or peer or "unknown")[:64]
+
+
+def _log_console_ip_fault(exc: Exception) -> None:
+    """Once per process: the exception type and message only (no token, no request header)."""
+    global _console_ip_fault_logged
+    if not _console_ip_fault_logged:
+        _console_ip_fault_logged = True
+        logger.warning(
+            "API token: client address lookup failed (%s: %.120s); using the TCP peer, not X-Forwarded-For "
+            "(check ADMIN_UI_PROXY_HOSTS; logged once)",
+            type(exc).__name__,
+            str(exc),
+        )
+
+
 def is_api_token_string(token: str) -> bool:
     return (token or "").startswith(_TOKEN_PREFIX) and len(token) > len(_TOKEN_PREFIX) + 8
 
@@ -167,12 +192,13 @@ async def resolve_api_token(request: Request, token: str) -> Identity | None:
     """Resolve a bearer API token to an Identity, or None when invalid."""
     if not is_api_token_string(token):
         return None
-    client_ip = ""
+    # client_ip feeds the failed-guess throttle (429), the refused-use and new-address audits and
+    # last_used_ip. On a fault it is the TCP peer, never X-Forwarded-For from any peer (W6F-P4 r2).
     try:
         client_ip = await console_client_ip(request)
-    except Exception:
-        client_ip = (request.headers.get("X-Forwarded-For") or "") or ""
-        client_ip = client_ip.split(",")[-1].strip() if client_ip else ""
+    except Exception as exc:
+        client_ip = _tcp_peer(request)
+        _log_console_ip_fault(exc)
 
     path = request.url.path or ""
     if path.startswith(_FORBIDDEN_PREFIXES) or not any(path.startswith(p) for p in _ALLOWED_PATH_PREFIXES):

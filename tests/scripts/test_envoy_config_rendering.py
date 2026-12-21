@@ -525,6 +525,11 @@ echo "perl $last" >>"$FAKE_LOG"
 echo "${FAKE_PROBE:-ok}"
 [ "${FAKE_PROBE:-ok}" = ok ]
 """,
+    # `ip -4 -o addr show` (W6F-P4 r2): FAKE_IP_ADDR is its whole output, empty by default, so a test never
+    # reads the host's addresses. iproute2 prints "2: eth0    inet 172.18.0.5/16 brd ... scope global eth0\\ ...".
+    "ip": """echo "ip $*" >>"$FAKE_LOG"
+[ -z "${FAKE_IP_ADDR:-}" ] || printf '%s\\n' "$FAKE_IP_ADDR"
+""",
 }
 
 
@@ -536,7 +541,7 @@ class EntrypointRun(subprocess.CompletedProcess):
 
 def run_entrypoint(config_text: str, routes: str, extra_env: dict | None = None, *, args: list[str] | None = None,
                    without: tuple[str, ...] = (), listing: str = NFT_LISTING) -> EntrypointRun:
-    """The real entrypoint with fake envoy/nft/setpriv/perl first on PATH and no /usr/sbin (the host's nft)."""
+    """The real entrypoint with fake envoy/nft/setpriv/perl/ip first on PATH and no /usr/sbin (the host's nft)."""
     with tempfile.TemporaryDirectory() as temp_dir:
         root = Path(temp_dir)
         config = root / "envoy.yaml"
@@ -556,7 +561,7 @@ def run_entrypoint(config_text: str, routes: str, extra_env: dict | None = None,
                 (bin_dir / name).write_text("#!/bin/sh\n" + body, encoding="utf-8")
                 (bin_dir / name).chmod(0o755)
         path = f"{bin_dir}:/usr/bin:/bin"
-        for tool in ("nft", "setpriv", "perl", "envoy"):
+        for tool in ("nft", "setpriv", "perl", "envoy", "ip"):
             found = shutil.which(tool, path=path)
             assert found is None or found.startswith(str(bin_dir)), f"a real {tool} is on the test PATH: {found}"
         # Strip SWG_DATA_IP so a host .env cannot trip the r8 stale-marker check; tests set it explicitly.
@@ -844,6 +849,116 @@ class EntrypointAcceptAttachedSubnetTests(unittest.TestCase):
         # An intranet allowlist marker naming the subnet accepts nothing here.
         r = run_entrypoint("# amastan-intranet-allowlist v1 192.168.16.0/20\n" + GUARDED_CONFIG, ROUTES_192)
         self.assert_refused(r, "192.168.16.0/20", ACCEPT)
+
+
+def _bracket_ranges(regex: str) -> list[str]:
+    """Bracket expressions of an ERE that hold a range (a-b), e.g. [0-9] or [1-9]; [012] and [-x] are not ranges."""
+    out = []
+    for m in re.finditer(r"\[\^?\]?[^\]]*\]", regex):
+        body = m.group(0)[1:-1]
+        body = body[1:] if body.startswith("^") else body
+        if re.search(r"[^-]-[^-]", body.strip("-")):
+            out.append(m.group(0))
+    return out
+
+
+class EntrypointExplicitDigitSetTests(unittest.TestCase):
+    """W6F-P4 (W6R envoy review 2, P4): the entrypoint's bash regexes spell digits as explicit sets
+    ([0123456789], [123456789], [012]), never as ranges. bash's =~ uses the C library's regex, where a range
+    follows the locale's collation order: in en_US.UTF-8, [0-9] also takes U+0660 (ARABIC-INDIC DIGIT ZERO)."""
+
+    def test_no_bash_regex_in_the_entrypoint_uses_a_range(self):
+        text = (ROOT / "scripts/runtime/envoy-entrypoint.sh").read_text(encoding="utf-8")
+        regexes = []
+        for n, line in enumerate(text.splitlines(), 1):
+            if line.lstrip().startswith("#"):
+                continue
+            regexes += [(n, m.group(1)) for m in re.finditer(r"\s=~\s+(\S+)", line) if not m.group(1).startswith("$")]
+            # A regex kept in a variable ([[ $x =~ $accept_chars_re ]]): its assignment.
+            regexes += [(n, m.group(1)) for m in re.finditer(r"\b\w+_re=\$?'([^']*)'", line)]
+        # The scan is honest: it sees the CIDR grammar, the host addresses, the appeal address and the nft set.
+        self.assertGreaterEqual(len(regexes), 7, regexes)
+        offenders = [f"envoy-entrypoint.sh:{n}: {r}" for n, regex in regexes for r in _bracket_ranges(regex)]
+        self.assertEqual(offenders, [])
+
+    def test_the_range_check_itself(self):
+        self.assertEqual(_bracket_ranges("^(0|[1-9][0-9]{0,2})/([12][0-9]|3[0-2])$"),
+                         ["[1-9]", "[0-9]", "[0-9]", "[0-2]"])
+        self.assertEqual(_bracket_ranges("^[0123456789./, \t]*$ [^ \t] [-x] [x-] [012] [[:digit:]]"), [])
+
+    def test_a_non_ascii_digit_in_the_listed_set_is_refused_by_name_in_any_locale(self):
+        """The case that shows it: an element nft lists back with U+0660 in it (here from an nft marker; the
+        renderer never writes one). With [0-9] it passed the check in en_US.UTF-8 and bash arithmetic then
+        failed on it, so Envoy stayed down with no refusal naming the element."""
+        bad = "1\u0660.0.0.0/8"
+        cfg = f"# amastan-egress-nft-ipv4 v1 {','.join(FIVE)},{bad}\n" + GUARDED_CONFIG
+        for loc in ("C", "C.UTF-8", "en_US.UTF-8"):
+            with self.subTest(locale=loc):
+                r = run_entrypoint(cfg, ROUTES_172, {"LC_ALL": loc})
+                self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+                errors = [ln for ln in r.stderr.splitlines() if ln.startswith("ERROR")]
+                self.assertEqual(len(errors), 1, r.stderr)
+                self.assertIn(f"unexpected element '{bad}' in the internal4 set", errors[0])
+                self.assertNotIn("fake envoy", r.stdout)
+                self.assertFalse([ln for ln in r.log if ln.startswith("envoy ")], r.log)
+
+
+def _ip_addr_line(n: int, iface: str, family: str, cidr: str) -> str:
+    """One line of `ip -4 -o addr show`, as iproute2 prints it."""
+    return f"{n}: {iface}    {family} {cidr} scope global {iface}\\       valid_lft forever preferred_lft forever"
+
+
+def _internal4(r: EntrypointRun) -> set[str]:
+    return set(re.search(r"elements = \{ ([^}]*) \}", r.rules).group(1).split(", "))
+
+
+class EntrypointHostAddressTests(unittest.TestCase):
+    """W6F-P4 round 2: every IPv4 address of the Envoy container gets a /32 deny in internal4, even one with no
+    connected route (an attached subnet covers the others). The loop reads the address field of
+    `ip -4 -o addr show` (the 4th; the 3rd is the family, `inet`). Before, it read `inet` and added nothing."""
+
+    LISTING = "\n".join([
+        "1: lo    inet 127.0.0.1/8 scope host lo\\       valid_lft forever preferred_lft forever",
+        _ip_addr_line(2, "eth0", "inet", "172.18.0.5/16"),
+        _ip_addr_line(3, "eth9", "inet", "192.0.2.77/32"),   # no route in ROUTES_172: only the /32 denies it
+    ])
+
+    def test_each_host_address_is_denied_and_nothing_else_changes(self):
+        before = run_entrypoint(GUARDED_CONFIG, ROUTES_172)
+        self.assertEqual(before.returncode, 0, before.stderr)
+        r = run_entrypoint(GUARDED_CONFIG, ROUTES_172, {"FAKE_IP_ADDR": self.LISTING})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("fake envoy -c", r.stdout)
+        self.assertIn("ip -4 -o addr show", r.log)
+        self.assertEqual(_internal4(r) - _internal4(before), {"127.0.0.1/32", "172.18.0.5/32", "192.0.2.77/32"})
+        self.assertEqual(_internal4(before) - _internal4(r), set(), "the existing elements stay")
+        # ... and it is verified like the rest: a set that lost it refuses the start.
+        r = run_entrypoint(GUARDED_CONFIG, ROUTES_172, {"FAKE_IP_ADDR": self.LISTING,
+                                                        "FAKE_NFT_SET_DROP": "192.0.2.77/32"})
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("192.0.2.77/32 is not in the internal4 set", r.stderr)
+        self.assertNotIn("fake envoy", r.stdout)
+
+    def test_a_malformed_line_is_skipped(self):
+        bad = [
+            "garbage",
+            "",
+            _ip_addr_line(4, "eth8", "inet6", "fe80::1/64"),
+            _ip_addr_line(5, "eth7", "inet", "not-an-address"),
+            _ip_addr_line(6, "eth6", "inet", "10.0.0.6"),          # no prefix length
+            _ip_addr_line(7, "eth5", "link", "10.0.0.7/24"),        # not the inet family
+            _ip_addr_line(8, "eth4", "inet", "10.0.0.8/24/7"),
+            _ip_addr_line(9, "eth3", "inet", "1" + chr(0x660) + ".0.0.9/24"),   # U+0660, whatever the locale
+            "10: eth2 inet",
+        ]
+        good = _ip_addr_line(11, "eth1", "inet", "198.51.100.11/24")
+        before = run_entrypoint(GUARDED_CONFIG, ROUTES_172)
+        for loc in ("C", "en_US.UTF-8"):
+            with self.subTest(locale=loc):
+                r = run_entrypoint(GUARDED_CONFIG, ROUTES_172, {"FAKE_IP_ADDR": "\n".join([*bad, good]), "LC_ALL": loc})
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertNotIn("ERROR", r.stderr)
+                self.assertEqual(_internal4(r) - _internal4(before), {"198.51.100.11/32"})
 
 
 FIVE = ("0.0.0.0/8", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12", "224.0.0.0/3")

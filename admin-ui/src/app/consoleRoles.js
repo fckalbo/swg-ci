@@ -19,6 +19,26 @@ export function consoleGate(flags) {
 }
 
 /**
+ * Investigate traffic (Activity page, its "View all" links, the Overview Latest blocks panel).
+ * Server ``require_role("activity_read")`` (rbac.py:57-58) admits elevated | auditor | policy_editor |
+ * soc_analyst | helpdesk; ruling C-2 keeps policy_editor alone off investigate traffic in the console, so this
+ * is activity_read minus a policy-editor-only session.
+ *
+ * @param {{ isAdmin?: boolean, canAuditRead?: boolean, canSocRead?: boolean, isSocAnalyst?: boolean,
+ *   isHelpdesk?: boolean, canHelpdesk?: boolean } | null | undefined} flags
+ */
+export function activityReadUi(flags) {
+  return Boolean(
+    flags?.isAdmin ||
+      flags?.canAuditRead ||
+      flags?.canSocRead ||
+      flags?.isSocAnalyst ||
+      flags?.isHelpdesk ||
+      flags?.canHelpdesk,
+  )
+}
+
+/**
  * Console role flags derived from the session role list.
  * Single source for AuthContext helpers.
  *

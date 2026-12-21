@@ -1,4 +1,4 @@
-import { consoleGate } from '../consoleRoles.js'
+import { activityReadUi, consoleGate } from '../consoleRoles.js'
 
 /** @typedef {import('../navConfig.js').NavAccess} NavAccess */
 
@@ -9,8 +9,8 @@ export const audit = (a) => a.canAuditRead
 export const adminOrAudit = (a) => a.isAdmin || a.canAuditRead
 /** Activity / Logs / Cases (server ``soc_reader``): auditor-class or soc_analyst. */
 export const socReader = (a) => Boolean(a.canAuditRead || a.isSocAnalyst || a.canSocRead)
-/** W4-H: Activity (server ``activity_read``) — soc_reader ∨ helpdesk. */
-export const activityRead = (a) => Boolean(socReader(a) || a.isHelpdesk || a.canHelpdesk)
+/** W4-H: Activity (server ``activity_read``, minus policy_editor alone: ruling C-2) — soc_reader ∨ helpdesk. */
+export const activityRead = (a) => activityReadUi(a)
 /** W4-H: Computers (server ``endpoint_reader``) — admin/auditor ∨ helpdesk. */
 export const endpointReader = (a) => Boolean(a.isAdmin || a.canAuditRead || a.isHelpdesk || a.canHelpdesk)
 /** W4-H: Access requests (server ``appeals_read``) — policy/auditor ∨ helpdesk. */

@@ -177,6 +177,47 @@ def test_through_an_asgi_server_scope_haproxy_counts_only_on_its_acl_paths() -> 
     assert pilot.get("/classify", headers=xff).text == REQUESTER
 
 
+# ---------- a server that gives no raw_path (W6F-P4): the decoded path decides ----------
+# ASGI makes raw_path optional (absent or None). By design _haproxy_sends_path_to_classify then reads the decoded
+# path: the same prefix rule, so only the /appeal* paths count on classify :8000. What it cannot tell apart is an
+# escaped spelling (/%61ppeal decodes to /appeal); HAProxy reaches :8000 only through its raw-path ACL
+# (test_classify_path_constant_mirrors_the_haproxy_acl) and uvicorn always sets raw_path, so that needs no case.
+
+
+def _without_raw_path(req: Request, how: str) -> Request:
+    if how == "absent":
+        del req.scope["raw_path"]
+    else:
+        req.scope["raw_path"] = None
+    return req
+
+
+@pytest.mark.parametrize("how", ["absent", "none"])
+@pytest.mark.parametrize("path", ["/appeal", "/appeal/rbi/sessions", "/appeals"])
+def test_without_raw_path_haproxy_is_believed_on_classify_for_its_acl_paths(how: str, path: str) -> None:
+    req = _without_raw_path(_request(CLASSIFY_PORT, HAPROXY_PEER, path), how)
+    assert req.scope.get("raw_path") is None
+    assert client_ip_for_rate_limit(req) == REQUESTER
+
+
+@pytest.mark.parametrize("how", ["absent", "none"])
+@pytest.mark.parametrize("port", [CLASSIFY_PORT, 9000, None])
+@pytest.mark.parametrize("path", ["/classify", "/", "/pilot/status", "/Appeal", "/appea", "//appeal", "/x/appeal"])
+def test_without_raw_path_haproxy_is_not_believed_off_its_acl(how: str, port: int | None, path: str) -> None:
+    req = _without_raw_path(_request(port, HAPROXY_PEER, path), how)
+    assert client_ip_for_rate_limit(req) == HAPROXY_PEER
+
+
+@pytest.mark.parametrize("how", ["absent", "none"])
+def test_without_raw_path_the_other_listeners_are_unchanged(how: str) -> None:
+    for port, peer, path, want in (
+        (PILOT_TLS_PORT, HAPROXY_PEER, "/pilot/status", REQUESTER),  # the full-pilot port: any path
+        (ENROL_PORT, HAPROXY_PEER, "/appeal", HAPROXY_PEER),  # the enrolment listener trusts nobody
+        (CLASSIFY_PORT, STRANGER, "/appeal", STRANGER),  # a stranger's header is never read
+    ):
+        assert client_ip_for_rate_limit(_without_raw_path(_request(port, peer, path), how)) == want, (port, peer, path)
+
+
 # ---------- the constant and the HAProxy ACL cannot drift apart ----------
 
 

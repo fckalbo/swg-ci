@@ -25,6 +25,7 @@ import ipaddress
 import json
 import os
 import re
+import stat
 import subprocess
 import sys
 import tempfile
@@ -326,6 +327,32 @@ class ImageDockerPoolsTests(unittest.TestCase):
                 self.assertEqual(len(box.calls()), calls, "nothing restarted")
                 r = _run_already_present(box)
                 self.assertNotEqual(r.returncode, 0, "the provisioner fails loud")
+
+    def test_the_pin_function_keeps_the_file_mode_on_a_rewrite(self):
+        """W6F-P4: the rewrite goes through a temporary file and a rename, so the mode is the one the function
+        sets, not the umask's: an existing daemon.json keeps its mode, a new one is 0644, whatever the umask. No
+        temporary file is left beside it."""
+        for umask, mode in ((0o022, 0o600), (0o022, 0o640), (0o077, 0o644), (0o002, 0o604)):
+            with self.subTest(umask=oct(umask), mode=oct(mode)):
+                box = _Box(self)
+                box.etc.mkdir(parents=True)
+                box.daemon_json.write_text(json.dumps({"log-driver": "journald", POOLS_KEY: []}), encoding="utf-8")
+                box.daemon_json.chmod(mode)
+                r = box.bash(f'umask {umask:03o}; set -euo pipefail; source "{LIB}"; AMASTAN_PROVISION_SCRIPT=test; '
+                             "amastan_docker_pin_address_pools --no-restart")
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertIn("default-address-pools set in", r.stdout, "the file was rewritten")
+                self.assertEqual(box.read(), {"log-driver": "journald", POOLS_KEY: _pools_json()})
+                self.assertEqual(oct(stat.S_IMODE(box.daemon_json.stat().st_mode)), oct(mode))
+                self.assertEqual(sorted(p.name for p in box.etc.iterdir()), ["daemon.json"])
+        for umask in (0o022, 0o077):
+            with self.subTest(umask=oct(umask), mode="new file"):
+                box = _Box(self)
+                r = box.bash(f'umask {umask:03o}; set -euo pipefail; source "{LIB}"; AMASTAN_PROVISION_SCRIPT=test; '
+                             "amastan_docker_pin_address_pools --no-restart")
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertEqual(oct(stat.S_IMODE(box.daemon_json.stat().st_mode)), oct(0o644))
+                self.assertEqual(sorted(p.name for p in box.etc.iterdir()), ["daemon.json"])
 
     def test_both_paths_of_the_script_call_the_one_function(self):
         text = INSTALL_DOCKER.read_text(encoding="utf-8")
