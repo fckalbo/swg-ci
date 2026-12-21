@@ -167,10 +167,44 @@ async def test_switched_route_answers_when_on(monkeypatch, env, db, no_sync, met
         monkeypatch.setattr(database, "mongo_collection", None)
         monkeypatch.setattr(classifier, "http_client", _NoProm())
         dashboard_trends._reset_caches()
+    subjects = mounted in ("/api/dashboard/top-subjects", "/api/dashboard/subjects/{code}/reveal")
+    if subjects:
+        _pin_subject_reads(monkeypatch)
     with _client(["superadmin"], user="root") as c:
         r = _call(c, method, path, body)
     # The route is there: it answers with its own result or refusal, never the "no such route" 404.
     assert r.json() != {"detail": "Not Found"}, (method, path, r.status_code, r.text)
+    if mounted == "/api/dashboard/top-subjects":
+        assert r.status_code == 200, r.text
+        assert r.json()["items"] == [] and r.json()["source"] == "database"
+    elif mounted == "/api/dashboard/subjects/{code}/reveal":
+        assert r.status_code == 404, r.text
+        assert r.json() == {"detail": "no subject with this code in this window today"}
+
+
+class _EmptyAggregate:
+    """Pinned Mongo fake for the top-subjects / reveal reads: no blocks in the window."""
+
+    def aggregate(self, _pipeline, **_kw):
+        class _Cursor:
+            async def to_list(self, length=None):
+                return []
+
+        return _Cursor()
+
+
+def _pin_subject_reads(monkeypatch) -> None:
+    """Set everything top-subjects / reveal read, so the answer does not depend on what an earlier test
+    file left in ``database.mongo_collection`` (a SimpleNamespace in the full suite, None alone)."""
+    from sidecar.app import config, dashboard_trends, database
+
+    async def _days() -> int:
+        return 30
+
+    monkeypatch.setattr(database, "mongo_collection", _EmptyAggregate())
+    monkeypatch.setattr(config, "JWT_SECRET_KEY", "w8-switch-test-pseudonym-material", raising=False)
+    monkeypatch.setattr(dashboard_trends, "activity_retention_days", _days)
+    dashboard_trends._reset_caches()
 
 
 @pytest.mark.asyncio
