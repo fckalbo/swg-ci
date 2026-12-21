@@ -56,7 +56,9 @@ func (e *Engine) onChannelEvent(ev dlp.Event) {
 			log.Printf("dlp local BLOCK dest=%s path=%s", ev.DestClass, ev.Path)
 		}
 	}
-	_ = dlp.AppendSpoolV2(id.DeviceToken, ev)
+	if err := dlp.AppendSpoolV2(id.DeviceToken, ev); err != nil {
+		log.Printf("dlp spool append: %v", err)
+	}
 }
 
 func (e *Engine) SpoolDepth(ctx context.Context) (int, error) {
@@ -75,30 +77,29 @@ func (e *Engine) SpoolDepth(ctx context.Context) (int, error) {
 	return len(events), nil
 }
 
-func (e *Engine) Flush(ctx context.Context, deviceToken string) (int, error) {
-	events, err := dlp.LoadSpoolV2(deviceToken)
-	if err != nil {
-		return 0, err
-	}
-	if len(events) == 0 {
-		return 0, nil
-	}
-	domainEvents := make([]domain.DLPEvent, 0, len(events))
-	for _, ev := range events {
-		domainEvents = append(domainEvents, ev.ToDomain())
-	}
+// QuarantinedCount is the number of spooled records kept aside because they could not be opened
+// (AG-01). The ack, the heartbeat and the pipe health report it.
+func (e *Engine) QuarantinedCount(ctx context.Context) (int, error) {
+	_ = ctx
+	return dlp.QuarantineCount()
+}
 
+// MigrateSpool moves a spool written under the token-derived key of earlier agents to the device
+// spool key. Reconcile calls it with the current token before renewing it (AG-01).
+func (e *Engine) MigrateSpool(deviceToken string) error {
+	return dlp.MigrateSpool(deviceToken)
+}
+
+func (e *Engine) Flush(ctx context.Context, deviceToken string) (int, error) {
 	client := e.policyClient()
 	if client == nil {
 		n, err := dlp.FlushFromState()
 		return n, err
 	}
-
-	resp, err := client.PostDLPEventsFull(ctx, deviceToken, domainEvents)
-	if err != nil {
+	resp, sent, err := e.send(ctx, client, deviceToken)
+	if err != nil || !sent {
 		return 0, err
 	}
-
 	e.mu.Lock()
 	enforce := e.policy.Enforce
 	rt := e.runtime
@@ -132,8 +133,46 @@ func (e *Engine) Flush(ctx context.Context, deviceToken string) (int, error) {
 		}
 	}
 
-	_ = dlp.ClearSpoolV2()
 	return resp.Accepted, nil
+}
+
+// send posts the spool and removes what was accepted, under the PC-wide flush lock (one flush at
+// a time with the CLI; ErrFlushBusy otherwise). The lock is released before the justify prompts,
+// which can wait minutes.
+func (e *Engine) send(ctx context.Context, client ports.PolicyClient, deviceToken string) (domain.DLPEventsResponse, bool, error) {
+	unlock, err := dlp.LockFlush()
+	if err != nil {
+		return domain.DLPEventsResponse{}, false, err
+	}
+	defer unlock()
+	snap, err := dlp.SnapshotSpool(deviceToken)
+	if err != nil {
+		return domain.DLPEventsResponse{}, false, err
+	}
+	if len(snap.Events) == 0 {
+		return domain.DLPEventsResponse{}, false, nil
+	}
+	domainEvents := make([]domain.DLPEvent, 0, len(snap.Events))
+	for _, ev := range snap.Events {
+		domainEvents = append(domainEvents, ev.ToDomain())
+	}
+	resp, err := client.PostDLPEventsFull(ctx, deviceToken, domainEvents)
+	if err != nil {
+		return domain.DLPEventsResponse{}, false, err
+	}
+	// AG-02: remove only what was sent, now that the appliance accepted it. Events the sensors
+	// record during the post or the justify prompts stay for the next flush.
+	if err := dlp.CommitSpool(snap); err != nil {
+		log.Printf("dlp spool commit: %v", err)
+	}
+	return resp, true, nil
+}
+
+// QuarantineDroppedCount is how many quarantined records were dropped (quarantine full, or not
+// writable). Reported next to QuarantinedCount.
+func (e *Engine) QuarantineDroppedCount(ctx context.Context) (int, error) {
+	_ = ctx
+	return dlp.QuarantineDroppedCount()
 }
 
 func (e *Engine) StartSensors(ctx context.Context, policy domain.DLPPolicy) error {

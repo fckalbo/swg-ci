@@ -132,6 +132,7 @@ func (r *Reconciler) Once(ctx context.Context) error {
 	if pol == nil {
 		return nil
 	}
+	r.migrateDLPSpool(id.DeviceToken)
 	id = r.maybeRefreshToken(ctx, id)
 	pol = r.policy()
 	if pol == nil {
@@ -516,6 +517,32 @@ func (r *Reconciler) markPlaneRejected() {
 	r.mu.Unlock()
 }
 
+// dlpSpoolMigrator and dlpQuarantine are optional DLP engine capabilities (AG-01).
+type dlpSpoolMigrator interface {
+	MigrateSpool(deviceToken string) error
+}
+
+type dlpQuarantine interface {
+	QuarantinedCount(ctx context.Context) (int, error)
+}
+
+type dlpQuarantineDropped interface {
+	QuarantineDroppedCount(ctx context.Context) (int, error)
+}
+
+// migrateDLPSpool moves a spool written under the token-derived key of earlier agents to the
+// device spool key while the current token is still the one it was written under: it runs before
+// maybeRefreshToken replaces the token (AG-01).
+func (r *Reconciler) migrateDLPSpool(token string) {
+	m, ok := r.DLP.(dlpSpoolMigrator)
+	if !ok || token == "" {
+		return
+	}
+	if err := m.MigrateSpool(token); err != nil {
+		log.Printf("swg-agent dlp spool migrate: %v", err)
+	}
+}
+
 func (r *Reconciler) maybeRefreshToken(ctx context.Context, id ports.Identity) ports.Identity {
 	pol := r.policy()
 	rf, ok := pol.(tokenRefresher)
@@ -589,6 +616,16 @@ func (r *Reconciler) observe(ctx context.Context) (domain.ObservedState, error) 
 		depth, err := r.DLP.SpoolDepth(ctx)
 		if err == nil {
 			obs.DLPSpoolDepth = depth
+		}
+		if q, ok := r.DLP.(dlpQuarantine); ok {
+			if n, err := q.QuarantinedCount(ctx); err == nil {
+				obs.DLPSpoolQuarantined = n
+			}
+		}
+		if q, ok := r.DLP.(dlpQuarantineDropped); ok {
+			if n, err := q.QuarantineDroppedCount(ctx); err == nil {
+				obs.DLPSpoolQuarantineDropped = n
+			}
 		}
 	}
 	return obs, nil
@@ -665,23 +702,25 @@ func (r *Reconciler) summary(desired domain.DesiredState, observed domain.Observ
 		}
 	}
 	return domain.TelemetrySummary{
-		AppliedVersion:          desired.Version,
-		ProxyOK:                 len(filterPrefix(diff.Drift, "proxy")) == 0,
-		CAOK:                    observed.CATrusted,
-		CAFingerprint:           observed.CAFingerprint,
-		DNSOK:                   len(filterPrefix(diff.Drift, "dns")) == 0,
-		BrowserOK:               observed.BrowserOK || !hasBrowserKeys(desired.Browser),
-		DLPSpoolDepth:           observed.DLPSpoolDepth,
-		LastDrift:               r.lastDrift,
-		DriftCount:              r.driftCount,
-		InstalledBrowsers:       observed.InstalledBrowsers,
-		Hostname:                strings.TrimSpace(hostname),
-		OSUser:                  osuser.Interactive(),
-		ControlPlaneURLRejected: r.planeRejected,
-		AppliancePin:            pinState,
-		PinnedCASHA256:          pinnedCA,
-		NextCASHA256:            nextCA,
-		Refused:                 append([]string(nil), r.refused...),
+		AppliedVersion:            desired.Version,
+		ProxyOK:                   len(filterPrefix(diff.Drift, "proxy")) == 0,
+		CAOK:                      observed.CATrusted,
+		CAFingerprint:             observed.CAFingerprint,
+		DNSOK:                     len(filterPrefix(diff.Drift, "dns")) == 0,
+		BrowserOK:                 observed.BrowserOK || !hasBrowserKeys(desired.Browser),
+		DLPSpoolDepth:             observed.DLPSpoolDepth,
+		DLPSpoolQuarantined:       observed.DLPSpoolQuarantined,
+		DLPSpoolQuarantineDropped: observed.DLPSpoolQuarantineDropped,
+		LastDrift:                 r.lastDrift,
+		DriftCount:                r.driftCount,
+		InstalledBrowsers:         observed.InstalledBrowsers,
+		Hostname:                  strings.TrimSpace(hostname),
+		OSUser:                    osuser.Interactive(),
+		ControlPlaneURLRejected:   r.planeRejected,
+		AppliancePin:              pinState,
+		PinnedCASHA256:            pinnedCA,
+		NextCASHA256:              nextCA,
+		Refused:                   append([]string(nil), r.refused...),
 	}
 }
 

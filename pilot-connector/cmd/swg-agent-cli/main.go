@@ -149,6 +149,13 @@ func cmdEnroll(args []string) error {
 	}
 	server = strings.TrimRight(server, "/")
 	store := identity.NewStore()
+	// AG-01: a DLP spool still under the previous enrolment's token-derived key is moved to the
+	// device spool key before the new token replaces the old one (unopenable records: quarantine).
+	if prev, err := store.Load(context.Background()); err == nil && prev.DeviceToken != "" {
+		if err := legacydlp.MigrateSpool(prev.DeviceToken); err != nil {
+			fmt.Fprintf(os.Stderr, "warning: DLP spool migrate: %v\n", err)
+		}
+	}
 	if err := store.Save(context.Background(), ports.Identity{
 		DeviceID:    resp.DeviceID,
 		DeviceToken: resp.DeviceToken,
@@ -241,6 +248,8 @@ func formatStatus(st state.File, health ipc.HealthBody, pipeOK bool, rs state.Ru
 	if pipeOK {
 		fmt.Fprintf(&b, "browser_ok: %v\nproxy_ok: %v\nca_ok: %v\ndns_ok: %v\n",
 			health.BrowserOK, health.ProxyOK, health.CAOK, health.DNSOK)
+		fmt.Fprintf(&b, "dlp_spool_depth: %d\ndlp_spool_quarantined: %d\ndlp_spool_quarantine_dropped: %d\n",
+			health.DLPSpoolDepth, health.DLPSpoolQuarantined, health.DLPSpoolQuarantineDropped)
 	}
 	if overall != "" {
 		fmt.Fprintf(&b, "overall: %s\n", overall)

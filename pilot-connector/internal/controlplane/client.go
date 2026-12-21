@@ -156,16 +156,18 @@ func (c *Client) AckDesiredState(ctx context.Context, deviceToken string, summar
 
 func (c *Client) Heartbeat(ctx context.Context, deviceToken string, summary domain.TelemetrySummary) error {
 	body, err := json.Marshal(map[string]any{
-		"ca_ok":                      summary.CAOK,
-		"ca_fingerprint":             summary.CAFingerprint,
-		"proxy_ok":                   summary.ProxyOK,
-		"dns_ok":                     summary.DNSOK,
-		"browser_ok":                 summary.BrowserOK,
-		"dlp_spool_depth":            summary.DLPSpoolDepth,
-		"installed_browsers":         summary.InstalledBrowsers,
-		"hostname":                   summary.Hostname,
-		"os_user":                    summary.OSUser,
-		"control_plane_url_rejected": summary.ControlPlaneURLRejected,
+		"ca_ok":                        summary.CAOK,
+		"ca_fingerprint":               summary.CAFingerprint,
+		"proxy_ok":                     summary.ProxyOK,
+		"dns_ok":                       summary.DNSOK,
+		"browser_ok":                   summary.BrowserOK,
+		"dlp_spool_depth":              summary.DLPSpoolDepth,
+		"dlp_spool_quarantined":        summary.DLPSpoolQuarantined,
+		"dlp_spool_quarantine_dropped": summary.DLPSpoolQuarantineDropped,
+		"installed_browsers":           summary.InstalledBrowsers,
+		"hostname":                     summary.Hostname,
+		"os_user":                      summary.OSUser,
+		"control_plane_url_rejected":   summary.ControlPlaneURLRejected,
 	})
 	if err != nil {
 		return err

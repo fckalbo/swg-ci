@@ -157,6 +157,11 @@ type ObservedState struct {
 	DLPSpoolDepth             int
 	AppliedVersion            int64
 	InstalledBrowsers         []InstalledBrowser
+
+	// DLPSpoolQuarantined counts spooled DLP records kept aside because they could not be opened.
+	DLPSpoolQuarantined int
+	// DLPSpoolQuarantineDropped counts quarantined records dropped (quarantine full or unwritable).
+	DLPSpoolQuarantineDropped int
 }
 
 // Diff describes actions needed to reach DesiredState.
@@ -227,4 +232,10 @@ type TelemetrySummary struct {
 	// key did not sign ("ca:unsigned", "software:chrome:bad_signature"), and unsigned sections
 	// that did not arrive over the pinned HTTPS channel ("network:unauthenticated", "dns:no_pin").
 	Refused []string `json:"refused,omitempty"`
+	// DLPSpoolQuarantined counts spooled DLP records the agent could not open (key of a token that
+	// is gone, damaged bytes). They are kept on the PC, never deleted (AG-01).
+	DLPSpoolQuarantined int `json:"dlp_spool_quarantined"`
+	// DLPSpoolQuarantineDropped counts quarantined records dropped: the oldest when the 5 MiB
+	// quarantine was full, or new ones that could not be written (full disk).
+	DLPSpoolQuarantineDropped int `json:"dlp_spool_quarantine_dropped"`
 }
