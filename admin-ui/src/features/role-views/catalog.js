@@ -68,7 +68,7 @@ export const ROLE_VIEWS = {
         href: '/health',
         api: {
           route: 'GET /api/dashboard/system-health',
-          cite: 'sidecar/app/metrics_api.py:2323',
+          cite: 'sidecar/app/metrics_api.py:2332',
           gate: 'session',
         },
       },
@@ -86,7 +86,7 @@ export const ROLE_VIEWS = {
         href: '/health',
         api: {
           route: 'GET /api/dashboard/runtime-errors',
-          cite: 'sidecar/app/metrics_api.py:2894',
+          cite: 'sidecar/app/metrics_api.py:2914',
           gate: 'auditor',
         },
       },
@@ -95,7 +95,7 @@ export const ROLE_VIEWS = {
         href: '/health',
         api: {
           route: 'GET /api/dashboard/system-health',
-          cite: 'sidecar/app/metrics_api.py:2323',
+          cite: 'sidecar/app/metrics_api.py:2332',
           gate: 'session',
         },
       },
@@ -151,7 +151,7 @@ export const ROLE_VIEWS = {
           route: 'GET /admin/notifications/inbox',
           // Response body built in inbox.list_items (severity→count for state=open).
           // require_role("console") (notifications/routes.py:43); auditor and up see every category.
-          cite: 'sidecar/app/notifications/inbox.py:557',
+          cite: 'sidecar/app/notifications/inbox.py:570',
           gate: 'console',
         },
       },
@@ -216,7 +216,7 @@ export const ROLE_VIEWS = {
           route: 'GET /admin/notifications/inbox',
           // require_role("console") (notifications/routes.py:43); the server scopes rows and counts to
           // the role's categories (notifications/scope.py: soc_analyst → security + dlp; auditor and up → all).
-          cite: 'sidecar/app/notifications/inbox.py:557',
+          cite: 'sidecar/app/notifications/inbox.py:570',
           gate: 'console',
         },
       },
@@ -254,7 +254,7 @@ export const ROLE_VIEWS = {
         href: '/health',
         api: {
           route: 'GET /api/dashboard/system-health',
-          cite: 'sidecar/app/metrics_api.py:2323',
+          cite: 'sidecar/app/metrics_api.py:2332',
           gate: 'session',
         },
       },

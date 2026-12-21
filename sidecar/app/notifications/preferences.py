@@ -41,6 +41,7 @@ _NAME_CATEGORY: dict[str, str] = {
             "MongoReplicaSetNoPrimary", "MongoReplicaSetMemberDown",
             "NoHealthySidecar", "SidecarDown", "EnvoyDown", "EnvoyRestarted", "EdgePolicyChangeLag",
             "SyntheticGatewayDown", "HighTritonTimeoutRate",
+            "InternetUnreachable", "InternetDnsNotAnswering", "InternetCheckNotRunning",
 
             "CircuitBreakerOpen", "CertificateExpiryCritical", "CertRenewalFailing", "CertRotatorDown",
             "DeviceControlPlaneCertificateExpiryWarning", "DeviceControlPlaneCertificateExpiryCritical",

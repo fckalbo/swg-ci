@@ -1,0 +1,194 @@
+# promtool unit tests for W6F LABA-05 (P1): the internet line is cut, Health said "all healthy" and no
+# alert fired (Lab A S38). The sidecar's upstream probe (sidecar/app/upstream_probe.py) sets
+# swg_upstream_reachable{check="tcp"|"dns"} (1 or 0) and swg_upstream_probe_last_run_timestamp_seconds
+# about every 30 s; Prometheus scrapes it as job "sidecar" (sidecar-a:8000 on every layout, sidecar-b..d
+# on HA). One step below is one minute.
+# Run by tests/scripts/test_alert_rules_promtool_live.py (promtool from the pinned Prometheus image).
+rule_files:
+  - alert-rules.yml
+evaluation_interval: 1m
+tests:
+  # --- InternetUnreachable: opens once, clears once ---------------------------------------------
+  - name: the line is cut for ten minutes on HA; one critical alert, never the DNS one
+    interval: 1m
+    input_series:
+      - series: 'swg_upstream_reachable{check="tcp",instance="sidecar-a:8000",job="sidecar"}'
+        values: '1x9 0x10 1x15'
+      - series: 'swg_upstream_reachable{check="tcp",instance="sidecar-b:8000",job="sidecar"}'
+        values: '1x9 0x10 1x15'
+      # The appliance's DNS server is behind the same line: it stops answering too.
+      - series: 'swg_upstream_reachable{check="dns",instance="sidecar-a:8000",job="sidecar"}'
+        values: '1x9 0x10 1x15'
+      - series: 'swg_upstream_reachable{check="dns",instance="sidecar-b:8000",job="sidecar"}'
+        values: '1x9 0x10 1x15'
+      - series: 'swg_upstream_probe_last_run_timestamp_seconds{instance="sidecar-a:8000",job="sidecar"}'
+        values: '0+60x35'
+      - series: 'up{instance="sidecar-a:8000",job="sidecar"}'
+        values: '1x35'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: InternetUnreachable
+        exp_alerts: []
+      # First failed scrape at 10 min; "for: 1m".
+      - eval_time: 10m
+        alertname: InternetUnreachable
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: InternetUnreachable
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations:
+              summary: "The appliance cannot reach the internet"
+              description: "No outside address answered from the appliance for at least one minute, so employees cannot open websites (they see a \"cannot be reached\" page). This is the internet line or the router, not the appliance's filtering. Check the internet line, the router and the appliance's default gateway."
+      - eval_time: 20m
+        alertname: InternetUnreachable
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations:
+              summary: "The appliance cannot reach the internet"
+              description: "No outside address answered from the appliance for at least one minute, so employees cannot open websites (they see a \"cannot be reached\" page). This is the internet line or the router, not the appliance's filtering. Check the internet line, the router and the appliance's default gateway."
+      # The last failed check is at 20 min; the first good one (21 min) clears it.
+      - eval_time: 21m
+        alertname: InternetUnreachable
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: InternetDnsNotAnswering
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: InternetCheckNotRunning
+        exp_alerts: []
+    promql_expr_test:
+      - expr: count(ALERTS{alertname=~"Internet.*",alertstate="firing"})
+        eval_time: 15m
+        exp_samples: [{labels: '{}', value: 1}]
+
+  - name: one sidecar of four still reaching the internet keeps the alert closed
+    interval: 1m
+    input_series:
+      - series: 'swg_upstream_reachable{check="tcp",instance="sidecar-a:8000",job="sidecar"}'
+        values: '0x20'
+      - series: 'swg_upstream_reachable{check="tcp",instance="sidecar-b:8000",job="sidecar"}'
+        values: '1x20'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: InternetUnreachable
+        exp_alerts: []
+
+  # --- InternetDnsNotAnswering: only when the line itself works ---------------------------------
+  - name: the DNS servers stop answering while the line works
+    interval: 1m
+    input_series:
+      - series: 'swg_upstream_reachable{check="tcp",instance="sidecar-a:8000",job="sidecar"}'
+        values: '1x35'
+      - series: 'swg_upstream_reachable{check="dns",instance="sidecar-a:8000",job="sidecar"}'
+        values: '1x9 0x10 1x15'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: InternetDnsNotAnswering
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: InternetDnsNotAnswering
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations:
+              summary: "The appliance's DNS servers are not answering"
+              description: "The internet line works, but the DNS servers the appliance uses did not answer for at least one minute, so employees cannot open websites by name. Check the DNS servers set in Setup (or SWG_PROXY_DNS_RESOLVERS) and that they are running."
+      - eval_time: 21m
+        alertname: InternetDnsNotAnswering
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: InternetUnreachable
+        exp_alerts: []
+
+  # --- InternetCheckNotRunning: a check that cannot verify must not pass silently -----------------
+  - name: the check stops reporting while the sidecar answers
+    interval: 1m
+    input_series:
+      - series: 'swg_upstream_probe_last_run_timestamp_seconds{instance="sidecar-a:8000",job="sidecar"}'
+        values: '0+60x10 600x30'
+      - series: 'swg_upstream_reachable{check="tcp",instance="sidecar-a:8000",job="sidecar"}'
+        values: '1x40'
+      - series: 'up{instance="sidecar-a:8000",job="sidecar"}'
+        values: '1x40'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: InternetCheckNotRunning
+        exp_alerts: []
+      # Stale from 13 min (> 180 s), "for: 5m".
+      - eval_time: 19m
+        alertname: InternetCheckNotRunning
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations:
+              summary: "The internet check is not running"
+              description: "The appliance has not completed its internet check for more than three minutes, so a cut internet line would not be reported. Check the sidecar log for \"upstream probe\" and the SWG_UPSTREAM_PROBE_* settings."
+
+  - name: the check never reported (absent) while the sidecar answers
+    interval: 1m
+    input_series:
+      - series: 'up{instance="sidecar-a:8000",job="sidecar"}'
+        values: '1x20'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: InternetCheckNotRunning
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: InternetCheckNotRunning
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations:
+              summary: "The internet check is not running"
+              description: "The appliance has not completed its internet check for more than three minutes, so a cut internet line would not be reported. Check the sidecar log for \"upstream probe\" and the SWG_UPSTREAM_PROBE_* settings."
+
+  - name: a sidecar that is down is the sidecar alerts' business, not this one
+    interval: 1m
+    input_series:
+      - series: 'up{instance="sidecar-a:8000",job="sidecar"}'
+        values: '0x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: InternetCheckNotRunning
+        exp_alerts: []
+
+  # --- GatewayHigh5xxRatio stays quiet while (and just after) the line is down ------------------
+  # With the line cut the proxy answers the plain-words page (503) at once: the 5xx ratio is 100 %.
+  # The gateway alert's own text blames a stale classify JWT or the sidecars; the internet alert
+  # explains it instead. Its 5 min rate window still holds outage 503s for minutes after the line is
+  # back, so it stays quiet for 8 min after the last failed check.
+  - name: a line cut does not also raise the gateway 5xx alert, during or after
+    interval: 1m
+    input_series:
+      - series: 'swg_upstream_reachable{check="tcp",instance="sidecar-a:8000",job="sidecar"}'
+        values: '1x9 0x10 1x25'
+      - series: 'envoy_http_downstream_rq_xx{envoy_http_conn_manager_prefix="ingress_http",envoy_response_code_class="2",job="envoy"}'
+        values: '0+60x9 540x10 540+60x25'
+      - series: 'envoy_http_downstream_rq_xx{envoy_http_conn_manager_prefix="ingress_http",envoy_response_code_class="5",job="envoy"}'
+        values: '0x9 0+60x10 600x25'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: GatewayHigh5xxRatio
+        exp_alerts: []
+      - eval_time: 23m
+        alertname: GatewayHigh5xxRatio
+        exp_alerts: []
+      - eval_time: 26m
+        alertname: GatewayHigh5xxRatio
+        exp_alerts: []
+
+  - name: with the line up, a real 5xx storm still raises the gateway alert
+    interval: 1m
+    input_series:
+      - series: 'swg_upstream_reachable{check="tcp",instance="sidecar-a:8000",job="sidecar"}'
+        values: '1x30'
+      - series: 'envoy_http_downstream_rq_xx{envoy_http_conn_manager_prefix="ingress_http",envoy_response_code_class="2",job="envoy"}'
+        values: '0+60x9 540x20'
+      - series: 'envoy_http_downstream_rq_xx{envoy_http_conn_manager_prefix="ingress_http",envoy_response_code_class="5",job="envoy"}'
+        values: '0x9 0+60x20'
+    alert_rule_test:
+      - eval_time: 16m
+        alertname: GatewayHigh5xxRatio
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations:
+              summary: "Gateway returning mostly 5xx"
+              description: "More than 30% of ingress requests through Envoy are 5xx over 5m. Classic symptom of a stale classify JWT (fail-closed 503) or unhealthy sidecar pool. Muted for 8 minutes while the internet check fails and just after: with the internet line cut every site answers the 503 \"cannot be reached\" page, which is not the gateway's fault, and InternetUnreachable reports it instead."

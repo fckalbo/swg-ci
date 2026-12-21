@@ -46,6 +46,8 @@ _PROGRAMME_HEALTH_IDS = {
     "urlvet",
     # W6-R (ruling L3141): added after ea79bd13, independent of SSO (the admin trail's signing key).
     "audit_signing",
+    # W6F LABA-05: the sidecar's upstream probe ("Internet / upstream"), independent of SSO.
+    "internet",
 }
 _PROGRAMME_CATALOG = {
     "cert.leaf_expiring",

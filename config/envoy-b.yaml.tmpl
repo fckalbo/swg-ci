@@ -35,6 +35,8 @@ static_resources:
                 generate_request_id: true
                 # W3-E F-027: idle cut only; active downloads are never timed out by the route.
                 stream_idle_timeout: 300s
+                # W6F LABA-05: a site that cannot be reached gets plain words (sidecar/app/templates/upstream_unreachable_reply.yaml).
+                # __AMASTAN_UPSTREAM_UNREACHABLE_REPLY__
                 # W3-E F-118: bound H2 stream/connection windows (held uploads).
                 http2_protocol_options:
                   initial_stream_window_size: 65536
@@ -241,7 +243,8 @@ static_resources:
     # __AMASTAN_ENVOY_ADMIN_READONLY_CLUSTER__
     # Dynamic forward proxy cluster
     - name: dynamic_forward_proxy_cluster
-      connect_timeout: 15s
+      # W6F LABA-05: a silent site gets the "cannot be reached" page after 10 s (was 15 s).
+      connect_timeout: 10s
       lb_policy: CLUSTER_PROVIDED
       # __AMASTAN_PROXY_EGRESS_MARK__
       cluster_type:

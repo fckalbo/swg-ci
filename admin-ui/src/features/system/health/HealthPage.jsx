@@ -21,7 +21,7 @@ import { loadSignInOptions } from '@/shared/config/oidc.js'
 import { formatApiError } from '@/shared/lib/formatApiError.js'
 import { api } from '@/shared/lib/api.js'
 import { gatewayRedundancy, groupHealthComponents } from '../lib/healthPlainGroups.js'
-import { healthComponentLabel, healthRowNote } from '../lib/healthComponentLabel.js'
+import { healthComponentLabel, healthRowNote, internetDownNotice } from '../lib/healthComponentLabel.js'
 import { DISK_CATEGORIES, diskUsageView } from '../lib/diskUsageView.js'
 
 /** @param {string | undefined} status */
@@ -251,7 +251,7 @@ function AuditTrailIncompleteCard() {
   const { t, i18n } = useTranslation()
   const auth = useAuth()
   const { isSuperadmin } = auth
-  // Server GET /admin/audit/verify is require_role("audit_reader") (admin.py:1195).
+  // Server GET /admin/audit/verify is require_role("audit_reader") (admin.py:1339).
   const offered = shellSurfaceAccess(auth).healthAuditTrail
   const toast = useToast()
   const qc = useQueryClient()
@@ -353,6 +353,8 @@ export default function HealthPage() {
   })
   const groups = useMemo(() => groupHealthComponents(healthQ.data), [healthQ.data])
   const gw = useMemo(() => gatewayRedundancy(healthQ.data), [healthQ.data])
+  // W6F LABA-05: the appliance cannot reach the internet (or its DNS servers do not answer).
+  const internetDown = useMemo(() => internetDownNotice(healthQ.data, t), [healthQ.data, t])
   const ssoUnknown = ssoQ.data?.sso_unknown === true
   const staleNotice = healthStaleNotice(healthQ.data, t)
   const checkedAt = healthQ.data?.checked_at
@@ -469,6 +471,12 @@ export default function HealthPage() {
               <li key={String(w)}>{String(w)}</li>
             ))}
           </ul>
+        </Notice>
+      ) : null}
+
+      {internetDown ? (
+        <Notice tone="warning" title={internetDown.title}>
+          {internetDown.body}
         </Notice>
       ) : null}
 

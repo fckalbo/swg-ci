@@ -21,6 +21,9 @@ groups:
           summary: "Synthetic gateway probe not reporting"
           description: "No fresh swg_synthetic_gateway_probe_timestamp in >5m. The probe cron may be stopped, so gateway outages would go undetected."
 
+      # W6F LABA-05: with the internet line cut every site answers the "cannot be reached" page (503), so
+      # this ratio rises; its text would blame the gateway. Quiet while InternetUnreachable explains it and
+      # for 8 min after the last failed check (the 5 min rate window plus "for").
       - alert: GatewayHigh5xxRatio
         expr: |
           (
@@ -28,12 +31,54 @@ groups:
             /
             clamp_min(sum(rate(envoy_http_downstream_rq_xx{envoy_http_conn_manager_prefix=~"ingress_.*"}[5m])), 0.0001)
           ) > 0.30
+          unless on() (min_over_time(max(swg_upstream_reachable{check="tcp"})[8m:1m]) == 0)
         for: 3m
         labels:
           severity: critical
         annotations:
           summary: "Gateway returning mostly 5xx"
-          description: "More than 30% of ingress requests through Envoy are 5xx over 5m. Classic symptom of a stale classify JWT (fail-closed 503) or unhealthy sidecar pool."
+          description: "More than 30% of ingress requests through Envoy are 5xx over 5m. Classic symptom of a stale classify JWT (fail-closed 503) or unhealthy sidecar pool. Muted for 8 minutes while the internet check fails and just after: with the internet line cut every site answers the 503 \"cannot be reached\" page, which is not the gateway's fault, and InternetUnreachable reports it instead."
+
+  # W6F LABA-05 (Lab A S38): the internet line was cut, Health said "all healthy" and no alert fired. The
+  # sidecar checks by itself on every layout (sidecar/app/upstream_probe.py): swg_upstream_reachable
+  # {check="tcp"|"dns"} is 1 or 0; swg_upstream_probe_last_run_timestamp_seconds is the last complete check
+  # (every 10-60 s). max(): on HA one sidecar reaching the internet is enough. System alerts (bell + chat).
+  - name: swg-internet
+    rules:
+      - alert: InternetUnreachable
+        expr: max(swg_upstream_reachable{check="tcp"}) == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "The appliance cannot reach the internet"
+          description: "No outside address answered from the appliance for at least one minute, so employees cannot open websites (they see a \"cannot be reached\" page). This is the internet line or the router, not the appliance's filtering. Check the internet line, the router and the appliance's default gateway."
+
+      - alert: InternetDnsNotAnswering
+        expr: max(swg_upstream_reachable{check="dns"}) == 0 and max(swg_upstream_reachable{check="tcp"}) == 1
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "The appliance's DNS servers are not answering"
+          description: "The internet line works, but the DNS servers the appliance uses did not answer for at least one minute, so employees cannot open websites by name. Check the DNS servers set in Setup (or SWG_PROXY_DNS_RESOLVERS) and that they are running."
+
+      # A check that cannot run must not read as "fine". Only while a sidecar answers its scrape (a sidecar
+      # that is down is NoHealthySidecar / SidecarDown).
+      - alert: InternetCheckNotRunning
+        expr: |
+          (
+            absent(swg_upstream_probe_last_run_timestamp_seconds)
+            or
+            (time() - max(swg_upstream_probe_last_run_timestamp_seconds)) > 180
+          )
+          and on() (max(up{job="sidecar"}) == 1)
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "The internet check is not running"
+          description: "The appliance has not completed its internet check for more than three minutes, so a cut internet line would not be reported. Check the sidecar log for \"upstream probe\" and the SWG_UPSTREAM_PROBE_* settings."
 
   - name: swg-critical
     rules:

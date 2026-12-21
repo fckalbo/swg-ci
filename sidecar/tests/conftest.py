@@ -708,6 +708,17 @@ def _disable_whitelist_background_tasks(monkeypatch: pytest.MonkeyPatch) -> None
     monkeypatch.setattr(whitelist_local, "bootstrap_from_config", AsyncMock())
 
 
+@pytest.fixture(autouse=True)
+def _no_live_upstream_probe(monkeypatch: pytest.MonkeyPatch) -> None:
+    """W6F LABA-05: a TestClient lifespan must not probe the internet from unit tests
+    (test_w6f_upstream_probe.py drives the probe with loopback sockets and fakes)."""
+    try:
+        from sidecar.app import upstream_probe
+    except ImportError:
+        return
+    monkeypatch.setattr(upstream_probe, "start_background_task", lambda: None)
+
+
 @pytest.fixture
 def fake_redis() -> FakeRedis:
     return FakeRedis()

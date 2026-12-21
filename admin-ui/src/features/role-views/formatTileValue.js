@@ -90,7 +90,7 @@ export function formatTileValue(tileId, data, t, opts = {}) {
   }
 
   if (tileId === 'noc.alerts' || tileId === 'soc.alerts') {
-    // inbox.py:553-557 — counts is {severity: n} for state=open (scoped to the role); Bell sums all severities.
+    // inbox.py:566-570 — counts is {severity: n} for state=open (scoped to the role); Bell sums all severities.
     // available:false = the inbox store could not be read: say so, never "0 open".
     if (d.available === false) return t('tileValue.unreachable')
     const counts = d.counts && typeof d.counts === 'object' ? d.counts : {}

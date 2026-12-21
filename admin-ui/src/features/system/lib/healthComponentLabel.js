@@ -22,14 +22,41 @@ export function healthComponentLabel(id, status, t) {
   return t(`healthPage.components.${labelId}`, t('healthPage.components._other', { id }))
 }
 
+/** Local HH:MM of an ISO time (the console's own clock and language). */
+export function localClock(iso) {
+  const d = new Date(String(iso || ''))
+  if (Number.isNaN(d.getTime())) return ''
+  return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+}
+
+/**
+ * W6F LABA-05: the "Internet / upstream" row (sidecar/app/upstream_probe.py health_row).
+ * @param {{ status?: string, detail?: string, since?: string, checked_at?: string }} row
+ * @param {(key: string, options?: object | string) => string} t
+ * @param {(iso: string | undefined) => string} clock
+ */
+function internetNote(row, t, clock) {
+  if (row.status === 'healthy') return t('healthPage.internetReachable')
+  if (row.status === 'unhealthy' && row.detail === 'dns_not_answering') {
+    return t('healthPage.internetDnsDown', { time: clock(row.since) })
+  }
+  if (row.status === 'unhealthy') return t('healthPage.internetUnreachable', { time: clock(row.since) })
+  if (row.detail === 'check_stale') return t('healthPage.internetCheckStale', { time: clock(row.checked_at) })
+  if (row.detail === 'check_not_set_up') return t('healthPage.internetCheckNotSetUp')
+  return t('healthPage.internetNotCheckedYet')
+}
+
 /**
  * Plain words under a row's state chip, or null.
  * W6-R (ruling L3141): the red "Admin trail signing" row says which case it is.
- * @param {{ id?: string, status?: string, reason?: string, detail?: string } | undefined} row
+ * W6F LABA-05: the internet row says reachable, or what is wrong and since when.
+ * @param {{ id?: string, status?: string, reason?: string, detail?: string, since?: string, checked_at?: string } | undefined} row
  * @param {(key: string, options?: object | string) => string} t
+ * @param {(iso: string | undefined) => string} [clock]
  */
-export function healthRowNote(row, t) {
+export function healthRowNote(row, t, clock = localClock) {
   if (!row) return null
+  if (row.id === 'internet') return internetNote(row, t, clock)
   if (row.id === 'audit_signing' && row.status === 'unhealthy') {
     if (row.reason === 'missing') return t('healthPage.auditSigningMissing')
     if (row.reason === 'too_short') return t('healthPage.auditSigningTooShort')
@@ -39,4 +66,19 @@ export function healthRowNote(row, t) {
   if (row.id === 'directory' && row.status === 'unhealthy') return t('healthPage.directoryUnreachable')
   if (row.status === 'unknown' && row.detail) return t('healthPage.unknownReason', { reason: row.detail })
   return null
+}
+
+/**
+ * W6F LABA-05: the warning at the top of Health while the appliance cannot reach the internet, or null.
+ * @param {{ components?: { id?: string, status?: string, detail?: string, since?: string }[] } | undefined} data
+ * @param {(key: string, options?: object | string) => string} t
+ * @param {(iso: string | undefined) => string} [clock]
+ * @returns {{ title: string, body: string } | null}
+ */
+export function internetDownNotice(data, t, clock = localClock) {
+  const row = (data?.components ?? []).find((c) => c && c.id === 'internet')
+  if (!row || row.status !== 'unhealthy') return null
+  const title =
+    row.detail === 'dns_not_answering' ? t('healthPage.internetDnsDownTitle') : t('healthPage.internetDownTitle')
+  return { title, body: healthRowNote(row, t, clock) }
 }

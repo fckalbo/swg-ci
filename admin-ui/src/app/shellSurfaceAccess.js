@@ -20,7 +20,7 @@ export const SHELL_SURFACE_SERVER = {
   health: {
     route: 'GET /api/dashboard/system-health',
     gate: 'get_admin_identity',
-    cite: 'sidecar/app/metrics_api.py:2114',
+    cite: 'sidecar/app/metrics_api.py:2332',
     admitsSoc: true,
   },
   alerts: {
@@ -38,7 +38,7 @@ export const SHELL_SURFACE_SERVER = {
   aboutEdition: {
     route: 'GET /admin/about',
     gate: 'auditor',
-    cite: 'sidecar/app/licensing/routes.py:309',
+    cite: 'sidecar/app/licensing/routes.py:356',
     admitsSoc: false,
   },
   notificationBell: {
@@ -69,13 +69,13 @@ export const SHELL_SURFACE_SERVER = {
   healthAuditTrail: {
     route: 'GET /admin/audit/verify',
     gate: 'audit_reader',
-    cite: 'sidecar/app/admin.py:1195',
+    cite: 'sidecar/app/admin.py:1339',
     admitsSoc: false,
   },
   overviewAbout: {
     route: 'GET /admin/about',
     gate: 'auditor',
-    cite: 'sidecar/app/licensing/routes.py:309',
+    cite: 'sidecar/app/licensing/routes.py:356',
     admitsSoc: false,
   },
   preferences: {

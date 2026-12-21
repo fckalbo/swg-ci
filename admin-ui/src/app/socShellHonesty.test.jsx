@@ -159,7 +159,7 @@ describe('soc_analyst shell panel honesty (W4-R R4)', () => {
     cleanup()
   })
 
-  it('overviewAbout: OverviewPage does not GET /admin/about for soc (licensing/routes.py:309)', async () => {
+  it('overviewAbout: OverviewPage does not GET /admin/about for soc (licensing/routes.py:356)', async () => {
     expect(SHELL_SURFACE_SERVER.overviewAbout.admitsSoc).toBe(false)
     const overviewSrc = readFileSync(join(here, '../features/overview/OverviewPage.jsx'), 'utf8')
     // Must gate the about query from shell/overview access (not fire always).

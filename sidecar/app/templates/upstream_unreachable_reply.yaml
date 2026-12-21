@@ -1,0 +1,49 @@
+# W6F LABA-05: one plain-words page (English, French, Arabic) when a website cannot be reached: connect
+# failure or timeout, a kept-alive connection that went dead, retries used up, no address, DNS failure.
+# Never Envoy's one-line "upstream connect error" text and never the policy page: only these response flags
+# match, and policy replies (Wasm, RBAC, direct 403s) carry none of them. The status stays Envoy's (503).
+# One source for config/envoy*.yaml.tmpl (scripts/runtime/render-envoy-configs.py) and listeners.yaml.j2.
+# In the body a literal percent sign must be written %% (Envoy format string); %RESPONSE_FLAGS% is the code.
+local_reply_config:
+  mappers:
+    - filter:
+        response_flag_filter:
+          flags: [UF, UC, URX, UH, DF, UT]
+      headers_to_add:
+        - header: { key: cache-control, value: no-store }
+          append_action: OVERWRITE_IF_EXISTS_OR_ADD
+        - header: { key: content-security-policy, value: "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; sandbox" }
+          append_action: OVERWRITE_IF_EXISTS_OR_ADD
+        - header: { key: x-content-type-options, value: nosniff }
+          append_action: OVERWRITE_IF_EXISTS_OR_ADD
+      body_format_override:
+        content_type: "text/html; charset=UTF-8"
+        text_format_source:
+          inline_string: |
+            <!DOCTYPE html>
+            <html lang="en">
+            <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>This website cannot be reached right now</title></head>
+            <body>
+            <main>
+            <section lang="en">
+            <h1>This website cannot be reached right now</h1>
+            <p>The web gateway could not connect to this website. The internet line may be down, or the website may not be answering.</p>
+            <p>This is not a block by your organisation's policy. Try again in a few minutes. If it keeps happening, tell your IT team.</p>
+            </section>
+            <hr>
+            <section lang="fr">
+            <h1>Ce site web est injoignable pour le moment</h1>
+            <p>La passerelle web n'a pas pu se connecter à ce site. La ligne internet est peut-être coupée, ou le site ne répond pas.</p>
+            <p>Ce n'est pas un blocage par la politique de votre organisation. Réessayez dans quelques minutes. Si cela continue, prévenez votre équipe informatique.</p>
+            </section>
+            <hr>
+            <section lang="ar" dir="rtl">
+            <h1>يتعذّر الوصول إلى هذا الموقع حاليًا</h1>
+            <p>لم تتمكّن بوابة الويب من الاتصال بهذا الموقع. قد يكون خط الإنترنت مقطوعًا، أو قد لا يستجيب الموقع.</p>
+            <p>هذا ليس حظرًا بموجب سياسة مؤسستك. حاول مرة أخرى بعد بضع دقائق. إذا تكرّر ذلك، فأبلغ فريق تقنية المعلومات.</p>
+            </section>
+            <hr>
+            <p><small>Reference for your IT team / Référence pour l'équipe informatique / مرجع لفريق تقنية المعلومات: %RESPONSE_FLAGS%</small></p>
+            </main>
+            </body>
+            </html>

@@ -109,7 +109,7 @@ const SOC_NAV_SERVER = [
     path: '/activity',
     route: 'GET /api/dashboard/traffic-requests',
     gate: 'soc_reader',
-    cite: 'sidecar/app/metrics_api.py:675',
+    cite: 'sidecar/app/metrics_api.py:755',
   },
   {
     path: '/logs',
@@ -146,7 +146,7 @@ const SOC_NAV_SERVER = [
     path: '/health',
     route: 'GET /api/dashboard/system-health',
     gate: 'get_admin_identity',
-    cite: 'sidecar/app/metrics_api.py:2114',
+    cite: 'sidecar/app/metrics_api.py:2332',
   },
 ]
 
@@ -228,15 +228,15 @@ describe('soc_analyst UI honesty (W4-R R3)', () => {
       ).toBe(true)
     }
     // Explicit refusals from the review / auditor-gated dashboard APIs.
-    expect(panels.healthDetails).toBe(false) // metrics_api.py:1248 auditor
+    expect(panels.healthDetails).toBe(false) // metrics_api.py:1402 auditor
     expect(panels.verdictCounts).toBe(false) // metrics_api.py:366 auditor
-    expect(panels.trafficSummary).toBe(false) // metrics_api.py:984 auditor
-    expect(panels.topBlocked).toBe(false) // metrics_api.py:907 auditor
+    expect(panels.trafficSummary).toBe(false) // metrics_api.py:1133 auditor
+    expect(panels.topBlocked).toBe(false) // metrics_api.py:1000 auditor
     expect(panels.appeals).toBe(false) // admin_appeals.py:57 auditor
     expect(panels.license).toBe(false) // licensing/routes.py:51 auditor
     expect(panels.inbox).toBe(true) // notifications/routes.py:43 console, scoped (W8C-1)
-    expect(panels.latestBlocks).toBe(true) // metrics_api.py:675 soc_reader
-    expect(panels.systemHealth).toBe(true) // metrics_api.py:2114 get_admin_identity
+    expect(panels.latestBlocks).toBe(true) // metrics_api.py:755 activity_read
+    expect(panels.systemHealth).toBe(true) // metrics_api.py:2332 get_admin_identity
   })
 
   it('labels a soc session as SOC analyst, not auditor', () => {
@@ -289,14 +289,14 @@ describe('soc_analyst shell honesty (W4-R R4 P2/P3)', () => {
   it('panel healthAuditTrail offered iff server admits soc', () => {
     const meta = SHELL_SURFACE_SERVER.healthAuditTrail
     expect(shell.healthAuditTrail).toBe(meta.admitsSoc)
-    expect(meta.cite).toBe('sidecar/app/admin.py:1195')
+    expect(meta.cite).toBe('sidecar/app/admin.py:1339')
     expect(meta.admitsSoc).toBe(false)
   })
 
   it('panel overviewAbout offered iff server admits soc', () => {
     const meta = SHELL_SURFACE_SERVER.overviewAbout
     expect(shell.overviewAbout).toBe(meta.admitsSoc)
-    expect(meta.cite).toBe('sidecar/app/licensing/routes.py:309')
+    expect(meta.cite).toBe('sidecar/app/licensing/routes.py:356')
     expect(meta.admitsSoc).toBe(false)
   })
 

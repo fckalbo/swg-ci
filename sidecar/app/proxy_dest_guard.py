@@ -1287,10 +1287,21 @@ def _resolved_block(guard: dict) -> str:
 """
 
 
+# W6F LABA-05 (Lab A S38): TCP_USER_TIMEOUT (IPPROTO_TCP 6, option 18, in ms) on every forward-proxy
+# upstream socket. A request written on a kept-alive connection that went dead when the internet line was
+# cut is not acknowledged; without this it waited for the 300 s stream idle timeout (connect_timeout only
+# covers new connections). With it the connection fails after 15 s and the employee gets the "cannot be
+# reached" page. Not a request timeout: a site that acknowledges, however slowly, is never cut.
+USER_TIMEOUT_DESCRIPTION = "amastan-proxy-upstream-user-timeout"
+_IPPROTO_TCP, _TCP_USER_TIMEOUT = 6, 18
+UPSTREAM_USER_TIMEOUT_MS = 15000
+
+
 def egress_mark_yaml() -> str:
     """Cluster fields for every dynamic forward proxy cluster (W1-F): each upstream socket, every
     happy-eyeballs attempt and retry included, carries SO_MARK EGRESS_MARK, set before bind.
-    IP_BIND_ADDRESS_NO_PORT keeps the kernel's per-destination port sharing despite the bind (review P1-1)."""
+    IP_BIND_ADDRESS_NO_PORT keeps the kernel's per-destination port sharing despite the bind (review P1-1).
+    TCP_USER_TIMEOUT bounds a dead kept-alive connection (W6F LABA-05)."""
     return f"""{EGRESS_MARK_MARKER} mark=0x{EGRESS_MARK:08x}
 # F-001: envoy-entrypoint.sh rejects marked packets to internal destinations (nftables, this container).
 upstream_bind_config:
@@ -1298,6 +1309,7 @@ upstream_bind_config:
   socket_options:
     - {{ description: {EGRESS_MARK_DESCRIPTION}, level: {_SOL_SOCKET}, name: {_SO_MARK}, int_value: {EGRESS_MARK}, state: STATE_PREBIND }}
     - {{ description: {NO_PORT_DESCRIPTION}, level: {_IPPROTO_IP}, name: {_IP_BIND_ADDRESS_NO_PORT}, int_value: 1, state: STATE_PREBIND }}
+    - {{ description: {USER_TIMEOUT_DESCRIPTION}, level: {_IPPROTO_TCP}, name: {_TCP_USER_TIMEOUT}, int_value: {UPSTREAM_USER_TIMEOUT_MS}, state: STATE_PREBIND }}
 """
 
 

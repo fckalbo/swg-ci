@@ -27,6 +27,8 @@ resources:
         generate_request_id: true
         # W3-E F-027: idle cut only; active downloads are never timed out by the route.
         stream_idle_timeout: 300s
+        # W6F LABA-05: a site that cannot be reached gets plain words (one source with the static configs).
+        {% filter indent(8) %}{% include "upstream_unreachable_reply.yaml" %}{% endfilter %}
         # W3-E F-118: bound H2 stream/connection windows (held uploads).
         http2_protocol_options:
           initial_stream_window_size: 65536

@@ -322,6 +322,30 @@ export async function postDnsVerify(payload) {
   return data
 }
 
+/** W6F: addresses the internet check uses (Health "Internet / upstream"); superadmin. */
+export async function getInternetCheck() {
+  const { data } = await api.get('/admin/network/internet-check')
+  return data
+}
+
+/** @param {{ tcp_targets: string[], dns_name: string }} payload Overrides the environment. */
+export async function putInternetCheck(payload) {
+  const { data } = await api.put('/admin/network/internet-check', payload)
+  return data
+}
+
+/** Remove the console value: the environment or the default applies again. */
+export async function resetInternetCheck() {
+  const { data } = await api.delete('/admin/network/internet-check')
+  return data
+}
+
+/** @param {{ tcp_targets?: string[], dns_name?: string }} payload One check now; changes nothing. */
+export async function testInternetCheck(payload) {
+  const { data } = await api.post('/admin/network/internet-check/test', payload)
+  return data
+}
+
 /** Appliance-mode capability flags for the Network workspace. */
 export async function getNetworkCapabilities() {
   const { data } = await api.get('/admin/network/capabilities')

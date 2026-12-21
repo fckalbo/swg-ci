@@ -130,6 +130,8 @@ def test_listeners_render_refuses_a_forward_proxy_cluster_without_the_egress_mar
     class Env(real):
         def get_template(self, name, *a, **kw):
             tpl = super().get_template(name, *a, **kw)
+            if name != "listeners.yaml.j2":
+                return tpl  # W6F LABA-05: the page it includes stays a real template
 
             class Tpl:
                 def render(self, **values):

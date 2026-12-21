@@ -20,13 +20,13 @@ export const OVERVIEW_PANEL_SERVER = {
   systemHealth: {
     route: 'GET /api/dashboard/system-health',
     gate: 'get_admin_identity',
-    cite: 'sidecar/app/metrics_api.py:2114',
+    cite: 'sidecar/app/metrics_api.py:2332',
     admitsSoc: true,
   },
   healthDetails: {
     route: 'GET /api/dashboard/health-details',
     gate: 'auditor',
-    cite: 'sidecar/app/metrics_api.py:1248',
+    cite: 'sidecar/app/metrics_api.py:1402',
     admitsSoc: false,
   },
   verdictCounts: {
@@ -38,19 +38,19 @@ export const OVERVIEW_PANEL_SERVER = {
   trafficSummary: {
     route: 'GET /api/dashboard/traffic-summary',
     gate: 'auditor',
-    cite: 'sidecar/app/metrics_api.py:984',
+    cite: 'sidecar/app/metrics_api.py:1133',
     admitsSoc: false,
   },
   topBlocked: {
     route: 'GET /api/dashboard/top-blocked-domains',
     gate: 'auditor',
-    cite: 'sidecar/app/metrics_api.py:907',
+    cite: 'sidecar/app/metrics_api.py:1000',
     admitsSoc: false,
   },
   latestBlocks: {
     route: 'GET /api/dashboard/traffic-requests',
     gate: 'soc_reader',
-    cite: 'sidecar/app/metrics_api.py:675',
+    cite: 'sidecar/app/metrics_api.py:755',
     admitsSoc: true,
   },
   appeals: {

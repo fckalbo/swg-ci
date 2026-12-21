@@ -2045,6 +2045,30 @@ def cmd_configure_whitelist(args: argparse.Namespace) -> int:
 
 def cmd_configure_network(args: argparse.Namespace) -> int:
     action = args.network_cmd
+    if action == "internet-check":
+        path = "/admin/network/internet-check"
+        sub = args.internet_check_cmd
+        if sub == "set":
+            body = {"tcp_targets": list(args.targets), "dns_name": args.dns_name}
+            return _json_call_with_roles("PUT", path, body=body, roles="superadmin")
+        if sub == "test":
+            test_body: dict[str, Any] = {}
+            if args.targets:
+                test_body["tcp_targets"] = list(args.targets)
+            if args.dns_name:
+                test_body["dns_name"] = args.dns_name
+            try:
+                token = _require_token("superadmin")
+            except RuntimeError as exc:
+                print(f"error: {exc}", file=sys.stderr)
+                return 2
+            status, payload = _http_json("POST", f"{path}/test", body=test_body, token=token)
+            _json_dumps(payload)
+            detail = payload.get("detail") if isinstance(payload, dict) else None
+            if not 200 <= status < 300 and isinstance(detail, dict) and detail.get("message"):
+                print(f"error: {detail['message']}", file=sys.stderr)  # e.g. too many tests, in plain words
+            return _status_to_code(status)
+        return _json_call_with_roles("DELETE", path, roles="superadmin")
     if action == "dns":
         # C-04: the gateways' resolvers are set on the host, not through the API (read-only there).
         print(
@@ -3089,6 +3113,10 @@ def build_parser(interactive: bool = False) -> argparse.ArgumentParser:
     )
     show_network_sub.add_parser("client-gateway", help="GET /admin/network/client-gateway")
     show_network_sub.add_parser("isolation", help="GET /admin/network/isolation")
+    show_network_sub.add_parser(
+        "internet-check",
+        help="GET /admin/network/internet-check: addresses the internet check uses (superadmin)",
+    )
 
     p_show_resources = show_sub.add_parser("resources", help="Resource usage endpoints")
     show_resources_sub = p_show_resources.add_subparsers(dest="show_resources_cmd", required=True)
@@ -3389,6 +3417,18 @@ def build_parser(interactive: bool = False) -> argparse.ArgumentParser:
         help="Refused: resolvers are set in /opt/amastan/.env (SWG_PROXY_DNS_RESOLVERS); see show network dns",
     )
     cfg_net_dns.add_argument("resolvers", nargs="+", help="upstream resolver IP addresses")
+    cfg_inet = cfg_network_sub.add_parser(
+        "internet-check",
+        help="Internet check addresses (Health 'Internet / upstream'; superadmin; overrides the environment)",
+    )
+    cfg_inet_sub = cfg_inet.add_subparsers(dest="internet_check_cmd", required=True)
+    cfg_inet_set = cfg_inet_sub.add_parser("set", help="PUT /admin/network/internet-check")
+    cfg_inet_set.add_argument("--targets", nargs="+", required=True, help="public IPv4 address:port, e.g. 9.9.9.9:443")
+    cfg_inet_set.add_argument("--dns-name", required=True, help="public name asked to the DNS servers, e.g. example.com")
+    cfg_inet_test = cfg_inet_sub.add_parser("test", help="POST /admin/network/internet-check/test (one check now)")
+    cfg_inet_test.add_argument("--targets", nargs="+", default=None, help="check these instead of the saved ones")
+    cfg_inet_test.add_argument("--dns-name", default=None, help="ask this name instead of the saved one")
+    cfg_inet_sub.add_parser("reset", help="DELETE /admin/network/internet-check (back to environment/default)")
 
     cfg_appeal = cfg_sub.add_parser("appeal", help="Approve or deny URL block appeals")
     cfg_appeal_sub = cfg_appeal.add_subparsers(dest="appeal_cmd", required=True)
@@ -4046,6 +4086,8 @@ def execute(args: argparse.Namespace) -> int:
                 return cmd_show_network_client_gateway(args)
             if args.show_network_cmd == "isolation":
                 return cmd_show_network_isolation(args)
+            if args.show_network_cmd == "internet-check":
+                return _json_call_with_roles("GET", "/admin/network/internet-check", roles="superadmin")
         if args.show_cmd == "resources":
             if args.show_resources_cmd == "logs":
                 return cmd_show_resources_logs(args)
