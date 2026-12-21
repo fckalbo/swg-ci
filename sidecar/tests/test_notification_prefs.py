@@ -10,7 +10,7 @@ def test_defaults_match_doc21():
     freq = {k: v["frequency"] for k, v in d["categories"].items()}
     assert freq == {
         "system": "immediate", "security": "immediate", "licence": "daily",
-        "identity": "daily", "devices": "daily", "reports": "weekly",
+        "identity": "daily", "devices": "daily", "reports": "weekly", "dlp": "daily",
     }
     assert d["categories"]["system"]["locked"] is True
 

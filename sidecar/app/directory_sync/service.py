@@ -158,8 +158,10 @@ async def _import_live(bind: dict[str, Any], policy: SyncPolicy, last_seen: str)
     )
 
 
-async def _publish_drift(drift: DriftReport) -> None:
-    active = (drift.added + drift.removed) > 0
+async def _publish_drift(drift: DriftReport, *, applied: bool = False) -> None:
+    """``applied``: the sync has just saved this change, so nothing is pending (W8 R3: "sync finished,
+    3 added" is an event for Activity, not an open "Directory changed since last sync" problem)."""
+    active = (drift.added + drift.removed) > 0 and not applied
     await _publish(
         "identity.directory_drift",
         active=active,
@@ -326,7 +328,7 @@ async def sync_now(
         await _publish("identity.ldap_unreachable", active=False, detail="ldap_ok")
         if keycloak_triggered:
             await _publish("identity.sync_failed", active=False, detail="sync_ok")
-        await _publish_drift(drift)
+        await _publish_drift(drift, applied=True)
     except Exception:
         logger.warning("directory sync notification failed", exc_info=True)
 

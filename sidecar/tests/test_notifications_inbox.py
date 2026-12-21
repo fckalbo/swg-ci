@@ -89,11 +89,13 @@ class FakeColl:
 
     def aggregate(self, pipeline):
         flt = pipeline[0]["$match"]
-        counts: dict[str, int] = {}
+        group = pipeline[1]["$group"]["_id"]  # {"state": "$state", ...}: a missing field is left out
+        counts: dict[tuple, int] = {}
         for d in self.docs.values():
             if _match(d, flt):
-                counts[d["severity"]] = counts.get(d["severity"], 0) + 1
-        return _Cursor([{"_id": k, "n": v} for k, v in counts.items()])
+                key = tuple((k, d[f.lstrip("$")]) for k, f in group.items() if f.lstrip("$") in d)
+                counts[key] = counts.get(key, 0) + 1
+        return _Cursor([{"_id": dict(k), "n": v} for k, v in counts.items()])
 
 
 @pytest.fixture

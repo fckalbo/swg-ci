@@ -29,6 +29,8 @@ CATEGORIES: dict[str, tuple[str, bool]] = {
     "identity": ("daily", False),
     "devices": ("daily", False),
     "reports": ("weekly", False),
+    # W8 bell: data leak flags (count only); its own category so a security analyst's bell can be scoped to it.
+    "dlp": ("daily", False),
 }
 
 # notification name -> category. Unknown names: critical -> system, otherwise security.
@@ -69,6 +71,9 @@ _NAME_CATEGORY: dict[str, str] = {
         "identity",
     ),
     "endpoint.unreachable": "devices",
+    "agent.not_checked_in": "devices",
+    "dlp.files_flagged": "dlp",
+    "security.lookalike_blocked": "security",
     "mail.sync_failed": "security",
     "SwgAlertDeliveryDrill": "system",
     "SwgNotifyEmailDrill": "system",

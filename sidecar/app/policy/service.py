@@ -975,6 +975,9 @@ class PolicyService:
                     decided_by="category",
                     ai_used=False,
                 )
+                from ..notifications.producers import count_lookalike_block
+
+                background_tasks.add_task(count_lookalike_block)  # W8 bell Security row (Redis hourly count)
                 clf._timing_emit(_timing, "block_brand_lookalike", url=url, mongo_background_scheduled=True)
                 metrics.record_policy_hit("brand_lookalike")
                 return PolicyDecision(

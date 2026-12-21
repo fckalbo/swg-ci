@@ -111,6 +111,9 @@ async def _record_in_inbox(event: Event) -> None:
         from . import inbox
 
         key = f"evt:{event.event_id}"
+        if event.event_id in inbox.EVENT_ONLY_NAMES:
+            await inbox.resolve(key)  # an event, not a problem (W8 R3): never an open inbox row
+            return
         if event.active:
             await inbox.upsert_firing(
                 key, source="sidecar", name=event.event_id, severity=event.severity.value, summary=event.summary

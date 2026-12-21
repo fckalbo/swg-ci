@@ -90,7 +90,7 @@ export function formatTileValue(tileId, data, t, opts = {}) {
   }
 
   if (tileId === 'noc.alerts') {
-    // inbox.py:481-484 — counts is {severity: n} for state=open; Bell sums all severities.
+    // inbox.py:545-549 — counts is {severity: n} for state=open; Bell sums all severities.
     const counts = d.counts && typeof d.counts === 'object' ? d.counts : {}
     const open = Object.values(counts).reduce((a, b) => a + Number(b || 0), 0)
     const critical = Number(counts.critical || 0)

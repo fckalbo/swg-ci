@@ -1,15 +1,19 @@
-"""Admin notification APIs: read view, routing policy, and the acknowledge-able inbox (P6b)."""
+"""Admin notification APIs: read view, routing policy, and the acknowledge-able inbox (P6b).
+
+W8 bell: ``/inbox`` and ``/inbox/summary`` are open to every console role and scoped on the server
+(``scope.categories_for``); read / snooze are personal; acknowledge / close stay global, admin-only, audited.
+"""
 
 from __future__ import annotations
 
-import httpx
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 
 from ..auth import Identity
 from ..rbac import require_role
 from .policy import load_routing_policy
-from . import inbox, preferences
-from .query import _alertmanager_url, collect_notifications
+from . import bell, inbox, personal, preferences
+from .scope import categories_for, mongo_filter
+from .query import _alertmanager_url, collect_notifications  # noqa: F401 (older tests patch _alertmanager_url here)
 from .service import get_notification_service
 
 router = APIRouter(prefix="/admin/notifications", tags=["notifications"])
@@ -30,17 +34,109 @@ async def notification_policy(principal: Identity = Depends(require_role("audito
     return load_routing_policy().as_dict()
 
 
+@router.get("/inbox/summary")
+async def notification_inbox_summary(principal: Identity = Depends(require_role("console"))):
+    """The badge, the bell panel and the dashboard "Alerts open" (one source, W8 R4). Read-only, cached 10 s."""
+    return await bell.summary(categories=categories_for(principal), user_id=_user_id(principal))
+
+
 @router.get("/inbox")
 async def notification_inbox(
     state: str = Query("open,acknowledged", description="comma list: open, acknowledged, resolved"),
-    principal: Identity = Depends(require_role("auditor")),
+    include_snoozed: bool = Query(False, description="also list the rows I snoozed (with snoozed_until)"),
+    principal: Identity = Depends(require_role("console")),
 ):
-    """Problems the admin can act on: open / acknowledged / resolved, with what to do."""
-    _ = principal
+    """Problems the admin can act on: open / acknowledged / resolved, with what to do.
+
+    Read-only (the background loop runs the checks) and scoped to this person's role (W8 §5.3).
+    """
     states = [s for s in (x.strip() for x in state.split(",")) if s in (inbox.OPEN, inbox.ACKED, inbox.RESOLVED)]
-    async with httpx.AsyncClient(timeout=3.0) as client:
-        await inbox.sync_if_due(client, _alertmanager_url())
-    return await inbox.list_items(states=states or [inbox.OPEN, inbox.ACKED])
+    cats = categories_for(principal)
+    out = await inbox.list_items(
+        states=states or [inbox.OPEN, inbox.ACKED],
+        categories=cats,
+        user_id=_user_id(principal),
+        include_snoozed=include_snoozed,
+    )
+    out["scope"] = "all" if cats is None else cats
+    return out
+
+
+def _person(principal: Identity) -> str:
+    uid = _user_id(principal)
+    if not uid:
+        raise HTTPException(status_code=403, detail="no user id on this session")
+    return uid
+
+
+async def _item_in_scope(item_id: str, principal: Identity) -> dict:
+    coll = inbox._coll()
+    if coll is None:
+        raise HTTPException(status_code=503, detail="alerts are read-only for now (database not available)")
+    row = await coll.find_one({"_id": item_id, **mongo_filter(categories_for(principal))})
+    if row is None:
+        raise HTTPException(status_code=404, detail="no notification with this id")
+    return row
+
+
+@router.post("/inbox/read-all")
+async def read_all_notifications(principal: Identity = Depends(require_role("console"))):
+    """Mark every open or acknowledged row in my scope as read (for me only)."""
+    uid = _person(principal)
+    coll = inbox._coll()
+    if coll is None:
+        raise HTTPException(status_code=503, detail="alerts are read-only for now (database not available)")
+    flt = {"state": {"$in": [inbox.OPEN, inbox.ACKED]}, **mongo_filter(categories_for(principal))}
+    rows = await coll.find(flt).to_list(length=2000)
+    n = await personal.mark_read(uid, rows)
+    bell.clear_cache()
+    return {"read": n}
+
+
+@router.post("/inbox/{item_id}/read")
+async def read_notification(item_id: str, principal: Identity = Depends(require_role("console"))):
+    """Read, for me only. The row is unread again if the problem reopens."""
+    uid = _person(principal)
+    row = await _item_in_scope(item_id, principal)
+    await personal.mark_read(uid, [row])
+    bell.clear_cache()
+    return {"id": item_id, "read": True}
+
+
+@router.post("/inbox/{item_id}/unread")
+async def unread_notification(item_id: str, principal: Identity = Depends(require_role("console"))):
+    uid = _person(principal)
+    await _item_in_scope(item_id, principal)
+    await personal.mark_unread(uid, item_id)
+    bell.clear_cache()
+    return {"id": item_id, "read": False}
+
+
+@router.post("/inbox/{item_id}/snooze")
+async def snooze_notification(
+    item_id: str, body: dict = Body(...), principal: Identity = Depends(require_role("console"))
+):
+    """Hide a row from my bell for 1 hour or 1 day. Refused for System and appliance-settings alerts."""
+    uid = _person(principal)
+    row = await _item_in_scope(item_id, principal)
+    duration = str((body or {}).get("for") or "")
+    if duration not in personal.SNOOZE_FOR:
+        raise HTTPException(status_code=422, detail="snooze for 1h or 1d")
+    why = personal.snooze_refusal(row)
+    if why:
+        raise HTTPException(status_code=400, detail=why)
+    until = await personal.snooze(uid, item_id, duration)
+    bell.clear_cache()
+    return {"id": item_id, "snoozed_until": until.isoformat()}
+
+
+@router.delete("/inbox/{item_id}/snooze")
+async def unsnooze_notification(item_id: str, principal: Identity = Depends(require_role("console"))):
+    uid = _person(principal)
+    await _item_in_scope(item_id, principal)
+    await personal.unsnooze(uid, item_id)
+    bell.clear_cache()
+    return {"id": item_id, "snoozed_until": None}
 
 
 @router.post("/inbox/{item_id}/ack")
@@ -60,6 +156,7 @@ async def acknowledge_notification(item_id: str, principal: Identity = Depends(r
             )
     except Exception:
         pass
+    bell.clear_cache()
     return {"id": item_id, "state": inbox.ACKED}
 
 
@@ -79,6 +176,7 @@ async def close_notification(
     if not ok:
         raise HTTPException(status_code=404, detail="no open or acknowledged notification with this id")
     await _audit(user, "notification.closed", {"id": item_id, "reason": reason.strip()})
+    bell.clear_cache()
     return {"id": item_id, "state": inbox.RESOLVED, "close_reason": reason.strip()}
 
 
