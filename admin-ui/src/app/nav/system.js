@@ -1,4 +1,4 @@
-import { admin, item, policy, socReader } from './item.js'
+import { admin, consoleRole, item, policy, socReader } from './item.js'
 
 /** Daily system pages. Advanced tools are nav/advanced.js, shown under this section. */
 export const systemItems = [
@@ -11,8 +11,8 @@ export const systemItems = [
   item('/backup', 'nav2.backup', 'Policy backup', (a) => a.isSuperadmin),
   // update status/upload/verify/start/rollback: require_role("superadmin") (update_api.py).
   item('/updates', 'nav2.updates', 'Updates', (a) => a.isSuperadmin),
-  // inbox + prefs catalog: require_role("auditor") — not soc (notifications/routes.py:36).
-  item('/alerts', 'nav2.alerts', 'Alerts', policy),
+  // inbox: require_role("console"), rows scoped per role on the server (notifications/routes.py:43, W8C-1).
+  item('/alerts', 'nav2.alerts', 'Alerts', consoleRole),
   // preferences: require_role("auditor") — not soc (user_prefs.py:94).
   item('/settings', 'nav2.settings', 'Settings', policy),
   item('/logs', 'nav2.logs', 'Logs', socReader),

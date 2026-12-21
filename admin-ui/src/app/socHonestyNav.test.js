@@ -136,6 +136,13 @@ const SOC_NAV_SERVER = [
     cite: 'sidecar/app/admin_rbi.py:198',
   },
   {
+    // W8C-1: inbox is require_role("console"), rows scoped per role on the server.
+    path: '/alerts',
+    route: 'GET /admin/notifications/inbox',
+    gate: 'console',
+    cite: 'sidecar/app/notifications/routes.py:43',
+  },
+  {
     path: '/health',
     route: 'GET /api/dashboard/system-health',
     gate: 'get_admin_identity',
@@ -159,7 +166,6 @@ const SOC_MUST_NOT_OFFER = [
   '/ai/proof',
   '/advanced/runbooks',
   // W4-R R4 P2: shell pages whose APIs are auditor/admin only.
-  '/alerts',
   '/settings',
   '/about-edition',
   // W4-TASKS: Tasks API require_role("auditor") (tasks/routes.py) — not soc.
@@ -195,7 +201,10 @@ describe('soc_analyst UI honesty (W4-R R3)', () => {
     for (const row of SOC_NAV_SERVER) {
       expect(paths, `missing soc surface ${row.path} (${row.cite})`).toContain(row.path)
       expect(
-        row.gate === 'soc_reader' || row.gate === 'admin_or_soc' || row.gate === 'get_admin_identity',
+        row.gate === 'soc_reader' ||
+          row.gate === 'admin_or_soc' ||
+          row.gate === 'get_admin_identity' ||
+          row.gate === 'console',
       ).toBe(true)
       expect(row.cite).toMatch(/^sidecar\/app\/.+:\d+$/)
     }
@@ -225,7 +234,7 @@ describe('soc_analyst UI honesty (W4-R R3)', () => {
     expect(panels.topBlocked).toBe(false) // metrics_api.py:907 auditor
     expect(panels.appeals).toBe(false) // admin_appeals.py:57 auditor
     expect(panels.license).toBe(false) // licensing/routes.py:51 auditor
-    expect(panels.inbox).toBe(false) // notifications/routes.py:36 auditor
+    expect(panels.inbox).toBe(true) // notifications/routes.py:43 console, scoped (W8C-1)
     expect(panels.latestBlocks).toBe(true) // metrics_api.py:675 soc_reader
     expect(panels.systemHealth).toBe(true) // metrics_api.py:2114 get_admin_identity
   })
@@ -266,8 +275,8 @@ describe('soc_analyst shell honesty (W4-R R4 P2/P3)', () => {
   it('panel notificationBell offered iff server admits soc', () => {
     const meta = SHELL_SURFACE_SERVER.notificationBell
     expect(shell.notificationBell).toBe(meta.admitsSoc)
-    expect(meta.cite).toBe('sidecar/app/notifications/routes.py:36')
-    expect(meta.admitsSoc).toBe(false)
+    expect(meta.cite).toBe('sidecar/app/notifications/routes.py:43')
+    expect(meta.admitsSoc).toBe(true)
   })
 
   it('panel healthSelfTest offered iff server admits soc', () => {

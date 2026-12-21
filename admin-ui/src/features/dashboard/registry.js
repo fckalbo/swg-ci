@@ -278,7 +278,7 @@ export const REGISTRY = Object.freeze(/* registry-json:begin */
       "defaultSize": "S",
       "href": "/alerts",
       "route": "GET /admin/notifications/inbox",
-      "gate": "auditor",
+      "gate": "console",
       "module": null,
       "licence": null,
       "source": "database",

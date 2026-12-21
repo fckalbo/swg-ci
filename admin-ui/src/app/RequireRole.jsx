@@ -2,10 +2,11 @@ import { Outlet } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useAuth } from '@/app/AuthContext.jsx'
 import { askRoleForNeed, roleLabel } from '@/app/capabilities.js'
+import { consoleGate } from '@/app/consoleRoles.js'
 import { Notice } from '@/components/ksar/Notice.jsx'
 
 /**
- * @param {{ need: 'admin' | 'superadmin' | 'admin_or_soc' | 'soc_reader' | 'activity_read' | 'endpoint_reader' | 'policy_editor' | 'policy_view' | 'auditor' | 'audit_reader' | 'appeals_view' | 'directory_reader' | 'identity_hub', pageName?: string }} props
+ * @param {{ need: 'admin' | 'superadmin' | 'admin_or_soc' | 'soc_reader' | 'activity_read' | 'endpoint_reader' | 'policy_editor' | 'policy_view' | 'auditor' | 'audit_reader' | 'appeals_view' | 'directory_reader' | 'identity_hub' | 'console', pageName?: string }} props
  * Mirrors sidecar `principal_has_required_role` for UI gating.
  * O08: typed address to a page not allowed shows who can open it (no silent redirect).
  *
@@ -14,7 +15,8 @@ import { Notice } from '@/components/ksar/Notice.jsx'
  * ``activity_read``: soc_reader ∨ helpdesk (scoped Activity; server requires search for helpdesk).
  * ``audit_reader`` stays elevated | auditor only (Admin changes, Unapproved apps, Reports, …).
  * ``auditor`` matches server require_role("auditor"): elevated | auditor | policy_editor
- * (Alerts, Settings, About — not soc_analyst).
+ * (Settings, About — not soc_analyst).
+ * ``console`` matches server require_role("console"): any console role (Alerts; the server scopes rows).
  */
 export function RequireRole({ need, pageName }) {
   const {
@@ -65,7 +67,9 @@ export function RequireRole({ need, pageName }) {
                           ? canAuditRead || canPolicyEdit
                           : need === 'identity_hub'
                             ? isAdmin || canAuditRead || canPolicyEdit
-                            : false
+                            : need === 'console'
+                              ? consoleGate({ isSuperadmin, isAdmin, canAuditRead, canPolicyEdit, isSocAnalyst, isHelpdesk, canHelpdesk })
+                              : false
   if (!ok) {
     const role = roleLabel({
       isSuperadmin,

@@ -89,8 +89,10 @@ export function formatTileValue(tileId, data, t, opts = {}) {
     return t('tileValue.certDays', { days: Number(days) })
   }
 
-  if (tileId === 'noc.alerts') {
-    // inbox.py:553-557 — counts is {severity: n} for state=open; Bell sums all severities.
+  if (tileId === 'noc.alerts' || tileId === 'soc.alerts') {
+    // inbox.py:553-557 — counts is {severity: n} for state=open (scoped to the role); Bell sums all severities.
+    // available:false = the inbox store could not be read: say so, never "0 open".
+    if (d.available === false) return t('tileValue.unreachable')
     const counts = d.counts && typeof d.counts === 'object' ? d.counts : {}
     const open = Object.values(counts).reduce((a, b) => a + Number(b || 0), 0)
     const critical = Number(counts.critical || 0)

@@ -10,8 +10,8 @@ import { shortTime } from '../lib/healthStale.js'
 import { cn } from '@/lib/utils'
 
 /** Header bell: open problems, red when any is critical. Opens the inbox.
- * Server GET /admin/notifications/inbox is require_role("auditor")
- * (notifications/routes.py:36) — hide for roles the API refuses (incl. soc).
+ * Server GET /admin/notifications/inbox is require_role("console")
+ * (notifications/routes.py:43) and scopes rows per role (W8C-1) — hidden for roles outside the console set.
  */
 export default function NotificationBell() {
   const { t } = useTranslation()

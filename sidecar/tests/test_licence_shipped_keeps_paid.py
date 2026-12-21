@@ -365,11 +365,19 @@ async def _pilot_list(monkeypatch: pytest.MonkeyPatch) -> dict:
         "last_heartbeat": datetime.now(timezone.utc),
         "tenant_id": "global",
     }
+    store_list = AsyncMock(return_value=[doc])
     monkeypatch.setattr(pilot_admin.store, "count_active_endpoints", AsyncMock(return_value=1))
-    monkeypatch.setattr(pilot_admin.store, "list_endpoints", AsyncMock(return_value=[doc]))
+    monkeypatch.setattr(pilot_admin.store, "list_endpoints", store_list)
     monkeypatch.setattr(pilot_admin, "_ad_names_by_host", AsyncMock(return_value={}))
     reader = Identity(tenant_id="global", user_id="helpdesk", claims={}, roles=["endpoint_reader"])
-    return await pilot_admin.list_endpoints(skip=0, limit=100, status="live", principal=reader)
+    # Called directly, so every query arg is passed (FastAPI Query defaults only resolve over HTTP).
+    body = await pilot_admin.list_endpoints(
+        skip=0, limit=100, status="live", q="", health="", order="heartbeat", principal=reader
+    )
+    # The server-paged list still reads its rows from the patched store, not a real Mongo.
+    store_list.assert_awaited_once()
+    assert store_list.await_args.kwargs["status"] == "live"
+    return body
 
 
 def _cli_show_license(monkeypatch: pytest.MonkeyPatch, page: dict, capsys) -> str:

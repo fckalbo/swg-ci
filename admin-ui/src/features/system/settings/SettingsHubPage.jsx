@@ -32,7 +32,7 @@ export default function SettingsHubPage() {
   const { t } = useTranslation()
   const auth = useAuth()
   const { isAdmin, isSuperadmin } = auth
-  // Inbox is require_role("auditor") (notifications/routes.py:36); Appearance row stays
+  // Inbox is require_role("console") (notifications/routes.py:43); Appearance row stays
   // behind the route-level auditor gate (user_prefs.py:94).
   const canInbox = shellSurfaceAccess(auth).notificationBell
   const [mailQ, inboxQ, licenceQ, sshQ] = useQueries({

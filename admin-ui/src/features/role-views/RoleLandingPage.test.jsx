@@ -197,8 +197,10 @@ describe('RoleLandingPage (W4-VIEWS)', () => {
       canSocRead: true,
     })
     const { container, root } = renderPage()
-    await vi.waitFor(() => expect(container.querySelector('[data-testid="role-tile-soc.alerts"]')).toBeTruthy())
-    expect(container.querySelector('[data-testid="role-tile-soc.alerts"]')?.getAttribute('data-not-measured')).toBe('1')
+    // soc.alerts is measured since W8C-1 (scoped inbox); soc.phish stays an auditor-gated gap.
+    await vi.waitFor(() => expect(container.querySelector('[data-testid="role-tile-soc.phish"]')).toBeTruthy())
+    expect(container.querySelector('[data-testid="role-tile-soc.phish"]')?.getAttribute('data-not-measured')).toBe('1')
+    expect(container.querySelector('[data-testid="role-tile-soc.alerts"]')?.getAttribute('data-not-measured')).not.toBe('1')
     expect(container.textContent).toMatch(/Not measured yet|Pas encore mesuré|غير مقيس/i)
     act(() => root.unmount())
   })

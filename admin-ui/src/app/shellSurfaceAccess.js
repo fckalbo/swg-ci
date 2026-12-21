@@ -1,3 +1,5 @@
+import { consoleGate } from './consoleRoles.js'
+
 /**
  * Shell pages / panels vs Admin API gates (W4-R R4 honesty).
  * Offers must track server admits — never open a surface the API refuses for the role.
@@ -23,9 +25,9 @@ export const SHELL_SURFACE_SERVER = {
   },
   alerts: {
     route: 'GET /admin/notifications/inbox',
-    gate: 'auditor',
-    cite: 'sidecar/app/notifications/routes.py:36',
-    admitsSoc: false,
+    gate: 'console',
+    cite: 'sidecar/app/notifications/routes.py:43',
+    admitsSoc: true,
   },
   settings: {
     route: 'GET /api/user/preferences',
@@ -41,8 +43,21 @@ export const SHELL_SURFACE_SERVER = {
   },
   notificationBell: {
     route: 'GET /admin/notifications/inbox',
+    gate: 'console',
+    cite: 'sidecar/app/notifications/routes.py:43',
+    admitsSoc: true,
+  },
+  // Alerts page tabs beyond the open problems: How often / Where they go (auditor-gated reads).
+  alertsHowOften: {
+    route: 'GET /admin/notifications/preferences',
     gate: 'auditor',
-    cite: 'sidecar/app/notifications/routes.py:36',
+    cite: 'sidecar/app/notifications/routes.py:195',
+    admitsSoc: false,
+  },
+  alertsWhere: {
+    route: 'GET /admin/notifications',
+    gate: 'auditor',
+    cite: 'sidecar/app/notifications/routes.py:22',
     admitsSoc: false,
   },
   healthSelfTest: {
@@ -75,6 +90,8 @@ export const SHELL_SURFACE_SERVER = {
  * Which shell surfaces to offer for the signed-in console role.
  * Server ``auditor`` admits elevated | auditor | policy_editor (not soc_analyst).
  * Server ``audit_reader`` admits elevated | auditor only.
+ * Server ``console`` admits every console role (incl. soc_analyst, helpdesk); the inbox scopes
+ * rows per role on the server (notifications/scope.py), acknowledge / close stay admin-only.
  *
  * @param {ShellAuth} auth
  */
@@ -86,12 +103,16 @@ export function shellSurfaceAccess(auth) {
   const auditorGate = audit || policy || admin
   // Mirror sidecar rbac.require_role("audit_reader").
   const auditReaderGate = audit || admin
+  // Mirror sidecar rbac.require_role("console").
+  const consoleRoleGate = consoleGate(auth)
   return {
     health: true,
-    alerts: auditorGate,
+    alerts: consoleRoleGate,
+    alertsHowOften: auditorGate,
+    alertsWhere: auditorGate,
     settings: auditorGate,
     aboutEdition: auditorGate,
-    notificationBell: auditorGate,
+    notificationBell: consoleRoleGate,
     healthSelfTest: auditorGate,
     healthAuditTrail: auditReaderGate,
     overviewAbout: auditorGate,

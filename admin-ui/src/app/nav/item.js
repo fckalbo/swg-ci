@@ -1,3 +1,5 @@
+import { consoleGate } from '../consoleRoles.js'
+
 /** @typedef {import('../navConfig.js').NavAccess} NavAccess */
 
 export const always = () => true
@@ -13,6 +15,8 @@ export const activityRead = (a) => Boolean(socReader(a) || a.isHelpdesk || a.can
 export const endpointReader = (a) => Boolean(a.isAdmin || a.canAuditRead || a.isHelpdesk || a.canHelpdesk)
 /** W4-H: Access requests (server ``appeals_read``) — policy/auditor ∨ helpdesk. */
 export const appealsView = (a) => Boolean(a.canAuditRead || a.canPolicyEdit || a.isHelpdesk || a.canHelpdesk)
+/** Any console role (server ``console``); the server scopes what each role sees. */
+export const consoleRole = (a) => consoleGate(a)
 /** Safe browser history: admin or soc_analyst (server ``admin_or_soc``). */
 export const adminOrSoc = (a) => Boolean(a.isAdmin || a.isSocAnalyst || a.canSafeBrowserRead)
 

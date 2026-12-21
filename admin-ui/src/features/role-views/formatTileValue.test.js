@@ -76,6 +76,19 @@ describe('formatTileValue — real API shapes (W4-VIEWS r2)', () => {
     expect(fake).toMatch(/alertsOpen.*"count":100/)
   })
 
+  it.each(['noc.alerts', 'soc.alerts'])('%s never shows a count when the inbox is unavailable (inbox.py list_items)', (id) => {
+    // available:false = the inbox store could not be read; counts:{} is not "0 open".
+    const down = formatTileValue(id, { items: [], counts: {}, available: false }, t)
+    expect(down).toMatch(/^tileValue\.unreachable:/)
+    expect(down).not.toMatch(/alertsOpen|alertsCritical|"count"/)
+    const downWithCounts = formatTileValue(id, { counts: { warning: 2 }, available: false }, t)
+    expect(downWithCounts).toMatch(/^tileValue\.unreachable:/)
+    expect(formatTileValue(id, { items: [], counts: { warning: 2, info: 1 }, available: true }, t)).toMatch(
+      /alertsOpen.*"count":3/,
+    )
+    expect(formatTileValue(id, { items: [], counts: {}, available: true }, t)).toMatch(/alertsOpen.*"count":0/)
+  })
+
   it('directory tiles read last_sync, not last_sync_at', () => {
     expect(formatTileValue('noc.directory', { last_sync_at: 'x' }, t)).toBeNull()
     expect(formatTileValue('noc.directory', { last_sync: '2026-12-15T12:00:00Z' }, t)).toMatch(/lastSync/)

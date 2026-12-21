@@ -1,3 +1,4 @@
+import { consoleGate } from '@/app/consoleRoles.js'
 import { DEFAULT_VIEW_PRIORITY, ROLE_VIEWS, ROLE_VIEW_IDS } from './catalog.js'
 
 /**
@@ -27,6 +28,10 @@ export function authSatisfiesGate(auth, gate) {
   const helpdesk = Boolean(auth?.isHelpdesk || roles.has('helpdesk'))
 
   if (gate === 'session') return elevated || auditor || policy || soc || helpdesk || roles.size > 0
+  // Server require_role("console") (auth.CONSOLE_ROLES); the route scopes what each role sees.
+  if (gate === 'console') {
+    return consoleGate({ isAdmin: elevated, canAuditRead: auditor, canPolicyEdit: policy, isSocAnalyst: soc, isHelpdesk: helpdesk })
+  }
   if (gate === 'superadmin') return Boolean(auth?.isSuperadmin || roles.has('superadmin'))
   if (gate === 'admin') return elevated
   if (gate === 'audit_reader') return elevated || auditor

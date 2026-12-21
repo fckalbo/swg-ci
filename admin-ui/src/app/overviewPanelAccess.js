@@ -1,3 +1,5 @@
+import { consoleGate } from './consoleRoles.js'
+
 /**
  * Overview query / panel enablement vs Admin API gates.
  * Keep in sync with sidecar require_role / get_admin_identity (cites below).
@@ -65,9 +67,9 @@ export const OVERVIEW_PANEL_SERVER = {
   },
   inbox: {
     route: 'GET /admin/notifications/inbox',
-    gate: 'auditor',
-    cite: 'sidecar/app/notifications/routes.py:36',
-    admitsSoc: false,
+    gate: 'console',
+    cite: 'sidecar/app/notifications/routes.py:43',
+    admitsSoc: true,
   },
   preferences: {
     route: 'GET /api/user/preferences',
@@ -108,7 +110,8 @@ export function overviewPanelAccess(auth) {
     latestBlocks: socReaderUi,
     appeals: audit || policy,
     license: auditorGate,
-    inbox: auditorGate,
+    // Server ``console``; rows scoped per role (notifications/scope.py, W8C-1).
+    inbox: consoleGate(auth),
     preferences: auditorGate,
     cert: admin,
   }

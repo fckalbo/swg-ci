@@ -102,8 +102,9 @@ describe('soc_analyst console access (W4-R R3)', () => {
     cleanup()
   })
 
-  it('RequireRole refuses auditor-gated shell pages for soc (alerts/settings)', async () => {
-    const { container, cleanup } = await visit('auditor', '/alerts')
+  // need='auditor' shell pages (Settings, About). /alerts is console-gated since W8C-1 (scoped inbox).
+  it.each(['/settings', '/about-edition'])('RequireRole refuses the auditor-gated shell page %s for soc', async (path) => {
+    const { container, cleanup } = await visit('auditor', path)
     expect(container.querySelector('[data-testid="ok"]')).toBeNull()
     expect(container.textContent || '').toMatch(/cannot open/i)
     cleanup()
