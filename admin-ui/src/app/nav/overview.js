@@ -4,9 +4,10 @@ import { adminOrAudit, adminOrSoc, always, item } from './item.js'
 const hasRoleView = (a) => Boolean(adminOrAudit(a) || adminOrSoc(a) || a.isHelpdesk || a.canHelpdesk)
 /**
  * W8 console switch: AppLayout passes ``consoleW8`` (false when off or not known, app/consoleW8.js). Off,
- * Overview is one page again (as before W8C-4). An access object without the field (nav unit tests) is on.
+ * Overview is one page again (as before W8C-4). Fail closed: only ``consoleW8 === true`` shows the W8 entries;
+ * an access object without the field (or with anything else) gets none.
  */
-const w8 = (a) => a.consoleW8 !== false
+const w8 = (a) => a.consoleW8 === true
 
 /**
  * Overview: Your dashboard ("/", server gate console; RequireAuth admits console sessions only),

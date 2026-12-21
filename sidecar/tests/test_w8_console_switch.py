@@ -52,9 +52,16 @@ SWITCHED: list[tuple[str, str, str, Any]] = [
 KEPT: list[tuple[str, str, str]] = [
     ("GET", "/admin/notifications/inbox", "W8C-1 server-scoped inbox: a gate fix, read by the old bell too"),
     ("GET", "/admin/notifications/inbox/summary", "W8C-1 scoped bell backend (console gate, read-only)"),
+    ("POST", "/admin/notifications/inbox/read-all", "W8C-1 personal read-all (scoped)"),
     ("POST", "/admin/notifications/inbox/{item_id}/read", "W8C-1 personal read mark (scoped)"),
+    ("POST", "/admin/notifications/inbox/{item_id}/unread", "W8C-1 personal unread mark (scoped)"),
+    ("POST", "/admin/notifications/inbox/{item_id}/snooze", "W8C-1 personal snooze (scoped)"),
+    ("DELETE", "/admin/notifications/inbox/{item_id}/snooze", "W8C-1 personal unsnooze (scoped)"),
     ("POST", "/admin/notifications/inbox/{item_id}/ack", "admin acknowledge (pre-W8)"),
+    ("POST", "/admin/notifications/inbox/{item_id}/close", "admin close (pre-W8)"),
     ("GET", "/api/user/preferences", "console gate for preferences (round 3 gate fix)"),
+    ("PUT", "/api/user/preferences", "console gate for preferences (round 3 gate fix)"),
+    ("PUT", "/api/user/change-password", "personal password change (pre-W8)"),
     ("GET", "/api/user/console", "the switch state itself"),
 ]
 
@@ -371,10 +378,33 @@ KEPT_PROBES: list[tuple[str, str]] = [
     ("GET", "/admin/notifications/inbox/summary"),
     ("POST", "/admin/notifications/inbox/read-all"),
     ("POST", "/admin/notifications/inbox/am:disk/read"),
+    ("POST", "/admin/notifications/inbox/am:disk/unread"),
+    ("POST", "/admin/notifications/inbox/am:disk/snooze"),
+    ("DELETE", "/admin/notifications/inbox/am:disk/snooze"),
     ("POST", "/admin/notifications/inbox/am:disk/ack"),
+    ("POST", "/admin/notifications/inbox/am:disk/close"),
     ("GET", "/api/user/preferences"),
+    ("PUT", "/api/user/preferences"),
+    ("PUT", "/api/user/change-password"),
     ("GET", "/api/user/console"),
 ]
+
+# The personal / inbox surface the switch must never hide: every main-app route under these prefixes.
+KEPT_PREFIXES = ("/admin/notifications/inbox", "/api/user/")
+
+
+def _probe_mounted(path: str) -> str:
+    return path.replace("/am:disk", "/{item_id}")
+
+
+def test_kept_lists_match_the_real_kept_set() -> None:
+    """Review P4: KEPT (wiring) and KEPT_PROBES (reached in both states) list every unswitched inbox / user route."""
+    switched = {(m, p) for m, p, _, _ in SWITCHED}
+    real = sorted(
+        f"{m} {p}" for (m, p) in _main_dependants() if p.startswith(KEPT_PREFIXES) and (m, p) not in switched
+    )
+    assert sorted(f"{m} {p}" for m, p, _ in KEPT) == real
+    assert sorted(f"{m} {_probe_mounted(p)}" for m, p in KEPT_PROBES) == real
 
 
 @pytest.mark.parametrize("state", ["off", "on"])

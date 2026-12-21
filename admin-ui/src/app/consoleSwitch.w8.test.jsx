@@ -142,6 +142,15 @@ describe('nav: Overview is one page when off (pre-W8C-4), today\'s entries when 
   const shown = (role, consoleW8) =>
     visibleItems(overviewSection.items, { ...roleFlagsFromRoles([role]), roles: [role], consoleW8 }).map((i) => i.to)
 
+  it('consoleW8 omitted or not a boolean true: fail closed, no W8 entry (review P4)', () => {
+    for (const role of ROLES) {
+      expect(shown(role, undefined), `${role} omitted`).toEqual([])
+      expect(shown(role, null), `${role} null`).toEqual([])
+      expect(shown(role, 'true'), `${role} "true"`).toEqual([])
+      expect(shown(role, 1), `${role} 1`).toEqual([])
+    }
+  })
+
   it('off: no Your dashboard, Role views or Wallboard entry for any role', () => {
     for (const role of ROLES) expect(shown(role, false), role).toEqual([])
   })

@@ -9,7 +9,8 @@ import { NAV_SECTIONS, visibleItems, roleLabelKey } from './navConfig.js'
 import { overviewPanelAccess, OVERVIEW_PANEL_SERVER } from './overviewPanelAccess.js'
 import { shellSurfaceAccess, SHELL_SURFACE_SERVER } from './shellSurfaceAccess.js'
 
-const mods = { isModuleOn: () => true, moduleState: () => 'on' }
+// consoleW8: the W8 console switch, on here (AppLayout passes the boolean; nav/overview.js is fail-closed).
+const mods = { isModuleOn: () => true, moduleState: () => 'on', consoleW8: true }
 
 function accessFor(roles) {
   return { ...roleFlagsFromRoles(roles), ...mods }
