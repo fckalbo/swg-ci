@@ -17,6 +17,8 @@ import ShellSearch from '@/app/ShellSearch.jsx'
 import GatewaySyncStatus from '@/app/GatewaySyncStatus.jsx'
 import TasksButton from '@/features/tasks/TasksButton.jsx'
 import ConsoleBell from '@/features/alerts/bell/ConsoleBell.jsx'
+import NotificationBell from '@/features/system/alerts/NotificationBell.jsx'
+import { useConsoleW8 } from '@/app/consoleW8.js'
 import { ChangePasswordDialog } from '@/features/auth/ChangePasswordDialog.jsx'
 import { RegenerateRecoveryDialog } from '@/features/auth/RegenerateRecoveryDialog.jsx'
 import { MustAcknowledgeRecoveryGate } from '@/features/auth/MustAcknowledgeRecoveryGate.jsx'
@@ -63,6 +65,7 @@ export default function AppLayout() {
   // F-154: replace recovery only when enrolled (fail closed when auth-check omits the field).
   const showReplaceRecovery = isLocalInteractive && secondStepEnrolled === true
 
+  const { on: consoleW8 } = useConsoleW8()
   const access = {
     isSuperadmin,
     isAdmin,
@@ -75,6 +78,8 @@ export default function AppLayout() {
     canHelpdesk,
     isModuleOn,
     moduleState,
+    // W8 console switch: false when off or not known (fail closed); the rail hides the W8 entries.
+    consoleW8,
   }
   const shell = shellSurfaceAccess(access)
 
@@ -170,8 +175,9 @@ export default function AppLayout() {
             <div className="flex items-center justify-end gap-3">
             <GatewaySyncStatus />
             {canAuditRead || canPolicyEdit ? <TasksButton /> : null}
-            {/* W8 scoped bell; shellSurfaceAccess.notificationBell is the shared console gate (PR 322). */}
-            {shell.notificationBell ? <ConsoleBell /> : null}
+            {/* Bell: shellSurfaceAccess.notificationBell is the shared console gate (PR 322). The W8 ConsoleBell
+                only with the W8 console on; otherwise the earlier bell (same scoped inbox list). */}
+            {shell.notificationBell ? consoleW8 ? <ConsoleBell /> : <NotificationBell /> : null}
             <div className="relative">
               <button
                 type="button"

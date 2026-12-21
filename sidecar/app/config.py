@@ -1307,3 +1307,15 @@ def fail_open_on_degraded(*, channel: str | None = None, wasm: bool = False) -> 
     if ch == "api":
         return API_FAIL_OPEN
     return FAIL_OPEN_DEGRADED
+
+
+# W8 console (Wave 6 release, founder ruling "Keep it, hidden"): "Your dashboard", the widget catalog,
+# trends and the bell's single-alert page are served only when this is set (1 / true / yes). Off by
+# default; read at call time like SWG_AGENT_LINUX_RELEASED (pilot/agent_package.py). The lab compose
+# passes it as ${SWG_CONSOLE_W8:-0} (control sidecars). Routes: sidecar/app/console_switch.py.
+CONSOLE_W8_FLAG = "SWG_CONSOLE_W8"
+
+
+def console_w8_enabled() -> bool:
+    """True only when ``SWG_CONSOLE_W8`` is set (1 / true / yes)."""
+    return (os.getenv(CONSOLE_W8_FLAG) or "").strip().lower() in ("1", "true", "yes")

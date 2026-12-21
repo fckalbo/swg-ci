@@ -57,6 +57,8 @@ services:
       - SWG_AGENT_WINDOWS_DIR=/var/lib/swg/agent-windows
       - SWG_AGENT_LINUX_DIR=/var/lib/swg/agent-linux
       - SWG_AGENT_DARWIN_DIR=/var/lib/swg/agent-darwin
+      # W8 console (Wave 6 "Keep it, hidden"): off unless the lab sets SWG_CONSOLE_W8=1 in .env.
+      - SWG_CONSOLE_W8=${SWG_CONSOLE_W8:-0}
       - LAB_BENCHMARK_UPLOAD=0
       - DLP_TAP_REDIS_STREAM=1
       - DLP_WORKER_EXTERNAL=1
@@ -237,6 +239,8 @@ services:
       - SWG_AGENT_WINDOWS_DIR=/var/lib/swg/agent-windows
       - SWG_AGENT_LINUX_DIR=/var/lib/swg/agent-linux
       - SWG_AGENT_DARWIN_DIR=/var/lib/swg/agent-darwin
+      # W8 console (Wave 6 "Keep it, hidden"): off unless the lab sets SWG_CONSOLE_W8=1 in .env.
+      - SWG_CONSOLE_W8=${SWG_CONSOLE_W8:-0}
       - LAB_BENCHMARK_UPLOAD=0
       - DLP_TAP_REDIS_STREAM=1
       - DLP_WORKER_EXTERNAL=1

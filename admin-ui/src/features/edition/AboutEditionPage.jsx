@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { StandardPage } from '@/components/ksar/StandardPage.jsx'
 import { State } from '@/components/ksar/State.jsx'
 import { useEdition } from '@/app/EditionContext.jsx'
+import { useConsoleW8 } from '@/app/consoleW8.js'
 import { COMMUNITY_ADDS, dlpKeepsEvidence, modulesOn } from '@/app/editionModules.js'
 import { api } from '@/shared/lib/api.js'
 
@@ -10,6 +11,7 @@ import { api } from '@/shared/lib/api.js'
 export default function AboutEditionPage() {
   const { t } = useTranslation(['translation', 'overview', 'ai'])
   const { ready, data, isError } = useEdition()
+  const consoleW8 = useConsoleW8()
   const [about, setAbout] = useState(null)
   const [aboutError, setAboutError] = useState(false)
 
@@ -79,6 +81,11 @@ export default function AboutEditionPage() {
           <dt className="text-ink-slate">{t('edition.userLimitLabel')}</dt>
           <dd className="text-ink tabular-nums" data-testid="edition-max-users">
             {userLimit}
+          </dd>
+          {/* W8 console switch (SWG_CONSOLE_W8): off unless the appliance turns it on; not known reads as off. */}
+          <dt className="text-ink-slate">{t('edition.consoleW8Label')}</dt>
+          <dd className="text-ink" data-testid="edition-console-w8">
+            {consoleW8.on ? t('edition.consoleW8On') : t('edition.consoleW8Off')}
           </dd>
           {named ? (
             <>

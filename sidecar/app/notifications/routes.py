@@ -295,7 +295,12 @@ async def _audit(user: str, action: str, details: dict) -> None:
         pass
 
 
-@router.get("/inbox/{item_id}")
+# W8 console switch: the single-alert read exists only for /alerts?item= (W8 bell page mode). Imported
+# here, not at the top, so the lines the console cites above (routes.py:43 …) do not move.
+from ..console_switch import require_console_w8  # noqa: E402
+
+
+@router.get("/inbox/{item_id}", dependencies=[Depends(require_console_w8)])
 async def notification_inbox_item(item_id: str, principal: Identity = Depends(require_role("console"))):
     """One alert by id, for ``/alerts?item=`` (W8C-4 round 4): the list is capped at 200 rows.
 

@@ -156,6 +156,8 @@ export default defineConfig(({ mode }) => {
     test: {
       environment: 'node',
       include: ['src/**/*.test.js', 'src/**/*.test.jsx', 'vite-spa-proxy-bypass.test.js'],
+      // W8 console switch: existing tests run with the switch on (see the file).
+      setupFiles: ['src/test/consoleW8On.setup.js'],
     },
   }
 })

@@ -35,7 +35,7 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pymongo import errors as pymongo_errors
 
-from . import classifier, config, database
+from . import classifier, config, console_switch, database
 from .admin_audit_chain import record_admin_change
 from .admin_rate_limit import with_write_limit
 from .auth import Identity
@@ -45,7 +45,7 @@ from .rbac import principal_has_required_role, require_role
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/api/dashboard", tags=["dashboard-trends"])
+router = APIRouter(prefix="/api/dashboard", tags=["dashboard-trends"], dependencies=[Depends(console_switch.require_console_w8)])
 
 #: Ranges the console offers (spec §3.12) → length in seconds, and the bucket each one is drawn with.
 RANGES: dict[str, int] = {"1h": 3600, "24h": 86400, "7d": 7 * 86400, "30d": 30 * 86400, "90d": 90 * 86400}
