@@ -171,5 +171,6 @@
   "riskPreviewBlock": "Preview: would block",
   "riskPreviewRecord": "Preview: would record",
   "riskPreviewUnknown": "Preview",
-  "riskException": "Allowed by exception"
+  "riskException": "Allowed by exception",
+  "justificationNotSent": "No reason recorded: this PC's agent is too old to send what the user typed."
 }

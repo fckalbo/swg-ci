@@ -31,6 +31,10 @@ def compute_protection_state(doc: dict[str, Any], *, stale_cutoff: datetime | No
     if isinstance(hb, datetime) and utc_aware(hb) < utc_aware(stale_cutoff):
         return "offline"
 
+    # The appliance sent proxy_mode "none" (no client gateway address): no proxy on the PC.
+    if doc.get("desired_proxy_mode") == "none":
+        return "endpoint_only"
+
     ack = doc.get("desired_state_ack") or {}
     if not isinstance(ack, dict):
         ack = {}

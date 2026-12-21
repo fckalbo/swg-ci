@@ -4,7 +4,7 @@
     "subtitle": "Windows PCs with the Amastan agent. Each one keeps its web traffic on the gateway path and uses one licence seat.",
     "add": "Add computers",
     "search": "Find a computer",
-    "searchPlaceholder": "Find a computer, person or IP",
+    "searchPlaceholder": "Find a computer, reported user or IP",
     "loadError": "Could not load computers",
     "retry": "Try again",
     "emptyTitle": "No computers yet",
@@ -30,7 +30,9 @@
     "seatsLeft": "{{left}} left",
     "seatsUnavailable": "Not available",
     "controlUnreachable": "Cannot reach port 8443",
-    "controlUnreachableHint": "Old bundle or port blocked · {{host}}"
+    "controlUnreachableHint": "Old bundle or port blocked · {{host}}",
+    "agentRefusing": "Needs update / refusing orders",
+    "agentRefusingHint": "Agent refuses appliance orders · {{host}}"
   },
   "tabs": {
     "label": "Registry view",
@@ -39,7 +41,7 @@
   },
   "cols": {
     "computer": "Computer",
-    "signedIn": "Signed in",
+    "reportedUser": "Reported user",
     "webPath": "Web path",
     "certificate": "Certificate",
     "lastSeen": "Last seen",
@@ -50,7 +52,10 @@
     "onPath": "On the path",
     "silent": "Silent 3+ days",
     "offPath": "Off the path",
-    "controlUnreachable": "Cannot reach port 8443"
+    "controlUnreachable": "Cannot reach port 8443",
+    "needsAgentUpdate": "Needs agent update",
+    "refusingOrders": "Refusing orders",
+    "noGatewayHint": "No gateway set on the appliance"
   },
   "cert": {
     "current": "Current",
@@ -120,7 +125,8 @@
     "gateHeading": "How this PC reaches the web",
     "nextTitle": "What happens next",
     "nextBody": "The agent will put proxy settings back to direct-to-data on its next visit. You can lock settings on the PC once that action is available.",
-    "signedIn": "Signed in",
+    "reportedUser": "Reported user",
+    "reportedUserHint": "This is the Windows account this PC's agent reports, not a verified sign-in.",
     "directoryName": "Directory name",
     "os": "Windows",
     "address": "Address",
@@ -156,7 +162,11 @@
       "gatewaysNotReached": "Not reached",
       "agentNoControl": "Cannot reach port 8443",
       "proxyUnknown": "Unknown: no policy received",
-      "gatewaysUnknown": "Unknown"
+      "gatewaysUnknown": "Unknown",
+      "agentNeedsUpdate": "Needs agent update",
+      "agentRefusing": "Refusing: {{codes}}",
+      "proxyRefused": "Unknown: the agent refused the proxy order",
+      "proxyNoGateway": "None: no gateway set on the appliance"
     },
     "noControlTitle": "Cannot reach the appliance on port 8443",
     "noControlBody": "This PC is enrolled, but it cannot open the secure control link to the appliance's data address on port 8443, so it gets no policy updates. Two likely causes:",
@@ -165,6 +175,14 @@
     "noControlNextTitle": "What to do",
     "noControlNextBody": "Download the agent again and reinstall it on this PC: the new bundle carries this appliance's certificate. If it still cannot connect, open TCP port 8443 from the PC to the appliance's data address.",
     "noControlNextHelp": "Until then the PC only reaches the enrolment port 8010, which gives it no policy.",
+    "agentRefusingTitle": "This PC's agent refuses orders from the appliance",
+    "needsUpdateBody": "The agent has not pinned this appliance, so it cannot verify what it is sent: it refuses certificate and package changes, and the proxy and other settings too once its pin is lost. Update or reinstall the agent from a current bundle.",
+    "refusingBody": "The agent's last report names orders it refused, because this appliance's key did not sign them or they did not arrive over the pinned secure link.",
+    "refusedLabel": "Refused in the last report",
+    "refusedNone": "Nothing named",
+    "noGatewayTitle": "Off the path: the appliance has no gateway address for PCs",
+    "noGatewayBody": "No client gateway address is set on this appliance, so the agent puts no proxy on this PC. Its web traffic goes straight to the internet, without the gateway checks.",
+    "noGatewayNextBody": "A super admin sets the address in System → Network → Client gateway profile. PCs pick it up on their next visit (about a minute).",
     "unsupportedOsTitle": "Not supported on this system yet",
     "unsupportedOsBody": "The agent on this computer cannot do the following on its operating system yet, so it did not apply them:",
     "channelErrorTitle": "Not working on this computer",

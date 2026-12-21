@@ -2,10 +2,13 @@ import { describe, expect, it } from 'vitest'
 import {
   filterByHealth,
   fleetHealthCounts,
+  isAgentRefusing,
   isControlPlaneUnreachable,
+  isNoGateway,
   isOffPath,
   isSilent,
   pathStatus,
+  refusedOrders,
   sortProblemsFirst,
 } from './fleetHealth.js'
 
@@ -116,5 +119,161 @@ describe('fleetHealth', () => {
     expect(c.total).toBe(3)
     expect(c.offPath.length).toBe(1)
     expect(c.silent.length).toBe(1)
+  })
+})
+
+/**
+ * AG-07 (broken hunt 2026-12-21): the ack writes needs_agent_update / refused on every tick, and
+ * the agent reported proxy_ok=true for an empty network order, so such PCs showed "On the path".
+ */
+const NEEDS_UPDATE = {
+  device_id: 'old-agent',
+  hostname: 'PC-OLD-AGENT',
+  status: 'active',
+  protection_state: 'protected',
+  bypass_alert: false,
+  proxy_ok: true,
+  last_heartbeat: NOW,
+  appliance_pin: 'unknown',
+  needs_agent_update: true,
+  refused: [],
+}
+
+const REFUSING_NETWORK = {
+  device_id: 'pin-lost',
+  hostname: 'PC-PIN-LOST',
+  status: 'active',
+  // The fixed agent reports proxy_ok=false when it holds no proxy order: not a proven change.
+  protection_state: 'endpoint_only',
+  bypass_alert: true,
+  proxy_ok: false,
+  last_heartbeat: NOW,
+  appliance_pin: 'missing',
+  needs_agent_update: true,
+  refused: ['network:pin_lost', 'dns:pin_lost'],
+}
+
+const REFUSING_PACKAGE = {
+  device_id: 'bad-pkg',
+  hostname: 'PC-BAD-PKG',
+  status: 'active',
+  protection_state: 'protected',
+  proxy_ok: true,
+  last_heartbeat: NOW,
+  appliance_pin: 'pinned',
+  needs_agent_update: false,
+  refused: ['software:chrome:bad_signature'],
+}
+
+describe('fleetHealth: agents that need an update or refuse orders (AG-07)', () => {
+  it('is never "On the path"', () => {
+    expect(pathStatus(NEEDS_UPDATE, NOW)).toBe('needsAgentUpdate')
+    expect(pathStatus(REFUSING_NETWORK, NOW)).toBe('needsAgentUpdate')
+    expect(pathStatus(REFUSING_PACKAGE, NOW)).toBe('refusingOrders')
+    expect(isAgentRefusing(REFUSING_PACKAGE)).toBe(true)
+  })
+
+  it('a refused network order is not a proven proxy change', () => {
+    expect(isOffPath(REFUSING_NETWORK, NOW)).toBe(false)
+  })
+
+  it('a proven proxy change on a pinned agent stays "Off the path"', () => {
+    expect(pathStatus({ ...PROXY_CHANGED, appliance_pin: 'pinned', needs_agent_update: false, refused: [] }, NOW)).toBe('offPath')
+  })
+
+  it('a silent PC stays "Silent"', () => {
+    const old = { ...NEEDS_UPDATE, last_heartbeat: new Date(NOW - 5 * 86400000).toISOString() }
+    expect(pathStatus(old, NOW)).toBe('silent')
+  })
+
+  it('a row from an appliance that does not send the fields stays as before', () => {
+    const ok = { device_id: 'ok', status: 'active', proxy_ok: true, last_heartbeat: NOW }
+    expect(isAgentRefusing(ok)).toBe(false)
+    expect(pathStatus(ok, NOW)).toBe('onPath')
+  })
+
+  it('counts and filters them, and they rise above "On the path"', () => {
+    const ok = { device_id: 'ok', status: 'active', proxy_ok: true, last_heartbeat: NOW }
+    const rows = [ok, NEEDS_UPDATE, REFUSING_PACKAGE, REFUSING_NETWORK]
+    const counts = fleetHealthCounts(rows, NOW)
+    expect(counts.onPath).toBe(1)
+    expect(counts.agentRefusing.map((r) => r.device_id)).toEqual(['old-agent', 'bad-pkg', 'pin-lost'])
+    expect(counts.offPath).toHaveLength(0)
+    expect(filterByHealth(rows, { now: NOW, healthFilter: 'agentRefusing' })).toHaveLength(3)
+    expect(filterByHealth(rows, { now: NOW, healthFilter: 'onPath' }).map((r) => r.device_id)).toEqual(['ok'])
+    expect(sortProblemsFirst(rows, NOW).at(-1).device_id).toBe('ok')
+  })
+})
+
+describe('fleetHealth: no client gateway on the appliance (round 2)', () => {
+  const NO_GATEWAY = {
+    device_id: 'nogw',
+    status: 'active',
+    // An old agent says proxy_ok=true for proxy_mode "none"; the appliance knows what it sent.
+    proxy_ok: true,
+    protection_state: 'endpoint_only',
+    bypass_alert: true,
+    no_gateway: true,
+    desired_proxy_mode: 'none',
+    last_heartbeat: NOW,
+  }
+
+  it('is off the path, for its own stated reason', () => {
+    expect(isNoGateway(NO_GATEWAY)).toBe(true)
+    expect(isOffPath(NO_GATEWAY, NOW)).toBe(true)
+    expect(pathStatus(NO_GATEWAY, NOW)).toBe('offPath')
+    expect(isNoGateway(PROXY_CHANGED)).toBe(false)
+  })
+
+  it('is off the path even when the appliance has not yet flagged the row', () => {
+    expect(isOffPath({ ...NO_GATEWAY, protection_state: 'protected', bypass_alert: false, no_gateway: undefined }, NOW)).toBe(true)
+  })
+})
+
+/**
+ * Merge with the Linux agent pack: the ack's refused list (row.refused and telemetry.refused are the
+ * same list, sidecar/app/pilot/admin_routes.py) also carries "<area>:unsupported_*" / "<area>:error_*"
+ * system codes. Those are not refused orders; every other code, known or not, still is.
+ */
+function pinnedRow(id, refused) {
+  return {
+    device_id: id,
+    hostname: id.toUpperCase(),
+    os: 'linux',
+    status: 'active',
+    protection_state: 'protected',
+    bypass_alert: false,
+    proxy_ok: true,
+    last_heartbeat: NOW,
+    appliance_pin: 'pinned',
+    needs_agent_update: false,
+    refused,
+    telemetry: { os: 'linux', proxy_ok: true, refused },
+  }
+}
+
+describe('fleetHealth: unsupported and error codes are not refused orders (Linux pack merge)', () => {
+  it('a PC that reports only unsupported and error codes is not "Refusing orders"', () => {
+    const r = pinnedRow('lnx-wayland', ['dlp_clipboard:unsupported_wayland', 'dlp_print:error_cups_unreachable'])
+    expect(refusedOrders(r)).toEqual([])
+    expect(isAgentRefusing(r)).toBe(false)
+    expect(pathStatus(r, NOW)).toBe('onPath')
+    expect(fleetHealthCounts([r], NOW).agentRefusing).toHaveLength(0)
+  })
+
+  it('a genuine refusal next to an unsupported code is still refusing, and only it is listed', () => {
+    const r = pinnedRow('lnx-mixed', ['ca:bad_signature', 'dlp_clipboard:unsupported_wayland'])
+    expect(refusedOrders(r)).toEqual(['ca:bad_signature'])
+    expect(isAgentRefusing(r)).toBe(true)
+    expect(pathStatus(r, NOW)).toBe('refusingOrders')
+  })
+
+  it('a code the console does not know is still refusing', () => {
+    for (const code of ['dlp_print:quarantine_full', 'software:unsupported_x:unsigned']) {
+      const r = pinnedRow('lnx-unknown', [code])
+      expect(refusedOrders(r)).toEqual([code])
+      expect(isAgentRefusing(r)).toBe(true)
+      expect(pathStatus(r, NOW)).toBe('refusingOrders')
+    }
   })
 })

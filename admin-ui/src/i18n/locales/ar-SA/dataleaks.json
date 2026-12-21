@@ -171,5 +171,6 @@
   "riskPreviewBlock": "معاينة: كان سيُحظر",
   "riskPreviewRecord": "معاينة: كان سيُسجَّل",
   "riskPreviewUnknown": "معاينة",
-  "riskException": "مسموح باستثناء"
+  "riskException": "مسموح باستثناء",
+  "justificationNotSent": "لم يُسجَّل أي سبب: وكيل هذا الحاسوب أقدم من أن يرسل ما كتبه المستخدم."
 }

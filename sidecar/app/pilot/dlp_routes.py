@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import logging
+import unicodedata
 import uuid
 from datetime import UTC, datetime
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from ..dlp import fingerprints as fp_mod
 from ..dlp import policy as policy_mod
@@ -24,6 +25,37 @@ from .routes import get_pilot_device
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/pilot/dlp", tags=["pilot-dlp"])
+
+
+MAX_JUSTIFICATION_CHARS = 500
+
+
+def clean_justification(text: str) -> str:
+    """The agent's rule (pilot-connector decision.SanitizeJustification), again on the appliance.
+
+    An old or hostile agent can post anything: drop control, format (bidi overrides, zero-width)
+    and surrogate characters, fold whitespace runs (newlines, tabs) into one space, trim, and cap
+    at 500 characters.
+    """
+    out: list[str] = []
+    pending_space = False
+    for ch in text:
+        if ch == "\ufffd":
+            continue
+        if ch.isspace():
+            pending_space = bool(out)
+            continue
+        if unicodedata.category(ch) in ("Cc", "Cf", "Cs"):
+            continue
+        if pending_space:
+            if len(out) + 1 >= MAX_JUSTIFICATION_CHARS:
+                break
+            out.append(" ")
+            pending_space = False
+        if len(out) >= MAX_JUSTIFICATION_CHARS:
+            break
+        out.append(ch)
+    return "".join(out)
 
 
 class EndpointDlpEvent(BaseModel):
@@ -58,6 +90,13 @@ class EndpointDlpEvent(BaseModel):
     label: str | None = Field(None, max_length=128)
     justification: str | None = Field(None, max_length=512)
 
+    @field_validator("justification", mode="before")
+    @classmethod
+    def _clean_justification(cls, value: object) -> object:
+        if isinstance(value, str):
+            return clean_justification(value) or None
+        return value
+
 
 class EndpointDlpBatch(BaseModel):
     events: list[EndpointDlpEvent] = Field(..., min_length=1, max_length=100)
@@ -71,6 +110,12 @@ class JustifyBody(BaseModel):
     dest_class: str = "usb"
     justification: str = Field(..., min_length=3, max_length=512)
     sensitivity_class: str | None = None
+
+    @field_validator("justification", mode="before")
+    @classmethod
+    def _clean_justification(cls, value: object) -> object:
+        # Cleaned before the 3..512 bounds: a reason that is only control characters is refused.
+        return clean_justification(value) if isinstance(value, str) else value
 
 
 

@@ -5,6 +5,7 @@ import (
 	"log"
 	"strings"
 	"sync"
+	"unicode"
 
 	"github.com/Kabdi-Kalboddine/swg-project/pilot-connector/internal/domain"
 )
@@ -32,7 +33,52 @@ type Applied struct {
 	Action        string // allow|log|block|justify|encrypt|watermark
 	Blocked       bool
 	Justified     bool
+	// Justification is the reason the user typed, cleaned by SanitizeJustification. It goes to
+	// POST /pilot/dlp/justify only; never write it to the agent log.
+	Justification string
 	Note          string
+}
+
+// MaxJustificationRunes caps the reason sent to the appliance (JustifyBody max_length=512).
+const MaxJustificationRunes = 500
+
+// MinJustificationRunes is the appliance's floor (JustifyBody min_length=3), counted after
+// SanitizeJustification. The tray uses the same floor.
+const MinJustificationRunes = 3
+
+// SanitizeJustification turns what the user typed into one line of plain text: control and
+// format characters (newlines, NUL, bidi overrides) are dropped or turned into spaces, runs of
+// spaces collapse, and the result is capped at MaxJustificationRunes runes.
+func SanitizeJustification(in string) string {
+	var b strings.Builder
+	n := 0
+	space := false
+	for _, r := range in {
+		if r == unicode.ReplacementChar {
+			continue
+		}
+		if unicode.IsSpace(r) {
+			space = b.Len() > 0
+			continue
+		}
+		if unicode.IsControl(r) || unicode.In(r, unicode.Cf) {
+			continue
+		}
+		if space {
+			if n+1 >= MaxJustificationRunes {
+				break
+			}
+			b.WriteByte(' ')
+			n++
+			space = false
+		}
+		if n >= MaxJustificationRunes {
+			break
+		}
+		b.WriteRune(r)
+		n++
+	}
+	return b.String()
 }
 
 // Runtime applies control-plane decisions and offline matrix fallbacks.
@@ -92,12 +138,14 @@ func (r *Runtime) applyOne(ctx context.Context, d domain.DLPDecision, enforce bo
 				a.Note = "auto_unattended"
 				break
 			}
-			a.Justified = resp.Approved && resp.Justification != ""
-			if !a.Justified {
+			reason := SanitizeJustification(resp.Justification)
+			a.Justified = resp.Approved && len([]rune(reason)) >= MinJustificationRunes
+			if a.Justified {
+				a.Justification = reason
+				a.Note = "justified"
+			} else {
 				a.Blocked = true
 				a.Note = "justify_denied"
-			} else {
-				a.Note = "justified"
 			}
 		} else {
 			a.Blocked = true

@@ -3,6 +3,7 @@ package dlp
 import (
 	"context"
 	"log"
+	"strings"
 	"sync"
 
 	"github.com/Kabdi-Kalboddine/swg-project/pilot-connector/internal/dlp"
@@ -111,8 +112,11 @@ func (e *Engine) Flush(ctx context.Context, deviceToken string) (int, error) {
 			if len(a.CorrelationID) < 8 {
 				continue
 			}
-			if a.Justified {
-				_ = client.PostDLPJustify(ctx, deviceToken, a.CorrelationID, "user_justified")
+			if a.Justified && a.Justification != "" {
+				// The reason itself is not logged (it is the user's words); the appliance stores it.
+				if err := client.PostDLPJustify(ctx, deviceToken, a.CorrelationID, a.Justification); err != nil {
+					log.Printf("dlp justify post failed corr=%s len=%d: %s", a.CorrelationID, len(a.Justification), errWithoutBody(err))
+				}
 			}
 			la := decision.LocalAction(a)
 			errNote := ""
@@ -216,4 +220,16 @@ func (e *Engine) StopSensors(ctx context.Context) error {
 // IngestSessionEvent accepts clipboard/print events forwarded from the tray via IPC.
 func (e *Engine) IngestSessionEvent(ev dlp.Event) {
 	e.onChannelEvent(ev)
+}
+
+// errWithoutBody drops the response body from a control-plane error ("HTTP 422: {...}"): a
+// validation answer can echo the posted reason, which must not reach the agent log.
+func errWithoutBody(err error) string {
+	msg := err.Error()
+	if strings.HasPrefix(msg, "HTTP ") {
+		if i := strings.IndexByte(msg, ':'); i > 0 {
+			return msg[:i]
+		}
+	}
+	return msg
 }

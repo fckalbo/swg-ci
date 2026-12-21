@@ -54,3 +54,55 @@ describe('FlagDrawer render', () => {
     cleanup()
   })
 })
+
+describe('FlagDrawer: the reason the employee typed (AG-03)', () => {
+  afterEach(() => {
+    document.body.innerHTML = ''
+  })
+
+  it('shows the justification as text, never as markup', () => {
+    const { cleanup } = renderDrawer({
+      timestamp: new Date().toISOString(),
+      user_id: 'alex',
+      device_id: 'pc-1',
+      channel: 'endpoint',
+      risk_action: 'justify',
+      scan_path: 'endpoint_justify',
+      justification: 'Board pack for the auditor <img src=x onerror="window.__pwned=1">',
+      case: { case_status: 'open' },
+    })
+    const text = document.body.textContent || ''
+    expect(text).toContain(t('justification'))
+    expect(text).toContain('Board pack for the auditor <img src=x onerror="window.__pwned=1">')
+    expect(document.querySelector('[data-testid="dlp-flag-drawer"] img')).toBeNull()
+    expect(window.__pwned).toBeUndefined()
+    cleanup()
+  })
+
+  it('an older agent that sent no reason is not shown as if the user wrote "user_justified"', () => {
+    const { cleanup } = renderDrawer({
+      timestamp: new Date().toISOString(),
+      user_id: 'alex',
+      device_id: 'pc-1',
+      channel: 'endpoint',
+      justification: 'user_justified',
+      case: { case_status: 'open' },
+    })
+    const text = document.body.textContent || ''
+    expect(text).toContain(t('justificationNotSent'))
+    expect(text).not.toContain('user_justified')
+    cleanup()
+  })
+
+  it('no justification section for a flag without one', () => {
+    const { cleanup } = renderDrawer({
+      timestamp: new Date().toISOString(),
+      user_id: 'alex',
+      device_id: 'pc-1',
+      dest_host: 'example.com',
+      case: { case_status: 'open' },
+    })
+    expect(document.querySelector('[data-testid="dlp-flag-justification"]')).toBeNull()
+    cleanup()
+  })
+})

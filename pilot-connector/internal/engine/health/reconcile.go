@@ -702,9 +702,14 @@ func (r *Reconciler) summary(desired domain.DesiredState, observed domain.Observ
 			pinnedCA, nextCA = p.CASHA256, p.NextCASHA256()
 		}
 	}
+	// An empty network order (nothing authenticated yet, or the section refused) or "none" (the
+	// appliance has no client gateway address) leaves the PC without a proxy: off the path, not
+	// "proxy OK" (AG-07, round 2). The frozen baseline is proxy_mode=direct.
+	mode := strings.ToLower(strings.TrimSpace(desired.Network.ProxyMode))
+	proxyOK := mode != "" && mode != "none" && len(filterPrefix(diff.Drift, "proxy")) == 0
 	return domain.TelemetrySummary{
 		AppliedVersion:            desired.Version,
-		ProxyOK:                   len(filterPrefix(diff.Drift, "proxy")) == 0,
+		ProxyOK:                   proxyOK,
 		CAOK:                      observed.CATrusted,
 		CAFingerprint:             observed.CAFingerprint,
 		DNSOK:                     len(filterPrefix(diff.Drift, "dns")) == 0,

@@ -92,7 +92,8 @@
   <div class="software" id="justify" style="display:none">
     <h2>Business justification</h2>
     <p id="justifyMsg">A sensitive transfer needs a business reason. This is recorded as your justification, not an automatic quote.</p>
-    <textarea id="justifyText" rows="4" style="width:100%;margin:8px 0;padding:8px;font:inherit" placeholder="Why is this transfer needed?"></textarea>
+    <p style="font-size:12px;color:#5a6b7d">What you type here is sent to your security team with this event (500 characters at most).</p>
+    <textarea id="justifyText" rows="4" style="width:100%;margin:8px 0;padding:8px;font:inherit" placeholder="Why is this transfer needed?" maxlength="500"></textarea>
     <div>
       <button id="justifySubmit" type="button">Submit</button>
       <button id="justifyDeny" type="button" style="background:#fff;color:#1a2a3a">Deny</button>
@@ -228,7 +229,11 @@ async function loadSoftware() {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ id: id })
           });
-          if (!resp.ok) throw new Error(await resp.text());
+          if (!resp.ok) {
+        // Say why (e.g. too short once cleaned) instead of failing silently.
+        err.textContent = (await resp.text()).trim() || ('Not sent (HTTP ' + resp.status + ').');
+        return;
+      }
           const job = await pollJob(id);
           await loadSoftware();
           if (job && job.version) {
@@ -251,6 +256,22 @@ loadSoftware();
 if (location.hash === '#software') {
   document.getElementById('software').scrollIntoView();
 }
+// Same cleaning as the agent (decision.SanitizeJustification): drop control, format (bidi,
+// zero-width) and surrogate characters, fold whitespace runs to one space, trim, 500 characters.
+function cleanJustification(text) {
+  const out = [];
+  let space = false;
+  for (const ch of Array.from(text || '')) {
+    if (ch === '\uFFFD') continue;
+    if (/\s/u.test(ch)) { space = out.length > 0; continue; }
+    if (/[\p{Cc}\p{Cf}\p{Cs}]/u.test(ch)) continue;
+    if (space) { if (out.length + 1 >= 500) break; out.push(' '); space = false; }
+    if (out.length >= 500) break;
+    out.push(ch);
+  }
+  return out.join('');
+}
+const tooShortMsg = 'Your reason is too short: type at least 3 letters or digits (line breaks and hidden characters do not count), or deny.';
 async function loadJustify() {
   const box = document.getElementById('justify');
   box.style.display = 'block';
@@ -261,9 +282,9 @@ async function loadJustify() {
     if (req && req.message) document.getElementById('justifyMsg').textContent = req.message;
     const send = async (approved) => {
       err.textContent = '';
-      const justification = document.getElementById('justifyText').value.trim();
-      if (approved && !justification) {
-        err.textContent = 'Enter a justification, or deny.';
+      const justification = cleanJustification(document.getElementById('justifyText').value);
+      if (approved && Array.from(justification).length < 3) {
+        err.textContent = tooShortMsg;
         return;
       }
       const resp = await fetch('/api/justify', {
@@ -280,8 +301,9 @@ async function loadJustify() {
       err.style.color = '#1a7f37';
       err.textContent = approved ? 'Submitted.' : 'Denied.';
     };
-    document.getElementById('justifySubmit').onclick = () => send(true);
-    document.getElementById('justifyDeny').onclick = () => send(false);
+    const fail = (e) => { err.textContent = 'Not sent: ' + String((e && e.message) || e); };
+    document.getElementById('justifySubmit').onclick = () => send(true).catch(fail);
+    document.getElementById('justifyDeny').onclick = () => send(false).catch(fail);
   } catch (e) {
     err.textContent = String(e);
   }

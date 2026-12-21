@@ -1,0 +1,864 @@
+{
+  "about": "Shared by admin-ui (fleetHealth.js, unsupportedOs.js) and the sidecar (pilot/fleet_health.py). codes: the ack's refused list classified as unsupported / error / refusal (anything that is not an anchored, two-segment '<area>:unsupported_<reason>' or '<area>:error_<reason>' is a refusal). fleet: rows as GET /admin/endpoints serializes them; the console chips and the server tiles, filters and problems-first order must give these answers.",
+  "codes": [
+    {
+      "code": "network:no_pin",
+      "class": "refusal",
+      "why": "unsigned section, no pin / pin lost (reconcile.go admit)"
+    },
+    {
+      "code": "network:pin_lost",
+      "class": "refusal",
+      "why": "unsigned section, no pin / pin lost (reconcile.go admit)"
+    },
+    {
+      "code": "dns:no_pin",
+      "class": "refusal",
+      "why": "unsigned section, no pin / pin lost (reconcile.go admit)"
+    },
+    {
+      "code": "dns:pin_lost",
+      "class": "refusal",
+      "why": "unsigned section, no pin / pin lost (reconcile.go admit)"
+    },
+    {
+      "code": "browser:no_pin",
+      "class": "refusal",
+      "why": "unsigned section, no pin / pin lost (reconcile.go admit)"
+    },
+    {
+      "code": "browser:pin_lost",
+      "class": "refusal",
+      "why": "unsigned section, no pin / pin lost (reconcile.go admit)"
+    },
+    {
+      "code": "firewall:no_pin",
+      "class": "refusal",
+      "why": "unsigned section, no pin / pin lost (reconcile.go admit)"
+    },
+    {
+      "code": "firewall:pin_lost",
+      "class": "refusal",
+      "why": "unsigned section, no pin / pin lost (reconcile.go admit)"
+    },
+    {
+      "code": "dlp:no_pin",
+      "class": "refusal",
+      "why": "unsigned section, no pin / pin lost (reconcile.go admit)"
+    },
+    {
+      "code": "dlp:pin_lost",
+      "class": "refusal",
+      "why": "unsigned section, no pin / pin lost (reconcile.go admit)"
+    },
+    {
+      "code": "ca:bad_signature",
+      "class": "refusal",
+      "why": "signed CA refused (pin/signed.go, pin.go)"
+    },
+    {
+      "code": "ca:no_pin",
+      "class": "refusal",
+      "why": "signed CA refused (pin/signed.go, pin.go)"
+    },
+    {
+      "code": "ca:unsigned",
+      "class": "refusal",
+      "why": "signed CA refused (pin/signed.go, pin.go)"
+    },
+    {
+      "code": "ca:old_form",
+      "class": "refusal",
+      "why": "signed CA refused (pin/signed.go, pin.go)"
+    },
+    {
+      "code": "ca:stale_counter",
+      "class": "refusal",
+      "why": "signed CA refused (pin/signed.go, pin.go)"
+    },
+    {
+      "code": "ca:bad_issued_at",
+      "class": "refusal",
+      "why": "signed CA refused (pin/signed.go, pin.go)"
+    },
+    {
+      "code": "ca:no_stage",
+      "class": "refusal",
+      "why": "signed CA refused (pin/signed.go, pin.go)"
+    },
+    {
+      "code": "ca:not_pinned",
+      "class": "refusal",
+      "why": "signed CA refused (pin/signed.go, pin.go)"
+    },
+    {
+      "code": "ca_next:bad_signature",
+      "class": "refusal",
+      "why": "signed CA refused (pin/signed.go, pin.go)"
+    },
+    {
+      "code": "ca_next:no_pin",
+      "class": "refusal",
+      "why": "signed CA refused (pin/signed.go, pin.go)"
+    },
+    {
+      "code": "ca_next:unsigned",
+      "class": "refusal",
+      "why": "signed CA refused (pin/signed.go, pin.go)"
+    },
+    {
+      "code": "ca_next:old_form",
+      "class": "refusal",
+      "why": "signed CA refused (pin/signed.go, pin.go)"
+    },
+    {
+      "code": "ca_next:stale_counter",
+      "class": "refusal",
+      "why": "signed CA refused (pin/signed.go, pin.go)"
+    },
+    {
+      "code": "ca_next:bad_issued_at",
+      "class": "refusal",
+      "why": "signed CA refused (pin/signed.go, pin.go)"
+    },
+    {
+      "code": "ca_next:bad_pem",
+      "class": "refusal",
+      "why": "signed CA refused (pin/signed.go, pin.go)"
+    },
+    {
+      "code": "ca_next:multi_cert",
+      "class": "refusal",
+      "why": "signed CA refused (pin/signed.go, pin.go)"
+    },
+    {
+      "code": "ca_next:not_ca",
+      "class": "refusal",
+      "why": "signed CA refused (pin/signed.go, pin.go)"
+    },
+    {
+      "code": "ca_next:not_yet_valid",
+      "class": "refusal",
+      "why": "signed CA refused (pin/signed.go, pin.go)"
+    },
+    {
+      "code": "ca_next:expired",
+      "class": "refusal",
+      "why": "signed CA refused (pin/signed.go, pin.go)"
+    },
+    {
+      "code": "control_plane:bad_url",
+      "class": "refusal",
+      "why": "control-plane URL refused (pin/signed.go)"
+    },
+    {
+      "code": "control_plane:bad_signature",
+      "class": "refusal",
+      "why": "control-plane URL refused (pin/signed.go)"
+    },
+    {
+      "code": "control_plane:no_pin",
+      "class": "refusal",
+      "why": "control-plane URL refused (pin/signed.go)"
+    },
+    {
+      "code": "control_plane:unsigned",
+      "class": "refusal",
+      "why": "control-plane URL refused (pin/signed.go)"
+    },
+    {
+      "code": "control_plane:old_form",
+      "class": "refusal",
+      "why": "control-plane URL refused (pin/signed.go)"
+    },
+    {
+      "code": "control_plane:stale_counter",
+      "class": "refusal",
+      "why": "control-plane URL refused (pin/signed.go)"
+    },
+    {
+      "code": "control_plane:bad_issued_at",
+      "class": "refusal",
+      "why": "control-plane URL refused (pin/signed.go)"
+    },
+    {
+      "code": "software:chrome:unsigned",
+      "class": "refusal",
+      "why": "software codes are three-part (software:<id>:<reason>): never a two-segment system code"
+    },
+    {
+      "code": "software:chrome:bad_signature",
+      "class": "refusal",
+      "why": "software codes are three-part (software:<id>:<reason>): never a two-segment system code"
+    },
+    {
+      "code": "software:chrome:no_pin",
+      "class": "refusal",
+      "why": "software codes are three-part (software:<id>:<reason>): never a two-segment system code"
+    },
+    {
+      "code": "software:chrome:old_form",
+      "class": "refusal",
+      "why": "software codes are three-part (software:<id>:<reason>): never a two-segment system code"
+    },
+    {
+      "code": "software:chrome:stale_counter",
+      "class": "refusal",
+      "why": "software codes are three-part (software:<id>:<reason>): never a two-segment system code"
+    },
+    {
+      "code": "software:chrome:bad_issued_at",
+      "class": "refusal",
+      "why": "software codes are three-part (software:<id>:<reason>): never a two-segment system code"
+    },
+    {
+      "code": "software:chrome:args_not_supported",
+      "class": "refusal",
+      "why": "software codes are three-part (software:<id>:<reason>): never a two-segment system code"
+    },
+    {
+      "code": "software:chrome:no_deb_for_linux",
+      "class": "refusal",
+      "why": "software codes are three-part (software:<id>:<reason>): never a two-segment system code"
+    },
+    {
+      "code": "software:chrome:incomplete_entry",
+      "class": "refusal",
+      "why": "software codes are three-part (software:<id>:<reason>): never a two-segment system code"
+    },
+    {
+      "code": "software:chrome:install_failed",
+      "class": "refusal",
+      "why": "software codes are three-part (software:<id>:<reason>): never a two-segment system code"
+    },
+    {
+      "code": "software:chrome:not_installed_after_apt",
+      "class": "refusal",
+      "why": "software codes are three-part (software:<id>:<reason>): never a two-segment system code"
+    },
+    {
+      "code": "software:unsupported_x:unsigned",
+      "class": "refusal",
+      "why": "software codes are three-part (software:<id>:<reason>): never a two-segment system code"
+    },
+    {
+      "code": "software:x:unsupported_os",
+      "class": "refusal",
+      "why": "software codes are three-part (software:<id>:<reason>): never a two-segment system code"
+    },
+    {
+      "code": "software:x:error_cups_unreachable",
+      "class": "refusal",
+      "why": "software codes are three-part (software:<id>:<reason>): never a two-segment system code"
+    },
+    {
+      "code": "dlp_print:quarantine_full",
+      "class": "refusal",
+      "why": "unknown code: stays a refusal (security signal)"
+    },
+    {
+      "code": "network:something_new",
+      "class": "refusal",
+      "why": "unknown code: stays a refusal (security signal)"
+    },
+    {
+      "code": "ca:unsupported",
+      "class": "refusal",
+      "why": "unknown code: stays a refusal (security signal)"
+    },
+    {
+      "code": "dlp_print:error",
+      "class": "refusal",
+      "why": "unknown code: stays a refusal (security signal)"
+    },
+    {
+      "code": "DLP_CLIPBOARD:unsupported_wayland",
+      "class": "refusal",
+      "why": "malformed: not the anchored two-segment lowercase pattern"
+    },
+    {
+      "code": "dlp_clipboard:Unsupported_wayland",
+      "class": "refusal",
+      "why": "malformed: not the anchored two-segment lowercase pattern"
+    },
+    {
+      "code": "dlp_clipboard:unsupported_",
+      "class": "refusal",
+      "why": "malformed: not the anchored two-segment lowercase pattern"
+    },
+    {
+      "code": "dlp_print:error_",
+      "class": "refusal",
+      "why": "malformed: not the anchored two-segment lowercase pattern"
+    },
+    {
+      "code": ":unsupported_os",
+      "class": "refusal",
+      "why": "malformed: not the anchored two-segment lowercase pattern"
+    },
+    {
+      "code": "1dlp:unsupported_os",
+      "class": "refusal",
+      "why": "malformed: not the anchored two-segment lowercase pattern"
+    },
+    {
+      "code": "dlp clipboard:unsupported_os",
+      "class": "refusal",
+      "why": "malformed: not the anchored two-segment lowercase pattern"
+    },
+    {
+      "code": "dlp_clipboard:unsupported_wayland:extra",
+      "class": "refusal",
+      "why": "malformed: not the anchored two-segment lowercase pattern"
+    },
+    {
+      "code": "dlp_clipboard:unsupported_wayland\n",
+      "class": "refusal",
+      "why": "malformed: not the anchored two-segment lowercase pattern"
+    },
+    {
+      "code": " dlp_clipboard:unsupported_wayland",
+      "class": "refusal",
+      "why": "malformed: not the anchored two-segment lowercase pattern"
+    },
+    {
+      "code": "dlp_clipboard:unsupported_wayland ",
+      "class": "refusal",
+      "why": "malformed: not the anchored two-segment lowercase pattern"
+    },
+    {
+      "code": "dlp_clipboard:unsupported-wayland",
+      "class": "refusal",
+      "why": "malformed: not the anchored two-segment lowercase pattern"
+    },
+    {
+      "code": "unsupported_os",
+      "class": "refusal",
+      "why": "malformed: not the anchored two-segment lowercase pattern"
+    },
+    {
+      "code": "dlp_clipboard::unsupported_os",
+      "class": "refusal",
+      "why": "malformed: not the anchored two-segment lowercase pattern"
+    },
+    {
+      "code": "dlp_print:error_ipp_0X0401",
+      "class": "refusal",
+      "why": "malformed: not the anchored two-segment lowercase pattern"
+    },
+    {
+      "code": "network:unsupported_os\nca:bad_signature",
+      "class": "refusal",
+      "why": "malformed: not the anchored two-segment lowercase pattern"
+    },
+    {
+      "code": "network:unsupported_os",
+      "class": "unsupported",
+      "why": "this system cannot do it (yet)"
+    },
+    {
+      "code": "dns:unsupported_os",
+      "class": "unsupported",
+      "why": "this system cannot do it (yet)"
+    },
+    {
+      "code": "ca:unsupported_os",
+      "class": "unsupported",
+      "why": "this system cannot do it (yet)"
+    },
+    {
+      "code": "firewall:unsupported_os",
+      "class": "unsupported",
+      "why": "this system cannot do it (yet)"
+    },
+    {
+      "code": "browser:unsupported_os",
+      "class": "unsupported",
+      "why": "this system cannot do it (yet)"
+    },
+    {
+      "code": "dlp_clipboard:unsupported_wayland",
+      "class": "unsupported",
+      "why": "this system cannot do it (yet)"
+    },
+    {
+      "code": "dlp_clipboard:unsupported_no_display",
+      "class": "unsupported",
+      "why": "this system cannot do it (yet)"
+    },
+    {
+      "code": "dlp_clipboard:unsupported_remote_display",
+      "class": "unsupported",
+      "why": "this system cannot do it (yet)"
+    },
+    {
+      "code": "dlp_clipboard:unsupported_no_xfixes",
+      "class": "unsupported",
+      "why": "this system cannot do it (yet)"
+    },
+    {
+      "code": "dlp_print:unsupported_no_cups",
+      "class": "unsupported",
+      "why": "this system cannot do it (yet)"
+    },
+    {
+      "code": "dlp_print:unsupported_remote_cups_server",
+      "class": "unsupported",
+      "why": "this system cannot do it (yet)"
+    },
+    {
+      "code": "firewall:unsupported_no_nftables",
+      "class": "unsupported",
+      "why": "this system cannot do it (yet)"
+    },
+    {
+      "code": "session:unsupported_logind_unavailable",
+      "class": "unsupported",
+      "why": "this system cannot do it (yet)"
+    },
+    {
+      "code": "session:unsupported_no_dialog",
+      "class": "unsupported",
+      "why": "this system cannot do it (yet)"
+    },
+    {
+      "code": "session:unsupported_no_graphical_session",
+      "class": "unsupported",
+      "why": "this system cannot do it (yet)"
+    },
+    {
+      "code": "session:unsupported_no_helper",
+      "class": "unsupported",
+      "why": "this system cannot do it (yet)"
+    },
+    {
+      "code": "session:unsupported_no_notifications",
+      "class": "unsupported",
+      "why": "this system cannot do it (yet)"
+    },
+    {
+      "code": "session:unsupported_tray_no_host",
+      "class": "unsupported",
+      "why": "this system cannot do it (yet)"
+    },
+    {
+      "code": "session:unsupported_tray_not_built",
+      "class": "unsupported",
+      "why": "this system cannot do it (yet)"
+    },
+    {
+      "code": "rbi_launch:unsupported_no_session",
+      "class": "unsupported",
+      "why": "this system cannot do it (yet)"
+    },
+    {
+      "code": "dlp_clipboard:error_x11_connect",
+      "class": "error",
+      "why": "it should work here and does not"
+    },
+    {
+      "code": "dlp_clipboard:error_x11_lost",
+      "class": "error",
+      "why": "it should work here and does not"
+    },
+    {
+      "code": "dlp_clipboard:error_x11_setup",
+      "class": "error",
+      "why": "it should work here and does not"
+    },
+    {
+      "code": "dlp_clipboard:error_bad_status",
+      "class": "error",
+      "why": "it should work here and does not"
+    },
+    {
+      "code": "dlp_print:error_cups_unreachable",
+      "class": "error",
+      "why": "it should work here and does not"
+    },
+    {
+      "code": "dlp_print:error_ipp_malformed",
+      "class": "error",
+      "why": "it should work here and does not"
+    },
+    {
+      "code": "dlp_print:error_ipp_0x0401",
+      "class": "error",
+      "why": "it should work here and does not"
+    },
+    {
+      "code": "dlp_print:error_cups_http_503",
+      "class": "error",
+      "why": "it should work here and does not"
+    },
+    {
+      "code": "dlp_print:error_not_started",
+      "class": "error",
+      "why": "it should work here and does not"
+    },
+    {
+      "code": "dlp_removable:error_no_mount_table",
+      "class": "error",
+      "why": "it should work here and does not"
+    }
+  ],
+  "fleet": {
+    "now": "2026-12-21T12:00:00+00:00",
+    "rows": [
+      {
+        "device_id": "dev-01",
+        "hostname": "PC-ON",
+        "status": "active",
+        "proxy_ok": true,
+        "bypass_alert": false,
+        "protection_state": "protected",
+        "ca_trust": "current",
+        "appliance_pin": "pinned",
+        "needs_agent_update": false,
+        "no_gateway": false,
+        "desired_proxy_mode": "direct",
+        "refused": [],
+        "telemetry": {},
+        "desired_state_ack": {},
+        "last_heartbeat": "2026-12-21T11:59:00+00:00",
+        "expected_path_status": "onPath"
+      },
+      {
+        "device_id": "dev-02",
+        "hostname": "PC-BYPASS",
+        "status": "active",
+        "proxy_ok": false,
+        "bypass_alert": true,
+        "protection_state": "endpoint_only",
+        "ca_trust": "current",
+        "appliance_pin": "pinned",
+        "needs_agent_update": false,
+        "no_gateway": false,
+        "desired_proxy_mode": "direct",
+        "refused": [],
+        "telemetry": {},
+        "desired_state_ack": {},
+        "last_heartbeat": "2026-12-21T11:58:00+00:00",
+        "expected_path_status": "offPath"
+      },
+      {
+        "device_id": "dev-03",
+        "hostname": "PC-NO-GATEWAY",
+        "status": "active",
+        "proxy_ok": true,
+        "bypass_alert": false,
+        "protection_state": "protected",
+        "ca_trust": "current",
+        "appliance_pin": "pinned",
+        "needs_agent_update": false,
+        "no_gateway": true,
+        "desired_proxy_mode": "none",
+        "refused": [],
+        "telemetry": {},
+        "desired_state_ack": {},
+        "last_heartbeat": "2026-12-21T11:57:00+00:00",
+        "expected_path_status": "offPath"
+      },
+      {
+        "device_id": "dev-04",
+        "hostname": "PC-PIN-LOST",
+        "status": "active",
+        "proxy_ok": false,
+        "bypass_alert": true,
+        "protection_state": "endpoint_only",
+        "ca_trust": "current",
+        "appliance_pin": "missing",
+        "needs_agent_update": true,
+        "no_gateway": false,
+        "desired_proxy_mode": "direct",
+        "refused": [
+          "network:pin_lost",
+          "dns:pin_lost"
+        ],
+        "telemetry": {
+          "refused": [
+            "network:pin_lost",
+            "dns:pin_lost"
+          ]
+        },
+        "desired_state_ack": {},
+        "last_heartbeat": "2026-12-21T11:56:00+00:00",
+        "expected_path_status": "needsAgentUpdate"
+      },
+      {
+        "device_id": "dev-05",
+        "hostname": "PC-OLD-AGENT",
+        "status": "active",
+        "proxy_ok": true,
+        "bypass_alert": false,
+        "protection_state": "protected",
+        "ca_trust": "current",
+        "appliance_pin": "unknown",
+        "needs_agent_update": true,
+        "no_gateway": false,
+        "desired_proxy_mode": "direct",
+        "refused": [],
+        "telemetry": {},
+        "desired_state_ack": {},
+        "last_heartbeat": "2026-12-21T11:55:00+00:00",
+        "expected_path_status": "needsAgentUpdate"
+      },
+      {
+        "device_id": "dev-06",
+        "hostname": "PC-BAD-PKG",
+        "status": "active",
+        "proxy_ok": true,
+        "bypass_alert": false,
+        "protection_state": "protected",
+        "ca_trust": "current",
+        "appliance_pin": "pinned",
+        "needs_agent_update": false,
+        "no_gateway": false,
+        "desired_proxy_mode": "direct",
+        "refused": [
+          "software:chrome:bad_signature"
+        ],
+        "telemetry": {
+          "refused": [
+            "software:chrome:bad_signature"
+          ]
+        },
+        "desired_state_ack": {},
+        "last_heartbeat": "2026-12-21T11:54:00+00:00",
+        "expected_path_status": "refusingOrders"
+      },
+      {
+        "device_id": "dev-07",
+        "hostname": "PC-STUCK-8010",
+        "status": "active",
+        "proxy_ok": false,
+        "bypass_alert": true,
+        "protection_state": "endpoint_only",
+        "ca_trust": "current",
+        "appliance_pin": "pinned",
+        "needs_agent_update": false,
+        "no_gateway": false,
+        "desired_proxy_mode": "direct",
+        "refused": [],
+        "telemetry": {
+          "bootstrap_only": true
+        },
+        "desired_state_ack": {
+          "bootstrap_only": true
+        },
+        "last_heartbeat": "2026-12-21T11:53:00+00:00",
+        "expected_path_status": "controlUnreachable"
+      },
+      {
+        "device_id": "dev-08",
+        "hostname": "PC-SILENT",
+        "status": "active",
+        "proxy_ok": true,
+        "bypass_alert": false,
+        "protection_state": "protected",
+        "ca_trust": "current",
+        "appliance_pin": "pinned",
+        "needs_agent_update": false,
+        "no_gateway": false,
+        "desired_proxy_mode": "direct",
+        "refused": [],
+        "telemetry": {},
+        "desired_state_ack": {},
+        "last_heartbeat": "2026-12-16T12:00:00+00:00",
+        "expected_path_status": "silent"
+      },
+      {
+        "device_id": "dev-09",
+        "hostname": "PC-OLD-CERT",
+        "status": "active",
+        "proxy_ok": true,
+        "bypass_alert": false,
+        "protection_state": "protected",
+        "ca_trust": "stale",
+        "appliance_pin": "pinned",
+        "needs_agent_update": false,
+        "no_gateway": false,
+        "desired_proxy_mode": "direct",
+        "refused": [],
+        "telemetry": {},
+        "desired_state_ack": {},
+        "last_heartbeat": "2026-12-21T11:51:00+00:00",
+        "expected_path_status": "onPath"
+      },
+      {
+        "device_id": "dev-10",
+        "hostname": "LNX-WAYLAND",
+        "status": "active",
+        "proxy_ok": true,
+        "bypass_alert": false,
+        "protection_state": "protected",
+        "ca_trust": "current",
+        "appliance_pin": "pinned",
+        "needs_agent_update": false,
+        "no_gateway": false,
+        "desired_proxy_mode": "direct",
+        "refused": [
+          "dlp_clipboard:unsupported_wayland",
+          "dlp_print:error_cups_unreachable"
+        ],
+        "telemetry": {
+          "refused": [
+            "dlp_clipboard:unsupported_wayland",
+            "dlp_print:error_cups_unreachable"
+          ]
+        },
+        "desired_state_ack": {},
+        "last_heartbeat": "2026-12-21T11:50:00+00:00",
+        "expected_path_status": "onPath"
+      },
+      {
+        "device_id": "dev-11",
+        "hostname": "LNX-MIXED",
+        "status": "active",
+        "proxy_ok": true,
+        "bypass_alert": false,
+        "protection_state": "protected",
+        "ca_trust": "current",
+        "appliance_pin": "pinned",
+        "needs_agent_update": false,
+        "no_gateway": false,
+        "desired_proxy_mode": "direct",
+        "refused": [
+          "ca:bad_signature",
+          "dlp_clipboard:unsupported_wayland"
+        ],
+        "telemetry": {
+          "refused": [
+            "ca:bad_signature",
+            "dlp_clipboard:unsupported_wayland"
+          ]
+        },
+        "desired_state_ack": {},
+        "last_heartbeat": "2026-12-21T11:49:00+00:00",
+        "expected_path_status": "refusingOrders"
+      },
+      {
+        "device_id": "dev-12",
+        "hostname": "LNX-UNKNOWN",
+        "status": "active",
+        "proxy_ok": true,
+        "bypass_alert": false,
+        "protection_state": "protected",
+        "ca_trust": "current",
+        "appliance_pin": "pinned",
+        "needs_agent_update": false,
+        "no_gateway": false,
+        "desired_proxy_mode": "direct",
+        "refused": [
+          "dlp_print:quarantine_full"
+        ],
+        "telemetry": {
+          "refused": [
+            "dlp_print:quarantine_full"
+          ]
+        },
+        "desired_state_ack": {},
+        "last_heartbeat": "2026-12-21T11:48:00+00:00",
+        "expected_path_status": "refusingOrders"
+      },
+      {
+        "device_id": "dev-13",
+        "hostname": "LNX-NO-PROXY",
+        "status": "active",
+        "proxy_ok": false,
+        "bypass_alert": true,
+        "protection_state": "endpoint_only",
+        "ca_trust": "current",
+        "appliance_pin": "pinned",
+        "needs_agent_update": false,
+        "no_gateway": false,
+        "desired_proxy_mode": "direct",
+        "refused": [
+          "network:unsupported_os"
+        ],
+        "telemetry": {
+          "refused": [
+            "network:unsupported_os"
+          ]
+        },
+        "desired_state_ack": {},
+        "last_heartbeat": "2026-12-21T11:47:00+00:00",
+        "expected_path_status": "offPath"
+      },
+      {
+        "device_id": "dev-14",
+        "hostname": "PC-REFUSING-SILENT",
+        "status": "active",
+        "proxy_ok": true,
+        "bypass_alert": false,
+        "protection_state": "protected",
+        "ca_trust": "current",
+        "appliance_pin": "pinned",
+        "needs_agent_update": false,
+        "no_gateway": false,
+        "desired_proxy_mode": "direct",
+        "refused": [
+          "ca:unsigned"
+        ],
+        "telemetry": {
+          "refused": [
+            "ca:unsigned"
+          ]
+        },
+        "desired_state_ack": {},
+        "last_heartbeat": "2026-12-15T12:00:00+00:00",
+        "expected_path_status": "silent"
+      }
+    ],
+    "counts": {
+      "total": 14,
+      "onPath": 2,
+      "silent": 2,
+      "offPath": 3,
+      "controlUnreachable": 1,
+      "oldCert": 1,
+      "agentRefusing": 6
+    },
+    "agentRefusing": [
+      "PC-PIN-LOST",
+      "PC-OLD-AGENT",
+      "PC-BAD-PKG",
+      "LNX-MIXED",
+      "LNX-UNKNOWN",
+      "PC-REFUSING-SILENT"
+    ],
+    "problems_first": [
+      "PC-BYPASS",
+      "PC-NO-GATEWAY",
+      "LNX-NO-PROXY",
+      "PC-STUCK-8010",
+      "PC-SILENT",
+      "PC-REFUSING-SILENT",
+      "PC-PIN-LOST",
+      "PC-OLD-AGENT",
+      "PC-BAD-PKG",
+      "LNX-MIXED",
+      "LNX-UNKNOWN",
+      "PC-OLD-CERT",
+      "PC-ON",
+      "LNX-WAYLAND"
+    ],
+    "samples": {
+      "silent": [
+        "PC-SILENT",
+        "PC-REFUSING-SILENT"
+      ],
+      "offPath": [
+        "PC-BYPASS",
+        "PC-NO-GATEWAY"
+      ],
+      "controlUnreachable": [
+        "PC-STUCK-8010"
+      ],
+      "agentRefusing": [
+        "PC-PIN-LOST",
+        "PC-OLD-AGENT"
+      ]
+    }
+  }
+}

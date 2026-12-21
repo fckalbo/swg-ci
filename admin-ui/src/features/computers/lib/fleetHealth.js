@@ -1,5 +1,7 @@
 /** Plain-language fleet health filters and sort order (P01 health banner + table). */
 
+import { channelErrorCodes, unsupportedOsCodes } from './unsupportedOs.js'
+
 const DAY_MS = 86400000
 
 export const SILENT_DAYS = 3
@@ -28,6 +30,55 @@ export function isControlPlaneUnreachable(row) {
   return isBootstrapOnlyDoc(row?.telemetry) || isBootstrapOnlyDoc(row?.desired_state_ack)
 }
 
+/** @param {Record<string, unknown>} row @returns {string[]} */
+export function refusedOrders(row) {
+  const list = row?.refused
+  if (!Array.isArray(list)) return []
+  // The same ack list carries what the agent cannot do on this system ("<area>:unsupported_*",
+  // "<area>:error_*"): not refusals. Drop only what the Linux pack's classifier names; every other
+  // code, known or not, stays a refusal (a security signal).
+  const asRow = { telemetry: { refused: list } }
+  const system = new Set([...unsupportedOsCodes(asRow), ...channelErrorCodes(asRow)])
+  return list.filter((c) => typeof c === 'string' && c && !system.has(c))
+}
+
+/**
+ * AG-07: the agent has not pinned this appliance (`needs_agent_update`, from the ack's
+ * `appliance_pin`), so it refuses CA and package changes, and the unsigned sections too once
+ * its pin is lost.
+ * @param {Record<string, unknown>} row
+ */
+export function needsAgentUpdate(row) {
+  return row?.needs_agent_update === true
+}
+
+/**
+ * AG-07: the PC's last ack named orders it refused (`refused`, sidecar desired_state.py), or its
+ * agent needs an update. Never "On the path".
+ * @param {Record<string, unknown>} row
+ */
+export function isAgentRefusing(row) {
+  return needsAgentUpdate(row) || refusedOrders(row).length > 0
+}
+
+/**
+ * The agent refused the proxy order: it holds none, so proxy_ok=false says nothing about a change
+ * made on the PC.
+ * @param {Record<string, unknown>} row
+ */
+export function refusesNetwork(row) {
+  return refusedOrders(row).some((c) => c.startsWith('network:'))
+}
+
+/**
+ * Round 2: the appliance sent proxy_mode "none" because it has no client gateway address. The
+ * agent then sets no proxy, so the PC is off the path, whatever proxy_ok an older agent reports.
+ * @param {Record<string, unknown>} row
+ */
+export function isNoGateway(row) {
+  return row?.no_gateway === true || row?.desired_proxy_mode === 'none'
+}
+
 /**
  * Proven proxy change on the PC ("Off the path"). A PC stuck on :8010 is not one: the
  * appliance itself writes proxy_ok=false for it because the bootstrap view sets no proxy.
@@ -35,6 +86,8 @@ export function isControlPlaneUnreachable(row) {
  */
 export function isOffPath(row, now = Date.now()) {
   if (isControlPlaneUnreachable(row)) return false
+  if (isNoGateway(row)) return true
+  if (refusesNetwork(row)) return false
   if (row.bypass_alert) return true
   if (row.proxy_ok === false) return true
   if (row.protection_state === 'endpoint_only') return true
@@ -67,12 +120,14 @@ export function isOldCertificate(row) {
 
 /**
  * Web path status for chips and filters.
- * @returns {'offPath' | 'controlUnreachable' | 'silent' | 'onPath'}
+ * @returns {'offPath' | 'controlUnreachable' | 'silent' | 'needsAgentUpdate' | 'refusingOrders' | 'onPath'}
  */
 export function pathStatus(row, now = Date.now()) {
   if (isOffPath(row, now)) return 'offPath'
   if (isControlPlaneUnreachable(row)) return 'controlUnreachable'
   if (isSilent(row, now)) return 'silent'
+  if (needsAgentUpdate(row)) return 'needsAgentUpdate'
+  if (isAgentRefusing(row)) return 'refusingOrders'
   return 'onPath'
 }
 
@@ -81,7 +136,8 @@ export function pathSortRank(status) {
   if (status === 'offPath') return 0
   if (status === 'controlUnreachable') return 1
   if (status === 'silent') return 2
-  return 3
+  if (status === 'needsAgentUpdate' || status === 'refusingOrders') return 3
+  return 4
 }
 
 /**
@@ -96,6 +152,7 @@ export function filterByHealth(rows, { now = Date.now(), healthFilter = null } =
     if (healthFilter === 'offPath') return isOffPath(row, now)
     if (healthFilter === 'controlUnreachable') return isControlPlaneUnreachable(row)
     if (healthFilter === 'oldCert') return isOldCertificate(row)
+    if (healthFilter === 'agentRefusing') return isAgentRefusing(row)
     return true
   })
 }
@@ -129,6 +186,7 @@ export function fleetHealthCounts(liveRows, now = Date.now()) {
   const offPath = rows.filter((r) => isOffPath(r, now))
   const controlUnreachable = rows.filter((r) => isControlPlaneUnreachable(r))
   const oldCert = rows.filter((r) => isOldCertificate(r))
+  const agentRefusing = rows.filter((r) => isAgentRefusing(r))
   return {
     total: rows.length,
     onPath: onPath.length,
@@ -136,5 +194,6 @@ export function fleetHealthCounts(liveRows, now = Date.now()) {
     offPath,
     controlUnreachable,
     oldCert,
+    agentRefusing,
   }
 }

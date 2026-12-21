@@ -29,6 +29,12 @@ type Snapshot struct {
 	CADetail         string
 	LastError        string
 	Overall          Health
+	// What the agent service reported over the pipe (ApplyServiceHealth). ServiceChecked is
+	// false until the tray asked; the licence probe above never sets these.
+	ServiceChecked   bool
+	ServiceReachable bool
+	ServiceProxyOK   bool
+	ServiceDrift     string
 }
 
 type Health int

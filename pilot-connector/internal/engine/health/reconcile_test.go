@@ -540,3 +540,69 @@ func TestUnauthenticatedAnswerKeepsLastAuthenticatedSections(t *testing.T) {
 // W5 WIN11 sitting: observe() reads the installed interception CA through this method; the live
 // enforcer must keep providing it or the diff never installs a CA the box adds later.
 var _ interface{ ObserveInterception() string } = (*trust.Enforcer)(nil)
+
+// AG-07: an agent that refused every unsigned section (no pin, plain channel) holds no proxy
+// order at all. An empty desired network is not "proxy OK": the console showed such PCs on the path.
+func TestRefusedNetworkIsNotProxyOK(t *testing.T) {
+	t.Setenv("PILOT_STATE_DIR", t.TempDir())
+	health := &fakeHealth{}
+	pol := &fakePolicy{plain: true, state: domain.DesiredState{
+		Version: 2,
+		Network: domain.NetworkPolicy{ProxyMode: "direct", GatewayHost: "198.51.100.79", HTTPPort: 80},
+	}}
+	r := &Reconciler{
+		Clients:  staticPolicy{pol},
+		Identity: &fakeStore{id: ports.Identity{DeviceToken: "t", Server: "http://198.51.100.79:8010"}},
+		Network:  &fakeNet{mode: "none"},
+		Health:   health,
+		Pin:      func() (pin.Pin, error) { return pin.Pin{}, errors.New("no appliance pin") },
+	}
+	if err := r.Once(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(pol.last.Refused) == 0 || pol.last.AppliancePin != "missing" {
+		t.Fatalf("want a refused network and appliance_pin=missing, got %+v / %q", pol.last.Refused, pol.last.AppliancePin)
+	}
+	if pol.last.ProxyOK || health.last.ProxyOK {
+		t.Fatalf("proxy_ok must be false while no proxy order is held, got ack %+v", pol.last)
+	}
+}
+
+// AG-07: an authenticated answer with no network section gives no proxy order either.
+func TestEmptyDesiredNetworkIsNotProxyOK(t *testing.T) {
+	t.Setenv("PILOT_STATE_DIR", t.TempDir())
+	b := pintest.New(t, "")
+	pol := &fakePolicy{state: domain.DesiredState{Version: 2}}
+	r := &Reconciler{
+		Clients:  staticPolicy{pol},
+		Identity: &fakeStore{id: ports.Identity{DeviceToken: "t", Server: "https://198.51.100.79:8443"}},
+		Network:  &fakeNet{mode: "none"},
+		Pin:      func() (pin.Pin, error) { return b.Pin, nil },
+	}
+	if err := r.Once(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if pol.last.ProxyOK {
+		t.Fatalf("proxy_ok must be false for an empty desired network, got %+v", pol.last)
+	}
+}
+
+// Round 2: proxy_mode "none" (the appliance has no client gateway address) gives the PC no proxy:
+// it is off the path, so proxy_ok is false. The frozen baseline is proxy_mode=direct.
+func TestProxyModeNoneIsNotProxyOK(t *testing.T) {
+	t.Setenv("PILOT_STATE_DIR", t.TempDir())
+	b := pintest.New(t, "")
+	pol := &fakePolicy{state: domain.DesiredState{Version: 2, Network: domain.NetworkPolicy{ProxyMode: "none"}}}
+	r := &Reconciler{
+		Clients:  staticPolicy{pol},
+		Identity: &fakeStore{id: ports.Identity{DeviceToken: "t", Server: "https://198.51.100.79:8443"}},
+		Network:  &fakeNet{mode: "none"},
+		Pin:      func() (pin.Pin, error) { return b.Pin, nil },
+	}
+	if err := r.Once(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if pol.last.ProxyOK {
+		t.Fatalf("proxy_ok must be false for proxy_mode none, got %+v", pol.last)
+	}
+}

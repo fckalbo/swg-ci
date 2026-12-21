@@ -17,7 +17,17 @@ import { api } from '@/shared/lib/api.js'
 import { formatApiError } from '@/shared/lib/formatApiError.js'
 import DownloadAgentButton from './DownloadAgentButton.jsx'
 import { formatRelativeHeartbeat } from './lib/formatRelative.js'
-import { isCaReenrolNeeded, isControlPlaneUnreachable, isOffPath, isOldCertificate, pathStatus } from './lib/fleetHealth.js'
+import {
+  isAgentRefusing,
+  isCaReenrolNeeded,
+  isControlPlaneUnreachable,
+  isNoGateway,
+  isOffPath,
+  isOldCertificate,
+  needsAgentUpdate,
+  pathStatus,
+  refusedOrders,
+} from './lib/fleetHealth.js'
 import { pcGateSteps } from './lib/gateSteps.js'
 import { channelErrorCodes, refusalText, unsupportedOsCodes } from './lib/unsupportedOs.js'
 
@@ -40,8 +50,8 @@ function RefusalList({ codes, t }) {
 
 function pathChipTone(status) {
   if (status === 'offPath') return 'block'
-  if (status === 'silent' || status === 'controlUnreachable') return 'safe'
-  return 'allow'
+  if (status === 'onPath') return 'allow'
+  return 'safe'
 }
 
 /** @param {{ row: Record<string, unknown> | null, open: boolean, onClose: () => void, locale: string }} props */
@@ -72,6 +82,9 @@ export default function ComputerDetailDrawer({ row, open, onClose, locale }) {
   const status = pathStatus(row)
   const offPath = isOffPath(row)
   const noControl = isControlPlaneUnreachable(row)
+  const noGateway = offPath && isNoGateway(row)
+  const refusing = !noControl && isAgentRefusing(row)
+  const refused = refusedOrders(row)
   const steps = pcGateSteps(row, t)
   const unsupported = unsupportedOsCodes(row)
   const channelErrors = channelErrorCodes(row)
@@ -103,8 +116,8 @@ export default function ComputerDetailDrawer({ row, open, onClose, locale }) {
           </div>
 
           {offPath ? (
-            <Notice tone="warning" title={t('detail.offPathTitle')}>
-              {t('detail.offPathBody')}
+            <Notice tone="warning" title={noGateway ? t('detail.noGatewayTitle') : t('detail.offPathTitle')}>
+              {noGateway ? t('detail.noGatewayBody') : t('detail.offPathBody')}
             </Notice>
           ) : null}
 
@@ -115,6 +128,24 @@ export default function ComputerDetailDrawer({ row, open, onClose, locale }) {
                 <li>{t('detail.noControlCauseBundle')}</li>
                 <li>{t('detail.noControlCausePort')}</li>
               </ul>
+            </Notice>
+          ) : null}
+
+          {refusing ? (
+            <Notice tone="warning" title={t('detail.agentRefusingTitle')}>
+              <p>{needsAgentUpdate(row) ? t('detail.needsUpdateBody') : t('detail.refusingBody')}</p>
+              <p className="mt-2 text-xs text-ink-slate">{t('detail.refusedLabel')}</p>
+              {refused.length ? (
+                <ul className="mt-1 space-y-0.5" data-testid="pc-refused-orders">
+                  {refused.map((code) => (
+                    <li key={code}>
+                      <MonoText>{code}</MonoText>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="mt-1 text-xs">{t('detail.refusedNone')}</p>
+              )}
             </Notice>
           ) : null}
 
@@ -141,7 +172,7 @@ export default function ComputerDetailDrawer({ row, open, onClose, locale }) {
 
           {offPath ? (
             <Notice tone="info" title={t('detail.nextTitle')}>
-              {t('detail.nextBody')}
+              {noGateway ? t('detail.noGatewayNextBody') : t('detail.nextBody')}
             </Notice>
           ) : null}
 
@@ -156,7 +187,15 @@ export default function ComputerDetailDrawer({ row, open, onClose, locale }) {
           ) : null}
 
           <dl className="grid gap-2 text-sm">
-            <DetailRow label={t('detail.signedIn')} value={String(row.user || row.upn || '—')} />
+            <DetailRow
+              label={t('detail.reportedUser')}
+              value={
+                <>
+                  {String(row.user || row.upn || '—')}
+                  <span className="block text-xs font-normal text-ink-slate">{t('detail.reportedUserHint')}</span>
+                </>
+              }
+            />
             <DetailRow
               label={t('detail.directoryName')}
               value={<MonoText>{row.ad_computer_name || '—'}</MonoText>}

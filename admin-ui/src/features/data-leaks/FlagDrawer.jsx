@@ -31,6 +31,9 @@ import { getDlpEvent, patchDlpEventCase } from '@/shared/lib/adminApi.js'
 import { formatApiError } from '@/shared/lib/formatApiError.js'
 import { useToast } from '@/components/ksar/ToastProvider.jsx'
 
+/** What agents before the AG-03 fix sent instead of the user's reason. */
+const LEGACY_AGENT_JUSTIFICATION = 'user_justified'
+
 /**
  * @param {{
  *   row: Record<string, unknown> | null,
@@ -118,6 +121,8 @@ export function FlagDrawer({ row, open, onClose, onSaved }) {
   const caseId = caseLinkedInvestigationId(selected)
   const classLabelKey = `class${sens.replace(/\s+/g, '')}`
   const classLabel = t(classLabelKey, { defaultValue: sens })
+  const justification =
+    typeof selected.justification === 'string' ? selected.justification.trim() : ''
 
   const reviewOptions = [
     { value: 'open', label: t('reviewToReview') },
@@ -193,6 +198,20 @@ export function FlagDrawer({ row, open, onClose, onSaved }) {
             <p className="text-xs text-ink-slate">{t('drawerNoCase')}</p>
           )}
         </section>
+
+        {justification ? (
+          <section className="space-y-2" data-testid="dlp-flag-justification">
+            <h3 className="text-sm font-semibold text-ink">{t('justification')}</h3>
+            {justification === LEGACY_AGENT_JUSTIFICATION ? (
+              <p className="text-sm text-ink-slate">{t('justificationNotSent')}</p>
+            ) : (
+              // The employee's own words: rendered as text (React escapes it), never as markup.
+              <p className="whitespace-pre-wrap break-words text-sm text-ink" dir="auto">
+                {justification}
+              </p>
+            )}
+          </section>
+        ) : null}
 
         <section className="space-y-2">
           <h3 className="text-sm font-semibold text-ink">{t('drawerEvidence')}</h3>
