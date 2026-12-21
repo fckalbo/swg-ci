@@ -32,8 +32,8 @@ export default function SettingsHubPage() {
   const { t } = useTranslation()
   const auth = useAuth()
   const { isAdmin, isSuperadmin } = auth
-  // Inbox is require_role("console") (notifications/routes.py:43); Appearance row stays
-  // behind the route-level auditor gate (user_prefs.py:94).
+  // Inbox is require_role("console") (notifications/routes.py:43); the Appearance row reads
+  // GET /api/user/preferences, require_role("console") (user_prefs.py:92); admin rows stay admin.
   const canInbox = shellSurfaceAccess(auth).notificationBell
   const [mailQ, inboxQ, licenceQ, sshQ] = useQueries({
     queries: [
@@ -76,7 +76,15 @@ export default function SettingsHubPage() {
             title={t('settingsHub.alertsTitle')}
             hint={t('settingsHub.alertsHint')}
             who={t('settingsHub.whoAllAdmins')}
-            state={t('settingsHub.openCount', { count: inboxQ.data?.items?.length ?? 0 })}
+            state={
+              // W8C P4: an inbox that answered available:false, or did not answer, is unreachable, never 0
+              // (same words as tileValue.unreachable; this page's strings live in system.json).
+              inboxQ.isError || inboxQ.data?.available === false
+                ? t('settingsHub.inboxUnreachable')
+                : inboxQ.data
+                  ? t('settingsHub.openCount', { count: inboxQ.data.items?.length ?? 0 })
+                  : null
+            }
           />
           <HubRow
             to="/settings/retention"

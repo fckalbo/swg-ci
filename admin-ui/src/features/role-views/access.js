@@ -32,12 +32,17 @@ export function authSatisfiesGate(auth, gate) {
   if (gate === 'console') {
     return consoleGate({ isAdmin: elevated, canAuditRead: auditor, canPolicyEdit: policy, isSocAnalyst: soc, isHelpdesk: helpdesk })
   }
+  // Server require_role("activity_read") (rbac.py): soc_reader roles or helpdesk.
+  if (gate === 'activity_read') return elevated || auditor || policy || soc || helpdesk
   if (gate === 'superadmin') return Boolean(auth?.isSuperadmin || roles.has('superadmin'))
   if (gate === 'admin') return elevated
   if (gate === 'audit_reader') return elevated || auditor
   if (gate === 'auditor') return elevated || auditor || policy
   if (gate === 'soc_reader') return elevated || auditor || policy || soc
   if (gate === 'admin_or_soc') return elevated || soc
+  // rbac.py: endpoint_reader = elevated | auditor | helpdesk; appeals_read = elevated | auditor | policy_editor | helpdesk.
+  if (gate === 'endpoint_reader') return elevated || Boolean(roles.has('auditor')) || helpdesk
+  if (gate === 'appeals_read') return elevated || Boolean(roles.has('auditor')) || Boolean(roles.has('policy_editor')) || helpdesk
   return false
 }
 

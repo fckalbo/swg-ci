@@ -16,7 +16,7 @@ import SidebarNav from '@/app/SidebarNav.jsx'
 import ShellSearch from '@/app/ShellSearch.jsx'
 import GatewaySyncStatus from '@/app/GatewaySyncStatus.jsx'
 import TasksButton from '@/features/tasks/TasksButton.jsx'
-import NotificationBell from '@/features/system/alerts/NotificationBell.jsx'
+import ConsoleBell from '@/features/alerts/bell/ConsoleBell.jsx'
 import { ChangePasswordDialog } from '@/features/auth/ChangePasswordDialog.jsx'
 import { RegenerateRecoveryDialog } from '@/features/auth/RegenerateRecoveryDialog.jsx'
 import { MustAcknowledgeRecoveryGate } from '@/features/auth/MustAcknowledgeRecoveryGate.jsx'
@@ -92,7 +92,7 @@ export default function AppLayout() {
     const current = normalizeTheme(theme)
     const next = current === 'dark' ? 'light' : 'dark'
     setTheme(next)
-    // Persist only when server admits preferences (user_prefs.py:94 auditor).
+    // Persist only when server admits preferences (user_prefs.py:92 console).
     if (shell.preferences) {
       themeMut.mutate(next, { onError: () => {} })
     }
@@ -170,7 +170,8 @@ export default function AppLayout() {
             <div className="flex items-center justify-end gap-3">
             <GatewaySyncStatus />
             {canAuditRead || canPolicyEdit ? <TasksButton /> : null}
-            {shell.notificationBell ? <NotificationBell /> : null}
+            {/* W8 scoped bell; shellSurfaceAccess.notificationBell is the shared console gate (PR 322). */}
+            {shell.notificationBell ? <ConsoleBell /> : null}
             <div className="relative">
               <button
                 type="button"

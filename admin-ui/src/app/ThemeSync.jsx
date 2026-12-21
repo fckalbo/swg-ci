@@ -9,7 +9,7 @@ import { normalizeTheme } from '@/shared/lib/theme.js'
 /**
  * Applies the user's saved theme from the sidecar once per login session.
  * Does not override manual header toggles (ThemeSync ran only on first preferences load).
- * Server GET /api/user/preferences is require_role("auditor") (user_prefs.py:94) —
+ * Server GET /api/user/preferences is require_role("console") (user_prefs.py:92) —
  * skip the fetch for roles the API refuses (incl. soc).
  */
 export function ThemeSync() {

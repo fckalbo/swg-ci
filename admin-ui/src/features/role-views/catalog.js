@@ -15,7 +15,7 @@
 
 /** @typedef {'noc' | 'soc' | 'systems' | 'auditor' | 'technician' | 'manager'} RoleViewId */
 
-/** @typedef {'session' | 'console' | 'auditor' | 'audit_reader' | 'admin' | 'superadmin' | 'soc_reader' | 'admin_or_soc'} TileGate */
+/** @typedef {'session' | 'console' | 'activity_read' | 'auditor' | 'audit_reader' | 'admin' | 'superadmin' | 'soc_reader' | 'admin_or_soc' | 'endpoint_reader' | 'appeals_read'} TileGate */
 
 /**
  * @typedef {{
@@ -151,7 +151,7 @@ export const ROLE_VIEWS = {
           route: 'GET /admin/notifications/inbox',
           // Response body built in inbox.list_items (severity→count for state=open).
           // require_role("console") (notifications/routes.py:43); auditor and up see every category.
-          cite: 'sidecar/app/notifications/inbox.py:570',
+          cite: 'sidecar/app/notifications/inbox.py:555',
           gate: 'console',
         },
       },
@@ -197,7 +197,8 @@ export const ROLE_VIEWS = {
         api: {
           route: 'GET /api/dashboard/traffic-requests',
           cite: 'sidecar/app/metrics_api.py:755',
-          gate: 'soc_reader',
+          // require_role("activity_read") (rbac.py: soc_reader roles or helpdesk).
+          gate: 'activity_read',
         },
       },
       {
@@ -216,7 +217,7 @@ export const ROLE_VIEWS = {
           route: 'GET /admin/notifications/inbox',
           // require_role("console") (notifications/routes.py:43); the server scopes rows and counts to
           // the role's categories (notifications/scope.py: soc_analyst → security + dlp; auditor and up → all).
-          cite: 'sidecar/app/notifications/inbox.py:570',
+          cite: 'sidecar/app/notifications/inbox.py:555',
           gate: 'console',
         },
       },
@@ -235,7 +236,12 @@ export const ROLE_VIEWS = {
       {
         id: 'soc.riskyPeople',
         href: '/activity',
-        notMeasured: 'No ranked "top risky people / PCs" API today',
+        api: {
+          route: 'GET /api/dashboard/top-subjects',
+          // W8C-3: people by blocks as day-scoped codes only (no name / team / PC); same read as top.users.
+          cite: 'sidecar/app/dashboard_trends.py:732',
+          gate: 'soc_reader',
+        },
       },
       {
         id: 'soc.trends',
@@ -289,7 +295,8 @@ export const ROLE_VIEWS = {
         id: 'systems.backups',
         href: '/backup',
         api: {
-          route: 'GET /admin/backups',
+          // backup_api.py router prefix is /api; there is no /admin/backups route.
+          route: 'GET /api/backups',
           cite: 'sidecar/app/backup_api.py:836',
           gate: 'superadmin',
         },
@@ -315,7 +322,13 @@ export const ROLE_VIEWS = {
       {
         id: 'systems.cpuRamDisk',
         href: '/health',
-        notMeasured: 'No per-node CPU/RAM/disk series in the Admin API today',
+        api: {
+          route: 'GET /api/dashboard/disk-usage',
+          // W4-HW-d host disk report (503 when the host agent cannot answer); CPU and RAM stay
+          // "not measured" in the value itself (same as the system.resources widget).
+          cite: 'sidecar/app/metrics_api.py:2299',
+          gate: 'auditor',
+        },
       },
       {
         id: 'systems.storageRetention',
@@ -405,13 +418,22 @@ export const ROLE_VIEWS = {
       {
         id: 'technician.agent',
         href: '/computers',
-        notMeasured: 'No helpdesk-scoped agent status + repair progress API yet (W4-H)',
+        api: {
+          route: 'GET /admin/endpoints',
+          // W4-H: endpoint_reader (helpdesk passes); the health tiles over the live view (same read as gauge.fleet).
+          cite: 'sidecar/app/pilot/admin_routes.py:169',
+          gate: 'endpoint_reader',
+        },
       },
       {
         id: 'technician.appeals',
         href: '/access-requests',
-        notMeasured:
-          'Appeals list is require_role("auditor") (admin_appeals.py:57); helpdesk has no read path until W4-H',
+        api: {
+          route: 'GET /admin/appeals',
+          // W4-H: appeals_read; helpdesk-only sessions see only the appeals assigned to them.
+          cite: 'sidecar/app/admin_appeals.py:53',
+          gate: 'appeals_read',
+        },
       },
     ],
   },

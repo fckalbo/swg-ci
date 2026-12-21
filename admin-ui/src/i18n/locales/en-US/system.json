@@ -697,7 +697,8 @@
     "retentionTitle": "Retention",
     "retentionHint": "How long activity, logs and evidence are kept.",
     "timedExceptionsTitle": "Timed exceptions",
-    "timedExceptionsHint": "Temporary site allows for everyone on this gateway."
+    "timedExceptionsHint": "Temporary site allows for everyone on this gateway.",
+    "inboxUnreachable": "Unreachable"
   },
   "settingsAppearance": {
     "title": "Appearance and language",

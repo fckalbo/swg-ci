@@ -232,5 +232,363 @@
     "proxySourcesWarn": "Over pack",
     "licenceLabel": "Licence",
     "proxySourcesUnavailable": "Unavailable — activity count could not be read"
+  },
+  "console": {
+    "source": {
+      "database": "Database",
+      "prometheus": "Prometheus",
+      "probe": "Live check",
+      "licence": "Licence file"
+    },
+    "asOf": "as of {{time}}",
+    "metaLine": "{{source}} · as of {{time}}",
+    "kpi": {
+      "loading": "Loading…",
+      "couldNotLoad": "Could not load",
+      "restWorks": "The rest of the dashboard still works.",
+      "retry": "Retry",
+      "notMeasured": "Not measured",
+      "notMeasuredBody": "This appliance does not record it yet.",
+      "why": "Why?",
+      "measuredEmpty": "Measured: nothing counted yet."
+    },
+    "bell": {
+      "title": "Alerts",
+      "ariaNone": "No open alerts",
+      "ariaOpenOne": "{{count}} open alert, worst: {{worst}}",
+      "ariaOpenMany": "{{count}} open alerts, worst: {{worst}}",
+      "ariaInfoOnly": "No open problems, information only",
+      "worst": {
+        "critical": "critical",
+        "warning": "warning"
+      },
+      "group": {
+        "critical": "Critical",
+        "warning": "Warning",
+        "info": "Info",
+        "handled": "Being handled",
+        "resolved": "Fixed recently"
+      },
+      "filterLabel": "Show alerts from",
+      "filter": {
+        "all": "All",
+        "system": "System",
+        "security": "Security",
+        "dlp": "Data leak",
+        "licence": "Licence",
+        "devices": "PC agent"
+      },
+      "category": {
+        "system": "System",
+        "security": "Security",
+        "dlp": "Data leak",
+        "licence": "Licence",
+        "devices": "PC agent",
+        "identity": "Directory",
+        "reports": "Reports"
+      },
+      "countChip": {
+        "critical": "{{count}} critical",
+        "warning": "{{count}} warning",
+        "info": "{{count}} info"
+      },
+      "countsAsOf": "counts as of {{time}}",
+      "markAllRead": "Mark all read",
+      "settings": "Alert settings",
+      "close": "Close",
+      "footerOpen": "Open full alerts page",
+      "footerPoll": "Checks every 30 s",
+      "loading": "Loading alerts…",
+      "allClear": "All clear",
+      "allClearAt": "No open alerts at {{time}}.",
+      "uncheckedTitle": "Checks that did not answer",
+      "uncheckedReason": {
+        "never_ran": "never ran",
+        "failed": "did not answer",
+        "stale": "not checked lately"
+      },
+      "readOnly": "Read-only for now (as of {{time}})",
+      "readOnlyNoTime": "Read-only for now",
+      "readOnlyBody": "The alert store is not answering. The list is the last one received; read, snooze and acknowledge are paused.",
+      "checksStale": "Checks last ran at {{time}}.",
+      "checksNever": "The checks have not run yet.",
+      "unread": "unread",
+      "rowMenu": "More actions for {{title}}",
+      "markRead": "Mark read",
+      "markUnread": "Mark unread",
+      "snooze1h": "Snooze for me: 1 hour",
+      "snooze1d": "Snooze for me: 1 day",
+      "copyLink": "Copy link",
+      "openPage": "Open full page",
+      "handledBy": "{{user}} is on it",
+      "snoozedUntil": "Snoozed until {{time}}",
+      "timesSeen": "×{{count}}",
+      "newBadge": "New",
+      "actionError": "Could not save: {{message}}",
+      "detail": {
+        "back": "Back to the list",
+        "prev": "Previous alert",
+        "next": "Next alert",
+        "position": "{{index}} of {{total}}",
+        "whatHappened": "What happened",
+        "whatToDo": "What to do",
+        "goToFix": "Go to fix",
+        "seen": "First seen {{first}} · last seen {{last}} · started {{count}} times",
+        "whoIsOnIt": "Who is on it",
+        "nobody": "Nobody yet. “I'm on it” tells the other admins you have it.",
+        "ack": "I'm on it",
+        "closeReasonLabel": "Why is it closed?",
+        "closeWithReason": "Close with reason",
+        "closeHint": "A reason is required. It is written to the audit trail.",
+        "snoozeNotSystem": "System and appliance-settings alerts cannot be snoozed: they stay in every admin's bell until fixed.",
+        "viewOnly": "View only: your role can read alerts and mark them read for yourself.",
+        "personalNote": "Acknowledge and close are written to the audit trail; read and snooze are only for you."
+      },
+      "page": {
+        "notFoundTitle": "Alert not found",
+        "notFoundBody": "This alert was not found, or it is not in your alert areas. It may have been removed, or your role does not see this kind of alert.",
+        "showAll": "Show all alerts"
+      }
+    },
+    "dash": {
+      "title": "Your dashboard",
+      "subtitle": "Your own view, saved for your account on this appliance. Each widget opens its page.",
+      "source": {
+        "mine": "Layout: saved by you",
+        "company": "Layout: company default for your role",
+        "role": "Layout: default for your role"
+      },
+      "edit": "Edit dashboard",
+      "addWidget": "Add widget",
+      "save": "Save",
+      "cancel": "Cancel",
+      "reset": "Reset to default",
+      "editingHint": "Move a widget with its Move handle: press Space, then the arrow keys, then Space again. Esc puts it back. Nothing is saved until you press Save.",
+      "count": "{{count}} of {{max}} widgets",
+      "move": "Move {{title}}",
+      "moveLabel": "Move",
+      "size": "Size of {{title}}",
+      "sizeName": {
+        "S": "Small",
+        "M": "Medium",
+        "L": "Large"
+      },
+      "remove": "Remove {{title}} from my dashboard",
+      "removeTitle": "Remove “{{title}}”?",
+      "removeBody": "Only your dashboard changes. The data and its page stay as they are.",
+      "removeConfirm": "Remove",
+      "pickedUp": "Picked up {{title}}. Move with the arrow keys, drop with Space, cancel with Esc.",
+      "moved": "{{title}} moved to position {{position}} of {{total}}",
+      "dropped": "{{title}} dropped at position {{position}} of {{total}}",
+      "cancelled": "Move cancelled. {{title}} is back at position {{position}}",
+      "saved": "Dashboard saved on the appliance.",
+      "refused": "The appliance refused these widgets, so nothing was saved: {{list}}",
+      "refusedItem": "{{title}} ({{reason}})",
+      "refusedReason": {
+        "forbidden": "your role cannot read it",
+        "module_off": "the module is off",
+        "licence_needed": "needs a licence",
+        "not_measured": "not measured",
+        "unknown": "unknown widget",
+        "size": "size not allowed"
+      },
+      "saveError": "Could not save: {{message}}",
+      "loadError": "Could not load your dashboard.",
+      "empty": "No widgets on this dashboard yet.",
+      "resetTitle": "Reset to the default layout?",
+      "resetBody": "Your saved layout is removed and the default for your role comes back. Download it first if you want a copy.",
+      "download": "Download my layout (JSON)",
+      "resetConfirm": "Reset",
+      "catalogTitle": "Add a widget",
+      "catalogHint": "Only widgets your role can read on this appliance are listed. Previews are pictures, not your data.",
+      "add": "Add",
+      "addNamed": "Add {{title}}",
+      "added": "Added",
+      "licenceNeeded": "Needs a licence",
+      "full": "This dashboard is full ({{max}} widgets).",
+      "sizesLine": "Sizes: {{sizes}}",
+      "group": {
+        "web": "Web traffic",
+        "security": "Security",
+        "pcs": "PCs and licence",
+        "system": "System"
+      },
+      "open": "Open",
+      "openNamed": "Open {{title}}",
+      "licenceNeededBody": "This widget needs a licence feature that is not active on this appliance.",
+      "licenceLink": "See the licence",
+      "forbidden": "Your role cannot read this. The appliance refused it.",
+      "moduleOff": "This module is off on this appliance.",
+      "notBuilt": "This console version does not draw this widget yet. Its page has the figures.",
+      "openPage": "Open the page"
+    },
+    "widget": {
+      "kpi_requests": {
+        "title": "Web requests, last 24 h",
+        "desc": "Allowed, blocked and opened safely in the last 24 hours."
+      },
+      "trend_traffic": {
+        "title": "Web traffic and verdicts",
+        "desc": "Requests per hour, from the activity rows."
+      },
+      "trend_ai": {
+        "title": "Unknown sites checked by AI",
+        "desc": "How many unknown sites the AI check looked at."
+      },
+      "trend_latency": {
+        "title": "Time per request step",
+        "desc": "Not recorded on this appliance."
+      },
+      "top_blockedSites": {
+        "title": "Most blocked sites",
+        "desc": "Top sites by blocks in the last 24 hours."
+      },
+      "top_users": {
+        "title": "Top people by blocks",
+        "desc": "Shown as codes, never names."
+      },
+      "top_apps": {
+        "title": "Unofficial cloud apps by team",
+        "desc": "Not available yet."
+      },
+      "health_strip": {
+        "title": "Health",
+        "desc": "Gateways, AI check, Internet and more, each plane named."
+      },
+      "gauge_fleet": {
+        "title": "PC fleet",
+        "desc": "Company PCs on the path, and the ones not heard from."
+      },
+      "gauge_licence": {
+        "title": "Licence",
+        "desc": "Seats used against seats bought."
+      },
+      "dlp_flags": {
+        "title": "Data leak flags",
+        "desc": "Files flagged for review. Detect and flag only."
+      },
+      "certs_expiry": {
+        "title": "Certificates",
+        "desc": "The next certificate to end, and when."
+      },
+      "alerts_open": {
+        "title": "Alerts open",
+        "desc": "Same source as the bell."
+      },
+      "rbi_sessions": {
+        "title": "Safe browser sessions",
+        "desc": "Sessions open now."
+      },
+      "cases_open": {
+        "title": "Investigation cases (start)",
+        "desc": "Open cases. The one-screen investigation is on the roadmap."
+      },
+      "appeals_pending": {
+        "title": "Access requests waiting",
+        "desc": "People asking to open a blocked site."
+      },
+      "system_resources": {
+        "title": "Appliance disk",
+        "desc": "How full the appliance disks are."
+      }
+    },
+    "val": {
+      "requestsHint": "Allowed {{allow}} · Blocked {{block}} · Opened safely {{rbi}}",
+      "noRequests": "Measured: no requests in the last 24 h.",
+      "last24h": "Last 24 h",
+      "sampled": "Counted from the newest {{count}} blocked requests.",
+      "nothingBlocked": "Nothing was blocked in the last 24 h. This is measured, not missing.",
+      "blocksCount": "{{count}} blocks",
+      "ofTotal": "of {{total}}",
+      "fleetHint": "on the path · {{silent}} not heard from in 3 days",
+      "fleetUnknown": "A silent PC is unknown, never counted as on the path.",
+      "noPcs": "No PCs enrolled yet.",
+      "seatsHint": "seats used",
+      "noSeatLimit": "This licence states no seat limit.",
+      "licenceNoPoll": "Read when the page opens, not polled.",
+      "certDays": "{{days}} days",
+      "certNext": "Next to end: {{which}}",
+      "certCa": "Company root (PCs trust it)",
+      "certLeaf": "Gateway and block page certificate",
+      "certNone": "No certificate dates reported.",
+      "dlpHint": "Detect and flag only. Files are not stopped.",
+      "dlpNone": "Measured: no file flagged in the last 24 h.",
+      "casesHint": "Open cases. The full one-screen investigation is on the roadmap.",
+      "appealsHint": "waiting for a decision",
+      "appealsMore": "{{count}} or more waiting",
+      "rbiHint": "sessions open now",
+      "alertsAllClear": "All clear",
+      "alertsUnchecked": "{{count}} checks did not answer.",
+      "usersCodes": "Codes, not names: they change every day. No name, team or PC is shown.",
+      "usersNone": "Measured: nobody was blocked in the last 24 h.",
+      "usersUnattributed": "{{count}} blocks had no person attached.",
+      "diskUsed": "disk used",
+      "cpuRamNotMeasured": "CPU and RAM are not measured yet."
+    },
+    "trend": {
+      "series": {
+        "allowed": "Allowed",
+        "blocked": "Blocked",
+        "opened_safely": "Opened safely",
+        "warned": "Warned",
+        "checked": "Checked by AI"
+      },
+      "noData": "No data {{from}}–{{to}}",
+      "noDataCell": "no data",
+      "summary": "{{label}}, last 24 h: {{parts}}",
+      "part": "{{series}} {{total}}",
+      "prometheusUnreachable": "Prometheus did not answer, so nothing is drawn.",
+      "rangeUnavailable": "This range is not kept on this appliance.",
+      "tableCaption": "Values per time slot",
+      "colTime": "Time",
+      "openTrends": "Open Activity"
+    },
+    "health": {
+      "plane": {
+        "management": "Management plane",
+        "data": "Data plane"
+      },
+      "item": {
+        "gateways": "Gateways",
+        "ai_check": "AI check",
+        "ai_check_time": "AI check time",
+        "upstream": "Internet / upstream",
+        "db_replica": "Database replica",
+        "certificates": "Certificates",
+        "directory": "Directory",
+        "safe_browser": "Safe browser"
+      },
+      "status": {
+        "ok": "OK",
+        "warning": "Needs attention",
+        "critical": "Down",
+        "not-measured": "Not measured",
+        "not-set-up": "Check not set up",
+        "elsewhere": "On the Health page",
+        "loading": "Checking…",
+        "error": "Could not load"
+      },
+      "detail": {
+        "gatewaysUp": "{{up}} of {{total}} up",
+        "gatewaysUnknown": "No gateway answered the check",
+        "aiReady": "Answering",
+        "aiNotReady": "Not ready: sites open without the AI check",
+        "upOk": "Reachable",
+        "upDown": "Not reachable",
+        "upStale": "Last check {{time}}",
+        "upNotSetUp": "The Internet probe is not installed",
+        "upNotMeasured": "Prometheus did not answer",
+        "dbReplica": "No exporter on this appliance",
+        "certDays": "Next ends in {{days}} days",
+        "dirLast": "Last sync {{time}}",
+        "dirOff": "Not set up",
+        "dirRunning": "Sync running",
+        "rbiSessions": "{{active}} of {{max}} sessions in use",
+        "rbiActive": "{{active}} sessions in use",
+        "rbiOff": "Not answering",
+        "seeHealth": "See the Health page"
+      },
+      "openHealth": "Open Health"
+    }
   }
 }

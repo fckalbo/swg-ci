@@ -180,12 +180,12 @@ describe('soc_analyst shell panel honesty (W4-R R4)', () => {
     cleanup()
   })
 
-  it('preferences: ThemeSync does not GET /api/user/preferences for soc (user_prefs.py:94)', async () => {
-    expect(SHELL_SURFACE_SERVER.preferences.admitsSoc).toBe(false)
+  it('preferences: ThemeSync reads GET /api/user/preferences for soc (user_prefs.py:92, require_role("console"))', async () => {
+    expect(SHELL_SURFACE_SERVER.preferences.admitsSoc).toBe(true)
     const { ThemeSync } = await import('@/app/ThemeSync.jsx')
     const { cleanup } = await render(<ThemeSync />)
     const called = h.apiGet.mock.calls.map((c) => String(c[0]))
-    expect(called.some((u) => u.includes('/api/user/preferences'))).toBe(false)
+    expect(called.some((u) => u.includes('/api/user/preferences'))).toBe(true)
     cleanup()
   })
 

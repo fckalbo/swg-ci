@@ -4,9 +4,10 @@ import { useAuth } from '@/app/AuthContext.jsx'
 import { askRoleForNeed, roleLabel } from '@/app/capabilities.js'
 import { consoleGate } from '@/app/consoleRoles.js'
 import { Notice } from '@/components/ksar/Notice.jsx'
+import { viewsForAuth } from '@/features/role-views/access.js'
 
 /**
- * @param {{ need: 'admin' | 'superadmin' | 'admin_or_soc' | 'soc_reader' | 'activity_read' | 'endpoint_reader' | 'policy_editor' | 'policy_view' | 'auditor' | 'audit_reader' | 'appeals_view' | 'directory_reader' | 'identity_hub' | 'console', pageName?: string }} props
+ * @param {{ need: 'admin' | 'superadmin' | 'admin_or_soc' | 'soc_reader' | 'activity_read' | 'endpoint_reader' | 'policy_editor' | 'policy_view' | 'auditor' | 'audit_reader' | 'appeals_view' | 'directory_reader' | 'identity_hub' | 'console' | 'role_views' | 'noc_view', pageName?: string }} props
  * Mirrors sidecar `principal_has_required_role` for UI gating.
  * O08: typed address to a page not allowed shows who can open it (no silent redirect).
  *
@@ -17,6 +18,8 @@ import { Notice } from '@/components/ksar/Notice.jsx'
  * ``auditor`` matches server require_role("auditor"): elevated | auditor | policy_editor
  * (Settings, About — not soc_analyst).
  * ``console`` matches server require_role("console"): any console role (Alerts; the server scopes rows).
+ * ``role_views`` / ``noc_view`` (W8C-4 r4): the same rule as role-views/access.js viewsForAuth (at least one
+ * role view; the NOC view = auditor or admin), so /views and /wallboard refuse instead of remapping.
  */
 export function RequireRole({ need, pageName }) {
   const {
@@ -33,6 +36,7 @@ export function RequireRole({ need, pageName }) {
     user,
   } = useAuth()
   const { t } = useTranslation()
+  const roleViewAuth = { roles: user?.roles, isSuperadmin, isAdmin, canAuditRead, canPolicyEdit, isSocAnalyst, isHelpdesk }
   if (!hydrated) {
     return (
       <div className="bg-background text-foreground flex min-h-full items-center justify-center p-8 text-sm">
@@ -69,7 +73,11 @@ export function RequireRole({ need, pageName }) {
                             ? isAdmin || canAuditRead || canPolicyEdit
                             : need === 'console'
                               ? consoleGate({ isSuperadmin, isAdmin, canAuditRead, canPolicyEdit, isSocAnalyst, isHelpdesk, canHelpdesk })
-                              : false
+                              : need === 'role_views'
+                                ? viewsForAuth(roleViewAuth).length > 0
+                                : need === 'noc_view'
+                                  ? viewsForAuth(roleViewAuth).includes('noc')
+                                  : false
   if (!ok) {
     const role = roleLabel({
       isSuperadmin,

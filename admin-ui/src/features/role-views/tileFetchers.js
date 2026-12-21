@@ -38,11 +38,16 @@ export const TILE_FETCHERS = {
     (await api.get('/api/v1/cases', { params: { status: 'open' } })).data,
   'GET /api/v1/admin/dlp/stats': () => getDlpStats(24),
   'GET /admin/about': async () => (await api.get('/admin/about')).data,
-  'GET /admin/backups': async () => (await api.get('/admin/backups')).data,
+  'GET /api/backups': async () => (await api.get('/api/backups')).data,
   'GET /admin/audit': async () => (await api.get('/admin/audit', { params: { limit: 50 } })).data,
   'GET /admin/audit/verify': async () => (await api.get('/admin/audit/verify')).data,
   'GET /admin/users': async () => (await api.get('/admin/users', { params: { page: 1, page_size: 50 } })).data,
   'GET /admin/appeals': () => getAppeals({ status: 'pending', limit: 50 }),
+  // Same reads as the dashboard widgets top.users / system.resources / gauge.fleet (dashboard/widgets/widgetData.js).
+  'GET /api/dashboard/top-subjects': async () =>
+    (await api.get('/api/dashboard/top-subjects', { params: { by: 'blocks', kind: 'user', range: '24h', limit: 5 } })).data,
+  'GET /api/dashboard/disk-usage': async () => (await api.get('/api/dashboard/disk-usage')).data,
+  'GET /admin/endpoints': async () => (await api.get('/admin/endpoints', { params: { status: 'live', limit: 1 } })).data,
   'GET /admin/license/status': () => getLicenseStatus(),
 }
 

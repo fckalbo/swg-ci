@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useAuth } from '@/app/AuthContext.jsx'
+import { shellSurfaceAccess } from '@/app/shellSurfaceAccess.js'
 import { useEdition } from '@/app/EditionContext.jsx'
 import { StandardPage } from '@/components/ksar/StandardPage.jsx'
 import { Notice } from '@/components/ksar/Notice.jsx'
@@ -21,15 +22,16 @@ import { cn } from '@/lib/utils'
  * W4-VIEWS role landing. Falls back to the classic Overview when the session
  * has no mapped role view (e.g. policy_editor alone).
  */
-export default function RoleLandingPage() {
+/** @param {{ view?: import('./catalog.js').RoleViewId }} props  `view` (the /wallboard route) wins over the stored view. */
+export default function RoleLandingPage({ view } = {}) {
   const { t } = useTranslation('views')
   const auth = useAuth()
   const { data: edition } = useEdition()
   const available = useMemo(() => viewsForAuth(auth), [auth])
-  const [viewId, setViewId] = useState(() => defaultViewForAuth(auth, readPreferredView()))
+  const [viewId, setViewId] = useState(() => defaultViewForAuth(auth, view || readPreferredView()))
 
   useEffect(() => {
-    const next = defaultViewForAuth(auth, viewId || readPreferredView())
+    const next = defaultViewForAuth(auth, viewId || view || readPreferredView())
     if (next !== viewId) setViewId(next)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- re-sync when roles hydrate
   }, [auth.hydrated, auth.isAdmin, auth.isSocAnalyst, auth.canAuditRead, available.join('|')])
@@ -37,7 +39,8 @@ export default function RoleLandingPage() {
   const wallboard = Boolean(viewId && ROLE_VIEWS[viewId]?.wallboard)
   const tiles = viewId ? tilesForView(auth, viewId) : []
 
-  const prefsEnabled = Boolean(auth.canAuditRead || auth.canPolicyEdit || auth.isAdmin)
+  // GET /api/user/preferences is require_role("console") (user_prefs.py:92): the shared shell gate.
+  const prefsEnabled = Boolean(shellSurfaceAccess(auth).preferences)
   const prefsQ = useQuery({
     queryKey: ['user', 'preferences'],
     queryFn: async () => (await api.get('/api/user/preferences')).data?.preferences ?? null,

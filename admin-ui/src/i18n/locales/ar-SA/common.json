@@ -239,7 +239,10 @@
     "runbooks": "دلائل التشغيل",
     "aboutEdition": "حول هذا الإصدار",
     "physicalAccess": "الوصول المادي",
-    "tasks": "المهام"
+    "tasks": "المهام",
+    "yourDashboard": "لوحتك",
+    "wallboard": "شاشة المراقبة",
+    "roleViews": "عروض الأدوار"
   },
   "shell": {
     "loadingSession": "جارٍ تحميل الجلسة…",

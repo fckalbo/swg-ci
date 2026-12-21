@@ -52,6 +52,11 @@
     "seats": "{{active}} of {{max}} seats",
     "blocked": "{{count}} blocked (7 d)",
     "topBlocked": "{{count}} sitios más bloqueados",
+    "topSubject": "Más bloqueos: {{code}} ({{count}}, 24 h)",
+    "subjectsNone": "Ningún bloqueo atribuido a una persona (24 h)",
+    "diskCpuRamNotMeasured": "Disco al {{percent}} % · CPU y RAM no medidas",
+    "pcsOnPath": "{{onPath}} de {{total}} PC en la ruta",
+    "noPcs": "Ningún PC inscrito",
     "syncInProgress": "Sincronización de directorio en curso",
     "directorySsoOff": "SSO de directorio desactivado"
   },

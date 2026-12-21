@@ -52,6 +52,11 @@
     "seats": "{{active}} من {{max}} مقاعد",
     "blocked": "{{count}} محظور (7 أ)",
     "topBlocked": "{{count}} أكثر المواقع حظرًا",
+    "topSubject": "أكثر الحظر: {{code}} ({{count}}، 24 ساعة)",
+    "subjectsNone": "لا حظر منسوب إلى شخص (24 ساعة)",
+    "diskCpuRamNotMeasured": "القرص مستخدم بنسبة {{percent}}% · المعالج والذاكرة غير مقيسين",
+    "pcsOnPath": "{{onPath}} من {{total}} أجهزة على المسار",
+    "noPcs": "لا أجهزة مسجلة",
     "syncInProgress": "مزامنة الدليل جارية",
     "directorySsoOff": "تسجيل الدخول الموحد للدليل متوقف"
   },

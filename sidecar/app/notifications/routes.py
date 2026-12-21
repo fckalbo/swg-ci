@@ -293,3 +293,33 @@ async def _audit(user: str, action: str, details: dict) -> None:
             )
     except Exception:
         pass
+
+
+@router.get("/inbox/{item_id}")
+async def notification_inbox_item(item_id: str, principal: Identity = Depends(require_role("console"))):
+    """One alert by id, for ``/alerts?item=`` (W8C-4 round 4): the list is capped at 200 rows.
+
+    Scoped by ``_item_in_scope`` like the personal actions: an id outside this person's areas gets the
+    same 404 as an id that does not exist (no oracle). A store that is not there or does not answer in
+    ``INBOX_READ_SECONDS`` is 503 ``available: false``, never 404. Read-only: no sync on this GET.
+    """
+    import asyncio
+
+    from ..stale_read import INBOX_READ_SECONDS, _mark_read_only
+
+    try:
+        row = await asyncio.wait_for(_item_in_scope(item_id, principal), INBOX_READ_SECONDS)
+        item = await asyncio.wait_for(inbox.render_one(row, user_id=_user_id(principal)), INBOX_READ_SECONDS)
+    except HTTPException as exc:
+        if exc.status_code != 503:
+            raise
+        return _unavailable(str(exc.detail))
+    except Exception:  # noqa: BLE001 — database down or slow
+        return _unavailable("The alert cannot be read right now: the appliance database is not answering. Try again in a minute.")
+    return _mark_read_only({"available": True, "item": item}, principal)
+
+
+def _unavailable(detail: str):
+    from fastapi.responses import JSONResponse
+
+    return JSONResponse(status_code=503, content={"available": False, "detail": detail})

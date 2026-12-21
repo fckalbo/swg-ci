@@ -582,7 +582,8 @@
     "retentionTitle": "الاحتفاظ",
     "retentionHint": "مدة الاحتفاظ بالنشاط والسجلات والأدلة.",
     "timedExceptionsTitle": "استثناءات مؤقتة",
-    "timedExceptionsHint": "سماح مؤقت بالمواقع للجميع على هذه البوابة."
+    "timedExceptionsHint": "سماح مؤقت بالمواقع للجميع على هذه البوابة.",
+    "inboxUnreachable": "لا يمكن الوصول"
   },
   "settingsAppearance": {
     "title": "المظهر واللغة",

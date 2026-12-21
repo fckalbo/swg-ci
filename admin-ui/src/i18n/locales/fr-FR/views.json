@@ -52,6 +52,11 @@
     "seats": "{{active}} sièges sur {{max}}",
     "blocked": "{{count}} blocages (7 j)",
     "topBlocked": "{{count}} sites les plus bloqués",
+    "topSubject": "Le plus de blocages : {{code}} ({{count}}, 24 h)",
+    "subjectsNone": "Aucun blocage attribué à une personne (24 h)",
+    "diskCpuRamNotMeasured": "Disque utilisé à {{percent}} % · CPU et RAM non mesurés",
+    "pcsOnPath": "{{onPath}} PC sur {{total}} sur le chemin",
+    "noPcs": "Aucun PC inscrit",
     "syncInProgress": "Synchronisation d’annuaire en cours",
     "directorySsoOff": "SSO d’annuaire désactivé"
   },

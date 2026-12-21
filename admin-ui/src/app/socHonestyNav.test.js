@@ -27,6 +27,10 @@ function navPaths(access, opts = { advanced: true }) {
 /** Frozen auditor/admin rails — must match post-fix (soc narrowing must not touch them). */
 const AUDITOR_NAV_SNAPSHOT = [
   '/',
+  // W8C-4: Overview lists Your dashboard ("/"), the role views and the NOC wallboard.
+  '/',
+  '/views',
+  '/wallboard',
   '/rules',
   '/access-requests',
   '/sector-packs',
@@ -54,6 +58,9 @@ const AUDITOR_NAV_SNAPSHOT = [
 
 const ADMIN_NAV_SNAPSHOT = [
   '/',
+  '/',
+  '/views',
+  '/wallboard',
   '/rules',
   '/test-site',
   '/access-requests',
@@ -106,6 +113,13 @@ const ADMIN_NAV_SNAPSHOT = [
  */
 const SOC_NAV_SERVER = [
   {
+    // W8C-2/4: Your dashboard ("/"); the server picks the widgets the role may read.
+    path: '/',
+    route: 'GET /api/user/dashboard',
+    gate: 'console',
+    cite: 'sidecar/app/dashboard/routes.py:332',
+  },
+  {
     path: '/activity',
     route: 'GET /api/dashboard/traffic-requests',
     gate: 'soc_reader',
@@ -134,6 +148,13 @@ const SOC_NAV_SERVER = [
     route: 'GET /admin/rbi/sessions',
     gate: 'admin_or_soc',
     cite: 'sidecar/app/admin_rbi.py:198',
+  },
+  {
+    // W8 §5.2: Settings (Appearance: theme, locale) reads GET /api/user/preferences, require_role("console").
+    path: '/settings',
+    route: 'GET /api/user/preferences',
+    gate: 'console',
+    cite: 'sidecar/app/user_prefs.py:92',
   },
   {
     // W8C-1: inbox is require_role("console"), rows scoped per role on the server.
@@ -166,13 +187,12 @@ const SOC_MUST_NOT_OFFER = [
   '/ai/proof',
   '/advanced/runbooks',
   // W4-R R4 P2: shell pages whose APIs are auditor/admin only.
-  '/settings',
   '/about-edition',
   // W4-TASKS: Tasks API require_role("auditor") (tasks/routes.py) — not soc.
   '/tasks',
 ]
 
-const SOC_SHELL_ALWAYS = ['/', '/health']
+const SOC_SHELL_ALWAYS = ['/', '/health', '/views']
 
 /** Path → shellSurfaceAccess key for auditor-gated shell pages. */
 const SOC_SHELL_PAGE_KEYS = {
@@ -301,10 +321,17 @@ describe('soc_analyst shell honesty (W4-R R4 P2/P3)', () => {
   })
 
   it('panel preferences (theme / appearance) offered iff server admits soc', () => {
-    const meta = SHELL_SURFACE_SERVER.preferences
-    expect(shell.preferences).toBe(meta.admitsSoc)
-    expect(meta.cite).toBe('sidecar/app/user_prefs.py:94')
-    expect(meta.admitsSoc).toBe(false)
+    // user_prefs.py:92 get_preferences is require_role("console") (W8 spec §5.2): soc_analyst reads
+    // and saves its own theme and locale.
+    for (const meta of [SHELL_SURFACE_SERVER.preferences, SHELL_SURFACE_SERVER.settings, OVERVIEW_PANEL_SERVER.preferences]) {
+      expect(meta).toMatchObject({ route: 'GET /api/user/preferences', gate: 'console', cite: 'sidecar/app/user_prefs.py:92', admitsSoc: true })
+    }
+    expect(shell.preferences).toBe(SHELL_SURFACE_SERVER.preferences.admitsSoc)
+    expect(shell.settings).toBe(true)
+    expect(overviewPanelAccess(soc).preferences).toBe(true)
+    expect(overviewPanelAccess(accessFor(['helpdesk'])).preferences).toBe(true)
+    expect(shellSurfaceAccess(accessFor(['helpdesk'])).preferences).toBe(true)
+    expect(shellSurfaceAccess(accessFor(['viewer'])).preferences).toBe(false)
   })
 
   it('auditor and policy_editor still receive auditor-gated shell pages', () => {

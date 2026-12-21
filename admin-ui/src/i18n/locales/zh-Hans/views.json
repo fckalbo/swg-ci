@@ -52,6 +52,11 @@
     "seats": "{{active}} of {{max}} seats",
     "blocked": "{{count}} blocked (7 d)",
     "topBlocked": "{{count}} 个拦截最多的站点",
+    "topSubject": "拦截最多：{{code}}（{{count}} 次，24 小时）",
+    "subjectsNone": "没有归属到个人的拦截（24 小时）",
+    "diskCpuRamNotMeasured": "磁盘已用 {{percent}}% · CPU 和内存未测量",
+    "pcsOnPath": "{{total}} 台电脑中 {{onPath}} 台在路径上",
+    "noPcs": "没有已注册的电脑",
     "syncInProgress": "目录同步进行中",
     "directorySsoOff": "目录 SSO 已关闭"
   },
