@@ -46,6 +46,11 @@ type HealthBody struct {
 	Overall         string `json:"overall,omitempty"`
 	LastHeartbeat   string `json:"last_heartbeat,omitempty"`
 	HeartbeatSource string `json:"heartbeat_source,omitempty"`
+
+	// DLPSpoolQuarantined: spooled DLP records the agent could not open, kept on the PC (AG-01).
+	DLPSpoolQuarantined int `json:"dlp_spool_quarantined"`
+	// DLPSpoolQuarantineDropped: quarantined records dropped (quarantine full or unwritable).
+	DLPSpoolQuarantineDropped int `json:"dlp_spool_quarantine_dropped"`
 }
 
 // JustifyReq asks the tray to prompt the user.

@@ -13,12 +13,20 @@ import (
 	"github.com/Kabdi-Kalboddine/swg-project/pilot-connector/internal/transport"
 )
 
-// FlushSpool uploads spool v2 (chunked ≤100) then clears on full success.
+// FlushSpool uploads the spool (chunked ≤100) and, on full success, removes only the records it
+// sent: records appended meanwhile stay for the next flush (AG-02). One flush at a time on the
+// PC (LockFlush): ErrFlushBusy when the service or another CLI is flushing.
 func FlushSpool(apiBase, deviceToken string) (int, error) {
-	events, err := LoadSpoolV2(deviceToken)
+	unlock, err := LockFlush()
 	if err != nil {
 		return 0, err
 	}
+	defer unlock()
+	snap, err := SnapshotSpool(deviceToken)
+	if err != nil {
+		return 0, err
+	}
+	events := snap.Events
 	if len(events) == 0 {
 		return 0, nil
 	}
@@ -59,7 +67,9 @@ func FlushSpool(apiBase, deviceToken string) (int, error) {
 		_ = json.Unmarshal(raw, &out)
 		accepted += out.Accepted
 	}
-	_ = ClearSpoolV2()
+	if err := CommitSpool(snap); err != nil {
+		return accepted, err
+	}
 	return accepted, nil
 }
 

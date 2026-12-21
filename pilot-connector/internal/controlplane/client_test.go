@@ -170,6 +170,26 @@ func TestHeartbeatIncludesSourceIdentity(t *testing.T) {
 	}
 }
 
+// AG-01: the heartbeat carries the count of quarantined DLP spool records.
+func TestHeartbeatCarriesDLPSpoolQuarantined(t *testing.T) {
+	var got map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
+			t.Fatal(err)
+		}
+		w.WriteHeader(200)
+		_, _ = w.Write([]byte(`{"status":"ok"}`))
+	}))
+	defer srv.Close()
+	c := &Client{BaseURL: srv.URL, HTTP: srv.Client()}
+	if err := c.Heartbeat(context.Background(), "tok", domain.TelemetrySummary{DLPSpoolDepth: 4, DLPSpoolQuarantined: 3, DLPSpoolQuarantineDropped: 5}); err != nil {
+		t.Fatal(err)
+	}
+	if got["dlp_spool_quarantined"] != float64(3) || got["dlp_spool_depth"] != float64(4) || got["dlp_spool_quarantine_dropped"] != float64(5) {
+		t.Fatalf("got %+v", got)
+	}
+}
+
 func TestAckDesiredStateContract(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost || r.URL.Path != "/pilot/desired-state/ack" {

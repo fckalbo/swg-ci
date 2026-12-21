@@ -258,7 +258,7 @@ func (a *App) healthBody() ipc.HealthBody {
 	depth, _ := a.DLP.SpoolDepth(context.Background())
 	snap := a.Health.Latest()
 	rs, _ := state.LoadRuntimeStatus()
-	return ipc.HealthBody{
+	body := ipc.HealthBody{
 		DeviceID:        id.DeviceID,
 		Server:          id.Server,
 		ProxyOK:         snap.ProxyOK,
@@ -271,6 +271,9 @@ func (a *App) healthBody() ipc.HealthBody {
 		LastHeartbeat:   rs.LastHeartbeat,
 		HeartbeatSource: "pipe",
 	}
+	body.DLPSpoolQuarantined, _ = a.DLP.QuarantinedCount(context.Background())
+	body.DLPSpoolQuarantineDropped, _ = a.DLP.QuarantineDroppedCount(context.Background())
+	return body
 }
 
 // RunService starts IPC + reconcile loop until ctx is cancelled.

@@ -46,3 +46,12 @@ func TestFormatStatusPrefersPipe(t *testing.T) {
 		t.Fatalf("want pipe browser_ok:\n%s", out)
 	}
 }
+
+// AG-01: status shows how many DLP spool records are held in quarantine.
+func TestFormatStatusShowsDLPQuarantine(t *testing.T) {
+	out := formatStatus(state.File{DeviceID: "d1"}, ipc.HealthBody{DLPSpoolDepth: 2, DLPSpoolQuarantined: 1, DLPSpoolQuarantineDropped: 4}, true, state.RuntimeStatus{}, "")
+	if !strings.Contains(out, "dlp_spool_depth: 2\n") || !strings.Contains(out, "dlp_spool_quarantined: 1\n") ||
+		!strings.Contains(out, "dlp_spool_quarantine_dropped: 4\n") {
+		t.Fatalf("status must show the DLP spool and quarantine counts:\n%s", out)
+	}
+}
