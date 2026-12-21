@@ -108,25 +108,3 @@ async def test_run_threat_feed_ingestion_writes(monkeypatch: pytest.MonkeyPatch)
     monkeypatch.setattr(tf, "cleanup_threat_feed_index_and_update_gauge", AsyncMock())
     await tf.run_threat_feed_ingestion_once()
     r.setex.assert_called()
-
-
-@pytest.mark.asyncio
-async def test_threat_feed_task_exits_without_leader(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Verify threat feed task exits without leader."""
-    monkeypatch.setattr(database_mod, "background_leader", False)
-    await tf.threat_feed_ingestion_task()
-
-
-@pytest.mark.asyncio
-async def test_threat_feed_task_sleep_loses_leader(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Verify threat feed task sleep loses leader."""
-    monkeypatch.setattr(database_mod, "background_leader", True)
-    monkeypatch.setattr(config_mod, "THREAT_FEED_INTERVAL_SECONDS", 1)
-    monkeypatch.setattr(tf, "run_threat_feed_ingestion_once", AsyncMock())
-
-    async def lose_leader(_t):
-        database_mod.background_leader = False
-        return False
-
-    monkeypatch.setattr(database_mod, "sleep_with_leader_check", lose_leader)
-    await tf.threat_feed_ingestion_task()

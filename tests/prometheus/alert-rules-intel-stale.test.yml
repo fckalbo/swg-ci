@@ -1,0 +1,135 @@
+# promtool unit tests for IntelFeedsStale and IntelFeedsNeverSynced (OPS-06, broken hunt 2026-12-21).
+# IntelFeedsStale reads the time of the last intel sync that brought lists, so it fires on its own
+# when the scheduled sync keeps failing. Round 4: a box that never synced exports 0 for that time;
+# IntelFeedsStale must not read 0 as "1970, more than 24h ago" (it fired 15 min after start with a
+# "more than 24h" text), and IntelFeedsNeverSynced says what is really wrong.
+# Each group starts at a real date (start_timestamp), so time() is a real Unix time as on a box.
+# Run by tests/scripts/test_alert_rules_promtool_live.py.
+rule_files:
+  - ../../monitoring/prometheus/alert-rules.yml
+
+evaluation_interval: 1m
+
+tests:
+  # Last good sync at 2027-01-01 00:00 UTC, feeds unreachable since: after 24 h (+15 m) the alert fires.
+  - interval: 1m
+    start_timestamp: 1798761600
+    input_series:
+      - series: 'amastan_intel_last_sync_timestamp_seconds{instance="sidecar-a:8000"}'
+        values: "1798761600x1600"
+      - series: 'amastan_intel_sync_enabled{instance="sidecar-a:8000"}'
+        values: "1x1600"
+    alert_rule_test:
+      - eval_time: 1430m
+        alertname: IntelFeedsStale
+        exp_alerts: []
+      - eval_time: 1500m
+        alertname: IntelFeedsStale
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "Threat intel lists not updated for more than 24h"
+              description: "No intel sync has brought new phishing and email-link lists for more than 24h; the lists expire 48h after the last good sync. In the console open Advanced › Threat intel feeds (turn on Advanced tools) and press Update now. If it fails, check that the box can reach the feed sites, or load the air-gap mirror."
+      - eval_time: 1500m
+        alertname: IntelFeedsNeverSynced
+        exp_alerts: []
+  # Hourly sync working: the last sync time follows the clock, never stale. The other sidecar is
+  # not the background leader and exports 0: that is not a never-synced box.
+  - interval: 1m
+    start_timestamp: 1798761600
+    input_series:
+      - series: 'amastan_intel_last_sync_timestamp_seconds{instance="sidecar-a:8000"}'
+        values: "1798761600+60x1600"
+      - series: 'amastan_intel_last_sync_timestamp_seconds{instance="sidecar-b:8000"}'
+        values: "0x1600"
+      - series: 'amastan_intel_sync_enabled{instance="sidecar-a:8000"}'
+        values: "1x1600"
+    alert_rule_test:
+      - eval_time: 1500m
+        alertname: IntelFeedsStale
+        exp_alerts: []
+      - eval_time: 1500m
+        alertname: IntelFeedsNeverSynced
+        exp_alerts: []
+  # Never synced (fresh box, feeds unreachable): the gauge is 0. IntelFeedsStale stays quiet (nothing
+  # was ever "updated more than 24h ago"); IntelFeedsNeverSynced fires after 1 h, which leaves the
+  # scheduler its first sync (<= 60 s) and its first retries (5, 10, 20 min).
+  - interval: 1m
+    start_timestamp: 1798761600
+    input_series:
+      - series: 'amastan_intel_last_sync_timestamp_seconds{instance="sidecar-a:8000"}'
+        values: "0x1600"
+      - series: 'amastan_intel_sync_enabled{instance="sidecar-a:8000"}'
+        values: "1x1600"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: IntelFeedsStale
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: IntelFeedsNeverSynced
+        exp_alerts: []
+      - eval_time: 55m
+        alertname: IntelFeedsNeverSynced
+        exp_alerts: []
+      - eval_time: 65m
+        alertname: IntelFeedsNeverSynced
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "Threat intel lists never synced on this box"
+              description: "No intel sync has brought phishing and email-link lists on this box yet, so those checks have no lists to use. In the console open Advanced › Threat intel feeds (turn on Advanced tools) and press Update now. If it fails, check that the box can reach the feed sites, or load the air-gap mirror."
+      - eval_time: 1500m
+        alertname: IntelFeedsStale
+        exp_alerts: []
+  # Never synced, then the first sync works at 90 min: IntelFeedsNeverSynced clears, nothing is stale.
+  - interval: 1m
+    start_timestamp: 1798761600
+    input_series:
+      - series: 'amastan_intel_last_sync_timestamp_seconds{instance="sidecar-a:8000"}'
+        values: "0x89 1798767000x1500"
+      - series: 'amastan_intel_sync_enabled{instance="sidecar-a:8000"}'
+        values: "1x1600"
+    alert_rule_test:
+      - eval_time: 80m
+        alertname: IntelFeedsNeverSynced
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "Threat intel lists never synced on this box"
+              description: "No intel sync has brought phishing and email-link lists on this box yet, so those checks have no lists to use. In the console open Advanced › Threat intel feeds (turn on Advanced tools) and press Update now. If it fails, check that the box can reach the feed sites, or load the air-gap mirror."
+      - eval_time: 100m
+        alertname: IntelFeedsNeverSynced
+        exp_alerts: []
+      - eval_time: 100m
+        alertname: IntelFeedsStale
+        exp_alerts: []
+  # Intel off on this box: no alert even though nothing ever synced.
+  - interval: 1m
+    start_timestamp: 1798761600
+    input_series:
+      - series: 'amastan_intel_last_sync_timestamp_seconds{instance="sidecar-a:8000"}'
+        values: "0x1600"
+      - series: 'amastan_intel_sync_enabled{instance="sidecar-a:8000"}'
+        values: "0x1600"
+    alert_rule_test:
+      - eval_time: 1500m
+        alertname: IntelFeedsStale
+        exp_alerts: []
+      - eval_time: 1500m
+        alertname: IntelFeedsNeverSynced
+        exp_alerts: []
+  # Intel off after an old sync: still quiet.
+  - interval: 1m
+    start_timestamp: 1798761600
+    input_series:
+      - series: 'amastan_intel_last_sync_timestamp_seconds{instance="sidecar-a:8000"}'
+        values: "1798761600x1600"
+      - series: 'amastan_intel_sync_enabled{instance="sidecar-a:8000"}'
+        values: "0x1600"
+    alert_rule_test:
+      - eval_time: 1500m
+        alertname: IntelFeedsStale
+        exp_alerts: []

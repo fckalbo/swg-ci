@@ -460,13 +460,28 @@ groups:
           description: "amastan_blocky_up is 0 for 5m. Name blocking may not be enforced. Check blocky on DATA_IP:53 and Admin → Security → DNS blocks."
 
       - alert: IntelFeedsStale
-        expr: max(amastan_intel_sync_age_seconds) > 86400
+        # OPS-06: reads the time of the last sync that brought lists (the leader syncs on a schedule),
+        # not an age snapshot, so it fires on its own when the feeds stop. Quiet when intel is off.
+        # The gauge is 0 until a sync brings lists: that is not "more than 24h ago" (see IntelFeedsNeverSynced).
+        expr: (time() - max(amastan_intel_last_sync_timestamp_seconds)) > 86400 and max(amastan_intel_last_sync_timestamp_seconds) > 0 and on() max(amastan_intel_sync_enabled) == 1
         for: 15m
         labels:
           severity: warning
         annotations:
-          summary: "Threat intel feeds stale (>24h)"
-          description: "Last intel sync age exceeds 24h. Run `swg-admin configure intel refresh --confirm` or Admin → Security → Threat intel Sync Now."
+          summary: "Threat intel lists not updated for more than 24h"
+          description: "No intel sync has brought new phishing and email-link lists for more than 24h; the lists expire 48h after the last good sync. In the console open Advanced › Threat intel feeds (turn on Advanced tools) and press Update now. If it fails, check that the box can reach the feed sites, or load the air-gap mirror."
+
+      - alert: IntelFeedsNeverSynced
+        # OPS-06 r4: the last-sync gauge is 0 until a sync brings lists (the leader republishes the
+        # stored time at start). 1h leaves the first sync (<= 60s) and its retries (5, 10, 20 min).
+        # max(): in HA the non-leader sidecar exports 0. Quiet when intel is off.
+        expr: max(amastan_intel_last_sync_timestamp_seconds) == 0 and on() max(amastan_intel_sync_enabled) == 1
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "Threat intel lists never synced on this box"
+          description: "No intel sync has brought phishing and email-link lists on this box yet, so those checks have no lists to use. In the console open Advanced › Threat intel feeds (turn on Advanced tools) and press Update now. If it fails, check that the box can reach the feed sites, or load the air-gap mirror."
 
       - alert: ScanFailOpenSurge
         expr: sum(rate(amastan_scan_fail_open_total[10m])) > 0.5

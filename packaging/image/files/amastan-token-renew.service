@@ -1,7 +1,7 @@
 [Unit]
 Description=Re-mint the Envoy classify token before it expires (restarts the stack when due)
 After=amastan-stack.service
-ConditionPathExists=/var/lib/amastan/setup.done
+ConditionPathExists=/etc/amastan/setup.done
 
 [Service]
 Type=oneshot

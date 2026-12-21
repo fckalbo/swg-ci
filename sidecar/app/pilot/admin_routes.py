@@ -269,12 +269,18 @@ async def query_endpoints(
         "complete": len(raw_items) < _FLEET_SCAN_MAX,
         "health": fleet_health.health_counts(rows, now),
         "utilization": {"active": active, "max": max_endpoints, "licensed": licensed_seats},
-        "license": {
-            "status": ctx.status.value,
-            "valid": ctx.is_valid,
-            "message": ctx.message or "",
-        },
+        "license": _license_summary(ctx),
     }
+
+
+def _license_summary(ctx) -> dict[str, Any]:
+    from ..licensing.floor import licence_story
+
+    out: dict[str, Any] = {"status": ctx.status.value, "valid": ctx.is_valid, "message": ctx.message or ""}
+    story = licence_story(ctx)
+    if story:  # OPS-05 r3: the paid licence's state, and that the box runs on the Community pack
+        out.update(status=story["status"], message=story["story"], running_on=story["running_on"])
+    return out
 
 
 @router.get("/windows-agent")

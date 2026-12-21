@@ -122,21 +122,5 @@ async def run_threat_feed_ingestion_once():
             )
 
 
-async def threat_feed_ingestion_task():
-    """Periodic scheduler for :func:`run_threat_feed_ingestion_once`.
-
-    Sleeps ``THREAT_FEED_INTERVAL_SECONDS`` between runs and exits when
-    background leadership is lost.
-    """
-    logger.info("Threat feed ingestion task started")
-    while True:
-        if not database.background_leader:
-            logger.info("Threat feed task exiting (leadership lost)")
-            break
-        try:
-            await run_threat_feed_ingestion_once()
-        except Exception as e:
-            logger.error("Threat feed ingestion failed: %s", e, exc_info=True)
-        if not await database.sleep_with_leader_check(config.THREAT_FEED_INTERVAL_SECONDS):
-            logger.info("Threat feed task exiting during sleep (leadership lost)")
-            break
+# The periodic schedule lives in ``intel.scheduler.intel_sync_task`` (OPS-06): it runs the full
+# intel sync, which calls ``run_threat_feed_ingestion_once`` and also writes the ioc:* lists.

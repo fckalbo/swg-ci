@@ -266,7 +266,7 @@ export const ROLE_VIEWS = {
         href: '/about-edition',
         api: {
           route: 'GET /admin/about',
-          cite: 'sidecar/app/licensing/routes.py:309',
+          cite: 'sidecar/app/licensing/routes.py:356',
           gate: 'auditor',
         },
       },
@@ -418,7 +418,7 @@ export const ROLE_VIEWS = {
         href: '/settings/licence',
         api: {
           route: 'GET /admin/license/status',
-          cite: 'sidecar/app/licensing/routes.py:50',
+          cite: 'sidecar/app/licensing/routes.py:51',
           gate: 'auditor',
         },
       },

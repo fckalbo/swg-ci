@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 
+from .floor import replaced_licence_audit
 from .identity import binding_problem
 from .schema import LicenseContext, LicensePayload, LicenseStatus
 from .store import clear_active_license, get_active_lic_id, resolve_license_context, save_active_license
@@ -54,6 +55,7 @@ class LicenseManager:
             )
 
         old_lic = await get_active_lic_id()
+        replaced = replaced_licence_audit(await resolve_license_context(), old_lic)  # OPS-05 r3
         await save_active_license(token, payload)
         logger.info(
             "Activated license lic_id=%s features=%s deployment_id=%s",
@@ -62,6 +64,7 @@ class LicenseManager:
             payload.deployment_id,
         )
         await _audit_activation(
+            replaced=replaced,
             old_lic_id=old_lic,
             new_lic_id=payload.lic_id,
             deployment_id=payload.deployment_id,
@@ -79,6 +82,7 @@ class LicenseManager:
 
 async def _audit_activation(
     *,
+    replaced: dict | None = None,
     old_lic_id: str | None,
     new_lic_id: str,
     deployment_id: str,
@@ -105,6 +109,7 @@ async def _audit_activation(
                 "new_lic_id": new_lic_id,
                 "deployment_id": deployment_id,
                 "pack_type": pack_type,
+                **(replaced or {}),
             },
         )
     except Exception as exc:
