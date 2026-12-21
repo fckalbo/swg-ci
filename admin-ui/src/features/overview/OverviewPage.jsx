@@ -110,7 +110,7 @@ export default function OverviewPage() {
     refetchInterval: refetchIntervalMs === false ? false : 30_000,
   })
 
-  // Server GET /admin/about is require_role("auditor") (licensing/routes.py:309).
+  // Server GET /admin/about is require_role("auditor") (licensing/routes.py:356).
   const aboutQ = useQuery({
     queryKey: ['admin', 'about'],
     queryFn: async () => (await api.get('/admin/about')).data,

@@ -20,7 +20,7 @@ jobs:
         run: python3 scripts/security/check-tracked-config-secrets.py
 
       - name: Test Envoy config rendering and secret guard
-        run: python3 -m unittest tests/scripts/test_envoy_config_rendering.py tests/scripts/test_w5f_rev_crl_path_drift.py tests/scripts/test_w5f_rev_tls_bump_crl_compose_static.py tests/scripts/test_w6r_envoy_accept_attached_compose_static.py tests/scripts/test_w6r_envoy_reach_docker_pools_static.py -v
+        run: python3 -m unittest tests/scripts/test_envoy_config_rendering.py tests/scripts/test_w5f_rev_crl_path_drift.py tests/scripts/test_w5f_rev_tls_bump_crl_compose_static.py tests/scripts/test_w6r_envoy_accept_attached_compose_static.py tests/scripts/test_w6r_envoy_reach_docker_pools_static.py tests/scripts/test_w6f_laba05_envoy_unreachable.py tests/scripts/test_hardening_doc_compose_cites.py -v
 
       - name: Static checks for the public website
         run: python3 -m unittest tests/scripts/test_website_static.py -v
@@ -469,6 +469,15 @@ jobs:
           [ -n "$image" ] || { echo "no digest-pinned prom/prometheus image in docker-compose.yml" >&2; exit 1; }
           docker pull -q "$image"
           AMASTAN_REQUIRE_LIVE=1 python -m pytest tests/scripts/test_alert_rules_promtool_live.py -q -p no:cacheprovider -o addopts=
+
+      # W6F LABA-05: the pinned Envoy with the rendered forward-proxy settings, and an origin whose line
+      # is cut (blackhole route, no answer at all): the employee gets the plain-words page within
+      # seconds on a kept-alive connection and on a fresh one; a policy reply is untouched.
+      - name: Site cannot be reached page (live Envoy, line cut)
+        run: |
+          docker pull -q "envoyproxy/envoy:v1.30-latest@sha256:b5cc70f5fe5503858817e897ae1da5d873dc32cbc493790b4e330b8a42c4af9d"
+          docker pull -q "python:3.12-alpine@sha256:c5ba3deef00c7758561a0f03c26f44f10589263d40e732b8748e0d1f38f6dd89"
+          AMASTAN_REQUIRE_LIVE=1 python -m pytest tests/scripts/test_w6f_laba05_upstream_unreachable_live.py -q -p no:cacheprovider -o addopts=
 
       # W6F-LABA-ALERTS: the Alertmanager files (direct MongoDB route, clock hold) load and route in
       # the pinned Alertmanager (amtool); the Prometheus configs (out-of-order window) load in promtool.

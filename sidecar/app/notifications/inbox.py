@@ -75,6 +75,19 @@ GUIDANCE: dict[str, tuple[str, str]] = {
         "Browsing may still follow the previous allow/block lists. Check Redis and the sidecar edge-policy rebuild logs; the change should land within about a minute once the cache is healthy.",
     ),
     "SyntheticGatewayDown": ("Proxy gateway is not answering", "Check HAProxy / Envoy on the data network; users cannot browse."),
+    # W6F LABA-05: the sidecar's own internet check (upstream_probe, alert-rules.yml group swg-internet).
+    "InternetUnreachable": (
+        "The appliance cannot reach the internet",
+        "Employees cannot open websites; they see a \"cannot be reached\" page. This is the internet line or the router, not the appliance's filtering. Check the internet line, the router and the appliance's default gateway. If websites do open, a firewall may block the check's addresses: a superadmin can change them on Network > Roles and links > Internet check. Health shows since when.",
+    ),
+    "InternetDnsNotAnswering": (
+        "The appliance's DNS servers are not answering",
+        "The internet line works, but websites cannot be found by name. Check the DNS servers set in Setup and that they are running.",
+    ),
+    "InternetCheckNotRunning": (
+        "The internet check is not running",
+        "A cut internet line would not be reported. Check the sidecar log for \"upstream probe\" and the SWG_UPSTREAM_PROBE_* settings.",
+    ),
     "HighTritonTimeoutRate": ("AI checks are degraded", "Unknown sites follow each tenant's fail-open / fail-closed setting until Triton recovers."),
     "CircuitBreakerOpen": ("Database cache circuit open", "Redis is failing; degraded verdicts apply. Check the redis containers."),
     "CertificateExpiryCritical": ("TLS certificate about to expire", "Renew now: System › Certificates."),

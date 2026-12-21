@@ -1512,6 +1512,15 @@ async def dashboard_health_details(principal: Identity = Depends(require_role("a
     except Exception as exc:
         out["opa"] = {"healthy": False, "message": str(exc)[:200]}
 
+    # W6F LABA-05: the Overview "internet" arch (healthy True / False; None while not known).
+    try:
+        from .upstream_probe import health_detail
+
+        out["internet"] = health_detail()
+    except Exception:
+        logger.warning("internet health detail failed", exc_info=True)
+        out["internet"] = {"healthy": None, "message": "check_stale"}
+
     return out
 
 
@@ -2616,6 +2625,17 @@ async def dashboard_system_health(principal: Identity = Depends(get_admin_identi
         _record_system_health_metrics("milvus", mv_st, mv_ms)
 
     components.append(_audit_signing_row())
+    # W6F LABA-05: "Internet / upstream" from the sidecar's own check (upstream_probe). Never green without
+    # a fresh check; never part of edge_ready (a cut line is not a proxy that is down).
+    try:
+        from .upstream_probe import health_row
+
+        components.append(health_row())
+    except Exception:
+        logger.warning("internet health row failed", exc_info=True)
+        components.append(
+            {"name": "Internet / upstream", "id": "internet", "status": "unknown", "detail": "check_stale"}
+        )
 
     unknown_mods = unknown_modules_in_settings()
     settings_warnings = [

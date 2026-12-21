@@ -207,6 +207,14 @@ tests:
         values: '0x60'
       - series: 'up{instance="sidecar-a:8000",job="sidecar"}'
         values: '1x60'
+      # W6F LABA-05: a healthy box's sidecar also exports its internet check (InternetCheckNotRunning
+      # fires when it does not).
+      - series: 'swg_upstream_reachable{check="tcp",instance="sidecar-a:8000",job="sidecar"}'
+        values: '1x60'
+      - series: 'swg_upstream_reachable{check="dns",instance="sidecar-a:8000",job="sidecar"}'
+        values: '1x60'
+      - series: 'swg_upstream_probe_last_run_timestamp_seconds{instance="sidecar-a:8000",job="sidecar"}'
+        values: '0+60x60'
       - series: 'up{instance="envoy-a:9901",job="envoy"}'
         values: '1x60'
     promql_expr_test:

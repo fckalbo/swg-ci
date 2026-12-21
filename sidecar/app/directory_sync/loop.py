@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from contextlib import suppress
 
 from .. import config, database
 from . import service
@@ -28,6 +29,8 @@ async def directory_drift_task() -> None:
         await _directory_drift_loop()
     finally:
         reach.cancel()
+        with suppress(asyncio.CancelledError):
+            await reach
 
 
 async def _directory_drift_loop() -> None:

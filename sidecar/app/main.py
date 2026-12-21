@@ -510,6 +510,14 @@ async def lifespan(app: FastAPI):
             create_tracked_task(_edition_gauge_loop(), name="edition_module_gauges")
         except Exception:
             logger.warning("edition module gauge bootstrap failed", exc_info=True)
+        # W6F LABA-05: the internet check (Health row, swg_upstream_* gauges). Every worker, no Redis and
+        # no leader lock; a file lock keeps one prober per container.
+        try:
+            from . import upstream_probe
+
+            upstream_probe.start_background_task()
+        except Exception:
+            logger.warning("upstream probe failed to start", exc_info=True)
         # W6F-LABA-ALERTS (LABA-02): MongoDB / Keycloak reachability for MongoDBDown / KeycloakDown every
         # 15 s from the start (not Health-page gated; no leader lock, so a Redis outage cannot stop it).
         try:

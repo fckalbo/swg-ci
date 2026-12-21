@@ -5,6 +5,7 @@ import { StandardPage } from '@/components/ksar/StandardPage.jsx'
 import NetworkOverviewPanel from './NetworkOverviewPanel.jsx'
 import ClientGatewayPanel from './ClientGatewayPanel.jsx'
 import DnsResolversFeature from '@/features/network/DnsResolvers.jsx'
+import InternetCheckPanel from '@/features/network/InternetCheckPanel.jsx'
 
 const TABS = ['overview', 'client', 'name-servers']
 
@@ -32,7 +33,12 @@ export default function NetworkPage() {
       tab={tab}
       onTab={(id) => setParams(id === 'overview' ? {} : { tab: id }, { replace: true })}
     >
-      {tab === 'overview' ? <NetworkOverviewPanel /> : null}
+      {tab === 'overview' ? (
+        <>
+          <NetworkOverviewPanel />
+          <InternetCheckPanel />
+        </>
+      ) : null}
       {tab === 'client' ? <ClientGatewayPanel /> : null}
       {tab === 'name-servers' ? <DnsResolversFeature embedded /> : null}
     </StandardPage>

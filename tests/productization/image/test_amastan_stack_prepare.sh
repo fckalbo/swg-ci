@@ -51,6 +51,9 @@ new_root() { # fresh /opt/amastan-like tree under $W/$1
   cp -a "$REPO_ROOT/scripts/runtime/certmgmt" "$O/scripts/runtime/"
   mkdir -p "$O/sidecar/app"
   cp "$REPO_ROOT/sidecar/app/proxy_dest_guard.py" "$O/sidecar/app/"
+  # W6F LABA-05: the renderer reads the "site cannot be reached" page from the stack (sidecar/ ships whole).
+  mkdir -p "$O/sidecar/app/templates"
+  cp "$REPO_ROOT/sidecar/app/templates/upstream_unreachable_reply.yaml" "$O/sidecar/app/templates/"
   mkdir -p "$O/config/envoy/lua"
   cp "$REPO_ROOT/config/envoy/lua/pr15_response_scan.lua" "$O/config/envoy/lua/"
   cp -a "$PREP_SRC" "$O/scripts/appliance/stack-prepare"

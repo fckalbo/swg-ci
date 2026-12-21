@@ -14,6 +14,8 @@ export const PLAIN_HEALTH_GROUPS = [
       'proxy',
       'envoy_a',
       'envoy_b',
+      // W6F LABA-05: the appliance's own internet check (Internet / upstream).
+      'internet',
       /^sidecar_/,
       'triton',
       'milvus',

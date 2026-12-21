@@ -161,6 +161,10 @@ DEFAULT_SCAN_MAX_BYTES = 16 * 1024 * 1024
 APPEAL_HOST_PLACEHOLDER = "__AMASTAN_APPEAL_HOST__"
 # F-025: circuit breaker thresholds substituted from CIRCUIT_BREAKERS_BY_PACK.
 CIRCUIT_BREAKERS_PLACEHOLDER = "__AMASTAN_CIRCUIT_BREAKERS__"
+# W6F LABA-05: the plain-words page for a site that cannot be reached, on every listener that forwards to
+# a dynamic forward proxy cluster. One source with the sidecar's listeners.yaml.j2.
+UNREACHABLE_REPLY_PLACEHOLDER = "__AMASTAN_UPSTREAM_UNREACHABLE_REPLY__"
+UNREACHABLE_REPLY_SOURCE = Path("sidecar/app/templates/upstream_unreachable_reply.yaml")
 # Envoy mem_limit default on lite (compose/layout/lite.yml); concurrent scans = mem/(2*cap).
 DEFAULT_ENVOY_MEM_MIB = 512
 CONFIGS = ("envoy.yaml", "envoy-a.yaml", "envoy-b.yaml", "envoy-standard.yaml")
@@ -342,6 +346,17 @@ def render_lua_file_scan(root: Path, plugin_config: dict[str, object]) -> str:
     if "__PR15_" in out:
         raise RenderError("download-scan Lua has an unrendered placeholder")
     return out
+
+
+def unreachable_reply_yaml(root: Path) -> str:
+    """The ``local_reply_config`` block (W6F LABA-05), from the stack root or beside this script."""
+    path = root / UNREACHABLE_REPLY_SOURCE
+    if not path.is_file():
+        path = Path(__file__).resolve().parents[2] / UNREACHABLE_REPLY_SOURCE
+    try:
+        return path.read_text(encoding="utf-8")
+    except FileNotFoundError as exc:
+        raise RenderError(f"the 'site cannot be reached' page is missing: {path}") from exc
 
 
 def _indent_block(template: str, placeholder: str, block: str, *, as_comment: bool = False) -> str:
@@ -760,6 +775,12 @@ def render_text(root: Path, template: str, plugin_config: dict[str, object], *, 
         )
         if CIRCUIT_BREAKERS_PLACEHOLDER in rendered:
             raise RenderError(f"{CIRCUIT_BREAKERS_PLACEHOLDER} must sit alone on its line as a '# …' comment")
+    if UNREACHABLE_REPLY_PLACEHOLDER in rendered:
+        rendered = _indent_block(
+            rendered, UNREACHABLE_REPLY_PLACEHOLDER, unreachable_reply_yaml(root).rstrip("\n"), as_comment=True
+        )
+        if UNREACHABLE_REPLY_PLACEHOLDER in rendered:
+            raise RenderError(f"{UNREACHABLE_REPLY_PLACEHOLDER} must sit alone on its line as a '# …' comment")
     if LUA_SCAN_PLACEHOLDER in rendered:
         rendered = _indent_block(rendered, LUA_SCAN_PLACEHOLDER, render_lua_file_scan(root, plugin_config))
         if LUA_SCAN_PLACEHOLDER in rendered:

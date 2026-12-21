@@ -62,7 +62,11 @@ EGRESS_BIND = {"source_address": {"address": "0.0.0.0", "port_value": 0},
                "socket_options": [{"description": "amastan-proxy-egress-mark", "level": 1, "name": 36,
                                    "int_value": EGRESS_MARK, "state": "STATE_PREBIND"},
                                   {"description": "amastan-proxy-egress-bind-no-port", "level": 0, "name": 24,
-                                   "int_value": 1, "state": "STATE_PREBIND"}]}
+                                   "int_value": 1, "state": "STATE_PREBIND"},
+                                  # W6F LABA-05: TCP_USER_TIMEOUT (IPPROTO_TCP 18): a request written on a
+                                  # kept-alive connection that went dead fails in 15 s, not after 300 s.
+                                  {"description": "amastan-proxy-upstream-user-timeout", "level": 6, "name": 18,
+                                   "int_value": 15000, "state": "STATE_PREBIND"}]}
 # F-352 (founder 9 Dec): the only static-cluster bind allowed — sidecar_upstream, linger-only.
 SIDECAR_UPSTREAM_ABORTIVE_BIND = {
     "socket_options": [
