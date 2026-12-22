@@ -377,7 +377,7 @@ def recovery_codes_key(seed_key: str) -> str:
     return re.sub(r"_TOTP_SEED$", "", seed_key) + "_RECOVERY_CODES"
 
 
-# Site-path / no-origin: DNS-failure wording only (Envoy dns_resolution_failure; LABA-05 page below).
+# Site-path / no-origin: DNS-failure wording only (Envoy dns_resolution_failure).
 # "no healthy upstream" / "upstream connect error" alone are a dead cluster / fail-closed — not site path (R40 / F-164).
 NO_ORIGIN_RX = re.compile(r"dns.{0,3}resolution", re.I)
 # The filter's own answer when its call to the sidecar fails and it fails closed (my-wasm-filter/src/lib.rs
@@ -385,19 +385,6 @@ NO_ORIGIN_RX = re.compile(r"dns.{0,3}resolution", re.I)
 # "retry-after: 5", "Classification service unavailable". Envoy's own 503s carry neither.
 DEGRADED_HEADER = "x-swg-degraded"
 DEGRADED_BODY_RX = re.compile(r"Classification service unavailable", re.I)
-# LABA-05 (b056347c, sidecar/app/templates/upstream_unreachable_reply.yaml) replaced Envoy's DNS-failure text
-# with one plain page for flags UF, UC, URX, UH, DF, UT; the footer reference is %RESPONSE_FLAGS%. Only the
-# reference exactly "DF" (DNS failure) is no origin: UF/UC/URX/UH/UT are a dead cluster or a fail-closed answer.
-LABA05_TITLE_RX = re.compile(r"<title>This website cannot be reached right now</title>")
-LABA05_REF_RX = re.compile(r"<small>Reference for your IT team [^<]*:\s*([^<]*?)\s*</small>")
-
-
-def laba05_reference(text: str) -> str | None:
-    """The reference code of a LABA-05 page (title and footer markup both present), else None."""
-    if not LABA05_TITLE_RX.search(text or ""):
-        return None
-    refs = LABA05_REF_RX.findall(text or "")
-    return refs[0] if len(refs) == 1 else None
 
 
 def proxy_state(r: "Response") -> str:
@@ -417,9 +404,6 @@ def proxy_state(r: "Response") -> str:
     if r.status == 503 and (DEGRADED_HEADER in r.headers or DEGRADED_BODY_RX.search(r.text or "")):
         return "degraded"
     if r.status in (502, 503, 504) and NO_ORIGIN_RX.search(r.text or ""):
-        return "no_origin"
-    if (r.status in (502, 503, 504) and DEGRADED_HEADER not in r.headers
-            and laba05_reference(r.text or "") == "DF"):
         return "no_origin"
     return "other"
 

@@ -504,6 +504,7 @@
     "resetSecondStep": "Reset two-step",
     "resetPasswordTitle": "Reset password?",
     "resetPasswordBody": "Set a temporary password for {{username}}. Their console sessions and API tokens end now. They must choose a new password at next sign-in.",
+    "resetMetricsTokens": "{{count}} customer metrics feed(s) owned by {{username}} stop now: their metrics tokens are revoked with the password. Give the monitoring team a new token after the reset.",
     "resetPasswordOk": "Temporary password set. Sessions and tokens ended.",
     "resetPasswordFailed": "Could not reset the password.",
     "temporaryPassword": "Temporary password",
@@ -662,7 +663,30 @@
     "limitsTitle": "What a token can never do",
     "limitsBody": "An API token cannot administer accounts, roles, passwords, two-step sign-in settings, or other tokens. Those actions need a signed-in console session.",
     "ssoTitle": "API tokens for local automation",
-    "ssoBody": "You signed in with your company account. Create and revoke API tokens from a local superadmin session when your appliance uses local console accounts for automation."
+    "ssoBody": "You signed in with your company account. Create and revoke API tokens from a local superadmin session when your appliance uses local console accounts for automation.",
+    "metrics": {
+      "purpose": "Purpose",
+      "purposeConsole": "Console automation",
+      "purposeMetrics": "Metrics for your monitoring",
+      "profile": "What it may read",
+      "profileLong": {
+        "operations": "Operations: health, load and errors",
+        "blocks_incidents": "Blocks and incidents: counts only"
+      },
+      "profileShort": {
+        "operations": "operations",
+        "blocks_incidents": "blocks and incidents"
+      },
+      "profileHint": "Neither choice carries user names, addresses, websites or file names.",
+      "colScope": "Use",
+      "scopeConsole": "Console automation",
+      "scopeMetrics": "Metrics ({{profile}})",
+      "onceBody": "Give this token to your monitoring team. Their Prometheus reads {{url}} with it. It reads metrics only: it cannot sign in, change settings or call the console API.",
+      "instanceNote": "On pull, the instance label is the appliance's internal container name and port, not an address you can reach.",
+      "pullNeedsHttps": "Pull needs the HTTPS console. Turn on HTTPS in System > Console access, or use push.",
+      "sampleJob": "Scrape job for your Prometheus",
+      "copyJob": "Copy the scrape job"
+    }
   },
   "consoleRoles": {
     "title": "Console roles",

@@ -1,0 +1,565 @@
+{
+ "_generated_by": "scripts/integrations/gen_metrics_packs.py from sidecar/app/metrics_profiles.py",
+ "labels": {
+  "amastan:tsdb_newest_reading_ahead_seconds": [
+   "instance",
+   "job"
+  ],
+  "amastan_admin_ui_cert_auto_renewed": [
+   "instance",
+   "job"
+  ],
+  "amastan_admin_ui_cert_lifetime_days": [
+   "instance",
+   "job"
+  ],
+  "amastan_ai_module_enabled": [
+   "instance",
+   "job"
+  ],
+  "amastan_blocky_up": [
+   "instance",
+   "job"
+  ],
+  "amastan_ca_cert_lifetime_days": [
+   "instance",
+   "job"
+  ],
+  "amastan_clamav_up": [
+   "instance",
+   "job"
+  ],
+  "amastan_dependency_up": [
+   "dependency",
+   "instance",
+   "job"
+  ],
+  "amastan_dns_block_total": [
+   "action",
+   "instance",
+   "job"
+  ],
+  "amastan_dns_blocking_enabled": [
+   "instance",
+   "job"
+  ],
+  "amastan_file_scan_total": [
+   "cached",
+   "fail_open",
+   "instance",
+   "job",
+   "verdict"
+  ],
+  "amastan_filescan_module_enabled": [
+   "instance",
+   "job"
+  ],
+  "amastan_intel_ioc_total": [
+   "instance",
+   "job",
+   "kind"
+  ],
+  "amastan_intel_last_sync_timestamp_seconds": [
+   "instance",
+   "job"
+  ],
+  "amastan_intel_sync_age_seconds": [
+   "instance",
+   "job"
+  ],
+  "amastan_intel_sync_enabled": [
+   "instance",
+   "job"
+  ],
+  "amastan_scan_duration_seconds_bucket": [
+   "instance",
+   "job",
+   "le"
+  ],
+  "amastan_scan_fail_open_total": [
+   "instance",
+   "job",
+   "reason"
+  ],
+  "amastan_sso_enabled": [
+   "instance",
+   "job"
+  ],
+  "envoy_cluster_upstream_cx_total": [
+   "envoy_cluster_name",
+   "instance",
+   "job"
+  ],
+  "envoy_cluster_upstream_rq_time_count": [
+   "envoy_cluster_name",
+   "instance",
+   "job"
+  ],
+  "envoy_cluster_upstream_rq_time_sum": [
+   "envoy_cluster_name",
+   "instance",
+   "job"
+  ],
+  "envoy_cluster_upstream_rq_total": [
+   "envoy_cluster_name",
+   "instance",
+   "job"
+  ],
+  "envoy_cluster_upstream_rq_xx": [
+   "envoy_cluster_name",
+   "envoy_response_code_class",
+   "instance",
+   "job"
+  ],
+  "envoy_http_downstream_cx_active": [
+   "envoy_http_conn_manager_prefix",
+   "instance",
+   "job"
+  ],
+  "envoy_http_downstream_cx_destroy": [
+   "envoy_http_conn_manager_prefix",
+   "instance",
+   "job"
+  ],
+  "envoy_http_downstream_cx_total": [
+   "envoy_http_conn_manager_prefix",
+   "instance",
+   "job"
+  ],
+  "envoy_http_downstream_rq_xx": [
+   "envoy_http_conn_manager_prefix",
+   "envoy_response_code_class",
+   "instance",
+   "job"
+  ],
+  "envoy_server_uptime": [
+   "instance",
+   "job"
+  ],
+  "http_requests_total": [
+   "endpoint",
+   "instance",
+   "job",
+   "method"
+  ],
+  "node_boot_time_seconds": [
+   "instance",
+   "job"
+  ],
+  "node_cpu_seconds_total": [
+   "instance",
+   "job",
+   "mode"
+  ],
+  "node_filesystem_avail_bytes": [
+   "fstype",
+   "instance",
+   "job",
+   "mountpoint"
+  ],
+  "node_filesystem_size_bytes": [
+   "fstype",
+   "instance",
+   "job",
+   "mountpoint"
+  ],
+  "node_memory_MemAvailable_bytes": [
+   "instance",
+   "job"
+  ],
+  "node_memory_MemTotal_bytes": [
+   "instance",
+   "job"
+  ],
+  "node_time_seconds": [
+   "instance",
+   "job"
+  ],
+  "nv_cpu_memory_total_bytes": [
+   "instance",
+   "job"
+  ],
+  "nv_cpu_memory_used_bytes": [
+   "instance",
+   "job"
+  ],
+  "nv_gpu_memory_total_bytes": [
+   "instance",
+   "job"
+  ],
+  "nv_gpu_memory_used_bytes": [
+   "instance",
+   "job"
+  ],
+  "nv_inference_compute_infer_duration_us_count": [
+   "instance",
+   "job",
+   "model"
+  ],
+  "nv_inference_compute_infer_duration_us_sum": [
+   "instance",
+   "job",
+   "model"
+  ],
+  "nv_inference_count": [
+   "instance",
+   "job",
+   "model"
+  ],
+  "nv_inference_request_duration_us_count": [
+   "instance",
+   "job",
+   "model"
+  ],
+  "nv_inference_request_duration_us_sum": [
+   "instance",
+   "job",
+   "model"
+  ],
+  "nv_inference_request_success": [
+   "instance",
+   "job",
+   "model"
+  ],
+  "process_resident_memory_bytes": [
+   "instance",
+   "job"
+  ],
+  "prometheus_tsdb_head_max_time_seconds": [
+   "instance",
+   "job"
+  ],
+  "redis_memory_max_bytes": [
+   "instance",
+   "job",
+   "redis_target"
+  ],
+  "redis_memory_scrape_ok": [
+   "instance",
+   "job"
+  ],
+  "redis_memory_used_bytes": [
+   "instance",
+   "job",
+   "redis_target"
+  ],
+  "saas_rbi_capacity_full_total": [
+   "instance",
+   "job"
+  ],
+  "saas_rbi_overflow_degraded_total": [
+   "instance",
+   "job"
+  ],
+  "saas_rbi_session_reuse_total": [
+   "instance",
+   "job"
+  ],
+  "swg_admin_ui_cert_days_to_expiry": [
+   "instance",
+   "job"
+  ],
+  "swg_ai_available": [
+   "instance",
+   "job"
+  ],
+  "swg_ca_days_to_expiry": [
+   "instance",
+   "job"
+  ],
+  "swg_cert_days_to_expiry": [
+   "instance",
+   "job"
+  ],
+  "swg_cert_renewal_failing": [
+   "cert",
+   "instance",
+   "job"
+  ],
+  "swg_classify_channel_total": [
+   "channel",
+   "instance",
+   "job",
+   "path"
+  ],
+  "swg_classify_path_total": [
+   "instance",
+   "job",
+   "path"
+  ],
+  "swg_device_control_plane_cert_days_to_expiry": [
+   "instance",
+   "job"
+  ],
+  "swg_device_control_plane_cert_lifetime_days": [
+   "instance",
+   "job"
+  ],
+  "swg_dlp_active_queue_backpressure": [
+   "instance",
+   "job"
+  ],
+  "swg_dlp_bytes_processed_total": [
+   "channel",
+   "instance",
+   "job",
+   "tenant_id"
+  ],
+  "swg_dlp_jobs_blocked_total": [
+   "instance",
+   "job"
+  ],
+  "swg_dlp_jobs_dlq_total": [
+   "instance",
+   "job"
+  ],
+  "swg_dlp_jobs_processed_total": [
+   "instance",
+   "job"
+  ],
+  "swg_dlp_mime_skip_total": [
+   "instance",
+   "job",
+   "reason"
+  ],
+  "swg_dlp_scan_duration_seconds_bucket": [
+   "channel",
+   "instance",
+   "job",
+   "le",
+   "tenant_id"
+  ],
+  "swg_dlp_signature_blocks_total": [
+   "channel",
+   "instance",
+   "job",
+   "signature_id",
+   "tenant_id"
+  ],
+  "swg_edge_snapshot_age_seconds": [
+   "instance",
+   "job"
+  ],
+  "swg_edge_snapshot_change_lag_seconds": [
+   "instance",
+   "job"
+  ],
+  "swg_email_duplicates_skipped_total": [
+   "instance",
+   "job"
+  ],
+  "swg_email_enqueued_total": [
+   "instance",
+   "job"
+  ],
+  "swg_email_messages_total": [
+   "instance",
+   "job",
+   "outcome"
+  ],
+  "swg_email_urls_classified_total": [
+   "instance",
+   "job"
+  ],
+  "swg_l1_hit_total_bloom": [
+   "instance",
+   "job"
+  ],
+  "swg_l1_hit_total_exact": [
+   "instance",
+   "job"
+  ],
+  "swg_l1_hit_total_miss": [
+   "instance",
+   "job"
+  ],
+  "swg_l1_hit_total_suffix": [
+   "instance",
+   "job"
+  ],
+  "swg_leader_lock_renewal_failures_total": [
+   "instance",
+   "job"
+  ],
+  "swg_policy_verdict_total": [
+   "hit_type",
+   "instance",
+   "job"
+  ],
+  "swg_rbi_unreachable_total": [
+   "instance",
+   "job"
+  ],
+  "swg_redis_circuit_breaker_open_total": [
+   "instance",
+   "job"
+  ],
+  "swg_redis_circuit_breaker_state": [
+   "instance",
+   "job"
+  ],
+  "swg_redis_errors_total": [
+   "instance",
+   "job"
+  ],
+  "swg_request_duration_seconds_bucket": [
+   "instance",
+   "job",
+   "le"
+  ],
+  "swg_synthetic_gateway_probe_timestamp": [
+   "instance",
+   "job"
+  ],
+  "swg_synthetic_gateway_up": [
+   "instance",
+   "job",
+   "probe"
+  ],
+  "swg_triton_timeout_total": [
+   "instance",
+   "job"
+  ],
+  "swg_triton_unavailable_total": [
+   "instance",
+   "job",
+   "reason"
+  ],
+  "swg_unhandled_errors_total": [
+   "component",
+   "instance",
+   "job"
+  ],
+  "swg_upstream_probe_last_run_timestamp_seconds": [
+   "instance",
+   "job"
+  ],
+  "swg_upstream_reachable": [
+   "check",
+   "instance",
+   "job"
+  ],
+  "swg_verdicts_total": [
+   "instance",
+   "job",
+   "verdict"
+  ],
+  "up": [
+   "instance",
+   "job"
+  ]
+ },
+ "push": {
+  "blocks_incidents": [
+   "amastan_dns_block_total",
+   "swg_dlp_bytes_processed_total",
+   "swg_dlp_jobs_blocked_total",
+   "swg_dlp_jobs_dlq_total",
+   "swg_dlp_jobs_processed_total",
+   "swg_dlp_mime_skip_total",
+   "swg_dlp_signature_blocks_total",
+   "swg_policy_verdict_total",
+   "swg_verdicts_total"
+  ],
+  "operations": [
+   "amastan:tsdb_newest_reading_ahead_seconds",
+   "amastan_admin_ui_cert_auto_renewed",
+   "amastan_admin_ui_cert_lifetime_days",
+   "amastan_ai_module_enabled",
+   "amastan_blocky_up",
+   "amastan_ca_cert_lifetime_days",
+   "amastan_clamav_up",
+   "amastan_dependency_up",
+   "amastan_dns_block_total",
+   "amastan_dns_blocking_enabled",
+   "amastan_file_scan_total",
+   "amastan_filescan_module_enabled",
+   "amastan_intel_ioc_total",
+   "amastan_intel_last_sync_timestamp_seconds",
+   "amastan_intel_sync_age_seconds",
+   "amastan_intel_sync_enabled",
+   "amastan_scan_duration_seconds_bucket",
+   "amastan_scan_fail_open_total",
+   "amastan_sso_enabled",
+   "envoy_cluster_upstream_cx_total",
+   "envoy_cluster_upstream_rq_time_count",
+   "envoy_cluster_upstream_rq_time_sum",
+   "envoy_cluster_upstream_rq_total",
+   "envoy_cluster_upstream_rq_xx",
+   "envoy_http_downstream_cx_active",
+   "envoy_http_downstream_cx_destroy",
+   "envoy_http_downstream_cx_total",
+   "envoy_http_downstream_rq_xx",
+   "envoy_server_uptime",
+   "http_requests_total",
+   "node_boot_time_seconds",
+   "node_cpu_seconds_total",
+   "node_filesystem_avail_bytes",
+   "node_filesystem_size_bytes",
+   "node_memory_MemAvailable_bytes",
+   "node_memory_MemTotal_bytes",
+   "node_time_seconds",
+   "nv_cpu_memory_total_bytes",
+   "nv_cpu_memory_used_bytes",
+   "nv_gpu_memory_total_bytes",
+   "nv_gpu_memory_used_bytes",
+   "nv_inference_compute_infer_duration_us_count",
+   "nv_inference_compute_infer_duration_us_sum",
+   "nv_inference_count",
+   "nv_inference_request_duration_us_count",
+   "nv_inference_request_duration_us_sum",
+   "nv_inference_request_success",
+   "process_resident_memory_bytes",
+   "prometheus_tsdb_head_max_time_seconds",
+   "redis_memory_max_bytes",
+   "redis_memory_scrape_ok",
+   "redis_memory_used_bytes",
+   "saas_rbi_capacity_full_total",
+   "saas_rbi_overflow_degraded_total",
+   "saas_rbi_session_reuse_total",
+   "swg_admin_ui_cert_days_to_expiry",
+   "swg_ai_available",
+   "swg_ca_days_to_expiry",
+   "swg_cert_days_to_expiry",
+   "swg_cert_renewal_failing",
+   "swg_classify_channel_total",
+   "swg_classify_path_total",
+   "swg_device_control_plane_cert_days_to_expiry",
+   "swg_device_control_plane_cert_lifetime_days",
+   "swg_dlp_active_queue_backpressure",
+   "swg_dlp_bytes_processed_total",
+   "swg_dlp_jobs_blocked_total",
+   "swg_dlp_jobs_dlq_total",
+   "swg_dlp_jobs_processed_total",
+   "swg_dlp_mime_skip_total",
+   "swg_dlp_scan_duration_seconds_bucket",
+   "swg_dlp_signature_blocks_total",
+   "swg_edge_snapshot_age_seconds",
+   "swg_edge_snapshot_change_lag_seconds",
+   "swg_email_duplicates_skipped_total",
+   "swg_email_enqueued_total",
+   "swg_email_messages_total",
+   "swg_email_urls_classified_total",
+   "swg_l1_hit_total_bloom",
+   "swg_l1_hit_total_exact",
+   "swg_l1_hit_total_miss",
+   "swg_l1_hit_total_suffix",
+   "swg_leader_lock_renewal_failures_total",
+   "swg_policy_verdict_total",
+   "swg_rbi_unreachable_total",
+   "swg_redis_circuit_breaker_open_total",
+   "swg_redis_circuit_breaker_state",
+   "swg_redis_errors_total",
+   "swg_request_duration_seconds_bucket",
+   "swg_synthetic_gateway_probe_timestamp",
+   "swg_synthetic_gateway_up",
+   "swg_triton_timeout_total",
+   "swg_triton_unavailable_total",
+   "swg_unhandled_errors_total",
+   "swg_upstream_probe_last_run_timestamp_seconds",
+   "swg_upstream_reachable",
+   "swg_verdicts_total",
+   "up"
+  ]
+ }
+}

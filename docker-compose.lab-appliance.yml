@@ -983,9 +983,9 @@ services:
   prometheus_ha:
     profiles: ["appliance"]
     mem_limit: ${SWG_PROMETHEUS_MEM_LIMIT:-2g}
-    # MGMT only. !override drops OBSERVABILITY_BIND=127.0.0.1-only.
+    # W9-2 (ruling R1, option A): loopback only. A customer Prometheus reads /federate through the
+    # Admin UI TLS listener (:8443) with a metrics_read token; operators use /grafana/ or an SSH tunnel.
     ports: !override
-      - "${SWG_MGMT_IP:-192.168.122.78}:9090:9090"
       - "127.0.0.1:9090:9090"
 
   # mail-processing-sidecar is Python smtpd DebuggingServer in docker-compose.yml

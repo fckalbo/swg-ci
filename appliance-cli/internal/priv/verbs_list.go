@@ -38,5 +38,7 @@ func AllVerbNames() []string {
 		VerbUpdateApply,
 		VerbUpdateRollback,
 		VerbUpdateBootRecover,
+		// W9-2: amastan-agent only (metrics push); never over SSH.
+		VerbMetricsPush,
 	}
 }

@@ -1,0 +1,2122 @@
+{
+ "_generated_by": "python -m sidecar.tests.w9_2_export_table --write (W9-2 ruling R2 item 1)",
+ "excluded": {
+  "DCGM_FI_DEV_FB_USED": "DCGM exporter label set not closed offline (adds host identity labels); GPU optional",
+  "DCGM_FI_DEV_GPU_UTIL": "DCGM exporter label set not closed offline (adds host identity labels); GPU optional",
+  "container_cpu_usage_seconds_total": "cAdvisor copies container names and Docker labels into labels: not closed",
+  "container_fs_reads_bytes_total": "cAdvisor copies container names and Docker labels into labels: not closed",
+  "container_fs_writes_bytes_total": "cAdvisor copies container names and Docker labels into labels: not closed",
+  "container_memory_usage_bytes": "cAdvisor copies container names and Docker labels into labels: not closed",
+  "container_memory_working_set_bytes": "cAdvisor copies container names and Docker labels into labels: not closed",
+  "container_network_receive_bytes_total": "cAdvisor copies container names and Docker labels into labels: not closed",
+  "container_network_transmit_bytes_total": "cAdvisor copies container names and Docker labels into labels: not closed",
+  "loki_distributor_bytes_received_total": "Loki internals; label set not closed offline",
+  "mongodb_rs_members_state": "no MongoDB exporter on any layout (alert-rules.yml:466-471): no source",
+  "traces_service_graph_request_server_seconds_bucket": "Tempo-generated; customer has no Tempo; label set not closed",
+  "traces_service_graph_request_total": "Tempo-generated; customer has no Tempo; label set not closed",
+  "traces_spanmetrics_calls_total": "Tempo-generated; customer has no Tempo; label set not closed",
+  "traces_spanmetrics_latency_bucket": "Tempo-generated; customer has no Tempo; label set not closed"
+ },
+ "other_amastan_families": {
+  "amastan_ca_cert_lifetime_days": {
+   "labels": [],
+   "source": "cert-rotator (scripts/runtime/cert_rotation_daemon.py)",
+   "type": "gauge"
+  },
+  "swg_admin_ui_cert_days_to_expiry": {
+   "labels": [],
+   "source": "cert-rotator (scripts/runtime/cert_rotation_daemon.py)",
+   "type": "gauge"
+  },
+  "swg_ai_ws_unchecked_total": {
+   "labels": [],
+   "source": "wasm filter (my-wasm-filter/src/lib.rs)",
+   "type": "gauge"
+  },
+  "swg_ca_days_to_expiry": {
+   "labels": [],
+   "source": "cert-rotator (scripts/runtime/cert_rotation_daemon.py)",
+   "type": "gauge"
+  },
+  "swg_cert_days_to_expiry": {
+   "labels": [],
+   "source": "cert-rotator (scripts/runtime/cert_rotation_daemon.py)",
+   "type": "gauge"
+  },
+  "swg_cert_last_rotation_timestamp_seconds": {
+   "labels": [],
+   "source": "cert-rotator (scripts/runtime/cert_rotation_daemon.py)",
+   "type": "gauge"
+  },
+  "swg_cert_renewal_failing": {
+   "labels": [
+    "cert"
+   ],
+   "source": "cert-rotator (scripts/runtime/cert_rotation_daemon.py)",
+   "type": "gauge"
+  },
+  "swg_cert_rotation_failure": {
+   "labels": [],
+   "source": "cert-rotator (scripts/runtime/cert_rotation_daemon.py)",
+   "type": "counter"
+  },
+  "swg_cert_rotation_success": {
+   "labels": [],
+   "source": "cert-rotator (scripts/runtime/cert_rotation_daemon.py)",
+   "type": "counter"
+  },
+  "swg_device_control_plane_cert_days_to_expiry": {
+   "labels": [],
+   "source": "cert-rotator (scripts/runtime/cert_rotation_daemon.py)",
+   "type": "gauge"
+  },
+  "swg_device_control_plane_cert_lifetime_days": {
+   "labels": [],
+   "source": "cert-rotator (scripts/runtime/cert_rotation_daemon.py)",
+   "type": "gauge"
+  },
+  "swg_email_duplicates_skipped": {
+   "labels": [],
+   "source": "email-ingester (ingesters/email/metrics.py)",
+   "type": "counter"
+  },
+  "swg_email_enqueued": {
+   "labels": [],
+   "source": "email-ingester (ingesters/email/metrics.py)",
+   "type": "counter"
+  },
+  "swg_email_messages": {
+   "labels": [
+    "outcome"
+   ],
+   "source": "email-ingester (ingesters/email/metrics.py)",
+   "type": "counter"
+  },
+  "swg_email_urls_classified": {
+   "labels": [],
+   "source": "email-ingester (ingesters/email/metrics.py)",
+   "type": "counter"
+  },
+  "swg_l1_hit_total_bloom": {
+   "labels": [],
+   "source": "wasm filter (my-wasm-filter/src/lib.rs)",
+   "type": "gauge"
+  },
+  "swg_l1_hit_total_exact": {
+   "labels": [],
+   "source": "wasm filter (my-wasm-filter/src/lib.rs)",
+   "type": "gauge"
+  },
+  "swg_l1_hit_total_miss": {
+   "labels": [],
+   "source": "wasm filter (my-wasm-filter/src/lib.rs)",
+   "type": "gauge"
+  },
+  "swg_l1_hit_total_suffix": {
+   "labels": [],
+   "source": "wasm filter (my-wasm-filter/src/lib.rs)",
+   "type": "gauge"
+  },
+  "swg_synthetic_gateway_http_code": {
+   "labels": [
+    "probe"
+   ],
+   "source": "synthetic gateway probe (scripts/appliance/synthetic-gateway-probe.sh)",
+   "type": "gauge"
+  },
+  "swg_synthetic_gateway_probe_timestamp": {
+   "labels": [],
+   "source": "synthetic gateway probe (scripts/appliance/synthetic-gateway-probe.sh)",
+   "type": "gauge"
+  },
+  "swg_synthetic_gateway_up": {
+   "labels": [
+    "probe"
+   ],
+   "source": "synthetic gateway probe (scripts/appliance/synthetic-gateway-probe.sh)",
+   "type": "gauge"
+  },
+  "swg_wasm_bundle_version_regressed_total": {
+   "labels": [],
+   "source": "wasm filter (my-wasm-filter/src/lib.rs)",
+   "type": "gauge"
+  },
+  "swg_wasm_dlp_tap_block_kill_total": {
+   "labels": [],
+   "source": "wasm filter (my-wasm-filter/src/lib.rs)",
+   "type": "gauge"
+  },
+  "swg_wasm_fail_open_total": {
+   "labels": [],
+   "source": "wasm filter (my-wasm-filter/src/lib.rs)",
+   "type": "gauge"
+  },
+  "swg_wasm_l2_shared_hit_total": {
+   "labels": [],
+   "source": "wasm filter (my-wasm-filter/src/lib.rs)",
+   "type": "gauge"
+  },
+  "swg_wasm_upload_body_tap_total": {
+   "labels": [],
+   "source": "wasm filter (my-wasm-filter/src/lib.rs)",
+   "type": "gauge"
+  },
+  "swg_wasm_upload_fast_path_total": {
+   "labels": [],
+   "source": "wasm filter (my-wasm-filter/src/lib.rs)",
+   "type": "gauge"
+  }
+ },
+ "profiles": {
+  "blocks_incidents": [
+   "amastan_dns_block_total",
+   "swg_dlp_bytes_processed_total",
+   "swg_dlp_jobs_blocked_total",
+   "swg_dlp_jobs_dlq_total",
+   "swg_dlp_jobs_processed_total",
+   "swg_dlp_mime_skip_total",
+   "swg_dlp_signature_blocks_total",
+   "swg_policy_verdict_total",
+   "swg_verdicts_total"
+  ],
+  "operations": [
+   "amastan:tsdb_newest_reading_ahead_seconds",
+   "amastan_admin_ui_cert_auto_renewed",
+   "amastan_admin_ui_cert_lifetime_days",
+   "amastan_ai_module_enabled",
+   "amastan_blocky_up",
+   "amastan_ca_cert_lifetime_days",
+   "amastan_clamav_up",
+   "amastan_dependency_up",
+   "amastan_dns_block_total",
+   "amastan_dns_blocking_enabled",
+   "amastan_file_scan_total",
+   "amastan_filescan_module_enabled",
+   "amastan_intel_ioc_total",
+   "amastan_intel_last_sync_timestamp_seconds",
+   "amastan_intel_sync_age_seconds",
+   "amastan_intel_sync_enabled",
+   "amastan_scan_duration_seconds_bucket",
+   "amastan_scan_fail_open_total",
+   "amastan_sso_enabled",
+   "envoy_cluster_upstream_cx_total",
+   "envoy_cluster_upstream_rq_time_count",
+   "envoy_cluster_upstream_rq_time_sum",
+   "envoy_cluster_upstream_rq_total",
+   "envoy_cluster_upstream_rq_xx",
+   "envoy_http_downstream_cx_active",
+   "envoy_http_downstream_cx_destroy",
+   "envoy_http_downstream_cx_total",
+   "envoy_http_downstream_rq_xx",
+   "envoy_server_uptime",
+   "http_requests_total",
+   "node_boot_time_seconds",
+   "node_cpu_seconds_total",
+   "node_filesystem_avail_bytes",
+   "node_filesystem_size_bytes",
+   "node_memory_MemAvailable_bytes",
+   "node_memory_MemTotal_bytes",
+   "node_time_seconds",
+   "nv_cpu_memory_total_bytes",
+   "nv_cpu_memory_used_bytes",
+   "nv_gpu_memory_total_bytes",
+   "nv_gpu_memory_used_bytes",
+   "nv_inference_compute_infer_duration_us_count",
+   "nv_inference_compute_infer_duration_us_sum",
+   "nv_inference_count",
+   "nv_inference_request_duration_us_count",
+   "nv_inference_request_duration_us_sum",
+   "nv_inference_request_success",
+   "process_resident_memory_bytes",
+   "prometheus_tsdb_head_max_time_seconds",
+   "redis_memory_max_bytes",
+   "redis_memory_scrape_ok",
+   "redis_memory_used_bytes",
+   "saas_rbi_capacity_full_total",
+   "saas_rbi_overflow_degraded_total",
+   "saas_rbi_session_reuse_total",
+   "swg_admin_ui_cert_days_to_expiry",
+   "swg_ai_available",
+   "swg_ca_days_to_expiry",
+   "swg_cert_days_to_expiry",
+   "swg_cert_renewal_failing",
+   "swg_classify_channel_total",
+   "swg_classify_path_total",
+   "swg_device_control_plane_cert_days_to_expiry",
+   "swg_device_control_plane_cert_lifetime_days",
+   "swg_dlp_active_queue_backpressure",
+   "swg_dlp_bytes_processed_total",
+   "swg_dlp_jobs_blocked_total",
+   "swg_dlp_jobs_dlq_total",
+   "swg_dlp_jobs_processed_total",
+   "swg_dlp_mime_skip_total",
+   "swg_dlp_scan_duration_seconds_bucket",
+   "swg_dlp_signature_blocks_total",
+   "swg_edge_snapshot_age_seconds",
+   "swg_edge_snapshot_change_lag_seconds",
+   "swg_email_duplicates_skipped_total",
+   "swg_email_enqueued_total",
+   "swg_email_messages_total",
+   "swg_email_urls_classified_total",
+   "swg_l1_hit_total_bloom",
+   "swg_l1_hit_total_exact",
+   "swg_l1_hit_total_miss",
+   "swg_l1_hit_total_suffix",
+   "swg_leader_lock_renewal_failures_total",
+   "swg_policy_verdict_total",
+   "swg_rbi_unreachable_total",
+   "swg_redis_circuit_breaker_open_total",
+   "swg_redis_circuit_breaker_state",
+   "swg_redis_errors_total",
+   "swg_request_duration_seconds_bucket",
+   "swg_synthetic_gateway_probe_timestamp",
+   "swg_synthetic_gateway_up",
+   "swg_triton_timeout_total",
+   "swg_triton_unavailable_total",
+   "swg_unhandled_errors_total",
+   "swg_upstream_probe_last_run_timestamp_seconds",
+   "swg_upstream_reachable",
+   "swg_verdicts_total",
+   "up"
+  ]
+ },
+ "pull_profiles": {
+  "blocks_incidents": [
+   "amastan_dns_block_total",
+   "swg_dlp_bytes_processed_total",
+   "swg_dlp_jobs_blocked_total",
+   "swg_dlp_jobs_dlq_total",
+   "swg_dlp_jobs_processed_total",
+   "swg_dlp_mime_skip_total",
+   "swg_dlp_signature_blocks_total",
+   "swg_policy_verdict_total",
+   "swg_verdicts_total"
+  ],
+  "operations": [
+   "amastan_admin_ui_cert_auto_renewed",
+   "amastan_admin_ui_cert_lifetime_days",
+   "amastan_ai_module_enabled",
+   "amastan_blocky_up",
+   "amastan_ca_cert_lifetime_days",
+   "amastan_clamav_up",
+   "amastan_dependency_up",
+   "amastan_dns_block_total",
+   "amastan_dns_blocking_enabled",
+   "amastan_file_scan_total",
+   "amastan_filescan_module_enabled",
+   "amastan_intel_ioc_total",
+   "amastan_intel_last_sync_timestamp_seconds",
+   "amastan_intel_sync_age_seconds",
+   "amastan_intel_sync_enabled",
+   "amastan_scan_duration_seconds_bucket",
+   "amastan_scan_fail_open_total",
+   "amastan_sso_enabled",
+   "http_requests_total",
+   "redis_memory_max_bytes",
+   "redis_memory_scrape_ok",
+   "redis_memory_used_bytes",
+   "saas_rbi_capacity_full_total",
+   "saas_rbi_overflow_degraded_total",
+   "saas_rbi_session_reuse_total",
+   "swg_admin_ui_cert_days_to_expiry",
+   "swg_ai_available",
+   "swg_ca_days_to_expiry",
+   "swg_cert_days_to_expiry",
+   "swg_cert_renewal_failing",
+   "swg_classify_channel_total",
+   "swg_classify_path_total",
+   "swg_device_control_plane_cert_days_to_expiry",
+   "swg_device_control_plane_cert_lifetime_days",
+   "swg_dlp_active_queue_backpressure",
+   "swg_dlp_bytes_processed_total",
+   "swg_dlp_jobs_blocked_total",
+   "swg_dlp_jobs_dlq_total",
+   "swg_dlp_jobs_processed_total",
+   "swg_dlp_mime_skip_total",
+   "swg_dlp_scan_duration_seconds_bucket",
+   "swg_dlp_signature_blocks_total",
+   "swg_edge_snapshot_age_seconds",
+   "swg_edge_snapshot_change_lag_seconds",
+   "swg_email_duplicates_skipped_total",
+   "swg_email_enqueued_total",
+   "swg_email_messages_total",
+   "swg_email_urls_classified_total",
+   "swg_leader_lock_renewal_failures_total",
+   "swg_policy_verdict_total",
+   "swg_rbi_unreachable_total",
+   "swg_redis_circuit_breaker_open_total",
+   "swg_redis_circuit_breaker_state",
+   "swg_redis_errors_total",
+   "swg_request_duration_seconds_bucket",
+   "swg_triton_timeout_total",
+   "swg_triton_unavailable_total",
+   "swg_unhandled_errors_total",
+   "swg_upstream_probe_last_run_timestamp_seconds",
+   "swg_upstream_reachable",
+   "swg_verdicts_total"
+  ]
+ },
+ "series": {
+  "amastan:tsdb_newest_reading_ahead_seconds": {
+   "family": "amastan:tsdb_newest_reading_ahead_seconds",
+   "labels": [
+    "instance",
+    "job"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": false,
+   "source": "recording rule (monitoring/prometheus/alert-rules-w6f-outage.yml)"
+  },
+  "amastan_admin_ui_cert_auto_renewed": {
+   "family": "amastan_admin_ui_cert_auto_renewed",
+   "labels": [
+    "instance",
+    "job"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": true,
+   "source": "sidecar"
+  },
+  "amastan_admin_ui_cert_lifetime_days": {
+   "family": "amastan_admin_ui_cert_lifetime_days",
+   "labels": [
+    "instance",
+    "job"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": true,
+   "source": "sidecar"
+  },
+  "amastan_ai_module_enabled": {
+   "family": "amastan_ai_module_enabled",
+   "labels": [
+    "instance",
+    "job"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": true,
+   "source": "sidecar"
+  },
+  "amastan_blocky_up": {
+   "family": "amastan_blocky_up",
+   "labels": [
+    "instance",
+    "job"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": true,
+   "source": "sidecar"
+  },
+  "amastan_ca_cert_lifetime_days": {
+   "family": "amastan_ca_cert_lifetime_days",
+   "labels": [
+    "instance",
+    "job"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": true,
+   "source": "cert-rotator (scripts/runtime/cert_rotation_daemon.py)"
+  },
+  "amastan_clamav_up": {
+   "family": "amastan_clamav_up",
+   "labels": [
+    "instance",
+    "job"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": true,
+   "source": "sidecar"
+  },
+  "amastan_dependency_up": {
+   "family": "amastan_dependency_up",
+   "labels": [
+    "dependency",
+    "instance",
+    "job"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": true,
+   "source": "sidecar"
+  },
+  "amastan_dns_block_total": {
+   "family": "amastan_dns_block",
+   "labels": [
+    "action",
+    "instance",
+    "job"
+   ],
+   "profiles": [
+    "operations",
+    "blocks_incidents"
+   ],
+   "pull": true,
+   "source": "sidecar"
+  },
+  "amastan_dns_blocking_enabled": {
+   "family": "amastan_dns_blocking_enabled",
+   "labels": [
+    "instance",
+    "job"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": true,
+   "source": "sidecar"
+  },
+  "amastan_file_scan_total": {
+   "family": "amastan_file_scan",
+   "labels": [
+    "cached",
+    "fail_open",
+    "instance",
+    "job",
+    "verdict"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": true,
+   "source": "sidecar"
+  },
+  "amastan_filescan_module_enabled": {
+   "family": "amastan_filescan_module_enabled",
+   "labels": [
+    "instance",
+    "job"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": true,
+   "source": "sidecar"
+  },
+  "amastan_intel_ioc_total": {
+   "family": "amastan_intel_ioc_total",
+   "labels": [
+    "instance",
+    "job",
+    "kind"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": true,
+   "source": "sidecar"
+  },
+  "amastan_intel_last_sync_timestamp_seconds": {
+   "family": "amastan_intel_last_sync_timestamp_seconds",
+   "labels": [
+    "instance",
+    "job"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": true,
+   "source": "sidecar"
+  },
+  "amastan_intel_sync_age_seconds": {
+   "family": "amastan_intel_sync_age_seconds",
+   "labels": [
+    "instance",
+    "job"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": true,
+   "source": "sidecar"
+  },
+  "amastan_intel_sync_enabled": {
+   "family": "amastan_intel_sync_enabled",
+   "labels": [
+    "instance",
+    "job"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": true,
+   "source": "sidecar"
+  },
+  "amastan_scan_duration_seconds_bucket": {
+   "family": "amastan_scan_duration_seconds",
+   "labels": [
+    "instance",
+    "job",
+    "le"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": true,
+   "source": "sidecar"
+  },
+  "amastan_scan_fail_open_total": {
+   "family": "amastan_scan_fail_open",
+   "labels": [
+    "instance",
+    "job",
+    "reason"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": true,
+   "source": "sidecar"
+  },
+  "amastan_sso_enabled": {
+   "family": "amastan_sso_enabled",
+   "labels": [
+    "instance",
+    "job"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": true,
+   "source": "sidecar"
+  },
+  "envoy_cluster_upstream_cx_total": {
+   "family": "envoy_cluster_upstream_cx_total",
+   "labels": [
+    "envoy_cluster_name",
+    "instance",
+    "job"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": false,
+   "source": "third party: envoy (labels from the pack queries; Lab G verifies)"
+  },
+  "envoy_cluster_upstream_rq_time_count": {
+   "family": "envoy_cluster_upstream_rq_time_count",
+   "labels": [
+    "envoy_cluster_name",
+    "instance",
+    "job"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": false,
+   "source": "third party: envoy (labels from the pack queries; Lab G verifies)"
+  },
+  "envoy_cluster_upstream_rq_time_sum": {
+   "family": "envoy_cluster_upstream_rq_time_sum",
+   "labels": [
+    "envoy_cluster_name",
+    "instance",
+    "job"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": false,
+   "source": "third party: envoy (labels from the pack queries; Lab G verifies)"
+  },
+  "envoy_cluster_upstream_rq_total": {
+   "family": "envoy_cluster_upstream_rq_total",
+   "labels": [
+    "envoy_cluster_name",
+    "instance",
+    "job"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": false,
+   "source": "third party: envoy (labels from the pack queries; Lab G verifies)"
+  },
+  "envoy_cluster_upstream_rq_xx": {
+   "family": "envoy_cluster_upstream_rq_xx",
+   "labels": [
+    "envoy_cluster_name",
+    "envoy_response_code_class",
+    "instance",
+    "job"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": false,
+   "source": "third party: envoy (labels from the pack queries; Lab G verifies)"
+  },
+  "envoy_http_downstream_cx_active": {
+   "family": "envoy_http_downstream_cx_active",
+   "labels": [
+    "envoy_http_conn_manager_prefix",
+    "instance",
+    "job"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": false,
+   "source": "third party: envoy (labels from the pack queries; Lab G verifies)"
+  },
+  "envoy_http_downstream_cx_destroy": {
+   "family": "envoy_http_downstream_cx_destroy",
+   "labels": [
+    "envoy_http_conn_manager_prefix",
+    "instance",
+    "job"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": false,
+   "source": "third party: envoy (labels from the pack queries; Lab G verifies)"
+  },
+  "envoy_http_downstream_cx_total": {
+   "family": "envoy_http_downstream_cx_total",
+   "labels": [
+    "envoy_http_conn_manager_prefix",
+    "instance",
+    "job"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": false,
+   "source": "third party: envoy (labels from the pack queries; Lab G verifies)"
+  },
+  "envoy_http_downstream_rq_xx": {
+   "family": "envoy_http_downstream_rq_xx",
+   "labels": [
+    "envoy_http_conn_manager_prefix",
+    "envoy_response_code_class",
+    "instance",
+    "job"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": false,
+   "source": "third party: envoy (labels from the pack queries; Lab G verifies)"
+  },
+  "envoy_server_uptime": {
+   "family": "envoy_server_uptime",
+   "labels": [
+    "instance",
+    "job"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": false,
+   "source": "third party: envoy (labels from the pack queries; Lab G verifies)"
+  },
+  "http_requests_total": {
+   "family": "http_requests",
+   "labels": [
+    "endpoint",
+    "instance",
+    "job",
+    "method"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": true,
+   "source": "sidecar"
+  },
+  "node_boot_time_seconds": {
+   "family": "node_boot_time_seconds",
+   "labels": [
+    "instance",
+    "job"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": false,
+   "source": "third party: node-exporter (labels from the pack queries; Lab G verifies)"
+  },
+  "node_cpu_seconds_total": {
+   "family": "node_cpu_seconds_total",
+   "labels": [
+    "instance",
+    "job",
+    "mode"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": false,
+   "source": "third party: node-exporter (labels from the pack queries; Lab G verifies)"
+  },
+  "node_filesystem_avail_bytes": {
+   "family": "node_filesystem_avail_bytes",
+   "labels": [
+    "fstype",
+    "instance",
+    "job",
+    "mountpoint"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": false,
+   "source": "third party: node-exporter (labels from the pack queries; Lab G verifies)"
+  },
+  "node_filesystem_size_bytes": {
+   "family": "node_filesystem_size_bytes",
+   "labels": [
+    "fstype",
+    "instance",
+    "job",
+    "mountpoint"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": false,
+   "source": "third party: node-exporter (labels from the pack queries; Lab G verifies)"
+  },
+  "node_memory_MemAvailable_bytes": {
+   "family": "node_memory_MemAvailable_bytes",
+   "labels": [
+    "instance",
+    "job"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": false,
+   "source": "third party: node-exporter (labels from the pack queries; Lab G verifies)"
+  },
+  "node_memory_MemTotal_bytes": {
+   "family": "node_memory_MemTotal_bytes",
+   "labels": [
+    "instance",
+    "job"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": false,
+   "source": "third party: node-exporter (labels from the pack queries; Lab G verifies)"
+  },
+  "node_time_seconds": {
+   "family": "node_time_seconds",
+   "labels": [
+    "instance",
+    "job"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": false,
+   "source": "third party: node-exporter (labels from the pack queries; Lab G verifies)"
+  },
+  "nv_cpu_memory_total_bytes": {
+   "family": "nv_cpu_memory_total_bytes",
+   "labels": [
+    "instance",
+    "job"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": false,
+   "source": "third party: triton (labels from the pack queries; Lab G verifies)"
+  },
+  "nv_cpu_memory_used_bytes": {
+   "family": "nv_cpu_memory_used_bytes",
+   "labels": [
+    "instance",
+    "job"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": false,
+   "source": "third party: triton (labels from the pack queries; Lab G verifies)"
+  },
+  "nv_gpu_memory_total_bytes": {
+   "family": "nv_gpu_memory_total_bytes",
+   "labels": [
+    "instance",
+    "job"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": false,
+   "source": "third party: triton (labels from the pack queries; Lab G verifies)"
+  },
+  "nv_gpu_memory_used_bytes": {
+   "family": "nv_gpu_memory_used_bytes",
+   "labels": [
+    "instance",
+    "job"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": false,
+   "source": "third party: triton (labels from the pack queries; Lab G verifies)"
+  },
+  "nv_inference_compute_infer_duration_us_count": {
+   "family": "nv_inference_compute_infer_duration_us_count",
+   "labels": [
+    "instance",
+    "job",
+    "model"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": false,
+   "source": "third party: triton (labels from the pack queries; Lab G verifies)"
+  },
+  "nv_inference_compute_infer_duration_us_sum": {
+   "family": "nv_inference_compute_infer_duration_us_sum",
+   "labels": [
+    "instance",
+    "job",
+    "model"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": false,
+   "source": "third party: triton (labels from the pack queries; Lab G verifies)"
+  },
+  "nv_inference_count": {
+   "family": "nv_inference_count",
+   "labels": [
+    "instance",
+    "job",
+    "model"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": false,
+   "source": "third party: triton (labels from the pack queries; Lab G verifies)"
+  },
+  "nv_inference_request_duration_us_count": {
+   "family": "nv_inference_request_duration_us_count",
+   "labels": [
+    "instance",
+    "job",
+    "model"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": false,
+   "source": "third party: triton (labels from the pack queries; Lab G verifies)"
+  },
+  "nv_inference_request_duration_us_sum": {
+   "family": "nv_inference_request_duration_us_sum",
+   "labels": [
+    "instance",
+    "job",
+    "model"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": false,
+   "source": "third party: triton (labels from the pack queries; Lab G verifies)"
+  },
+  "nv_inference_request_success": {
+   "family": "nv_inference_request_success",
+   "labels": [
+    "instance",
+    "job",
+    "model"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": false,
+   "source": "third party: triton (labels from the pack queries; Lab G verifies)"
+  },
+  "process_resident_memory_bytes": {
+   "family": "process_resident_memory_bytes",
+   "labels": [
+    "instance",
+    "job"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": false,
+   "source": "third party: any prometheus_client process (labels from the pack queries; Lab G verifies)"
+  },
+  "prometheus_tsdb_head_max_time_seconds": {
+   "family": "prometheus_tsdb_head_max_time_seconds",
+   "labels": [
+    "instance",
+    "job"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": false,
+   "source": "third party: prometheus (labels from the pack queries; Lab G verifies)"
+  },
+  "redis_memory_max_bytes": {
+   "family": "redis_memory_max_bytes",
+   "labels": [
+    "instance",
+    "job",
+    "redis_target"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": true,
+   "source": "sidecar"
+  },
+  "redis_memory_scrape_ok": {
+   "family": "redis_memory_scrape_ok",
+   "labels": [
+    "instance",
+    "job"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": true,
+   "source": "sidecar"
+  },
+  "redis_memory_used_bytes": {
+   "family": "redis_memory_used_bytes",
+   "labels": [
+    "instance",
+    "job",
+    "redis_target"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": true,
+   "source": "sidecar"
+  },
+  "saas_rbi_capacity_full_total": {
+   "family": "saas_rbi_capacity_full",
+   "labels": [
+    "instance",
+    "job"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": true,
+   "source": "sidecar"
+  },
+  "saas_rbi_overflow_degraded_total": {
+   "family": "saas_rbi_overflow_degraded",
+   "labels": [
+    "instance",
+    "job"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": true,
+   "source": "sidecar"
+  },
+  "saas_rbi_session_reuse_total": {
+   "family": "saas_rbi_session_reuse",
+   "labels": [
+    "instance",
+    "job"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": true,
+   "source": "sidecar"
+  },
+  "swg_admin_ui_cert_days_to_expiry": {
+   "family": "swg_admin_ui_cert_days_to_expiry",
+   "labels": [
+    "instance",
+    "job"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": true,
+   "source": "cert-rotator (scripts/runtime/cert_rotation_daemon.py)"
+  },
+  "swg_ai_available": {
+   "family": "swg_ai_available",
+   "labels": [
+    "instance",
+    "job"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": true,
+   "source": "sidecar"
+  },
+  "swg_ca_days_to_expiry": {
+   "family": "swg_ca_days_to_expiry",
+   "labels": [
+    "instance",
+    "job"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": true,
+   "source": "cert-rotator (scripts/runtime/cert_rotation_daemon.py)"
+  },
+  "swg_cert_days_to_expiry": {
+   "family": "swg_cert_days_to_expiry",
+   "labels": [
+    "instance",
+    "job"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": true,
+   "source": "cert-rotator (scripts/runtime/cert_rotation_daemon.py)"
+  },
+  "swg_cert_renewal_failing": {
+   "family": "swg_cert_renewal_failing",
+   "labels": [
+    "cert",
+    "instance",
+    "job"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": true,
+   "source": "cert-rotator (scripts/runtime/cert_rotation_daemon.py)"
+  },
+  "swg_classify_channel_total": {
+   "family": "swg_classify_channel",
+   "labels": [
+    "channel",
+    "instance",
+    "job",
+    "path"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": true,
+   "source": "sidecar"
+  },
+  "swg_classify_path_total": {
+   "family": "swg_classify_path",
+   "labels": [
+    "instance",
+    "job",
+    "path"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": true,
+   "source": "sidecar"
+  },
+  "swg_device_control_plane_cert_days_to_expiry": {
+   "family": "swg_device_control_plane_cert_days_to_expiry",
+   "labels": [
+    "instance",
+    "job"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": true,
+   "source": "cert-rotator (scripts/runtime/cert_rotation_daemon.py)"
+  },
+  "swg_device_control_plane_cert_lifetime_days": {
+   "family": "swg_device_control_plane_cert_lifetime_days",
+   "labels": [
+    "instance",
+    "job"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": true,
+   "source": "cert-rotator (scripts/runtime/cert_rotation_daemon.py)"
+  },
+  "swg_dlp_active_queue_backpressure": {
+   "family": "swg_dlp_active_queue_backpressure",
+   "labels": [
+    "instance",
+    "job"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": true,
+   "source": "sidecar"
+  },
+  "swg_dlp_bytes_processed_total": {
+   "family": "swg_dlp_bytes_processed",
+   "labels": [
+    "channel",
+    "instance",
+    "job",
+    "tenant_id"
+   ],
+   "profiles": [
+    "operations",
+    "blocks_incidents"
+   ],
+   "pull": true,
+   "source": "sidecar"
+  },
+  "swg_dlp_jobs_blocked_total": {
+   "family": "swg_dlp_jobs_blocked",
+   "labels": [
+    "instance",
+    "job"
+   ],
+   "profiles": [
+    "operations",
+    "blocks_incidents"
+   ],
+   "pull": true,
+   "source": "sidecar"
+  },
+  "swg_dlp_jobs_dlq_total": {
+   "family": "swg_dlp_jobs_dlq",
+   "labels": [
+    "instance",
+    "job"
+   ],
+   "profiles": [
+    "operations",
+    "blocks_incidents"
+   ],
+   "pull": true,
+   "source": "sidecar"
+  },
+  "swg_dlp_jobs_processed_total": {
+   "family": "swg_dlp_jobs_processed",
+   "labels": [
+    "instance",
+    "job"
+   ],
+   "profiles": [
+    "operations",
+    "blocks_incidents"
+   ],
+   "pull": true,
+   "source": "sidecar"
+  },
+  "swg_dlp_mime_skip_total": {
+   "family": "swg_dlp_mime_skip",
+   "labels": [
+    "instance",
+    "job",
+    "reason"
+   ],
+   "profiles": [
+    "operations",
+    "blocks_incidents"
+   ],
+   "pull": true,
+   "source": "sidecar"
+  },
+  "swg_dlp_scan_duration_seconds_bucket": {
+   "family": "swg_dlp_scan_duration_seconds",
+   "labels": [
+    "channel",
+    "instance",
+    "job",
+    "le",
+    "tenant_id"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": true,
+   "source": "sidecar"
+  },
+  "swg_dlp_signature_blocks_total": {
+   "family": "swg_dlp_signature_blocks",
+   "labels": [
+    "channel",
+    "instance",
+    "job",
+    "signature_id",
+    "tenant_id"
+   ],
+   "profiles": [
+    "operations",
+    "blocks_incidents"
+   ],
+   "pull": true,
+   "source": "sidecar"
+  },
+  "swg_edge_snapshot_age_seconds": {
+   "family": "swg_edge_snapshot_age_seconds",
+   "labels": [
+    "instance",
+    "job"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": true,
+   "source": "sidecar"
+  },
+  "swg_edge_snapshot_change_lag_seconds": {
+   "family": "swg_edge_snapshot_change_lag_seconds",
+   "labels": [
+    "instance",
+    "job"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": true,
+   "source": "sidecar"
+  },
+  "swg_email_duplicates_skipped_total": {
+   "family": "swg_email_duplicates_skipped",
+   "labels": [
+    "instance",
+    "job"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": true,
+   "source": "email-ingester (ingesters/email/metrics.py)"
+  },
+  "swg_email_enqueued_total": {
+   "family": "swg_email_enqueued",
+   "labels": [
+    "instance",
+    "job"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": true,
+   "source": "email-ingester (ingesters/email/metrics.py)"
+  },
+  "swg_email_messages_total": {
+   "family": "swg_email_messages",
+   "labels": [
+    "instance",
+    "job",
+    "outcome"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": true,
+   "source": "email-ingester (ingesters/email/metrics.py)"
+  },
+  "swg_email_urls_classified_total": {
+   "family": "swg_email_urls_classified",
+   "labels": [
+    "instance",
+    "job"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": true,
+   "source": "email-ingester (ingesters/email/metrics.py)"
+  },
+  "swg_l1_hit_total_bloom": {
+   "family": "swg_l1_hit_total_bloom",
+   "labels": [
+    "instance",
+    "job"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": false,
+   "source": "wasm filter (my-wasm-filter/src/lib.rs)"
+  },
+  "swg_l1_hit_total_exact": {
+   "family": "swg_l1_hit_total_exact",
+   "labels": [
+    "instance",
+    "job"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": false,
+   "source": "wasm filter (my-wasm-filter/src/lib.rs)"
+  },
+  "swg_l1_hit_total_miss": {
+   "family": "swg_l1_hit_total_miss",
+   "labels": [
+    "instance",
+    "job"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": false,
+   "source": "wasm filter (my-wasm-filter/src/lib.rs)"
+  },
+  "swg_l1_hit_total_suffix": {
+   "family": "swg_l1_hit_total_suffix",
+   "labels": [
+    "instance",
+    "job"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": false,
+   "source": "wasm filter (my-wasm-filter/src/lib.rs)"
+  },
+  "swg_leader_lock_renewal_failures_total": {
+   "family": "swg_leader_lock_renewal_failures",
+   "labels": [
+    "instance",
+    "job"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": true,
+   "source": "sidecar"
+  },
+  "swg_policy_verdict_total": {
+   "family": "swg_policy_verdict",
+   "labels": [
+    "hit_type",
+    "instance",
+    "job"
+   ],
+   "profiles": [
+    "operations",
+    "blocks_incidents"
+   ],
+   "pull": true,
+   "source": "sidecar"
+  },
+  "swg_rbi_unreachable_total": {
+   "family": "swg_rbi_unreachable",
+   "labels": [
+    "instance",
+    "job"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": true,
+   "source": "sidecar"
+  },
+  "swg_redis_circuit_breaker_open_total": {
+   "family": "swg_redis_circuit_breaker_open",
+   "labels": [
+    "instance",
+    "job"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": true,
+   "source": "sidecar"
+  },
+  "swg_redis_circuit_breaker_state": {
+   "family": "swg_redis_circuit_breaker_state",
+   "labels": [
+    "instance",
+    "job"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": true,
+   "source": "sidecar"
+  },
+  "swg_redis_errors_total": {
+   "family": "swg_redis_errors",
+   "labels": [
+    "instance",
+    "job"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": true,
+   "source": "sidecar"
+  },
+  "swg_request_duration_seconds_bucket": {
+   "family": "swg_request_duration_seconds",
+   "labels": [
+    "instance",
+    "job",
+    "le"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": true,
+   "source": "sidecar"
+  },
+  "swg_synthetic_gateway_probe_timestamp": {
+   "family": "swg_synthetic_gateway_probe_timestamp",
+   "labels": [
+    "instance",
+    "job"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": false,
+   "source": "synthetic gateway probe (scripts/appliance/synthetic-gateway-probe.sh)"
+  },
+  "swg_synthetic_gateway_up": {
+   "family": "swg_synthetic_gateway_up",
+   "labels": [
+    "instance",
+    "job",
+    "probe"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": false,
+   "source": "synthetic gateway probe (scripts/appliance/synthetic-gateway-probe.sh)"
+  },
+  "swg_triton_timeout_total": {
+   "family": "swg_triton_timeout",
+   "labels": [
+    "instance",
+    "job"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": true,
+   "source": "sidecar"
+  },
+  "swg_triton_unavailable_total": {
+   "family": "swg_triton_unavailable",
+   "labels": [
+    "instance",
+    "job",
+    "reason"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": true,
+   "source": "sidecar"
+  },
+  "swg_unhandled_errors_total": {
+   "family": "swg_unhandled_errors",
+   "labels": [
+    "component",
+    "instance",
+    "job"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": true,
+   "source": "sidecar"
+  },
+  "swg_upstream_probe_last_run_timestamp_seconds": {
+   "family": "swg_upstream_probe_last_run_timestamp_seconds",
+   "labels": [
+    "instance",
+    "job"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": true,
+   "source": "sidecar"
+  },
+  "swg_upstream_reachable": {
+   "family": "swg_upstream_reachable",
+   "labels": [
+    "check",
+    "instance",
+    "job"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": true,
+   "source": "sidecar"
+  },
+  "swg_verdicts_total": {
+   "family": "swg_verdicts",
+   "labels": [
+    "instance",
+    "job",
+    "verdict"
+   ],
+   "profiles": [
+    "operations",
+    "blocks_incidents"
+   ],
+   "pull": true,
+   "source": "sidecar"
+  },
+  "up": {
+   "family": "up",
+   "labels": [
+    "instance",
+    "job"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": false,
+   "source": "third party: prometheus (labels from the pack queries; Lab G verifies)"
+  }
+ },
+ "sidecar_families": {
+  "amastan_admin_ui_cert_auto_renewed": {
+   "labels": [],
+   "type": "gauge"
+  },
+  "amastan_admin_ui_cert_lifetime_days": {
+   "labels": [],
+   "type": "gauge"
+  },
+  "amastan_ai_module_enabled": {
+   "labels": [],
+   "type": "gauge"
+  },
+  "amastan_audit_bundle": {
+   "labels": [
+    "result"
+   ],
+   "type": "counter"
+  },
+  "amastan_blocky_up": {
+   "labels": [],
+   "type": "gauge"
+  },
+  "amastan_casb_decide": {
+   "labels": [
+    "action"
+   ],
+   "type": "counter"
+  },
+  "amastan_cases_upsert": {
+   "labels": [
+    "kind"
+   ],
+   "type": "counter"
+  },
+  "amastan_clamav_up": {
+   "labels": [],
+   "type": "gauge"
+  },
+  "amastan_correlator_lag_seconds": {
+   "labels": [],
+   "type": "gauge"
+  },
+  "amastan_correlator_up": {
+   "labels": [],
+   "type": "gauge"
+  },
+  "amastan_dependency_up": {
+   "labels": [
+    "dependency"
+   ],
+   "type": "gauge"
+  },
+  "amastan_dns_block": {
+   "labels": [
+    "action"
+   ],
+   "type": "counter"
+  },
+  "amastan_dns_blocking_enabled": {
+   "labels": [],
+   "type": "gauge"
+  },
+  "amastan_ext_proc_scan": {
+   "labels": [
+    "result"
+   ],
+   "type": "counter"
+  },
+  "amastan_ext_proc_scan_skipped": {
+   "labels": [
+    "reason"
+   ],
+   "type": "counter"
+  },
+  "amastan_ext_proc_upload_hold": {
+   "labels": [
+    "reason"
+   ],
+   "type": "counter"
+  },
+  "amastan_file_scan": {
+   "labels": [
+    "cached",
+    "fail_open",
+    "verdict"
+   ],
+   "type": "counter"
+  },
+  "amastan_filescan_module_enabled": {
+   "labels": [],
+   "type": "gauge"
+  },
+  "amastan_intel_airgap": {
+   "labels": [],
+   "type": "gauge"
+  },
+  "amastan_intel_ioc_total": {
+   "labels": [
+    "kind"
+   ],
+   "type": "gauge"
+  },
+  "amastan_intel_last_sync_timestamp_seconds": {
+   "labels": [],
+   "type": "gauge"
+  },
+  "amastan_intel_sync_age_seconds": {
+   "labels": [],
+   "type": "gauge"
+  },
+  "amastan_intel_sync_enabled": {
+   "labels": [],
+   "type": "gauge"
+  },
+  "amastan_opa_decide": {
+   "labels": [
+    "result"
+   ],
+   "type": "counter"
+  },
+  "amastan_opa_up": {
+   "labels": [],
+   "type": "gauge"
+  },
+  "amastan_policy_packs": {
+   "labels": [],
+   "type": "gauge"
+  },
+  "amastan_pomerium_up": {
+   "labels": [],
+   "type": "gauge"
+  },
+  "amastan_scan_duration_seconds": {
+   "labels": [],
+   "type": "histogram"
+  },
+  "amastan_scan_fail_open": {
+   "labels": [
+    "reason"
+   ],
+   "type": "counter"
+  },
+  "amastan_sso_enabled": {
+   "labels": [],
+   "type": "gauge"
+  },
+  "amastan_ztna_apps": {
+   "labels": [],
+   "type": "gauge"
+  },
+  "amastan_ztna_auth": {
+   "labels": [
+    "result"
+   ],
+   "type": "counter"
+  },
+  "http_requests": {
+   "labels": [
+    "endpoint",
+    "method"
+   ],
+   "type": "counter"
+  },
+  "redis_memory_max_bytes": {
+   "labels": [
+    "redis_target"
+   ],
+   "type": "gauge"
+  },
+  "redis_memory_scrape_ok": {
+   "labels": [],
+   "type": "gauge"
+  },
+  "redis_memory_used_bytes": {
+   "labels": [
+    "redis_target"
+   ],
+   "type": "gauge"
+  },
+  "saas_rbi_capacity_full": {
+   "labels": [],
+   "type": "counter"
+  },
+  "saas_rbi_overflow_degraded": {
+   "labels": [],
+   "type": "counter"
+  },
+  "saas_rbi_session_reuse": {
+   "labels": [],
+   "type": "counter"
+  },
+  "swg_activity_record_conflict": {
+   "labels": [],
+   "type": "counter"
+  },
+  "swg_activity_record_duplicate": {
+   "labels": [],
+   "type": "counter"
+  },
+  "swg_admin_session_auth_failures": {
+   "labels": [
+    "reason"
+   ],
+   "type": "counter"
+  },
+  "swg_admin_session_created": {
+   "labels": [],
+   "type": "counter"
+  },
+  "swg_ai_available": {
+   "labels": [],
+   "type": "gauge"
+  },
+  "swg_audit_head_repairs": {
+   "labels": [],
+   "type": "counter"
+  },
+  "swg_blocklist_domains_total": {
+   "labels": [],
+   "type": "gauge"
+  },
+  "swg_classify_channel": {
+   "labels": [
+    "channel",
+    "path"
+   ],
+   "type": "counter"
+  },
+  "swg_classify_coalesced_waiters": {
+   "labels": [
+    "scope"
+   ],
+   "type": "counter"
+  },
+  "swg_classify_latency_seconds": {
+   "labels": [
+    "stage"
+   ],
+   "type": "histogram"
+  },
+  "swg_classify_path": {
+   "labels": [
+    "path"
+   ],
+   "type": "counter"
+  },
+  "swg_dlp_active_queue_backpressure": {
+   "labels": [],
+   "type": "gauge"
+  },
+  "swg_dlp_bytes_processed": {
+   "labels": [
+    "channel",
+    "tenant_id"
+   ],
+   "type": "counter"
+  },
+  "swg_dlp_engine_endpoint_batch": {
+   "labels": [
+    "result"
+   ],
+   "type": "counter"
+  },
+  "swg_dlp_events_lost": {
+   "labels": [],
+   "type": "counter"
+  },
+  "swg_dlp_evidence_lifecycle_failures": {
+   "labels": [],
+   "type": "counter"
+  },
+  "swg_dlp_jobs_blocked": {
+   "labels": [],
+   "type": "counter"
+  },
+  "swg_dlp_jobs_dlq": {
+   "labels": [],
+   "type": "counter"
+  },
+  "swg_dlp_jobs_processed": {
+   "labels": [],
+   "type": "counter"
+  },
+  "swg_dlp_mime_skip": {
+   "labels": [
+    "reason"
+   ],
+   "type": "counter"
+  },
+  "swg_dlp_scan_duration_seconds": {
+   "labels": [
+    "channel",
+    "tenant_id"
+   ],
+   "type": "histogram"
+  },
+  "swg_dlp_signature_blocks": {
+   "labels": [
+    "channel",
+    "signature_id",
+    "tenant_id"
+   ],
+   "type": "counter"
+  },
+  "swg_dlp_tap_stream_blocked": {
+   "labels": [],
+   "type": "counter"
+  },
+  "swg_dlp_tap_stream_dlq": {
+   "labels": [],
+   "type": "counter"
+  },
+  "swg_dlp_tap_stream_duplicate_skip": {
+   "labels": [],
+   "type": "counter"
+  },
+  "swg_dlp_tap_stream_processed": {
+   "labels": [],
+   "type": "counter"
+  },
+  "swg_edge_decision_rejected": {
+   "labels": [
+    "reason"
+   ],
+   "type": "counter"
+  },
+  "swg_edge_rule_expiry_unreadable": {
+   "labels": [],
+   "type": "counter"
+  },
+  "swg_edge_score": {
+   "labels": [],
+   "type": "histogram"
+  },
+  "swg_edge_snapshot_age_seconds": {
+   "labels": [],
+   "type": "gauge"
+  },
+  "swg_edge_snapshot_change_lag_seconds": {
+   "labels": [],
+   "type": "gauge"
+  },
+  "swg_heavy_score": {
+   "labels": [],
+   "type": "histogram"
+  },
+  "swg_leader_lock_renewal_failures": {
+   "labels": [],
+   "type": "counter"
+  },
+  "swg_learner_auto_approvals": {
+   "labels": [],
+   "type": "counter"
+  },
+  "swg_learner_candidates": {
+   "labels": [],
+   "type": "counter"
+  },
+  "swg_learner_janitor_removed": {
+   "labels": [],
+   "type": "counter"
+  },
+  "swg_mail_engine_failed": {
+   "labels": [
+    "kind",
+    "reason"
+   ],
+   "type": "counter"
+  },
+  "swg_mail_engine_sent": {
+   "labels": [
+    "kind"
+   ],
+   "type": "counter"
+  },
+  "swg_milvus_learn": {
+   "labels": [
+    "result"
+   ],
+   "type": "counter"
+  },
+  "swg_offline_heavy_blocked": {
+   "labels": [],
+   "type": "counter"
+  },
+  "swg_offline_heavy_dlq": {
+   "labels": [],
+   "type": "counter"
+  },
+  "swg_offline_heavy_processed": {
+   "labels": [],
+   "type": "counter"
+  },
+  "swg_offline_heavy_retries": {
+   "labels": [],
+   "type": "counter"
+  },
+  "swg_page_fetch": {
+   "labels": [
+    "result"
+   ],
+   "type": "counter"
+  },
+  "swg_pilot_device_jwt_requests": {
+   "labels": [
+    "listener",
+    "path"
+   ],
+   "type": "counter"
+  },
+  "swg_pilot_enrol_safety_valve_opens": {
+   "labels": [],
+   "type": "counter"
+  },
+  "swg_pilot_enroll_auth_failures": {
+   "labels": [],
+   "type": "counter"
+  },
+  "swg_policy_verdict": {
+   "labels": [
+    "hit_type"
+   ],
+   "type": "counter"
+  },
+  "swg_rbi_unreachable": {
+   "labels": [],
+   "type": "counter"
+  },
+  "swg_redis_circuit_breaker_open": {
+   "labels": [],
+   "type": "counter"
+  },
+  "swg_redis_circuit_breaker_state": {
+   "labels": [],
+   "type": "gauge"
+  },
+  "swg_redis_errors": {
+   "labels": [],
+   "type": "counter"
+  },
+  "swg_request_duration_seconds": {
+   "labels": [],
+   "type": "histogram"
+  },
+  "swg_shadow_apps_discovered": {
+   "labels": [
+    "tenant_id"
+   ],
+   "type": "gauge"
+  },
+  "swg_system_health_probe_latency_seconds": {
+   "labels": [
+    "component"
+   ],
+   "type": "gauge"
+  },
+  "swg_system_health_up": {
+   "labels": [
+    "component"
+   ],
+   "type": "gauge"
+  },
+  "swg_threat_feed_urls_total": {
+   "labels": [],
+   "type": "gauge"
+  },
+  "swg_triage_path": {
+   "labels": [
+    "path"
+   ],
+   "type": "counter"
+  },
+  "swg_triton_circuit_open": {
+   "labels": [],
+   "type": "gauge"
+  },
+  "swg_triton_timeout": {
+   "labels": [],
+   "type": "counter"
+  },
+  "swg_triton_unavailable": {
+   "labels": [
+    "reason"
+   ],
+   "type": "counter"
+  },
+  "swg_unhandled_errors": {
+   "labels": [
+    "component"
+   ],
+   "type": "counter"
+  },
+  "swg_upstream_probe_last_run_timestamp_seconds": {
+   "labels": [],
+   "type": "gauge"
+  },
+  "swg_upstream_reachable": {
+   "labels": [
+    "check"
+   ],
+   "type": "gauge"
+  },
+  "swg_verdicts": {
+   "labels": [
+    "verdict"
+   ],
+   "type": "counter"
+  },
+  "swg_wasm_shadow_mismatch": {
+   "labels": [
+    "local_verdict",
+    "sidecar_verdict"
+   ],
+   "type": "counter"
+  },
+  "swg_whitelist_domains_total": {
+   "labels": [],
+   "type": "gauge"
+  }
+ }
+}

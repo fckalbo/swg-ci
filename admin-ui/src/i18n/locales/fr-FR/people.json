@@ -389,6 +389,7 @@
     "resetSecondStep": "Réinitialiser les deux étapes",
     "resetPasswordTitle": "Réinitialiser le mot de passe ?",
     "resetPasswordBody": "Définir un mot de passe temporaire pour {{username}}. Ses sessions console et jetons d’API se terminent immédiatement. Il devra choisir un nouveau mot de passe à la prochaine connexion.",
+    "resetMetricsTokens": "{{count}} flux de métriques client appartenant à {{username}} s’arrêtent maintenant : ses jetons de métriques sont révoqués avec le mot de passe. Donnez un nouveau jeton à l’équipe de supervision après la réinitialisation.",
     "resetPasswordOk": "Mot de passe temporaire défini. Sessions et jetons terminés.",
     "resetPasswordFailed": "Impossible de réinitialiser le mot de passe.",
     "temporaryPassword": "Mot de passe temporaire",
@@ -634,7 +635,30 @@
     "limitsBody": "Un jeton d’API ne peut pas administrer les comptes, rôles, mots de passe, réglages de connexion en deux étapes ni d’autres jetons. Ces actions exigent une session console.",
     "ssoTitle": "Jetons d’API pour l’automatisation locale",
     "ssoBody": "Vous êtes connecté avec votre compte d’entreprise. Créez et révoquez les jetons depuis une session superadmin locale lorsque l’appliance utilise des comptes console locaux pour l’automatisation.",
-    "expiresInvalid": "Saisissez un nombre entier entre 1 et 365."
+    "expiresInvalid": "Saisissez un nombre entier entre 1 et 365.",
+    "metrics": {
+      "purpose": "Usage",
+      "purposeConsole": "Automatisation de la console",
+      "purposeMetrics": "Métriques pour votre supervision",
+      "profile": "Ce qu’il peut lire",
+      "profileLong": {
+        "operations": "Exploitation : santé, charge et erreurs",
+        "blocks_incidents": "Blocages et incidents : comptages uniquement"
+      },
+      "profileShort": {
+        "operations": "exploitation",
+        "blocks_incidents": "blocages et incidents"
+      },
+      "profileHint": "Aucun des deux choix ne contient de noms d’utilisateur, d’adresses, de sites web ni de noms de fichiers.",
+      "colScope": "Usage",
+      "scopeConsole": "Automatisation de la console",
+      "scopeMetrics": "Métriques ({{profile}})",
+      "onceBody": "Remettez ce jeton à votre équipe de supervision. Son Prometheus lit {{url}} avec ce jeton. Il ne lit que des métriques : il ne peut ni se connecter, ni modifier des réglages, ni appeler l’API de la console.",
+      "instanceNote": "En pull, le libellé instance est le nom interne du conteneur de l’appliance et son port, pas une adresse joignable.",
+      "pullNeedsHttps": "Le pull exige la console HTTPS. Activez HTTPS dans Système > Accès à la console, ou utilisez le push.",
+      "sampleJob": "Tâche de collecte pour votre Prometheus",
+      "copyJob": "Copier la tâche de collecte"
+    }
   },
   "consoleRoles": {
     "title": "Rôles console",

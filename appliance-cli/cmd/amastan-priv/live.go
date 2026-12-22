@@ -101,6 +101,11 @@ func runLiveVerb(verb string, args []string) error {
 		return liveDataDiskEnrol(args[0])
 	case priv.VerbUpdateStage, priv.VerbUpdateApply, priv.VerbUpdateRollback, priv.VerbUpdateBootRecover:
 		return runUpdateVerb(verb, args)
+	case priv.VerbMetricsPush:
+		if len(args) != 1 {
+			return fmt.Errorf("metrics-push needs start, reload or stop")
+		}
+		return liveMetricsPush(args[0])
 	default:
 		return fmt.Errorf("live verb %s not implemented", verb)
 	}

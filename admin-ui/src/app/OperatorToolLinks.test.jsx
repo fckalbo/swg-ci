@@ -39,10 +39,10 @@ describe('OperatorToolLinks Prometheus link follows the layout (F-060)', () => {
     auth.current = { user: { roles: ['admin'] } }
   })
 
-  it('shows Prometheus on the HA layout', () => {
+  it('hides Prometheus on the HA layout (loopback only, W9-2 R1)', () => {
     edition.current = { ready: true, data: { edition: 'other', layout: 'ha' } }
     const hrefs = renderLinks()
-    expect(hasPrometheus(hrefs)).toBe(true)
+    expect(hasPrometheus(hrefs)).toBe(false)
     expect(hrefs).toContain('/grafana/')
   })
 

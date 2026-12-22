@@ -20,6 +20,16 @@ export async function setAdminDisabled(username, body) {
   return data
 }
 
+/**
+ * Live customer metrics tokens (metrics_read) of one owner: they stop when the password is reset
+ * (W9-2, one revoke list). @param {string} username
+ * @returns {Promise<{ username: string, metrics_tokens: number }>}
+ */
+export async function getOwnerMetricsTokens(username) {
+  const { data } = await api.get(`/admin/metrics-export/owner-tokens/${encodeURIComponent(username)}`)
+  return data
+}
+
 /** @param {string} username */
 export async function resetAdminSecondStep(username) {
   const { data } = await api.post(`/admin/users/${encodeURIComponent(username)}/totp-reset`)

@@ -15,12 +15,12 @@ import logging
 import secrets
 import time
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 
-from . import database, login_throttle
+from . import admin_audit_chain, database, login_throttle
 from .admin_rate_limit import with_write_limit
 from .audit_chain import write_audit_entry
 from .auth import Identity
@@ -34,6 +34,12 @@ _TOKEN_PREFIX = "amst_"
 _DEFAULT_TTL_DAYS = 90
 _MAX_TTL_DAYS = 365
 _ROLE_RANK = {"auditor": 1, "policy_editor": 1, "admin": 2, "superadmin": 3}
+# W9-2: a token has a scope. "console" (the default; an absent field means console) works on /admin and
+# /api as before. "metrics_read" has no role and works only on the federate check route
+# (resolve_metrics_token). One store, one revoke list (ruling Q2).
+SCOPE_CONSOLE = "console"
+SCOPE_METRICS = "metrics_read"
+PRIVACY_PROFILES = ("operations", "blocks_incidents")
 
 # Interactive-session-only prefixes (P1-1). Tokens never call these, whatever their role.
 # The walk-the-routes test fails when a new mutating route under these prefixes is
@@ -115,7 +121,10 @@ async def _write_audit(principal: Identity, event: str, payload: dict[str, Any])
 
 class ApiTokenCreateRequest(BaseModel):
     name: str = Field(..., min_length=1, max_length=128)
-    role: str = Field(..., min_length=1, max_length=64)
+    # Required for scope=console, refused for scope=metrics_read (checked in the route: 400).
+    role: str | None = Field(default=None, min_length=1, max_length=64)
+    scope: Literal["console", "metrics_read"] = SCOPE_CONSOLE
+    privacy_profile: Literal["operations", "blocks_incidents"] | None = None
     expires_in_days: int = Field(default=_DEFAULT_TTL_DAYS, ge=1, le=_MAX_TTL_DAYS)
 
 
@@ -158,6 +167,10 @@ def _log_console_ip_fault(exc: Exception) -> None:
 
 def is_api_token_string(token: str) -> bool:
     return (token or "").startswith(_TOKEN_PREFIX) and len(token) > len(_TOKEN_PREFIX) + 8
+
+
+def token_scope(doc: dict | None) -> str:
+    return str((doc or {}).get("scope") or SCOPE_CONSOLE)
 
 
 async def revoke_tokens_for_user(username: str) -> int:
@@ -213,30 +226,18 @@ async def resolve_api_token(request: Request, token: str) -> Identity | None:
     digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
     doc = await coll.find_one({"token_hash": digest, "revoked_at": None})
     if not doc:
-        # Failed guess: throttle per address like sign-in (P3-2).
-        try:
-            await login_throttle.before_attempt(client_ip=client_ip or "0.0.0.0", username=None)
-            await login_throttle.record_failure(client_ip=client_ip or "0.0.0.0", username=None)
-        except login_throttle.AddressThrottled as exc:
-            raise HTTPException(
-                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                detail="Too many failed sign-ins from this address; try again later",
-                headers={"Retry-After": str(exc.retry_after)},
-            ) from exc
-        except HTTPException:
-            raise
-        except Exception:
-            logger.warning("API token guess throttle failed closed", exc_info=True)
-            raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail="Authentication rate limit temporarily unavailable",
-            )
+        await _throttle_failed_guess(client_ip)
         await _audit_refused_use(token, client_ip, reason="unknown_or_revoked", path=path)
         return None
 
     exp = float(doc.get("expires_at") or 0)
     if exp and time.time() > exp:
         await _audit_refused_use(token, client_ip, reason="expired", path=path, token_id=doc.get("token_id"))
+        return None
+    if token_scope(doc) != SCOPE_CONSOLE:
+        # W9-2: a customer metrics token never reaches /admin or /api (its lane is the federate check).
+        await _audit_refused_use(token, client_ip, reason="wrong_scope", path=path, token_id=doc.get("token_id"))
+        await _note_metrics_refusal(coll, doc, "wrong_scope")
         return None
 
     owner_name = str(doc.get("username") or "")
@@ -279,6 +280,104 @@ async def resolve_api_token(request: Request, token: str) -> Identity | None:
             "token_owner": owner_name,
         },
         roles=[effective],
+    )
+
+
+async def _note_metrics_refusal(coll, doc: dict, reason: str) -> None:
+    """W9-2 (§2.1): a metrics token keeps its last refusal (reason, time) for the destinations list."""
+    if token_scope(doc) != SCOPE_METRICS:
+        return
+    try:
+        await coll.update_one(
+            {"_id": doc["_id"]}, {"$set": {"last_refused_at": time.time(), "last_refused_reason": reason}}
+        )
+    except Exception:  # noqa: BLE001 - status only; the refusal itself is already decided and audited
+        logger.warning("metrics token: could not record the refusal", exc_info=True)
+
+
+async def _throttle_failed_guess(client_ip: str) -> None:
+    """Failed guess: throttle per address like sign-in (P3-2). Raises 429, or 503 when the throttle is down."""
+    try:
+        await login_throttle.before_attempt(client_ip=client_ip or "0.0.0.0", username=None)
+        await login_throttle.record_failure(client_ip=client_ip or "0.0.0.0", username=None)
+    except login_throttle.AddressThrottled as exc:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many failed sign-ins from this address; try again later",
+            headers={"Retry-After": str(exc.retry_after)},
+        ) from exc
+    except HTTPException:
+        raise
+    except Exception:
+        logger.warning("API token guess throttle failed closed", exc_info=True)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Authentication rate limit temporarily unavailable",
+        )
+
+
+async def resolve_metrics_token(request: Request, token: str) -> Identity | None:
+    """W9-2: resolve a customer ``metrics_read`` token for the federate check, or None.
+
+    The same steps as ``resolve_api_token`` (throttle on a failed guess, expiry, owner present and
+    enabled, refused-use audit, last use) without the path gate: the only caller is the check route.
+    The identity has no role; a console token is refused here (``wrong_scope``).
+    """
+    if not is_api_token_string(token):
+        return None
+    try:
+        client_ip = await console_client_ip(request)
+    except Exception as exc:
+        client_ip = _tcp_peer(request)
+        _log_console_ip_fault(exc)
+    path = request.url.path or ""
+    coll = _tokens_coll()
+    if coll is None:
+        return None
+    digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    doc = await coll.find_one({"token_hash": digest, "revoked_at": None})
+    if not doc:
+        await _throttle_failed_guess(client_ip)
+        await _audit_refused_use(token, client_ip, reason="unknown_or_revoked", path=path)
+        return None
+    token_id = doc.get("token_id")
+    exp = float(doc.get("expires_at") or 0)
+    if exp and time.time() > exp:
+        await _audit_refused_use(token, client_ip, reason="expired", path=path, token_id=token_id)
+        await _note_metrics_refusal(coll, doc, "expired")
+        return None
+    if token_scope(doc) != SCOPE_METRICS:
+        await _audit_refused_use(token, client_ip, reason="wrong_scope", path=path, token_id=token_id)
+        return None
+    owner_name = str(doc.get("username") or "")
+    user = await database.admin_users_collection.find_one({"username": owner_name})
+    if not user or user.get("disabled"):
+        await _audit_refused_use(token, client_ip, reason="owner_disabled_or_missing", path=path, token_id=token_id)
+        await _note_metrics_refusal(coll, doc, "owner_disabled_or_missing")
+        return None
+    last_ip = (doc.get("last_used_ip") or "").strip()
+    if client_ip and last_ip and client_ip != last_ip:
+        await _write_audit(
+            Identity(tenant_id="global", user_id=owner_name, claims={}, roles=[]),
+            "api_token_used_new_address",
+            {"token_id": token_id, "name": doc.get("name"), "client_ip": client_ip},
+        )
+    await coll.update_one(
+        {"_id": doc["_id"]},
+        {"$set": {"last_used_at": time.time(), "last_used_ip": client_ip or last_ip}},
+    )
+    profile = str(doc.get("privacy_profile") or PRIVACY_PROFILES[0])
+    return Identity(
+        tenant_id="global",
+        user_id=f"token:{token_id}",
+        claims={
+            "api_token_id": token_id,
+            "api_token_name": doc.get("name"),
+            "api_token_scope": SCOPE_METRICS,
+            "privacy_profile": profile if profile in PRIVACY_PROFILES else PRIVACY_PROFILES[0],
+            "token_owner": owner_name,
+        },
+        roles=[],
     )
 
 
@@ -326,6 +425,8 @@ async def list_api_tokens(principal: Identity = Depends(require_role("superadmin
                 "token_id": doc.get("token_id"),
                 "name": doc.get("name"),
                 "role": doc.get("role"),
+                "scope": token_scope(doc),
+                "privacy_profile": doc.get("privacy_profile"),
                 "prefix": doc.get("prefix"),
                 "username": doc.get("username"),
                 "created_at": doc.get("created_at"),
@@ -337,28 +438,53 @@ async def list_api_tokens(principal: Identity = Depends(require_role("superadmin
     return {"tokens": rows}
 
 
+async def _live_metrics_token_named(coll, name: str) -> bool:
+    doc = await coll.find_one(
+        {"scope": SCOPE_METRICS, "name": name, "revoked_at": None, "expires_at": {"$gt": time.time()}}
+    )
+    return doc is not None
+
+
 @router.post("/admin/api-tokens")
 async def create_api_token(
     body: ApiTokenCreateRequest,
+    request: Request,
     principal: Identity = Depends(with_write_limit("superadmin")),
 ):
     require_interactive_session(principal)
-    role = body.role.strip()
-    if role not in _ROLE_RANK:
-        raise HTTPException(status_code=400, detail=f"Invalid role: {role}")
-    if _role_rank([role]) > _role_rank(principal.roles):
-        raise HTTPException(status_code=403, detail="Cannot create a token above your own role")
+    name = body.name.strip()
+    scope = body.scope
+    profile: str | None = None
+    if scope == SCOPE_METRICS:
+        if body.role is not None:
+            raise HTTPException(status_code=400, detail="A metrics token has no role")
+        role = None
+        profile = body.privacy_profile or PRIVACY_PROFILES[0]
+    else:
+        if body.role is None:
+            raise HTTPException(status_code=400, detail="A console token needs a role")
+        if body.privacy_profile is not None:
+            raise HTTPException(status_code=400, detail="Only a metrics token has a privacy profile")
+        role = body.role.strip()
+        if role not in _ROLE_RANK:
+            raise HTTPException(status_code=400, detail=f"Invalid role: {role}")
+        if _role_rank([role]) > _role_rank(principal.roles):
+            raise HTTPException(status_code=403, detail="Cannot create a token above your own role")
     coll = _tokens_coll()
     if coll is None:
         raise HTTPException(status_code=503, detail="MongoDB not available")
+    if scope == SCOPE_METRICS and await _live_metrics_token_named(coll, name):
+        # One token per destination: revoke the old one first.
+        raise HTTPException(status_code=409, detail="A live metrics token already has this name")
     full, digest, prefix = _mint_token()
     token_id = secrets.token_hex(8)
     now = time.time()
     expires = now + body.expires_in_days * 86400
     doc = {
         "token_id": token_id,
-        "name": body.name.strip(),
+        "name": name,
         "role": role,
+        "scope": scope,
         "username": principal.user_id,
         "prefix": prefix,
         "token_hash": digest,
@@ -368,23 +494,65 @@ async def create_api_token(
         "last_used_at": None,
         "last_used_ip": None,
     }
-    await coll.insert_one(doc)
-    await _write_audit(principal, "api_token_create", {"token_id": token_id, "name": body.name, "role": role})
-    return {"token": full, "token_id": token_id, "prefix": prefix, "expires_at": expires, "role": role}
+    if profile is not None:
+        doc["privacy_profile"] = profile
+
+    async def perform() -> None:
+        await coll.insert_one(doc)
+
+    # W9-2 (R2): no trail, no token. Names and ids only, never the token.
+    await admin_audit_chain.guarded_admin_change(
+        request,
+        user_id=principal.user_id,
+        tenant_id=principal.tenant_id or "global",
+        action="api_token_create",
+        started_details={
+            "token_id": token_id,
+            "name": name,
+            "role": role,
+            "scope": scope,
+            "privacy_profile": profile,
+            "prefix": prefix,
+        },
+        perform=perform,
+    )
+    out: dict[str, Any] = {
+        "token": full,
+        "token_id": token_id,
+        "prefix": prefix,
+        "expires_at": expires,
+        "role": role,
+        "scope": scope,
+    }
+    if profile is not None:
+        out["privacy_profile"] = profile
+    return out
 
 
 @router.post("/admin/api-tokens/revoke")
 async def revoke_api_token(
     body: ApiTokenRevokeRequest,
+    request: Request,
     principal: Identity = Depends(with_write_limit("superadmin")),
 ):
     require_interactive_session(principal)
     coll = _tokens_coll()
     if coll is None:
         raise HTTPException(status_code=503, detail="MongoDB not available")
-    doc = await coll.find_one({"token_id": body.token_id.strip(), "revoked_at": None})
+    token_id = body.token_id.strip()
+    doc = await coll.find_one({"token_id": token_id, "revoked_at": None})
     if not doc:
         raise HTTPException(status_code=404, detail="Token not found")
-    await coll.update_one({"_id": doc["_id"]}, {"$set": {"revoked_at": time.time()}})
-    await _write_audit(principal, "api_token_revoke", {"token_id": body.token_id, "name": doc.get("name")})
-    return {"status": "revoked", "token_id": body.token_id}
+
+    async def perform() -> None:
+        await coll.update_one({"_id": doc["_id"]}, {"$set": {"revoked_at": time.time()}})
+
+    await admin_audit_chain.guarded_admin_change(
+        request,
+        user_id=principal.user_id,
+        tenant_id=principal.tenant_id or "global",
+        action="api_token_revoke",
+        started_details={"token_id": token_id, "name": doc.get("name"), "scope": token_scope(doc)},
+        perform=perform,
+    )
+    return {"status": "revoked", "token_id": token_id}
