@@ -30,9 +30,10 @@
 # Static checks: no Windows or msiexec on the runner (python3 evaluates the MSI conditions for each
 # case). What only a live run proves is listed in the W6F report.
 # Every check runs and is reported; the exit code is 1 when any check fails.
-# The public CI copy carries no docs/ (docs are private): with no docs/ directory at all, the three
-# guide wording greps print one named SKIP line and their .wxs halves run on their own. With docs/
-# there, a missing guide or a missing sentence fails as before.
+# The public CI copy carries no private docs (only two CI fixtures under docs/): with no
+# docs/release-notes/ directory (private-only), the three guide wording greps print one named SKIP
+# line and their .wxs halves run on their own. With docs/release-notes/ there, a missing guide or a
+# missing sentence fails as before.
 # Run: bash tests/pilot/test_swg_agent_msi_rollback.sh
 set -uo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -43,9 +44,10 @@ COMMON="${P}/SWG-Agent-Common.ps1"
 UNINST="${P}/Uninstall-SWG-Agent.ps1"
 DOC="${REPO_ROOT}/docs/ops/windows-agent-mass-deploy.md"
 WF="${REPO_ROOT}/.github/workflows/test.yml"
-# Keyed on the docs/ directory, never on the guide file: docs/ there and the guide gone is a FAIL.
+# Keyed on the private docs set (docs/release-notes/, never in the public copy), never on the guide
+# file: docs/release-notes/ there and the guide gone is a FAIL.
 have_docs=0
-[[ -d "${REPO_ROOT}/docs" ]] && have_docs=1
+[[ -d "${REPO_ROOT}/docs/release-notes" ]] && have_docs=1
 
 failures=0
 fail() { printf 'FAIL: %s\n' "$*"; failures=$((failures + 1)); }
@@ -306,7 +308,7 @@ if ((have_docs)); then
     fail "docs/ops/windows-agent-mass-deploy.md and the .wxs must name C:\\Windows\\Logs\\Amastan-Agent-Rollback.log"
   fi
 else
-  printf 'SKIP: docs leg (public copy carries no docs/; the CTO runs it on the private tree)\n'
+  printf 'SKIP: docs leg (public copy carries no private docs (docs/release-notes/); the CTO runs it on the private tree)\n'
   if grep -qF 'enrolled by this install' "${WXS}"; then
     ok "residual documented in the .wxs: an existing state folder keeps a device enrolled by this install"
   else
