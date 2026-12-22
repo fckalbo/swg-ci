@@ -11,9 +11,11 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY app ./app
 
+# MALLOC_ARENA_MAX=2 (W6F AI-WEIGHTS R3b): fewer glibc arenas keep the fp32 page model's peak down.
 ENV AI_LITE_WEIGHTS=/models \
     AI_LITE_ORT_THREADS=4 \
-    AI_LITE_MAX_LENGTH=128
+    AI_LITE_MAX_LENGTH=128 \
+    MALLOC_ARENA_MAX=2
 
 EXPOSE 8000
 HEALTHCHECK --interval=20s --timeout=5s --start-period=60s --retries=5 \

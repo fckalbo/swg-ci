@@ -4,11 +4,15 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Response
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from . import inference
 
 app = FastAPI(title="amastan-ai-lite", version="1.0.0")
+# W6F AI-WEIGHTS R3e: the 429 body of a busy page model carries this marker; the sidecar counts only such a
+# 429 as capacity (ai_busy). Keep it equal to sidecar classifier_ml.AI_BUSY.
+BUSY_REASON = "ai_busy"
 
 
 class InferInput(BaseModel):
@@ -34,6 +38,7 @@ def metrics() -> Response:
         "# HELP ai_lite_up 1 when both models are ready",
         "# TYPE ai_lite_up gauge",
         f"ai_lite_up {1 if inference.all_ready() else 0}",
+        *inference.heavy_wait_metrics(),
     ]
     return Response("\n".join(lines) + "\n", media_type="text/plain; version=0.0.4")
 
@@ -46,7 +51,12 @@ def health_live() -> Response:
 @app.get("/v2/health/ready")
 def health_ready() -> Response:
     if not inference.all_ready():
-        raise HTTPException(status_code=503, detail="models not ready")
+        # W6F-AI-WEIGHTS: say which model and why (e.g. the page model takes 128 tokens, ai-lite sends 256).
+        reasons = inference.not_ready_reasons()
+        raise HTTPException(
+            status_code=503,
+            detail="models not ready: " + "; ".join(reasons.values()) if reasons else "models not ready",
+        )
     return Response(status_code=200)
 
 
@@ -60,12 +70,15 @@ def model_ready(model: str) -> Response:
     if model not in ("edge_ai", "heavy_ai"):
         raise HTTPException(status_code=404, detail="unknown model")
     if not inference.model_ready(model):
-        raise HTTPException(status_code=503, detail=f"{model} not ready")
+        reason = inference.not_ready_reasons().get(model)
+        raise HTTPException(status_code=503, detail=reason or f"{model} not ready")
     return Response(status_code=200)
 
 
 @app.post("/v2/models/{model}/infer")
-def model_infer(model: str, body: InferRequest) -> dict[str, Any]:
+async def model_infer(model: str, body: InferRequest) -> dict[str, Any]:
+    # W6F AI-WEIGHTS R3: async, so a page call waiting for a slot holds no threadpool thread (the URL
+    # model would queue behind a burst of them); only the model run goes to the executor.
     if model not in ("edge_ai", "heavy_ai"):
         raise HTTPException(status_code=404, detail="unknown model")
     if not inference.model_ready(model):
@@ -86,7 +99,11 @@ def model_infer(model: str, body: InferRequest) -> dict[str, Any]:
     else:
         text = str(cell)
     try:
-        score = inference.score(model, text)
+        score = await inference.score_async(model, text)
+    except inference.HeavyBusy as exc:
+        # AI-LITE-PAGE-CONCURRENCY: no page-model slot in time. 429 with the reason: capacity, not a
+        # failure (W6F AI-WEIGHTS R3). The sidecar counts it as ai_busy and stays fail-closed.
+        return JSONResponse(status_code=429, content={"detail": str(exc), "reason": BUSY_REASON})
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=500, detail=str(exc)) from exc
     return {

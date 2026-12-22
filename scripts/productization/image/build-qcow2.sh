@@ -503,6 +503,12 @@ stage_ai_weights() {
   for rel in edge_ai/model.onnx edge_ai/tokenizer heavy_ai/model.onnx heavy_ai/tokenizer; do
     [[ -e $AI_WEIGHTS_DIR/$rel ]] || die "ai-lite weights incomplete: missing $AI_WEIGHTS_DIR/$rel"
   done
+  # W6F-AI-WEIGHTS: Community shipped a page model fixed at 128 tokens while ai-lite sends 256, and
+  # every page-model call failed. Refuse weights whose ONNX input length is not ai-lite's (its code
+  # defaults: no shipped layout sets AI_LITE_MAX_LENGTH_*). python3 standard library only; a model
+  # it cannot read is refused.
+  python3 -I "$REPO_ROOT/ai-lite/scripts/check-onnx-input-length.py" "$AI_WEIGHTS_DIR" ||
+    die "ai-lite weights refused (input length does not match what ai-lite sends, or a model could not be read; see above): $AI_WEIGHTS_DIR"
   dest="$payload/ai-lite-weights"
   mkdir -p "$dest"
   cp -a "$AI_WEIGHTS_DIR/edge_ai" "$AI_WEIGHTS_DIR/heavy_ai" "$dest/"

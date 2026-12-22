@@ -110,6 +110,13 @@ async def test_dashboard_system_health_all_healthy(monkeypatch: pytest.MonkeyPat
         status_code = 200
         text = "ready"
 
+    class PromResp:
+        status_code = 200
+
+        @staticmethod
+        def json():
+            return {"status": "success", "data": {"resultType": "vector", "result": []}}
+
     class FakeClient:
         async def __aenter__(self):
             return self
@@ -117,7 +124,11 @@ async def test_dashboard_system_health_all_healthy(monkeypatch: pytest.MonkeyPat
         async def __aexit__(self, *a):
             return None
 
-        async def get(self, *_a, **_k):
+        async def get(self, url, *_a, **_k):
+            if "/api/v1/query" in str(url):
+                # W6F AI-WEIGHTS R3: Prometheus answers (no failed AI checks); a non-JSON answer is
+                # "not measured" and the Triton row is unknown.
+                return PromResp()
             return Resp()
 
     monkeypatch.setattr(config_mod, "DEV_MODE", False)

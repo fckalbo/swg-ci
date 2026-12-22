@@ -337,15 +337,15 @@ def test_docs_packs_table_is_on_the_sso_on_number():
     # Founder 2026-12-18 (proof35, sidecar measured at a 2,016 MiB peak): Lite keeps 1 session at 12 GiB in both
     # SSO states. Founder 2026-12-18 (proof36, ClamAV 2,304 MiB): Community 16 GiB = 1 session with SSO off; with
     # SSO on, 1 session needs 18 GiB.
-    assert "one more session at 16 and 24 GiB on Lite (3, 6), and at 16, 18 and 24 GiB on Community (1, 2, 4)" in doc
+    assert "one more session at 16 and 24 GiB on Lite (3, 6), and at 16, 24 and 32 GiB on Community (1, 4, 7)" in doc
     assert _sessions("lite", "sso_off", 16) == 3 == _sessions("lite", "sso_on", 16) + 1
     assert _sessions("lite", "sso_off", 24) == 6 == _sessions("lite", "sso_on", 24) + 1
     assert _sessions("lite", "sso_off", 12) == 1 == _sessions("lite", "sso_on", 12)
-    assert [_sessions("community", "sso_off", g) for g in (16, 18, 24)] == [1, 2, 4]
+    assert [_sessions("community", "sso_off", g) for g in (16, 18, 24, 32)] == [1, 1, 4, 7]  # AI-LITE-MEM-LIMIT: 18 GiB 2 -> 1
     assert [_sessions("community", "sso_on", g) for g in (16, 18, 24)] == [0, 1, 3]
     # The sentence names every table size where SSO off gains a session; the others gain none.
     assert _sessions("lite", "sso_off", 12) == _sessions("lite", "sso_on", 12), "the sentence would be incomplete"
-    assert _sessions("community", "sso_off", 32) == _sessions("community", "sso_on", 32), "the sentence would be incomplete"
+    assert _sessions("community", "sso_off", 18) == _sessions("community", "sso_on", 18), "the sentence would be incomplete"
     # The minimum-RAM table quotes the same sessions.
     assert f"| Lite | 12 GiB ({_sessions('lite', 'sso_on', 12)} session) | 16 GiB ({_sessions('lite', 'sso_on', 16)} sessions) |" in doc
     assert _sessions("community", "sso_off", 16) == 1 == _sessions("community", "sso_on", 18)

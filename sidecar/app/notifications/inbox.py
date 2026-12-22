@@ -1106,3 +1106,22 @@ GUIDANCE["system.directory_unreachable"] = (
     "Check that the domain controller is running and reachable from the appliance (network, firewall). "
     "Health shows the Company directory row; this clears by itself when the directory answers again.",
 )
+
+# W6F-AI-WEIGHTS (P1): the AI service answered "ready" while its page-model checks all failed.
+# Kept at the end of the file so the line cites above stay valid.
+GUIDANCE["AiChecksFailing"] = (
+    "AI checks are failing",
+    "Most checks of sites your rules do not know fail, so those sites are blocked (unless set to fail open) "
+    "until the AI works again. Open Health: the AI row says why. Check the triton container log; weights "
+    "that do not match this version fail every check.",
+)
+_ALERT_MODULE["AiChecksFailing"] = "ai-edge"
+
+# W6F AI-WEIGHTS R3: the page model was busy (ai-lite 429), not broken. Capacity warning.
+GUIDANCE["AiPageModelBusy"] = (
+    "The AI page check is too busy",
+    "The AI gets more page checks than it runs at once, so some sites your rules do not know are blocked "
+    "(unless set to fail open) while it is busy. The AI itself works. Check the traffic and Health; if it "
+    "stays, the appliance needs more AI capacity.",
+)
+_ALERT_MODULE["AiPageModelBusy"] = "ai-edge"

@@ -2487,7 +2487,7 @@ async def dashboard_system_health(principal: Identity = Depends(get_admin_identi
                     components.extend(await _w6f_identity_rows(await _kerberos_windows_login_health_row(), components[-1]))
                 continue
             st, ms = await _system_health_probe_http(client, url, ok_if_status_lt=ok_lt)
-            detail = None
+            st, detail = await _ai_checks_row_state(client, cid, st)  # W6F-AI-WEIGHTS (end of file)
             row = {"name": name, "id": cid, "status": st, "latency_ms": round(ms, 2)}
             if detail:
                 row["detail"] = detail
@@ -2670,10 +2670,10 @@ async def dashboard_system_health(principal: Identity = Depends(get_admin_identi
     # W6F-LABA-ALERTS (LABA-07): the models flag never asks Triton; with AI in the edition the Triton
     # row (probed above) decides too. A stopped Triton is "not_ready", never "ready".
     triton_row = next((c for c in components if c.get("id") == "triton"), None)
-    if models_ready and triton_row is not None and triton_row.get("status") == "unhealthy":
-        models_ready, models_detail = False, "ai_service_unreachable"
-        if models_state == "ready":
-            models_state = "not_ready"
+    if models_ready and triton_row is not None and _ai_models_flag_applies(triton_row):  # W6F R3e (end of file)
+        # Red Triton row -> not ready; AI checks not measured (unknown) -> None / not_measured, never "ready".
+        models_ready, models_detail, models_state = _ai_models_flag(triton_row, models_state)
+        # (unhealthy: False, "ai_service_unreachable", "not_ready" as before)
 
     # W4-OBS: applied signal, node facts, ready-since / images, NIC link alerts.
     try:
@@ -3343,3 +3343,62 @@ async def _directory_reachability_row() -> dict[str, Any]:
     row["checked_at"] = state.get("checked_at_iso")
     _record_system_health_metrics("directory", row["status"], 0.0)
     return row
+
+
+# --- W6F-AI-WEIGHTS (P1): the Triton row of system-health ----------------------------------------
+# Kept at the end of the file so the line cites of earlier code stay valid.
+# Triton "ready" only says each model scored once at start (ai-lite warm-up). lab1 had every page-model
+# call fail (HTTP 500) under a green row. The row is not green while most AI checks fail: the share the
+# AiChecksFailing alert reads (monitoring/prometheus/alert-rules.yml). Two bars on purpose: the alert is
+# the early warning (over 10 % for 10 min); Health means "most checks failing" (over 50 % over the last
+# 5 min). no_gpu_slot and ai_busy (ai-lite 429) are capacity, left out of both (AiPageModelBusy).
+# W6F AI-WEIGHTS R3: Prometheus unanswered -> the row is "unknown" (ai_checks_not_measured), never green.
+_AI_CHECKS_FAILING_SHARE_EXPR = (
+    'sum(rate(swg_triton_unavailable_total{reason!~"no_gpu_slot|ai_busy"}[5m]))'
+    ' / clamp_min(sum(rate(swg_classify_path_total{path="ml_path"}[5m])), 0.0001)'
+)
+_AI_CHECKS_FAILING_HEALTH_SHARE = 0.5
+
+
+async def _ai_checks_failing_detail(client: Any) -> str | None:
+    """``ai_checks_failing`` when most AI checks failed in the last 5 min, ``ai_checks_not_measured``
+    when Prometheus gave no answer (never read as "fine"), else None. Never raises."""
+    try:
+        from .dashboard_trends import _prom_instant
+
+        state, share = await _prom_instant(client, _AI_CHECKS_FAILING_SHARE_EXPR)
+    except Exception:
+        logger.warning("AI checks share query failed", exc_info=True)
+        return "ai_checks_not_measured"
+    if state != "ok":
+        return "ai_checks_not_measured"
+    if share is not None and share > _AI_CHECKS_FAILING_HEALTH_SHARE:
+        return "ai_checks_failing"
+    return None
+
+
+async def _ai_checks_row_state(client: Any, cid: str, status: str) -> tuple[str, str | None]:
+    """(status, detail) of a system-health HTTP row: only a Triton row that answered ready is checked.
+    Most checks failing -> unhealthy; share not measured -> unknown (the console says both in words)."""
+    if cid != "triton" or status != "healthy":
+        return status, None
+    detail = await _ai_checks_failing_detail(client)
+    return {"ai_checks_failing": "unhealthy", "ai_checks_not_measured": "unknown"}.get(detail, status), detail
+
+
+# --- W6F AI-WEIGHTS R3e: the models flag follows a Triton row that is not green ------------------------
+# The Overview strip reads models_ready. A Triton row that could not measure the AI checks (Prometheus did
+# not answer) is "unknown"; the flag then says not measured (None), never "ready".
+
+
+def _ai_models_flag_applies(triton_row: dict[str, Any]) -> bool:
+    return triton_row.get("status") == "unhealthy" or (
+        triton_row.get("status") == "unknown" and triton_row.get("detail") == "ai_checks_not_measured"
+    )
+
+
+def _ai_models_flag(triton_row: dict[str, Any], models_state: str) -> tuple[bool | None, str, str]:
+    """(models_ready, models_detail, models_state) for a Triton row ``_ai_models_flag_applies`` accepts."""
+    if triton_row.get("status") == "unhealthy":
+        return False, "ai_service_unreachable", "not_ready" if models_state == "ready" else models_state
+    return None, "ai_checks_not_measured", "not_measured" if models_state == "ready" else models_state
