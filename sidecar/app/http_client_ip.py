@@ -219,9 +219,14 @@ async def _console_proxy_peers() -> frozenset[str]:
     cache = _console_proxy_cache
     if cache.get("raw") == raw and now - float(cache.get("at", -1e9)) < _CONSOLE_PROXY_CACHE_SECONDS:
         return cache["peers"]
+    # W6F LAB1-CONSOLE-SIGNIN-HANG: on the sign-in pool, not the default executor classify fills.
+    from .blocking_crypto import console_auth_executor
+
     try:
         peers = await asyncio.wait_for(
-            asyncio.to_thread(_resolve_console_proxy_peers, raw),
+            asyncio.get_running_loop().run_in_executor(
+                console_auth_executor(), _resolve_console_proxy_peers, raw
+            ),
             timeout=_CONSOLE_PROXY_RESOLVE_TIMEOUT_SECONDS,
         )
     except asyncio.TimeoutError:

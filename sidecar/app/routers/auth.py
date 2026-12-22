@@ -34,7 +34,7 @@ from ..auth import (
     _load_jwt_public_key,
     verify_oidc_access_token,
 )
-from ..blocking_crypto import check_password, hash_password
+from ..blocking_crypto import ConsoleAuthBusy, check_password, hash_password, run_console_auth
 from ..http_client_ip import console_client_ip
 from ..jwt_support import decode_local_service_jwt
 from ..jwt_tokens import issue_access_token
@@ -222,7 +222,7 @@ async def _finish_totp_login(
     roles = [str(r) for r in (user.get("roles") or [])]
     tenant_id = str(user.get("tenant_id") or "global").strip() or "global"
     epoch = int(user.get("auth_epoch") or 0)
-    token = await run_blocking(
+    token = await run_console_auth(
         issue_access_token,
         sub=username,
         tenant_id=tenant_id,
@@ -377,7 +377,9 @@ async def login(body: LoginRequest, request: Request, response: Response):
 
     if mode == "jwt":
         try:
-            claims = await run_blocking(_decode_existing_jwt, secret)
+            claims = await run_console_auth(_decode_existing_jwt, secret)
+        except ConsoleAuthBusy:
+            raise
         except Exception as exc:
             await log_admin_auth_attempt(
                 username="(jwt_refresh)",
@@ -402,7 +404,7 @@ async def login(body: LoginRequest, request: Request, response: Response):
         # A refresh never outlives the token it refreshes: the lifetime is not restarted.
         token_ttl = max(1, min(config.LOGIN_ACCESS_TOKEN_TTL_SECONDS, int(float(claims["exp"]) - time.time())))
         epoch = int(user.get("auth_epoch") or 0)
-        token = await run_blocking(
+        token = await run_console_auth(
             issue_access_token,
             sub=sub,
             tenant_id=tenant_id,
@@ -483,7 +485,7 @@ async def login(body: LoginRequest, request: Request, response: Response):
         roles = [str(r) for r in (user.get("roles") or [])]
         tenant_id = str(user.get("tenant_id") or "global").strip() or "global"
         epoch = int(user.get("auth_epoch") or 0)
-        token = await run_blocking(
+        token = await run_console_auth(
             issue_access_token,
             sub=username,
             tenant_id=tenant_id,
@@ -636,7 +638,7 @@ async def sso_session(body: SsoSessionRequest, request: Request, response: Respo
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="This SSO account has no console role")
     # SSO operators are not Mongo console accounts; session auth_epoch stays 0 and the
     # IdP re-check owns MFA. Embed 0 so a Bearer of this JWT still fails the account lookup.
-    token = await run_blocking(
+    token = await run_console_auth(
         issue_access_token,
         sub=identity.user_id,
         tenant_id=identity.tenant_id,

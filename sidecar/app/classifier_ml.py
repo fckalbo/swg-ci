@@ -6,6 +6,7 @@ import re
 import sys
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 
@@ -16,6 +17,7 @@ from pymilvus import Collection, CollectionSchema, DataType, FieldSchema, connec
 from sentence_transformers import SentenceTransformer
 
 from . import config, database, tracing
+from .async_runtime import create_tracked_task
 from .classifier_metrics import (
     TRITON_URL_EDGE,
     TRITON_URL_HEAVY,
@@ -65,7 +67,29 @@ async def _page_fetch_client_ctx():
 
 
 milvus_collection = None
-_milvus_init_lock = asyncio.Lock()
+# W6F LAB1-CONSOLE-SIGNIN-HANG: Milvus init runs on one dedicated thread, never the default
+# executor that console sign-in shared. One init at a time per worker; callers share it (shielded,
+# so a caller cut by the classify timeout does not abandon it and start another). A failed init
+# opens the breaker and starts one background reconnect (1 s, backing off up to
+# MILVUS_BREAKER_COOLDOWN_SECONDS); request paths skip Milvus until it succeeds.
+_milvus_open_until = 0.0
+_milvus_last_error: str | None = None
+_milvus_init_task: asyncio.Task | None = None
+_milvus_reconnect_task: asyncio.Task | None = None
+_milvus_pool: ThreadPoolExecutor | None = None
+_milvus_pool_lock = threading.Lock()
+
+
+class MilvusUnavailableError(RuntimeError):
+    """Milvus cannot answer: ``not_installed`` | ``breaker_open`` | ``connect_failed``.
+
+    Classify maps it to the per-tenant degraded verdict: the answer the pipeline timeout gave
+    while a lazy connect hung (fail-open allow, fail-closed block; never cacheable), only sooner.
+    """
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
 
 _sentence_model: SentenceTransformer | None = None
 _sentence_model_lock = threading.Lock()
@@ -109,18 +133,143 @@ async def shutdown_milvus() -> None:
             logger.error("Failed to release Milvus collection: %s", e)
 
 
+def milvus_installed() -> bool:
+    """Milvus ships with module ``ai-heavy`` (compose profile ``mod-ai-heavy``): off on Lite/Community."""
+    try:
+        from .modules import module_enabled
+
+        return bool(module_enabled("ai-heavy"))
+    except Exception:
+        logger.warning("module_enabled(ai-heavy) failed; treating Milvus as installed", exc_info=True)
+        return True
+
+
+def _milvus_breaker_open() -> bool:
+    if time.monotonic() < _milvus_open_until:
+        return True
+    task = _milvus_reconnect_task
+    return task is not None and not task.done()
+
+
+def milvus_unavailable_reason() -> str | None:
+    """Why Milvus cannot answer now without trying (``not_installed`` / ``breaker_open``), else None."""
+    if milvus_collection is not None:
+        return None
+    if not milvus_installed():
+        return "not_installed"
+    if _milvus_breaker_open():
+        return "breaker_open"
+    return None
+
+
+def milvus_last_error() -> str | None:
+    """Last connect/load error (health detail); None once connected."""
+    return _milvus_last_error
+
+
+def _milvus_executor() -> ThreadPoolExecutor:
+    """One thread for Milvus init: a hung connect can hold at most this thread, never the default pool."""
+    global _milvus_pool
+    if _milvus_pool is None:
+        with _milvus_pool_lock:
+            if _milvus_pool is None:
+                _milvus_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="milvus-init")
+    return _milvus_pool
+
+
+async def _on_milvus_thread(fn):
+    return await asyncio.get_running_loop().run_in_executor(_milvus_executor(), fn)
+
+
+async def _milvus_try_init() -> bool:
+    """One short connect + collection load. Logs and returns False on failure (no raise)."""
+    global _milvus_last_error
+    try:
+        await init_milvus(max_retries=1, connect_timeout=config.MILVUS_CONNECT_TIMEOUT_SECONDS)
+    except Exception as exc:
+        _milvus_last_error = (str(exc) or type(exc).__name__)[:200]
+        logger.warning(
+            "Milvus unavailable (%s); similarity skipped, next try in %.0f s",
+            _milvus_last_error,
+            config.MILVUS_BREAKER_COOLDOWN_SECONDS,
+        )
+        return False
+    if milvus_collection is None:
+        return False
+    _milvus_last_error = None
+    return True
+
+
+def _open_milvus_breaker() -> None:
+    global _milvus_open_until, _milvus_reconnect_task
+    _milvus_open_until = time.monotonic() + config.MILVUS_BREAKER_COOLDOWN_SECONDS
+    task = _milvus_reconnect_task
+    if task is None or task.done():
+        _milvus_reconnect_task = create_tracked_task(_milvus_reconnect_loop(), name="milvus-reconnect")
+
+
+_MILVUS_RECONNECT_FIRST_DELAY = 1.0
+_MILVUS_RECONNECT_BACKOFF = 1.5
+_milvus_sleep = asyncio.sleep  # tests drive a fake clock through this
+
+
+async def _milvus_reconnect_loop() -> None:
+    """The single background reconnect: one short try after 1 s, then backing off x1.5 up to the
+    cool-down, until Milvus answers (review P3: a Milvus still starting is used within seconds).
+    Request paths skip Milvus while this task runs."""
+    global _milvus_open_until
+    delay = _MILVUS_RECONNECT_FIRST_DELAY
+    while milvus_collection is None and milvus_installed():
+        wait = min(delay, config.MILVUS_BREAKER_COOLDOWN_SECONDS)
+        _milvus_open_until = time.monotonic() + wait
+        await _milvus_sleep(wait)
+        if await _milvus_try_init():
+            _milvus_open_until = 0.0
+            logger.info("Milvus reconnected; similarity search back on")
+            return
+        delay *= _MILVUS_RECONNECT_BACKOFF
+
+
+async def _milvus_request_init() -> bool:
+    ok = await _milvus_try_init()
+    if not ok:
+        _open_milvus_breaker()
+    return ok
+
+
 async def ensure_milvus() -> None:
-    """Connect and load Milvus on first use when ``LAZY_MILVUS_INIT`` is enabled."""
-    global milvus_collection
+    """Connect and load Milvus on first use (``LAZY_MILVUS_INIT``), bounded for request paths.
+
+    Raises:
+        MilvusUnavailableError: not installed in this profile, breaker open, or this connect failed.
+    """
+    global _milvus_init_task
     if milvus_collection is not None:
         return
-    async with _milvus_init_lock:
-        if milvus_collection is None:
-            await init_milvus()
+    reason = milvus_unavailable_reason()
+    if reason:
+        raise MilvusUnavailableError(reason)
+    loop = asyncio.get_running_loop()
+    task = _milvus_init_task
+    if task is None or task.done() or task.get_loop() is not loop:
+        task = _milvus_init_task = loop.create_task(_milvus_request_init(), name="milvus-lazy-init")
+    if not await asyncio.shield(task):
+        raise MilvusUnavailableError("connect_failed")
 
 
-async def init_milvus():
+def _require_milvus() -> None:
+    """Milvus-only path: fail before embedding when Milvus cannot answer (same degraded verdict)."""
+    reason = milvus_unavailable_reason()
+    if reason:
+        raise MilvusUnavailableError(reason)
+
+
+async def init_milvus(*, max_retries: int = 30, connect_timeout: float | None = None):
     """Connect to Milvus, create ``page_embeddings`` collection if missing, and load it.
+
+    Eager start-up (``LAZY_MILVUS_INIT=false``) keeps the 30-try loop; request paths pass
+    ``max_retries=1`` and a short ``connect_timeout`` (see ``ensure_milvus``). No-op when Milvus
+    is not installed in this profile.
 
     Side effects:
         Sets ``milvus_collection``; may ``logger.error('Milvus connect failed; similarity path disabled')`` when connection fails after retries.
@@ -129,13 +278,17 @@ async def init_milvus():
         Propagates Milvus errors from the final connection attempt.
     """
     global milvus_collection
+    if not milvus_installed():
+        logger.info("Milvus not installed in this profile (module ai-heavy off); similarity search off")
+        return
+
+    connect_kwargs = {} if connect_timeout is None else {"timeout": connect_timeout}
 
     def connect_milvus():
-        """Blocking Milvus TCP connect with retries (runs in thread pool)."""
-        max_retries = 30
+        """Blocking Milvus TCP connect with retries (runs on the Milvus init thread)."""
         for attempt in range(max_retries):
             try:
-                connections.connect("default", host="milvus", port="19530")
+                connections.connect("default", host="milvus", port="19530", **connect_kwargs)
                 return True
             except Exception:
                 if attempt == max_retries - 1:
@@ -144,7 +297,7 @@ async def init_milvus():
                 time.sleep(2)
         return False
 
-    connected = await asyncio.to_thread(connect_milvus)
+    connected = await _on_milvus_thread(connect_milvus)
     if not connected:
         logger.error("Failed to connect to Milvus. Exiting startup.")
         logger.error('Milvus connect failed; similarity path disabled')
@@ -183,8 +336,9 @@ async def init_milvus():
             logger.warning("Milvus legacy schema without tenant_id (%s rows); search unscoped until founder keep/purge", n)
         return collection
 
-    milvus_collection = await asyncio.to_thread(setup_collection)
-    await asyncio.to_thread(lambda: milvus_collection.load())
+    collection = await _on_milvus_thread(setup_collection)
+    await _on_milvus_thread(collection.load)
+    milvus_collection = collection  # published only once loaded
     logger.info("Milvus connected and collection loaded.")
 
 
@@ -512,7 +666,7 @@ async def milvus_search_async(embedding: np.ndarray, tenant_id: str = "global") 
         )
         if _milvus_has_tenant_field():
             kwargs["expr"] = f'tenant_id == "{tenant}"'
-        results = milvus_collection.search(**kwargs)
+        results = milvus_collection.search(**kwargs, timeout=2.0)
         if results and results[0]:
             return max([hit.distance for hit in results[0] if hit.entity.get("label") == "phishing"], default=0.0)
         return 0.0
@@ -625,6 +779,7 @@ async def slow_path_milvus_only(edge_score: float, url: str, tenant_id: str = "g
     page_text = await fetch_page_text(url)
     if not page_text:
         return edge_score
+    _require_milvus()
     embedding = await generate_embedding(page_text)
     max_phish_sim = await milvus_search_async(embedding, tenant_id=tenant_id)
     safe_url = sanitize_url_for_logging(url)
@@ -645,10 +800,21 @@ async def slow_path_full_parallel(edge_score: float, url: str, tenant_id: str = 
         return await call_triton(url, TRITON_URL_HEAVY, input_text=page_text)
 
     async def embed_and_milvus():
-        """Embed page text and return Milvus phishing similarity (search only)."""
+        """Embed page text and return Milvus phishing similarity (search only).
+
+        W6F review P2: Milvus unavailable (not installed / breaker open / connect failed) is
+        "no similarity boost" (0.0), as a failed search always was; heavy still decides.
+        """
+        reason = milvus_unavailable_reason()
+        if reason:
+            logger.debug("[Full-Parallel] Milvus %s; heavy decides without similarity", reason)
+            return 0.0
         embedding = await generate_embedding(page_text)
-        sim = await milvus_search_async(embedding, tenant_id=tenant_id)
-        return sim
+        try:
+            return await milvus_search_async(embedding, tenant_id=tenant_id)
+        except MilvusUnavailableError as exc:
+            logger.debug("[Full-Parallel] Milvus %s; heavy decides without similarity", exc.reason)
+            return 0.0
 
     heavy_score, max_phish_sim = await asyncio.gather(
         heavy_with_semaphore(),

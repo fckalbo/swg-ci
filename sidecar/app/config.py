@@ -191,6 +191,10 @@ BLOCKLIST_LOAD_TIMEOUT_SECONDS = int(os.getenv("BLOCKLIST_LOAD_TIMEOUT_SECONDS",
 # ---------- ML init (startup vs lazy first use) ----------
 SENTENCE_MODEL_EAGER = os.getenv("SENTENCE_MODEL_EAGER", "false").lower() in ("1", "true", "yes")
 LAZY_MILVUS_INIT = os.getenv("LAZY_MILVUS_INIT", "true").lower() in ("1", "true", "yes")
+# W6F LAB1-CONSOLE-SIGNIN-HANG: a request path makes one short Milvus connect; after a failure
+# Milvus is skipped while one background task reconnects (1 s, backing off up to the cool-down).
+MILVUS_CONNECT_TIMEOUT_SECONDS = max(0.1, float(os.getenv("MILVUS_CONNECT_TIMEOUT_SECONDS", "2")))
+MILVUS_BREAKER_COOLDOWN_SECONDS = max(1.0, float(os.getenv("MILVUS_BREAKER_COOLDOWN_SECONDS", "60")))
 # Tranco / bulk upload (admin_whitelist + whitelist_manager)
 WHITELIST_TRANCO_URL = (os.getenv("WHITELIST_TRANCO_URL") or "https://tranco-list.eu/top-1m.csv.zip").strip()
 WHITELIST_TRANCO_MAX_DOMAINS = int(os.getenv("WHITELIST_TRANCO_MAX_DOMAINS", "1000000"))
@@ -713,6 +717,11 @@ ADMIN_TOTP_ENROLL_DEADLINE_HOURS = max(1, min(168, _enroll_deadline))
 # Admin UI nginx (compose service names, resolved on Docker DNS) that may supply the browser
 # address in X-Forwarded-For for the sign-in throttles (F-094). Empty: use the TCP peer.
 ADMIN_UI_PROXY_HOSTS = os.getenv("ADMIN_UI_PROXY_HOSTS", "admin-ui,swg-admin-ui").strip()
+# W6F LAB1-CONSOLE-SIGNIN-HANG: console sign-in work (bcrypt, the Admin UI peer lookup, token
+# signing) runs on its own small pool, never queued behind classify work in the default pool.
+# Past the timeout the sign-in answers 503 "busy" instead of hanging.
+CONSOLE_AUTH_THREADS = max(1, min(8, int(os.getenv("CONSOLE_AUTH_THREADS", "4"))))
+CONSOLE_AUTH_TIMEOUT_SECONDS = max(0.1, float(os.getenv("CONSOLE_AUTH_TIMEOUT_SECONDS", "10")))
 # Secure cookies require HTTPS; disabled automatically in DEV_MODE unless overridden.
 _admin_cookie_secure = os.getenv("ADMIN_SESSION_COOKIE_SECURE", "").strip().lower()
 if _admin_cookie_secure in ("1", "true", "yes"):

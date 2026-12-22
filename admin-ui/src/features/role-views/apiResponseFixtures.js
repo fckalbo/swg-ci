@@ -9,7 +9,7 @@
 /** @type {Record<string, ApiFixture>} */
 export const API_RESPONSE_FIXTURES = {
   'noc.gateways': {
-    responseCite: 'sidecar/app/metrics_api.py:2700',
+    responseCite: 'sidecar/app/metrics_api.py:2722',
     keys: [
       'upstream',
       'checked_at',
@@ -71,7 +71,7 @@ export const API_RESPONSE_FIXTURES = {
     },
   },
   'noc.errors': {
-    responseCite: 'sidecar/app/metrics_api.py:2933',
+    responseCite: 'sidecar/app/metrics_api.py:2955',
     keys: [
       'swg_unhandled_errors_total',
       'swg_redis_errors_total',
@@ -88,7 +88,7 @@ export const API_RESPONSE_FIXTURES = {
     },
   },
   'noc.latency': {
-    responseCite: 'sidecar/app/metrics_api.py:2700',
+    responseCite: 'sidecar/app/metrics_api.py:2722',
     keys: [
       'upstream',
       'checked_at',
@@ -401,7 +401,7 @@ export const API_RESPONSE_FIXTURES = {
     },
   },
   'systems.services': {
-    responseCite: 'sidecar/app/metrics_api.py:2700',
+    responseCite: 'sidecar/app/metrics_api.py:2722',
     keys: [
       'upstream',
       'checked_at',
@@ -441,9 +441,9 @@ export const API_RESPONSE_FIXTURES = {
     },
   },
   'systems.details': {
-    // Dynamic topology map; always includes these core probes (metrics_api.py:1419–1430) and the
-    // internet check (:1519, upstream_probe.health_detail; :1522 when it fails) → return out:1524.
-    responseCite: 'sidecar/app/metrics_api.py:1524',
+    // Dynamic topology map; always includes these core probes (metrics_api.py:1434–1445) and the
+    // internet check (:1534, upstream_probe.health_detail; :1537 when it fails) → return out:1539.
+    responseCite: 'sidecar/app/metrics_api.py:1539',
     keys: ['envoy-a', 'haproxy', 'proxy', 'internet'],
     sample: {
       'envoy-a': { healthy: true },
