@@ -20,13 +20,13 @@ export const OVERVIEW_PANEL_SERVER = {
   systemHealth: {
     route: 'GET /api/dashboard/system-health',
     gate: 'get_admin_identity',
-    cite: 'sidecar/app/metrics_api.py:2332',
+    cite: 'sidecar/app/metrics_api.py:2347',
     admitsSoc: true,
   },
   healthDetails: {
     route: 'GET /api/dashboard/health-details',
     gate: 'auditor',
-    cite: 'sidecar/app/metrics_api.py:1402',
+    cite: 'sidecar/app/metrics_api.py:1417',
     admitsSoc: false,
   },
   verdictCounts: {
@@ -107,7 +107,7 @@ export function overviewPanelAccess(auth) {
   // helpdesk.
   const appealsRead = admin || audit || policy || helpdesk
   return {
-    // GET /api/dashboard/system-health is get_admin_identity (metrics_api.py:2332): any console session.
+    // GET /api/dashboard/system-health is get_admin_identity (metrics_api.py:2347): any console session.
     systemHealth: consoleGate(auth),
     healthDetails: audit,
     verdictCounts: audit,

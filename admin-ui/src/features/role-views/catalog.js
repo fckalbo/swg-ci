@@ -68,7 +68,7 @@ export const ROLE_VIEWS = {
         href: '/health',
         api: {
           route: 'GET /api/dashboard/system-health',
-          cite: 'sidecar/app/metrics_api.py:2332',
+          cite: 'sidecar/app/metrics_api.py:2347',
           gate: 'session',
         },
       },
@@ -86,7 +86,7 @@ export const ROLE_VIEWS = {
         href: '/health',
         api: {
           route: 'GET /api/dashboard/runtime-errors',
-          cite: 'sidecar/app/metrics_api.py:2914',
+          cite: 'sidecar/app/metrics_api.py:2936',
           gate: 'auditor',
         },
       },
@@ -95,7 +95,7 @@ export const ROLE_VIEWS = {
         href: '/health',
         api: {
           route: 'GET /api/dashboard/system-health',
-          cite: 'sidecar/app/metrics_api.py:2332',
+          cite: 'sidecar/app/metrics_api.py:2347',
           gate: 'session',
         },
       },
@@ -260,7 +260,7 @@ export const ROLE_VIEWS = {
         href: '/health',
         api: {
           route: 'GET /api/dashboard/system-health',
-          cite: 'sidecar/app/metrics_api.py:2332',
+          cite: 'sidecar/app/metrics_api.py:2347',
           gate: 'session',
         },
       },
@@ -269,7 +269,7 @@ export const ROLE_VIEWS = {
         href: '/health',
         api: {
           route: 'GET /api/dashboard/health-details',
-          cite: 'sidecar/app/metrics_api.py:1402',
+          cite: 'sidecar/app/metrics_api.py:1417',
           gate: 'auditor',
         },
       },
@@ -326,7 +326,7 @@ export const ROLE_VIEWS = {
           route: 'GET /api/dashboard/disk-usage',
           // W4-HW-d host disk report (503 when the host agent cannot answer); CPU and RAM stay
           // "not measured" in the value itself (same as the system.resources widget).
-          cite: 'sidecar/app/metrics_api.py:2299',
+          cite: 'sidecar/app/metrics_api.py:2314',
           gate: 'auditor',
         },
       },

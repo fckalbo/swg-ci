@@ -168,7 +168,7 @@ const SOC_NAV_SERVER = [
     path: '/health',
     route: 'GET /api/dashboard/system-health',
     gate: 'get_admin_identity',
-    cite: 'sidecar/app/metrics_api.py:2332',
+    cite: 'sidecar/app/metrics_api.py:2347',
   },
 ]
 
@@ -246,7 +246,7 @@ describe('soc_analyst UI honesty (W4-R R3)', () => {
       ).toBe(true)
     }
     // Explicit refusals from the review / auditor-gated dashboard APIs.
-    expect(panels.healthDetails).toBe(false) // metrics_api.py:1402 auditor
+    expect(panels.healthDetails).toBe(false) // metrics_api.py:1417 auditor
     expect(panels.verdictCounts).toBe(false) // metrics_api.py:366 auditor
     expect(panels.trafficSummary).toBe(false) // metrics_api.py:1133 auditor
     expect(panels.topBlocked).toBe(false) // metrics_api.py:1000 auditor
@@ -254,7 +254,7 @@ describe('soc_analyst UI honesty (W4-R R3)', () => {
     expect(panels.license).toBe(false) // licensing/routes.py:51 auditor
     expect(panels.inbox).toBe(true) // notifications/routes.py:43 console, scoped (W8C-1)
     expect(panels.latestBlocks).toBe(true) // metrics_api.py:755 activity_read
-    expect(panels.systemHealth).toBe(true) // metrics_api.py:2332 get_admin_identity
+    expect(panels.systemHealth).toBe(true) // metrics_api.py:2347 get_admin_identity
   })
 
   it('labels a soc session as SOC analyst, not auditor', () => {

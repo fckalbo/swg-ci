@@ -3,7 +3,7 @@
  * console roles their server gate admits: no wider, no narrower.
  *
  * SERVER_ADMITS mirrors sidecar/app/rbac.py principal_has_required_role for the gates these panels cite:
- * - get_admin_identity (GET /api/dashboard/system-health, metrics_api.py:2332): any signed-in console session; the console signs in only
+ * - get_admin_identity (GET /api/dashboard/system-health, metrics_api.py:2347): any signed-in console session; the console signs in only
  *   auth.CONSOLE_ROLES (auth.py:307).
  * - activity_read (rbac.py:57-58): elevated | auditor | policy_editor | soc_analyst | helpdesk.
  * - appeals_read (rbac.py:61-62): elevated | auditor | policy_editor | helpdesk.
