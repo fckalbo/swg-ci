@@ -8,7 +8,8 @@
 param(
   [string]$Code,
   [Parameter(Mandatory = $true)]
-  [string]$Server
+  [string]$Server,
+  [switch]$CheckServer
 )
 
 $ErrorActionPreference = 'Stop'
@@ -18,28 +19,9 @@ if ($PSBoundParameters.ContainsKey('Code')) {
 # Read once and removed from this process at once; set again only around the CLI enrolment below.
 $enrolCode = $env:SWG_ENROLL_CODE
 Remove-Item -Path Env:\SWG_ENROLL_CODE -ErrorAction SilentlyContinue
-if (-not $enrolCode) {
+if (-not $enrolCode -and -not $CheckServer) {
   throw 'No enrolment code: run Enroll-SWG-Agent.bat CODE SERVER as Administrator.'
 }
-$dir = 'C:\Program Files\AI-SWG'
-. (Join-Path $dir 'SWG-Agent-Common.ps1')
-if (-not (Get-Command Test-SWGAdmin -ErrorAction SilentlyContinue)) {
-  . (Join-Path $PSScriptRoot 'SWG-Agent-Common.ps1')
-}
-
-if (-not (Test-SWGAdmin)) {
-  throw 'Run Enroll-SWG-Agent.bat as Administrator.'
-}
-
-$cli = Join-Path (Get-SWGInstallDir) 'SWG-Agent-CLI.exe'
-$stateDir = Get-SWGStateDir
-$agent = Join-Path (Get-SWGInstallDir) 'SWG-Agent.exe'
-$svcExe = Join-Path (Get-SWGInstallDir) 'SWG-Agent-Service.exe'
-
-if (-not (Test-Path $cli)) {
-  throw "Run Install-SWG-Agent.bat first. Missing $cli"
-}
-
 if ($Server -match ':8080') {
   throw "Server must be the appliance's data-plane enrolment address (http://<data address>:8010, shown in the Admin UI), not the Admin UI (:8080)."
 }
@@ -104,6 +86,33 @@ function Get-SWGEnrolListenerProblem {
 $listenerProblem = Get-SWGEnrolListenerProblem -Url $Server
 if ($listenerProblem) {
   throw "Server $Server is not the appliance's data-plane enrolment listener: $listenerProblem. Nothing was sent. Use the enrolment address shown in the Admin UI (http://<data address>:8010), never the management address."
+}
+
+# B2-FAILED-MSI-REPLACES-AGENT-BINARIES (W6F run 5b): the MSI runs this script with -CheckServer
+# (SwgPrecheck) before SwgInstall changes anything, so a wrong SERVER fails the install with the agent
+# already on the PC untouched. Only the checks above run: no code, no agent files, nothing written.
+if ($CheckServer) {
+  Write-Host "Server $Server answers as the appliance's data-plane enrolment listener. Nothing was sent."
+  exit 0
+}
+
+$dir = 'C:\Program Files\AI-SWG'
+. (Join-Path $dir 'SWG-Agent-Common.ps1')
+if (-not (Get-Command Test-SWGAdmin -ErrorAction SilentlyContinue)) {
+  . (Join-Path $PSScriptRoot 'SWG-Agent-Common.ps1')
+}
+
+if (-not (Test-SWGAdmin)) {
+  throw 'Run Enroll-SWG-Agent.bat as Administrator.'
+}
+
+$cli = Join-Path (Get-SWGInstallDir) 'SWG-Agent-CLI.exe'
+$stateDir = Get-SWGStateDir
+$agent = Join-Path (Get-SWGInstallDir) 'SWG-Agent.exe'
+$svcExe = Join-Path (Get-SWGInstallDir) 'SWG-Agent-Service.exe'
+
+if (-not (Test-Path $cli)) {
+  throw "Run Install-SWG-Agent.bat first. Missing $cli"
 }
 
 $env:PILOT_STATE_DIR = $stateDir

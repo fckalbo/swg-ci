@@ -18,10 +18,11 @@ var SWG_MSG_ERROR = 0x01000000;
 var SWG_MSG_INFO = 0x04000000;
 
 // One line in the MSI log. Field 0 "[1]" prints field 1 as it is (no [property] formatting of it).
-function SwgLog(type, text) {
+// Prefixed with the action name: SwgPrecheck passes its own, SwgEnroll none ("SwgEnroll: ").
+function SwgLog(type, text, action) {
   var rec = Session.Installer.CreateRecord(1);
   rec.StringData(0) = "[1]";
-  rec.StringData(1) = "SwgEnroll: " + text;
+  rec.StringData(1) = (action || "SwgEnroll") + ": " + text;
   Session.Message(type, rec);
 }
 
@@ -29,6 +30,55 @@ function SwgLog(type, text) {
 // path, query or user (frozen baseline: enrolment is plain http on data :8010, never :8080 or TLS).
 function SwgIsEnrolUrl(s) {
   return /^http:\/\/([A-Za-z0-9.-]+|\[[0-9A-Fa-f:.]+\]):8010\/?$/i.test(s);
+}
+
+// MSI custom action SwgPrecheck (B2-FAILED-MSI-REPLACES-AGENT-BINARIES, W6F run 5b): deferred, as
+// SYSTEM, HideTarget, after InstallFiles and before SwgRollback / SwgInstall. A refused SERVER used to
+// fail only at SwgEnroll, after SwgInstall had replaced the binaries of an agent already on the PC,
+// restarted its service and rewritten its proxy bypass list. This runs the same checks first (the
+// address form here, then Enroll-SWG-Agent.ps1 -CheckServer: :8080 refused, GET /health answered by
+// the data-plane enrolment listener) and fails the install before anything outside the MSI's own
+// staged files has changed. CustomActionData (set by SwgPrecheckData): server | powershell.exe |
+// INSTALLDIR. It never holds the code, and the code is never in this process: nothing is sent.
+function SwgPrecheck() {
+  var a = String(Session.Property("CustomActionData")).split("|");
+  if (a.length != 3 || a[0] == "" || a[1] == "" || a[2] == "") {
+    SwgLog(SWG_MSG_ERROR, "address check not started: SERVER must be set and hold no vertical bar. Nothing was sent; the install was stopped before it changed anything.", "SwgPrecheck");
+    return 3;
+  }
+  var server = a[0], ps = a[1], dir = a[2];
+  if (server.indexOf("\"") >= 0 || ps.indexOf("\"") >= 0 || dir.indexOf("\"") >= 0) {
+    SwgLog(SWG_MSG_ERROR, "address check refused: a double quote in SERVER, the PowerShell path or the install folder. Nothing was sent; the install was stopped before it changed anything.", "SwgPrecheck");
+    return 3;
+  }
+  // Not echoed: a SERVER that is not an address may be the code (ENROLLCODE and SERVER swapped).
+  if (!SwgIsEnrolUrl(server)) {
+    SwgLog(SWG_MSG_ERROR, "enrolment refused: SERVER is not the data-plane enrolment address http://<data address>:8010 shown in the Admin UI (never the management address or the Admin UI :8080). Nothing was sent; the install was stopped before it changed anything (an agent already on this PC was not touched).", "SwgPrecheck");
+    return 3;
+  }
+  SwgLog(SWG_MSG_INFO, "checking " + server + " before anything is installed (Enroll-SWG-Agent.ps1 -CheckServer; no code is sent)", "SwgPrecheck");
+  var sh = new ActiveXObject("WScript.Shell");
+  var rc = 1;
+  var started = false;
+  var runErr = 0;
+  try {
+    rc = sh.Run("\"" + ps + "\" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"" + dir +
+      "Enroll-SWG-Agent.ps1\" -Server \"" + server + "\" -CheckServer", 0, true);
+    started = true;
+  } catch (e) {
+    // Only the error number is kept: fixed text in the log, never the command line or the data.
+    runErr = e.number || 0;
+  }
+  if (!started) {
+    SwgLog(SWG_MSG_ERROR, "address check failed: PowerShell could not be started (error " + runErr +
+      "). Nothing was sent; the install was stopped before it changed anything.", "SwgPrecheck");
+    return 3;
+  }
+  if (rc != 0) {
+    SwgLog(SWG_MSG_ERROR, "enrolment refused: " + server + " did not answer as the data-plane enrolment listener (Enroll-SWG-Agent.ps1 -CheckServer exit " + rc +
+      "). Nothing was sent; the install was stopped before it changed anything (an agent already on this PC was not touched). Use the enrolment address shown in the Admin UI.", "SwgPrecheck");
+  }
+  return rc == 0 ? 1 : 3;
 }
 
 function SwgEnroll() {

@@ -27,6 +27,13 @@
 #     msiexec /x) is kept. Residual (documented): with that folder there, a device this install
 #     enrolled before a later action failed stays in it.
 #   - -PurgeState also removes C:\ProgramData\AI-SWG when it is then empty (never with -Recurse).
+# P2 B2-FAILED-MSI-REPLACES-AGENT-BINARIES (W6F live run 5b): msiexec /i /qn ENROLLCODE=... SERVER=<refused>
+# over an agent installed by script failed with 1603 and skipped both rollback actions (SwgPriorAgent), as
+# it should, but SwgInstall (4010) had already replaced the agent's binaries, restarted its service and
+# rewritten its proxy bypass list before SwgEnroll (4020) refused the address. The rule checked here
+# (section 7): with ENROLLCODE + SERVER, SwgPrecheck checks SERVER with the enrolment's own rules
+# (Enroll-SWG-Agent.ps1 -CheckServer, no code) after InstallFiles and before SwgRollback / SwgInstall,
+# whenever SwgEnroll would run, so a refused address fails the install before the PC is changed.
 # Static checks: no Windows or msiexec on the runner (python3 evaluates the MSI conditions for each
 # case). What only a live run proves is listed in the W6F report.
 # Every check runs and is reported; the exit code is 1 when any check fails.
@@ -42,6 +49,7 @@ WXS="${REPO_ROOT}/packaging/windows/SWG-Agent.wxs"
 MSIB="${P}/build-swg-agent-msi.sh"
 COMMON="${P}/SWG-Agent-Common.ps1"
 UNINST="${P}/Uninstall-SWG-Agent.ps1"
+ENR="${P}/Enroll-SWG-Agent.ps1"
 DOC="${REPO_ROOT}/docs/ops/windows-agent-mass-deploy.md"
 WF="${REPO_ROOT}/.github/workflows/test.yml"
 # Keyed on the private docs set (docs/release-notes/, never in the public copy), never on the guide
@@ -53,7 +61,7 @@ failures=0
 fail() { printf 'FAIL: %s\n' "$*"; failures=$((failures + 1)); }
 ok() { printf 'ok: %s\n' "$*"; }
 
-need=("${WXS}" "${MSIB}" "${COMMON}" "${UNINST}" "${WF}")
+need=("${WXS}" "${MSIB}" "${COMMON}" "${UNINST}" "${ENR}" "${WF}")
 ((have_docs)) && need+=("${DOC}")
 for f in "${need[@]}"; do
   [[ -f "${f}" ]] || { printf 'FAIL: missing %s\n' "${f}"; exit 1; }
@@ -62,7 +70,7 @@ done
 if ! command -v python3 >/dev/null 2>&1; then
   fail "python3 is needed to check the MSI rollback (a check that cannot run must fail)"
 else
-  out="$(python3 -I - "${WXS}" "${MSIB}" "${COMMON}" "${UNINST}" 2>&1 <<'PY'
+  out="$(python3 -I - "${WXS}" "${MSIB}" "${COMMON}" "${UNINST}" "${ENR}" 2>&1 <<'PY'
 import re
 import sys
 import xml.etree.ElementTree as ET
@@ -77,6 +85,7 @@ root = ET.parse(sys.argv[1]).getroot()
 build = open(sys.argv[2], encoding="utf-8").read()
 common = open(sys.argv[3], encoding="utf-8").read()
 uninst = open(sys.argv[4], encoding="utf-8").read()
+enr = open(sys.argv[5], encoding="utf-8").read()
 cas = {ca.get("Id"): ca for ca in root.iter(W + "CustomAction")}
 conds = {c.get("Action"): (c.text or "").strip() for c in root.iter(W + "Custom")}
 ROLLBACK, INSCRIPT, NOIMP, IGNORE, HIDE = 0x100, 0x400, 0x800, 0x40, 0x2000
@@ -251,6 +260,138 @@ say(conds.get("SwgInstall") == "NOT REMOVE", "SwgInstall still runs on every ins
 say(conds.get("SwgUninstall") == 'REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE',
     "SwgUninstall unchanged: a full uninstall, never the old product's removal inside an upgrade")
 
+# --- 7. B2 (W6F run 5b): SERVER is checked before anything changes an agent already on the PC ------
+PRE = ("SwgPrecheckData", "SwgPrecheck")
+pre, pdata, enrca = cas.get("SwgPrecheck"), cas.get("SwgPrecheckData"), cas.get("SwgEnroll")
+say(pre is not None and enrca is not None and pre.get("ExeCommand") is None and pre.get("BinaryKey") == enrca.get("BinaryKey")
+    and pre.get("JScriptCall") == "SwgPrecheck" and pre.get("Execute") == "deferred" and pre.get("Impersonate") == "no"
+    and pre.get("Return") == "check",
+    "SwgPrecheck: deferred JScript (SwgEnroll's Binary, function SwgPrecheck) as SYSTEM, result checked (a refusal fails the install)")
+pval = pdata.get("Value") if pdata is not None else None
+say(pdata is not None and pdata.get("Property") == "SwgPrecheck" and pval == "[SERVER]|[SWGPS]|[INSTALLDIR]",
+    "SwgPrecheckData sets SwgPrecheck's CustomActionData = [SERVER]|[SWGPS]|[INSTALLDIR] (got %r)" % pval)
+say(pval is not None and not re.search(r"\[(ENROLLCODE|SwgEnroll)\]", pval),
+    "SwgPrecheck's data never holds the enrolment code or SwgEnroll's CustomActionData")
+hidden = {p.get("Id"): p.get("Value") for p in root.iter(W + "Property")}.get("MsiHiddenProperties") or ""
+say("SwgPrecheck" in hidden.split(";"),
+    "MsiHiddenProperties lists SwgPrecheck (a SERVER holding the code by mistake stays out of the log; got %r)" % hidden)
+say(upd.get("SwgPrecheck") == 5 | INSCRIPT | NOIMP | HIDE == 11269
+    and "grep -qE '^SwgPrecheck[[:space:]]+11269[[:space:]]' CustomAction.idt" in build,
+    "SwgPrecheck: CustomAction.Type %s (want 11269 = JScript 5 + 0x400 + 0x800 + HideTarget, as SwgEnroll) and the build checks it" % upd.get("SwgPrecheck"))
+say(upd.get("SwgPrecheckData") == 51 | HIDE == 8243
+    and "grep -qE '^SwgPrecheckData[[:space:]]+8243[[:space:]]' CustomAction.idt" in build,
+    "SwgPrecheckData: CustomAction.Type %s (want 8243 = 51 + HideTarget, as SwgEnrollData) and the build checks it" % upd.get("SwgPrecheckData"))
+sp, sd = seq.get("SwgPrecheck", 0), seq.get("SwgPrecheckData", 0)
+say(4000 < sd < sp < seq.get("SwgRollback", 0) < seq.get("SwgRollbackPurge", 0) < seq.get("SwgInstall", 0) < seq.get("SwgEnrollData", 0)
+    < seq.get("SwgEnroll", 0) < 6600 < seq.get("RemoveExistingProducts", 0),
+    "InstallFiles 4000 < SwgPrecheckData %s < SwgPrecheck %s < SwgRollback %s < SwgRollbackPurge %s < SwgInstall %s < SwgEnroll %s < InstallFinalize 6600 < RemoveExistingProducts %s"
+    % (seq.get("SwgPrecheckData"), seq.get("SwgPrecheck"), seq.get("SwgRollback"), seq.get("SwgRollbackPurge"),
+       seq.get("SwgInstall"), seq.get("SwgEnroll"), seq.get("RemoveExistingProducts")))
+between = (sorted(a for a, n in seq.items() if 4000 < n < sp), sorted(a for a, n in wseq.items() if 4000 < n < wseq.get("SwgPrecheck", 0)))
+say(between == (["SwgPrecheckData"], ["SwgPrecheckData"]),
+    "nothing but SwgPrecheckData runs between InstallFiles and SwgPrecheck (build / .wxs: %r)" % (between,))
+say(all(wseq.get(c) is not None and wseq.get(c) == seq.get(c) for c in PRE),
+    "the .wxs and the build agree on the precheck sequence (%r / %r)" % ({c: wseq.get(c) for c in PRE}, {c: seq.get(c) for c in PRE}))
+say("grep -qE '^SwgPrecheckData[[:space:]].*%d' InstallExecuteSequence.idt" % sd in build
+    and "grep -qE '^SwgPrecheck[[:space:]].*%d' InstallExecuteSequence.idt" % sp in build,
+    "build fails unless InstallExecuteSequence.idt has SwgPrecheckData and SwgPrecheck at their sequence")
+say(conds.get("SwgPrecheck") == conds.get("SwgPrecheckData") == conds.get("SwgEnroll") == "NOT REMOVE AND ENROLLCODE AND SERVER",
+    "SwgPrecheckData / SwgPrecheck run under SwgEnroll's condition (%r)" % conds.get("SwgPrecheck"))
+# Whenever SwgEnroll runs, SwgPrecheck ran first: every combination of the properties in the conditions.
+names = ["ENROLLCODE", "SERVER", "REMOVE", "Installed", "WIX_UPGRADE_DETECTED", "SwgPriorAgent", "SwgPriorState", "UPGRADINGPRODUCTCODE"]
+gap = []
+for bits in range(1 << len(names)):
+    pp = {n: ("ALL" if n == "REMOVE" else "x") for i, n in enumerate(names) if bits >> i & 1}
+    try:
+        if evaluate(conds.get("SwgEnroll", "FALSE_NOT_SCHEDULED"), pp) and not (
+                evaluate(conds.get("SwgPrecheck", "FALSE_NOT_SCHEDULED"), pp) and evaluate(conds.get("SwgPrecheckData", "FALSE_NOT_SCHEDULED"), pp)):
+            gap.append(sorted(pp))
+    except ValueError as e:
+        gap.append(str(e))
+        break
+say(not gap, "every case where SwgEnroll runs also runs SwgPrecheckData + SwgPrecheck (%d cases; gaps %r)" % (1 << len(names), gap[:3]))
+b2 = {"SwgPriorAgent": "C:\\Program Files\\AI-SWG\\SWG-Agent-Service.exe", "SwgPriorState": STATE,
+      "ENROLLCODE": "x", "SERVER": "http://10.0.0.6:8080"}
+try:
+    b2_sched = [a for a in sorted(set(seq) | set(wseq), key=lambda a: seq.get(a, wseq.get(a, 0)))
+                if a.startswith("Swg") and evaluate(conds.get(a, "FALSE_NOT_SCHEDULED"), b2)]
+except ValueError as e:
+    b2_sched = [str(e)]
+say(b2_sched[:2] == ["SwgPrecheckData", "SwgPrecheck"] and "SwgRollback" not in b2_sched and "SwgRollbackPurge" not in b2_sched,
+    "B2 (zip agent there, ENROLLCODE + a refused SERVER): SwgPrecheck runs first, no rollback is scheduled (order %r)" % b2_sched)
+
+# Enroll-SWG-Agent.ps1 -CheckServer: the guard only, before anything the enrolment changes; it must
+# work on a fresh PC (nothing in C:\\Program Files\\AI-SWG yet: SwgPrecheck runs before SwgInstall).
+el = enr.split("\n")
+
+
+def at(line):
+    return el.index(line) if line in el else -1
+
+
+ecode = "\n".join(l for l in el if not l.lstrip().startswith("#"))
+say(re.search(r"^param\(\n  \[string\]\$Code,\n  \[Parameter\(Mandatory = \$true\)\]\n  \[string\]\$Server,\n  \[switch\]\$CheckServer\n\)$", enr, re.M) is not None,
+    "Enroll-SWG-Agent.ps1 takes -CheckServer (a switch) next to -Code (refused) and -Server")
+i_none = at("if (-not $enrolCode -and -not $CheckServer) {")
+say(i_none > 0 and el[i_none + 1].startswith("  throw '") and at("$enrolCode = $env:SWG_ENROLL_CODE") < i_none,
+    "Enroll: without -CheckServer an empty code still throws (fail closed); -CheckServer needs no code")
+i_blk = at("if ($CheckServer) {")
+blk = el[i_blk + 1:i_blk + 4] if i_blk > 0 else []
+say(len(blk) == 3 and re.match(r'^  Write-Host ".*Nothing was sent\."$', blk[0]) is not None and blk[1] == "  exit 0" and blk[2] == "}",
+    "Enroll -CheckServer block: one Write-Host (nothing was sent), exit 0, nothing else (%r)" % blk)
+order = [at("if ($Server -match ':8080') {"), at("$listenerProblem = Get-SWGEnrolListenerProblem -Url $Server"),
+         at("if ($listenerProblem) {"), i_blk, at("$dir = 'C:\\Program Files\\AI-SWG'"), at("if (-not (Test-SWGAdmin)) {"),
+         at("if (-not (Test-Path $cli)) {"), at("Set-SWGProxyForUserAndMachine | Out-Null"),
+         at("$env:SWG_ENROLL_CODE = $enrolCode"), at("  & $cli enroll --server $Server")]
+say(all(x > 0 for x in order) and order == sorted(order),
+    "Enroll: :8080 refused, listener asked, -CheckServer stops, then agent files, admin, CLI, proxy, code, enrol (lines %r)" % order)
+# Code before the block, string literals blanked (a message naming Enroll-SWG-Agent.bat is not a call).
+head = re.sub(r"'[^'\n]*'|\"[^\"\n]*\"", "''", "\n".join(l for l in el[:i_blk] if not l.lstrip().startswith("#"))) if i_blk > 0 else ""
+calls = sorted(set(re.findall(r"\b[A-Z][a-z]+-SWG\w*", head)))
+touch = re.findall(r"SetEnvironmentVariable|Set-Item|New-Item|Copy-Item|Set-Content|Out-File|Add-Content|Start-Service|"
+                   r"Restart-Service|Stop-Service|Set-ItemProperty|New-ItemProperty|\$cli|reg(?:\.exe)? |netsh|\. \(Join-Path", head)
+say(bool(head) and calls == ["Get-SWGEnrolListenerProblem"] and not touch,
+    "Enroll before -CheckServer stops: no SWG-Agent-Common function (not loaded yet), no file, registry, service, proxy or CLI step (calls %r, writes %r)" % (calls, touch))
+say(len(re.findall(r"\$CheckServer\b", ecode)) == 3, "Enroll: $CheckServer is used only in param, the code refusal and its block")
+# Review R2 (P4): a refusal at 4003 leaves an installed agent alone only because InstallFiles stages the
+# package in INSTALLDIR, which is not the agent's folder (SWG-Agent-Common.ps1 $script:SWGInstallDir,
+# where SwgInstall copies it at 4010). Neither folder may be the other or inside it.
+dpath = {}
+
+
+def walk(node, path):
+    for dn in node.findall(W + "Directory"):
+        nm = dn.get("Name")
+        sub = path + [nm] if nm and nm != "SourceDir" else path
+        dpath[dn.get("Id")] = (sub, dn)
+        walk(dn, sub)
+
+
+walk(root.find(W + "Product"), [])
+chain = []
+did = "INSTALLDIR"
+for dn in root.iter(W + "Directory"):
+    if dn.get("Id") == "INSTALLDIR":
+        break
+parents = {c.get("Id"): pdn.get("Id") for pdn in root.iter(W + "Directory") for c in pdn.findall(W + "Directory")}
+while did:
+    chain.append(did)
+    did = parents.get(did)
+inst_dir = None
+if "ProgramFiles64Folder" in chain and "INSTALLDIR" in dpath:
+    inst_dir = "C:\\Program Files\\" + "\\".join(dpath["INSTALLDIR"][0])
+agent_dir = re.search(r"^\$script:SWGInstallDir = '([^']+)'$", common, re.M)
+agent_dir = agent_dir.group(1) if agent_dir else None
+
+
+def inside(a, b):
+    a, b = a.lower().rstrip("\\") + "\\", b.lower().rstrip("\\") + "\\"
+    return a.startswith(b) or b.startswith(a)
+
+
+say(inst_dir is not None and agent_dir is not None and not inside(inst_dir, agent_dir),
+    "the MSI stages the package in INSTALLDIR %r, never the agent's folder %r (SWG-Agent-Common.ps1 SWGInstallDir) or inside it" % (inst_dir, agent_dir))
+
 # --- 6. The uninstaller: -PurgeState removes only the state folder; never waits for a key ---------
 say(re.search(r"^param\(\s*\[switch\]\$PurgeState,\s*\[switch\]\$NoPause\s*\)", uninst, re.M) is not None,
     "Uninstall-SWG-Agent.ps1 still takes -PurgeState")
@@ -291,7 +432,23 @@ else
 fi
 
 # --- 8. Operators are told; CI runs this test -----------------------------------------------------
+# Review R2 (P3): the B2 residual is pinned in the tree like M3's: a valid address with a refused code over
+# a script-installed agent still replaces its binaries (SwgInstall 4010 runs before SwgEnroll 4020).
+B2_RESIDUAL='still replaces its binaries'
 if ((have_docs)); then
+  if grep -qF "${B2_RESIDUAL}" "${DOC}" && grep -qF "${B2_RESIDUAL}" "${WXS}"; then
+    ok "B2 residual documented in the guide and the .wxs: a valid address with a refused code over a script-installed agent ${B2_RESIDUAL}"
+  else
+    fail "document the B2 residual ('${B2_RESIDUAL}': valid address + refused code over a script-installed agent) in the guide and the .wxs"
+  fi
+  # Review R2 (P3): a refused SERVER now fails at SwgPrecheck (often no Rollback.log); the first-install
+  # rollback applies when the address passes and a later step fails (for example a revoked code).
+  if grep -qF 'fails at `SwgPrecheck`' "${DOC}" && grep -qF '`SwgPrecheck:`' "${DOC}" && grep -qF 'revoked code' "${DOC}" \
+    && ! grep -qF 'the `/l*v` log has a `SwgEnroll:` line saying why' "${DOC}"; then
+    ok "the guide says a refused SERVER fails at SwgPrecheck (SwgPrecheck: line) and the rollback applies to a later failure (revoked code)"
+  else
+    fail "docs/ops/windows-agent-mass-deploy.md section 6 must say a refused SERVER fails at \`SwgPrecheck\` (\`SwgPrecheck:\` line), and that the first-install rollback applies when a later step fails (a revoked code)"
+  fi
   if grep -qF 'enrolled by this install' "${DOC}" && grep -qF 'enrolled by this install' "${WXS}"; then
     ok "residual documented in the guide and the .wxs: an existing state folder keeps a device enrolled by this install"
   else
@@ -309,6 +466,11 @@ if ((have_docs)); then
   fi
 else
   printf 'SKIP: docs leg (public copy carries no private docs (docs/release-notes/); the CTO runs it on the private tree)\n'
+  if grep -qF "${B2_RESIDUAL}" "${WXS}"; then
+    ok "B2 residual documented in the .wxs: a valid address with a refused code over a script-installed agent ${B2_RESIDUAL}"
+  else
+    fail "document the B2 residual ('${B2_RESIDUAL}') in the .wxs"
+  fi
   if grep -qF 'enrolled by this install' "${WXS}"; then
     ok "residual documented in the .wxs: an existing state folder keeps a device enrolled by this install"
   else

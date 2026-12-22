@@ -16,6 +16,9 @@
   SwgRollbackPurge undoes what SwgInstall and SwgEnroll did with the same uninstaller, its output in
   C:\Windows\Logs\Amastan-Agent-Rollback.log; an upgrade, a repair or an install over an agent
   already on the PC is never undone (condition matrix next to SwgRollback).
+  P2 B2-FAILED-MSI-REPLACES-AGENT-BINARIES (W6F run 5b): with ENROLLCODE + SERVER, SwgPrecheck checks
+  SERVER (Enroll-SWG-Agent.ps1 -CheckServer: same rules as the enrolment, no code) before SwgInstall,
+  so a refused address fails the install before an agent already on the PC is touched.
 -->
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
   <Product Id="*" Name="Amastan Agent" Language="1033" Version="$(var.Version)"
@@ -26,7 +29,7 @@
     <MajorUpgrade DowngradeErrorMessage="A newer Amastan Agent is already installed." />
 
     <!-- wixl ignores Secure= / Hidden=; the build script sets SecureCustomProperties (ENROLLCODE;SERVER). -->
-    <Property Id="MsiHiddenProperties" Value="ENROLLCODE;SwgEnroll" />
+    <Property Id="MsiHiddenProperties" Value="ENROLLCODE;SwgEnroll;SwgPrecheck" />
     <Property Id="ARPNOMODIFY" Value="1" />
     <!-- P2 M3-ROLLBACK-LEFTOVERS: what was on the PC before this install, read by AppSearch before
          anything runs. Private names (lowercase): msiexec never passes a private property from its
@@ -81,6 +84,22 @@
     <Binary Id="SwgEnrollJs" SourceFile="swg-enroll-ca.js" />
     <CustomAction Id="SwgEnrollData" Property="SwgEnroll" Value="[ENROLLCODE]|[SERVER]|[SWGPS]|[INSTALLDIR]" />
     <CustomAction Id="SwgEnroll" BinaryKey="SwgEnrollJs" JScriptCall="SwgEnroll" Execute="deferred" Impersonate="no" Return="check" />
+    <!-- P2 B2-FAILED-MSI-REPLACES-AGENT-BINARIES (W6F run 5b): a failed MSI over a script-installed agent
+         (SERVER refused, 1603) kept the agent enrolled (no rollback: SwgPriorAgent), but SwgInstall had
+         already replaced its binaries, restarted its service and rewritten its proxy bypass list before
+         SwgEnroll refused the address. SwgPrecheck (same JScript, function SwgPrecheck) runs the address
+         form check and Enroll-SWG-Agent.ps1 -CheckServer (:8080 refused, GET /health answered by the
+         data-plane enrolment listener) right after InstallFiles (the script is in INSTALLDIR) and before
+         SwgRollback / SwgInstall: a refused SERVER fails the install while only the MSI's own staged
+         files exist, which Windows Installer removes itself; no rollback action is scheduled yet, so
+         nothing else runs. Its data is [SERVER]|[SWGPS]|[INSTALLDIR], never the code (hidden like
+         SwgEnroll's anyway: a SERVER holding the code by mistake stays out of the log). Same condition
+         as SwgEnroll. Log lines read "SwgPrecheck: ...". Residual: a valid address with a refused code
+         (used, revoked) over a script-installed agent still replaces its binaries, restarts its service
+         and rewrites its proxy bypass list, because SwgInstall 4010 runs before SwgEnroll 4020 (the
+         enrolment needs the installed CLI); the agent stays enrolled (no rollback: SwgPriorAgent). -->
+    <CustomAction Id="SwgPrecheckData" Property="SwgPrecheck" Value="[SERVER]|[SWGPS]|[INSTALLDIR]" />
+    <CustomAction Id="SwgPrecheck" BinaryKey="SwgEnrollJs" JScriptCall="SwgPrecheck" Execute="deferred" Impersonate="no" Return="check" />
     <CustomAction Id="SwgUninstall" Property="SWGCMD" Execute="deferred" Impersonate="no" Return="check"
                   ExeCommand="/d /c [SWGPS] -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[INSTALLDIR]Uninstall-SWG-Agent.ps1&quot; &gt; &quot;[WindowsFolder]Logs\Amastan-Agent-Uninstall.log&quot; 2&gt;&amp;1" />
     <!-- P2 M3-ROLLBACK-LEFTOVERS: Windows Installer rolled back only its own files; the service, AI-SWG,
@@ -101,6 +120,8 @@
                                                     its Apps entry, its agent and its enrolment stay
            repair (Installed), uninstall (REMOVE) -> nothing (UPGRADINGPRODUCTCODE, the old product's
                                                     removal inside an upgrade, is a REMOVE too)
+           SERVER refused by SwgPrecheck (4003)  -> nothing in any row: it fails before 4005/4006 are
+                                                    scheduled and before SwgInstall (B2, W6F run 5b)
          wixl 0.101 orders RemoveExistingProducts only after InstallValidate (a probe .wxs got 1401,
          before InstallInitialize: the old product would then be gone with no Apps entry, and the
          upgrade row above would have to become SwgRollback); tests/pilot/test_swg_agent_msi_rollback.sh
@@ -116,12 +137,15 @@
 
     <InstallExecuteSequence>
       <!-- wixl mis-places these; the build script rewrites them with msibuild: SetPsPath 1001, SetCmdPath 1002,
-           SwgUninstall 3490 (before RemoveFiles 3500), SwgRollback 4005, SwgRollbackPurge 4006, SwgInstall 4010,
+           SwgUninstall 3490 (before RemoveFiles 3500), SwgPrecheckData 4002, SwgPrecheck 4003 (after InstallFiles
+           4000, before anything that changes the PC), SwgRollback 4005, SwgRollbackPurge 4006, SwgInstall 4010,
            SwgEnrollData 4015, SwgEnroll 4020 (after InstallFiles 4000), RemoveExistingProducts 6601 (after
            InstallFinalize 6600). -->
       <Custom Action="SetPsPath" Sequence="1001" />
       <Custom Action="SetCmdPath" Sequence="1002" />
       <Custom Action="SwgUninstall" Sequence="3490">REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
+      <Custom Action="SwgPrecheckData" Sequence="4002">NOT REMOVE AND ENROLLCODE AND SERVER</Custom>
+      <Custom Action="SwgPrecheck" Sequence="4003">NOT REMOVE AND ENROLLCODE AND SERVER</Custom>
       <Custom Action="SwgRollback" Sequence="4005">NOT Installed AND NOT REMOVE AND NOT WIX_UPGRADE_DETECTED AND NOT SwgPriorAgent AND SwgPriorState</Custom>
       <Custom Action="SwgRollbackPurge" Sequence="4006">NOT Installed AND NOT REMOVE AND NOT WIX_UPGRADE_DETECTED AND NOT SwgPriorAgent AND NOT SwgPriorState</Custom>
       <Custom Action="SwgInstall" Sequence="4010">NOT REMOVE</Custom>
