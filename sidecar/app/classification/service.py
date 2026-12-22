@@ -30,7 +30,7 @@ from ..classifier_metrics import (
     total_requests,
     verdict_counter,
 )
-from ..classifier_ml import TritonTimeoutError, TritonUnavailableError
+from ..classifier_ml import MilvusUnavailableError, TritonTimeoutError, TritonUnavailableError
 from ..policy.service import PolicyService, record_ml_path
 from ..warn_proceed import ai_only_verdict
 
@@ -112,6 +112,17 @@ class ClassifyService:
                 tenant_id,
                 extra={"triton_unavailable": True, "triton_reason": exc.reason},
                 degraded_header="triton_unavailable",
+            )
+        except MilvusUnavailableError as exc:
+            # W6F: the per-tenant degraded answer the pipeline timeout gave while a lazy Milvus
+            # connect hung (same fail-open/closed, not cacheable), without the 9.5 s wait.
+            clf._timing_emit(_timing, "milvus_unavailable", url=url, mongo_background_scheduled=False)
+            tenant_id = (identity.tenant_id or "global").strip() or "global"
+            return await clf._degraded_classify_response_for_tenant(
+                "milvus_unavailable",
+                tenant_id,
+                extra={"milvus_unavailable": True, "milvus_reason": exc.reason},
+                degraded_header="milvus_unavailable",
             )
         except TritonTimeoutError:
             clf._timing_emit(_timing, "triton_timeout", url=url, mongo_background_scheduled=False)

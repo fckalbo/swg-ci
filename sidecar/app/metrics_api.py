@@ -1344,16 +1344,31 @@ async def _http_get(client: httpx.AsyncClient, url: str, *, ok_if_status_lt: int
         return False, str(exc)[:200]
 
 
+_MILVUS_NOT_CONNECTED = "not connected yet (connects on the first grey-zone site)"
+
+
 async def _milvus_healthy() -> tuple[bool, str]:
-    """Reuse classifier Milvus handle (already connected at startup)."""
+    """Milvus as the classify path sees it (W6F: never green where it is not installed).
+
+    Reads ``classifier_ml`` itself: the ``classifier`` facade holds an import-time copy of
+    ``milvus_collection`` (always None), which made every lazy box read "healthy".
+    """
+    from . import classifier_ml
+
+    reason = classifier_ml.milvus_unavailable_reason()
+    if reason == "not_installed":
+        return False, "not installed in this profile"
+    if reason is not None:
+        return False, f"unavailable ({reason}): {classifier_ml.milvus_last_error() or 'connect failed'}"[:200]
 
     def _ping() -> tuple[bool, str]:
         """Blocking check that Milvus collection handle responds."""
         try:
-            coll = classifier.milvus_collection
+            coll = classifier_ml.milvus_collection
             if coll is None:
                 if config.LAZY_MILVUS_INIT:
-                    return True, "lazy_init_deferred"
+                    # Review P3: installed but never loaded is not known good.
+                    return False, _MILVUS_NOT_CONNECTED
                 return False, "no_collection"
             _ = coll.num_entities
             return True, "ok"
@@ -2613,15 +2628,22 @@ async def dashboard_system_health(principal: Identity = Depends(get_admin_identi
     _record_system_health_metrics("mongodb", mst, m_ms)
 
     t0 = time.perf_counter()
-    milvus_gated = _edition_gated_row("Milvus", "milvus", "ai-edge")
+    # W6F: Milvus ships with ai-heavy (compose profile mod-ai-heavy), not ai-edge: Community has
+    # ai-edge on and no milvus container (lab1 showed "Milvus healthy 0.09 ms").
+    milvus_gated = _edition_gated_row("Milvus", "milvus", "ai-heavy")
     if milvus_gated is not None:
+        if milvus_gated["status"] == "not_in_edition":
+            milvus_gated["detail"] = "Not installed in this profile"
         components.append(milvus_gated)
         _record_system_health_metrics("milvus", milvus_gated["status"], 0.0)
     else:
-        mv_ok, _mv_msg = await _milvus_healthy()
+        mv_ok, mv_msg = await _milvus_healthy()
         mv_ms = (time.perf_counter() - t0) * 1000.0
-        mv_st = "healthy" if mv_ok else "unhealthy"
-        components.append({"name": "Milvus", "id": "milvus", "status": mv_st, "latency_ms": round(mv_ms, 2)})
+        mv_st = "healthy" if mv_ok else ("unknown" if mv_msg == _MILVUS_NOT_CONNECTED else "unhealthy")
+        mv_row = {"name": "Milvus", "id": "milvus", "status": mv_st, "latency_ms": round(mv_ms, 2)}
+        if not mv_ok:
+            mv_row["detail"] = mv_msg
+        components.append(mv_row)
         _record_system_health_metrics("milvus", mv_st, mv_ms)
 
     components.append(_audit_signing_row())

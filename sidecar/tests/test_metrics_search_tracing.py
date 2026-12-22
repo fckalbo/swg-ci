@@ -133,14 +133,17 @@ async def test_http_get_ok_and_fail(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.mark.asyncio
 async def test_milvus_healthy(monkeypatch: pytest.MonkeyPatch) -> None:
     """Verify milvus healthy."""
-    monkeypatch.setattr(classifier_mod, "milvus_collection", None)
+    # W6F: health reads the live handle in classifier_ml (the facade's copy is import-time None).
+    from sidecar.app import classifier_ml
+
+    monkeypatch.setattr(classifier_ml, "milvus_collection", None)
     monkeypatch.setattr(metrics_mod.config, "LAZY_MILVUS_INIT", False)  # lazy init reports "deferred", not down
     ok, msg = await metrics_mod._milvus_healthy()
     assert ok is False
 
     coll = MagicMock()
     coll.num_entities = 3
-    monkeypatch.setattr(classifier_mod, "milvus_collection", coll)
+    monkeypatch.setattr(classifier_ml, "milvus_collection", coll)
     ok2, msg2 = await metrics_mod._milvus_healthy()
     assert ok2 and msg2 == "ok"
 
@@ -149,7 +152,7 @@ async def test_milvus_healthy(monkeypatch: pytest.MonkeyPatch) -> None:
         def num_entities(self) -> int:
             raise RuntimeError("mv")
 
-    monkeypatch.setattr(classifier_mod, "milvus_collection", BadColl())
+    monkeypatch.setattr(classifier_ml, "milvus_collection", BadColl())
     ok3, _ = await metrics_mod._milvus_healthy()
     assert ok3 is False
 
