@@ -35,6 +35,14 @@ Silent path
 -----------
   Install-SWG-Agent.bat
   Enroll-SWG-Agent.bat YOUR_CODE http://DATA-ADDRESS:8010
+  The .bat hands the code to PowerShell in its environment, never on a command
+  line. Type it in an elevated Command Prompt; never pass the code to
+  Enroll-SWG-Agent.ps1 or powershell.exe yourself (the Windows PowerShell event
+  log, readable by every user of the PC, records that command line).
+  Pass the code and the address as plain values (no quotes, ^, & or %).
+  The .bat refuses anything but letters, digits and - _ (code), plus
+  . : / [ ] (address). Recommended: the Setup wizard or the MSI
+  (msiexec /i Amastan-Agent.msi /qn ENROLLCODE=... SERVER=...).
 
 Clean rebuild
 -------------

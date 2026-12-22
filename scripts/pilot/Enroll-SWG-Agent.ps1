@@ -1,14 +1,26 @@
 # Enroll SWG Agent after Install-SWG-Agent.ps1 (run as Administrator).
 # Server: the appliance's data-plane enrolment address, http://<data address>:8010 as the Admin UI
 # shows it - never the management address or the Admin UI (:8080).
+# P3 ENROL-CODE-PS-EVENTLOG: the enrolment code comes in this process's environment, SWG_ENROLL_CODE
+# (Enroll-SWG-Agent.bat CODE SERVER, the MSI SwgEnroll action, the Setup wizard), never on a command
+# line: the "Windows PowerShell" event log (400/403/600 HostApplication) records powershell.exe's
+# command line and every user of the PC can read it. -Code is kept only to refuse it.
 param(
-  [Parameter(Mandatory = $true)]
   [string]$Code,
   [Parameter(Mandatory = $true)]
   [string]$Server
 )
 
 $ErrorActionPreference = 'Stop'
+if ($PSBoundParameters.ContainsKey('Code')) {
+  throw '-Code is refused and nothing was sent: a code on the PowerShell command line is written to the Windows PowerShell event log, which every user of this PC can read. Revoke that code in the Admin UI, then enrol with a new one: Enroll-SWG-Agent.bat CODE SERVER.'
+}
+# Read once and removed from this process at once; set again only around the CLI enrolment below.
+$enrolCode = $env:SWG_ENROLL_CODE
+Remove-Item -Path Env:\SWG_ENROLL_CODE -ErrorAction SilentlyContinue
+if (-not $enrolCode) {
+  throw 'No enrolment code: run Enroll-SWG-Agent.bat CODE SERVER as Administrator.'
+}
 $dir = 'C:\Program Files\AI-SWG'
 . (Join-Path $dir 'SWG-Agent-Common.ps1')
 if (-not (Get-Command Test-SWGAdmin -ErrorAction SilentlyContinue)) {
@@ -99,7 +111,14 @@ $env:PILOT_STATE_DIR = $stateDir
 
 Set-SWGProxyForUserAndMachine | Out-Null
 
-& $cli enroll --code $Code --server $Server
+# The CLI reads SWG_ENROLL_CODE and unsets it; it is set for that one child, never put on its line.
+$env:SWG_ENROLL_CODE = $enrolCode
+try {
+  & $cli enroll --server $Server
+} finally {
+  Remove-Item -Path Env:\SWG_ENROLL_CODE -ErrorAction SilentlyContinue
+  $enrolCode = $null
+}
 if ($LASTEXITCODE -ne 0) {
   throw "enroll failed (exit $LASTEXITCODE)"
 }

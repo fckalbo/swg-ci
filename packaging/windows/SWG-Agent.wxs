@@ -4,8 +4,11 @@
   The MSI stages the package and runs the existing, tested Install-SWG-Agent.ps1 (frozen baseline
   untouched). Silent enrolment when ENROLLCODE + SERVER are passed:
     msiexec /i Amastan-Agent.msi /qn ENROLLCODE=<deployment code> SERVER=http://<data IP>:8010
-  ENROLLCODE is a hidden property (kept out of msiexec logs), and SwgEnroll hides its formatted
-  command line (HideTarget, set by the build script) so -Code "[ENROLLCODE]" never reaches /l*v logs.
+  P3 ENROL-CODE-PS-EVENTLOG: the code never reaches a process command line or the log. SwgEnrollData
+  puts it in SwgEnroll's CustomActionData (ENROLLCODE and SwgEnroll are hidden properties; both actions
+  HideTarget, set by the build script); SwgEnroll (JScript, packaging/windows/swg-enroll-ca.js) hands it
+  to Enroll-SWG-Agent.ps1 in the environment and puts only -Server on the powershell.exe command line,
+  which the "Windows PowerShell" event log records for every user of the PC to read.
   Uninstall writes the uninstaller's Removed / Left / Could not remove lists to
   C:\Windows\Logs\Amastan-Agent-Uninstall.log (named on the SwgUninstall line of the /l*v log), and
   fails the uninstall when the uninstaller says something the agent added could not be removed.
@@ -19,7 +22,7 @@
     <MajorUpgrade DowngradeErrorMessage="A newer Amastan Agent is already installed." />
 
     <!-- wixl ignores Secure= / Hidden=; the build script sets SecureCustomProperties (ENROLLCODE;SERVER). -->
-    <Property Id="MsiHiddenProperties" Value="ENROLLCODE" />
+    <Property Id="MsiHiddenProperties" Value="ENROLLCODE;SwgEnroll" />
     <Property Id="ARPNOMODIFY" Value="1" />
 
     <Directory Id="TARGETDIR" Name="SourceDir">
@@ -60,18 +63,23 @@
     <CustomAction Id="SetCmdPath" Property="SWGCMD" Value="[System64Folder]cmd.exe" />
     <CustomAction Id="SwgInstall" Property="SWGPS" Execute="deferred" Impersonate="no" Return="check"
                   ExeCommand="-NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[INSTALLDIR]Install-SWG-Agent.ps1&quot; -Source &quot;[INSTALLDIR].&quot;" />
-    <CustomAction Id="SwgEnroll" Property="SWGPS" Execute="deferred" Impersonate="no" Return="check"
-                  ExeCommand="-NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[INSTALLDIR]Enroll-SWG-Agent.ps1&quot; -Code &quot;[ENROLLCODE]&quot; -Server &quot;[SERVER]&quot;" />
+    <!-- P3 ENROL-CODE-PS-EVENTLOG: a deferred action reads properties only from its CustomActionData,
+         and an EXE action gets none: SwgEnroll is a JScript action fed by SwgEnrollData. -->
+    <Binary Id="SwgEnrollJs" SourceFile="swg-enroll-ca.js" />
+    <CustomAction Id="SwgEnrollData" Property="SwgEnroll" Value="[ENROLLCODE]|[SERVER]|[SWGPS]|[INSTALLDIR]" />
+    <CustomAction Id="SwgEnroll" BinaryKey="SwgEnrollJs" JScriptCall="SwgEnroll" Execute="deferred" Impersonate="no" Return="check" />
     <CustomAction Id="SwgUninstall" Property="SWGCMD" Execute="deferred" Impersonate="no" Return="check"
                   ExeCommand="/d /c [SWGPS] -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[INSTALLDIR]Uninstall-SWG-Agent.ps1&quot; &gt; &quot;[WindowsFolder]Logs\Amastan-Agent-Uninstall.log&quot; 2&gt;&amp;1" />
 
     <InstallExecuteSequence>
       <!-- wixl mis-places these; the build script rewrites them with msibuild: SetPsPath 1001, SetCmdPath 1002,
-           SwgUninstall 3490 (before RemoveFiles 3500), SwgInstall 4010, SwgEnroll 4020 (after InstallFiles 4000). -->
+           SwgUninstall 3490 (before RemoveFiles 3500), SwgInstall 4010, SwgEnrollData 4015, SwgEnroll 4020
+           (after InstallFiles 4000). -->
       <Custom Action="SetPsPath" Sequence="1001" />
       <Custom Action="SetCmdPath" Sequence="1002" />
       <Custom Action="SwgUninstall" Sequence="3490">REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
       <Custom Action="SwgInstall" Sequence="4010">NOT REMOVE</Custom>
+      <Custom Action="SwgEnrollData" Sequence="4015">NOT REMOVE AND ENROLLCODE AND SERVER</Custom>
       <Custom Action="SwgEnroll" Sequence="4020">NOT REMOVE AND ENROLLCODE AND SERVER</Custom>
     </InstallExecuteSequence>
   </Product>
