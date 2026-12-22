@@ -13,6 +13,7 @@
 :: allowlisted with delayed expansion on (expanded, never parsed): CODE letters, digits, _ and -;
 :: SERVER_URL also . : / [ ]. Anything else: exit 3, nothing run. Comments name no argument with a
 :: percent sign: cmd expands those even on comment lines.
+:: Residual (accepted): a caller that caret-escapes & | < > into its own argument injects here, but it controls that command line anyway.
 setlocal DisableDelayedExpansion
 set "SWG_ENROLL_CODE="
 set "SWG_SERVER_ARG="

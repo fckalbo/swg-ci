@@ -66,7 +66,7 @@ fi
 # quoted stays quoted, an odd quote only breaks the FOR line), and %%~A is expanded after cmd has
 # parsed the line. Each value is then allowlisted with delayed expansion on (expanded, never parsed);
 # anything else is refused with exit 3 before PowerShell runs. No cmd.exe on the runner: static checks
-# and a python model of the allowlist; the cmd behaviour itself is proved live.
+# and a python model of the allowlist; the cmd behaviour itself is proved in the live lab run (QA), not here.
 # The whole file, comments included: cmd expands an argument reference even on a comment line.
 args_use="$(tr -d '\r' <"${BAT}" | grep -E '%~?[0-9*]|%%~')"
 want_use=$'for %%A in (%1) do set "SWG_ENROLL_CODE=%%~A"\nfor %%A in (%2) do set "SWG_SERVER_ARG=%%~A"'
