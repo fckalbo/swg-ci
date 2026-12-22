@@ -353,6 +353,44 @@ touch = re.findall(r"SetEnvironmentVariable|Set-Item|New-Item|Copy-Item|Set-Cont
 say(bool(head) and calls == ["Get-SWGEnrolListenerProblem"] and not touch,
     "Enroll before -CheckServer stops: no SWG-Agent-Common function (not loaded yet), no file, registry, service, proxy or CLI step (calls %r, writes %r)" % (calls, touch))
 say(len(re.findall(r"\$CheckServer\b", ecode)) == 3, "Enroll: $CheckServer is used only in param, the code refusal and its block")
+# Review R2 (P4): a refusal at 4003 leaves an installed agent alone only because InstallFiles stages the
+# package in INSTALLDIR, which is not the agent's folder (SWG-Agent-Common.ps1 $script:SWGInstallDir,
+# where SwgInstall copies it at 4010). Neither folder may be the other or inside it.
+dpath = {}
+
+
+def walk(node, path):
+    for dn in node.findall(W + "Directory"):
+        nm = dn.get("Name")
+        sub = path + [nm] if nm and nm != "SourceDir" else path
+        dpath[dn.get("Id")] = (sub, dn)
+        walk(dn, sub)
+
+
+walk(root.find(W + "Product"), [])
+chain = []
+did = "INSTALLDIR"
+for dn in root.iter(W + "Directory"):
+    if dn.get("Id") == "INSTALLDIR":
+        break
+parents = {c.get("Id"): pdn.get("Id") for pdn in root.iter(W + "Directory") for c in pdn.findall(W + "Directory")}
+while did:
+    chain.append(did)
+    did = parents.get(did)
+inst_dir = None
+if "ProgramFiles64Folder" in chain and "INSTALLDIR" in dpath:
+    inst_dir = "C:\\Program Files\\" + "\\".join(dpath["INSTALLDIR"][0])
+agent_dir = re.search(r"^\$script:SWGInstallDir = '([^']+)'$", common, re.M)
+agent_dir = agent_dir.group(1) if agent_dir else None
+
+
+def inside(a, b):
+    a, b = a.lower().rstrip("\\") + "\\", b.lower().rstrip("\\") + "\\"
+    return a.startswith(b) or b.startswith(a)
+
+
+say(inst_dir is not None and agent_dir is not None and not inside(inst_dir, agent_dir),
+    "the MSI stages the package in INSTALLDIR %r, never the agent's folder %r (SWG-Agent-Common.ps1 SWGInstallDir) or inside it" % (inst_dir, agent_dir))
 
 # --- 6. The uninstaller: -PurgeState removes only the state folder; never waits for a key ---------
 say(re.search(r"^param\(\s*\[switch\]\$PurgeState,\s*\[switch\]\$NoPause\s*\)", uninst, re.M) is not None,
@@ -394,7 +432,23 @@ else
 fi
 
 # --- 8. Operators are told; CI runs this test -----------------------------------------------------
+# Review R2 (P3): the B2 residual is pinned in the tree like M3's: a valid address with a refused code over
+# a script-installed agent still replaces its binaries (SwgInstall 4010 runs before SwgEnroll 4020).
+B2_RESIDUAL='still replaces its binaries'
 if ((have_docs)); then
+  if grep -qF "${B2_RESIDUAL}" "${DOC}" && grep -qF "${B2_RESIDUAL}" "${WXS}"; then
+    ok "B2 residual documented in the guide and the .wxs: a valid address with a refused code over a script-installed agent ${B2_RESIDUAL}"
+  else
+    fail "document the B2 residual ('${B2_RESIDUAL}': valid address + refused code over a script-installed agent) in the guide and the .wxs"
+  fi
+  # Review R2 (P3): a refused SERVER now fails at SwgPrecheck (often no Rollback.log); the first-install
+  # rollback applies when the address passes and a later step fails (for example a revoked code).
+  if grep -qF 'fails at `SwgPrecheck`' "${DOC}" && grep -qF '`SwgPrecheck:`' "${DOC}" && grep -qF 'revoked code' "${DOC}" \
+    && ! grep -qF 'the `/l*v` log has a `SwgEnroll:` line saying why' "${DOC}"; then
+    ok "the guide says a refused SERVER fails at SwgPrecheck (SwgPrecheck: line) and the rollback applies to a later failure (revoked code)"
+  else
+    fail "docs/ops/windows-agent-mass-deploy.md section 6 must say a refused SERVER fails at \`SwgPrecheck\` (\`SwgPrecheck:\` line), and that the first-install rollback applies when a later step fails (a revoked code)"
+  fi
   if grep -qF 'enrolled by this install' "${DOC}" && grep -qF 'enrolled by this install' "${WXS}"; then
     ok "residual documented in the guide and the .wxs: an existing state folder keeps a device enrolled by this install"
   else
@@ -412,6 +466,11 @@ if ((have_docs)); then
   fi
 else
   printf 'SKIP: docs leg (public copy carries no private docs (docs/release-notes/); the CTO runs it on the private tree)\n'
+  if grep -qF "${B2_RESIDUAL}" "${WXS}"; then
+    ok "B2 residual documented in the .wxs: a valid address with a refused code over a script-installed agent ${B2_RESIDUAL}"
+  else
+    fail "document the B2 residual ('${B2_RESIDUAL}') in the .wxs"
+  fi
   if grep -qF 'enrolled by this install' "${WXS}"; then
     ok "residual documented in the .wxs: an existing state folder keeps a device enrolled by this install"
   else

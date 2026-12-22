@@ -400,13 +400,21 @@ say(fb.count("d[0]") == 3 and 'd[0] == ""' in fb and 'd[0] = "";' in fb,
 # P3 M3 (W6F run 4): a refused or failed enrolment gave a 1603 with no reason in the MSI log. The action
 # now writes one line saying why, through SwgLog only (Session.Message, msiMessageTypeError / Info);
 # its text is fixed, the server (after the address check) or an exit code: never d[0] or the data.
+# Review R2 (P4, consequent pin change): SwgLog takes the action name; SwgEnroll's calls pass none and keep
+# the 'SwgEnroll: ' prefix, SwgPrecheck's pass "SwgPrecheck".
 say(body.count("Session.Message(") == 1 and "Session.Log" not in body and "WScript.Echo" not in body
-    and re.search(r"function SwgLog\(type, text\) \{[^}]*Session\.Message\(type, rec\);\s*\}", body) is not None,
-    "JScript: writes to the MSI log only through SwgLog (one Session.Message)")
+    and re.search(r"function SwgLog\(type, text, action\) \{[^}]*Session\.Message\(type, rec\);\s*\}", body) is not None
+    and 'rec.StringData(1) = (action || "SwgEnroll") + ": " + text;' in body,
+    "JScript: writes to the MSI log only through SwgLog (one Session.Message), prefixed with the action name (default SwgEnroll)")
 say(re.search(r"^var SWG_MSG_ERROR = 0x01000000;$", body, re.M) is not None
     and re.search(r"^var SWG_MSG_INFO = 0x04000000;$", body, re.M) is not None,
     "JScript: SwgLog types are msiMessageTypeError 0x01000000 and msiMessageTypeInfo 0x04000000")
 logs = re.findall(r"SwgLog\((.*?)\);", fb, re.S)
+say(not any(re.search(r',\s*"Swg\w+"\s*$', a) for a in logs),
+    "JScript: SwgEnroll's SwgLog calls pass no action name (its lines stay 'SwgEnroll: ...')")
+say(len(re.findall(r"SwgLog\(", body.split("function SwgPrecheck()", 1)[-1].split("function SwgEnroll()", 1)[0])) >= 5
+    and all(re.search(r',\s*"SwgPrecheck"\s*$', a) for a in re.findall(r"SwgLog\((.*?)\);", body.split("function SwgPrecheck()", 1)[-1].split("function SwgEnroll()", 1)[0], re.S)),
+    "JScript: every SwgLog call in SwgPrecheck passes \"SwgPrecheck\" (its lines read 'SwgPrecheck: ...')")
 say(len(logs) >= 4 and not any("d[0]" in a or "CustomActionData" in a or re.search(r"\bd\b(?!\[1\])", a) for a in logs),
     "JScript: no SwgLog call names d[0], d or the CustomActionData (%d calls)" % len(logs))
 s_form = fb.find("if (!SwgIsEnrolUrl(d[1])) {")
@@ -481,7 +489,7 @@ function run(data, rc, boom, fn) {
   function ActiveXObject(name) { if (name !== "WScript.Shell") throw new Error(name); return shell; }
   let ret, err;
   try { ret = new Function("Session", "ActiveXObject", src + "\nreturn " + (fn || "SwgEnroll") + "();")(Session, ActiveXObject); } catch (e) { err = e; }
-  return { ret, err, runs, msgs, left: Object.prototype.hasOwnProperty.call(vars, "SWG_ENROLL_CODE") };
+  return { ret, err, runs, msgs, fn: fn || "SwgEnroll", left: Object.prototype.hasOwnProperty.call(vars, "SWG_ENROLL_CODE") };
 }
 // Every MSI log line: template "[1]" (the text is printed as it is), prefixed, never the code or the data.
 const all = [];
@@ -574,12 +582,14 @@ for (const bad of [data, "", "http://x:8010|" + ps, 'http://x:8010" -X "|' + ps 
   "http://x:8010|" + ps + '|C:\\Evil" -X "\\', "|" + ps + "|" + inst]) {
   r = run(bad, 0, false, "SwgPrecheck");
   all.push(r);
-  say(r.ret === 3 && r.runs.length === 0 && errs(r).length === 1 && /^SwgEnroll: (address check (refused|not started)|enrolment refused): /.test(errs(r)[0].text),
+  say(r.ret === 3 && r.runs.length === 0 && errs(r).length === 1 && /^SwgPrecheck: (address check (refused|not started)|enrolment refused): /.test(errs(r)[0].text),
     "JScript sim SwgPrecheck: CustomActionData " + JSON.stringify(bad.replace(code, "<code>")) + " -> 3, nothing run, one Error line " + JSON.stringify(errs(r).map((m) => m.text)));
 }
-const lines = all.flatMap((x) => x.msgs);
-say(lines.length > 0 && lines.every((m) => m.f0 === "[1]" && /^SwgEnroll: /.test(m.text) && (m.type === ERR || m.type === INFO)),
-  "JScript sim: every MSI log line is template [1] + 'SwgEnroll: ...', type Error or Info (" + lines.length + " lines)");
+const lines = all.flatMap((x) => x.msgs.map((m) => Object.assign({ fn: x.fn }, m)));
+// Review R2 (P4): each line names its action: 'SwgEnroll: ...' (unchanged) or 'SwgPrecheck: ...'.
+say(lines.length > 0 && lines.every((m) => m.f0 === "[1]" && m.text.startsWith(m.fn + ": ") && (m.type === ERR || m.type === INFO))
+  && lines.some((m) => m.fn === "SwgPrecheck") && lines.some((m) => m.fn === "SwgEnroll"),
+  "JScript sim: every MSI log line is template [1] + '<its action>: ...' (SwgEnroll / SwgPrecheck), type Error or Info (" + lines.length + " lines)");
 say(lines.every((m) => !m.text.includes(code) && !m.text.includes("|")),
   "JScript sim: no MSI log line holds the code or the CustomActionData");
 JSIM

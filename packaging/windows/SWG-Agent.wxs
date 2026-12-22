@@ -94,7 +94,10 @@
          files exist, which Windows Installer removes itself; no rollback action is scheduled yet, so
          nothing else runs. Its data is [SERVER]|[SWGPS]|[INSTALLDIR], never the code (hidden like
          SwgEnroll's anyway: a SERVER holding the code by mistake stays out of the log). Same condition
-         as SwgEnroll. -->
+         as SwgEnroll. Log lines read "SwgPrecheck: ...". Residual: a valid address with a refused code
+         (used, revoked) over a script-installed agent still replaces its binaries, restarts its service
+         and rewrites its proxy bypass list, because SwgInstall 4010 runs before SwgEnroll 4020 (the
+         enrolment needs the installed CLI); the agent stays enrolled (no rollback: SwgPriorAgent). -->
     <CustomAction Id="SwgPrecheckData" Property="SwgPrecheck" Value="[SERVER]|[SWGPS]|[INSTALLDIR]" />
     <CustomAction Id="SwgPrecheck" BinaryKey="SwgEnrollJs" JScriptCall="SwgPrecheck" Execute="deferred" Impersonate="no" Return="check" />
     <CustomAction Id="SwgUninstall" Property="SWGCMD" Execute="deferred" Impersonate="no" Return="check"
