@@ -123,7 +123,9 @@ async def test_an_unanswered_share_never_breaks_health_and_says_it_was_not_measu
     _prometheus_answers(monkeypatch, None, prom=prom)
     row, body = await _triton(monkeypatch)
     assert row["status"] == "unknown", row
-    assert body["models_ready"] is True
+    # R3e: the models flag says "not measured" too (None, state not_measured), never "ready".
+    assert body["models_ready"] is None and body["models_state"] == "not_measured", body["models_ready"]
+    assert body["models_detail"] == "ai_checks_not_measured"
     assert row.get("detail") == "ai_checks_not_measured", row
 
 
@@ -286,18 +288,25 @@ AM_FILES = [
 
 
 class _AiLite:
-    """Answers every infer call with ``code`` (ai-lite's busy answer is 429 with a reason)."""
+    """Answers every infer call with ``code``. ai-lite's busy answer is 429 with its detail and the marker
+    ``reason: ai_busy`` (R3e); ``body`` replaces the whole 429 body (another 429, not ai-lite's)."""
 
-    def __init__(self, code: int) -> None:
+    def __init__(self, code: int, body: dict | None = None) -> None:
         self.code = code
+        self.body = body
         self.posts = 0
 
     async def post(self, url, json=None, **_kw):
         self.posts += 1
         r = MagicMock()
         r.status_code = self.code
-        r.json = MagicMock(return_value={"detail": "heavy_ai busy: 2 page-model calls already running"}
-                           if self.code != 200 else {"outputs": [{"data": [0.12]}]})
+        if self.code == 200:
+            r.json = MagicMock(return_value={"outputs": [{"data": [0.12]}]})
+        elif self.body is not None:
+            r.json = MagicMock(return_value=self.body)
+        else:
+            r.json = MagicMock(return_value={"detail": "heavy_ai busy: 2 page-model calls already running",
+                                             "reason": "ai_busy"})
 
         async def _aclose():
             return None
@@ -438,3 +447,58 @@ def test_ai_lite_caps_malloc_arenas_in_the_layout_and_the_image() -> None:
     docker = (ROOT / "ai-lite/Dockerfile").read_text(encoding="utf-8")
     env_block = re.search(r"^ENV (?:[^\n]*\\\n)*[^\n]*$", docker, re.M)
     assert env_block and re.search(r"\bMALLOC_ARENA_MAX=2\b", env_block.group(0)), "Dockerfile ENV sets MALLOC_ARENA_MAX=2"
+
+
+
+# --- W6F AI-WEIGHTS R3e ------------------------------------------------------------------------------
+# 1. Health Triton row unknown (ai_checks_not_measured) -> the Overview strip's models flag is not "ready"
+#    (API above: test_an_unanswered_share_never_breaks_health_and_says_it_was_not_measured).
+# 2. Only ai-lite's own busy answer (429 with reason "ai_busy") is capacity. Any other 429 (real Triton, a
+#    proxy) is a failure: breaker, AiChecksFailing.
+
+
+def _ai_lite_busy_reason() -> str:
+    import ast
+
+    src = (ROOT / "ai-lite/app/main.py").read_text(encoding="utf-8")
+    return next(
+        ast.literal_eval(node.value)
+        for node in ast.parse(src).body
+        if isinstance(node, ast.Assign) and any(getattr(t, "id", "") == "BUSY_REASON" for t in node.targets)
+    )
+
+
+def test_the_sidecar_reads_the_marker_ai_lite_sends() -> None:
+    assert _ai_lite_busy_reason() == classifier_ml.AI_BUSY == "ai_busy"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "body",
+    [{"detail": "Too Many Requests"}, {"reason": "rate_limited"}, {"detail": "heavy_ai busy", "reason": "other"}, None],
+    ids=["proxy-text", "other-reason", "wrong-marker", "not-json"],
+)
+async def test_another_429_is_a_failing_check_and_opens_the_breaker(
+    monkeypatch: pytest.MonkeyPatch, _no_slot_limits, body
+) -> None:
+    monkeypatch.setattr(config_mod, "TRITON_BREAKER_FAILURES", 3)
+    client = _AiLite(429, body=body if body is not None else {})
+    if body is None:
+        orig = client.post
+
+        async def post(url, json=None, **kw):
+            r = await orig(url, json=json, **kw)
+            r.json = MagicMock(side_effect=ValueError("not JSON"))
+            return r
+
+        client.post = post
+    monkeypatch.setattr(classifier, "http_client", client)
+    before = _count("http_429")
+    for _ in range(3):
+        with pytest.raises(classifier_ml.TritonUnavailableError) as exc:
+            await classifier.call_triton("http://z.example", classifier.TRITON_URL_HEAVY, input_text="page")
+        assert exc.value.reason == "http_429", "not ai-lite's busy answer: a failure, never ai_busy"
+    assert _count("http_429") == before + 3
+    with pytest.raises(classifier_ml.TritonUnavailableError) as exc:
+        await classifier.call_triton("http://z.example", classifier.TRITON_URL_HEAVY, input_text="page")
+    assert exc.value.reason == "circuit_open"

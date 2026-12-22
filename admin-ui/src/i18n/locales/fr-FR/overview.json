@@ -573,6 +573,7 @@
         "gatewaysUnknown": "Aucune passerelle n'a répondu",
         "aiReady": "Répond",
         "aiNotReady": "Pas prêt : les sites ouvrent sans contrôle IA",
+        "aiNotMeasured": "Non mesuré : la surveillance n’a pas répondu, l’appliance ne peut donc pas dire si les contrôles IA fonctionnent",
         "upOk": "Joignable",
         "upDown": "Injoignable",
         "upStale": "Dernier contrôle {{time}}",

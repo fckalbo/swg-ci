@@ -260,6 +260,11 @@ function HealthStrip({ items }) {
       }
       case 'ai_check': {
         if (pending(sys) || sys.isError) return { status: sys.isError ? 'error' : 'loading', detail: '', plane: null }
+        // W6F AI-WEIGHTS R3e: AI checks not measured (Health Triton row unknown) is never "ready".
+        const triton = (sd.components || []).find((c) => c && c.id === 'triton')
+        if (sd.models_state === 'not_measured' || (triton?.status === 'unknown' && triton?.detail === 'ai_checks_not_measured')) {
+          return { status: 'not-measured', detail: t('console.health.detail.aiNotMeasured'), plane: null }
+        }
         if (typeof sd.models_ready !== 'boolean') return { status: 'not-measured', detail: '', plane: null }
         return sd.models_ready
           ? { status: 'ok', detail: t('console.health.detail.aiReady'), plane: null }

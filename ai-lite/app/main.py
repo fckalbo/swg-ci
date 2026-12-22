@@ -4,11 +4,15 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Response
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from . import inference
 
 app = FastAPI(title="amastan-ai-lite", version="1.0.0")
+# W6F AI-WEIGHTS R3e: the 429 body of a busy page model carries this marker; the sidecar counts only such a
+# 429 as capacity (ai_busy). Keep it equal to sidecar classifier_ml.AI_BUSY.
+BUSY_REASON = "ai_busy"
 
 
 class InferInput(BaseModel):
@@ -99,7 +103,7 @@ async def model_infer(model: str, body: InferRequest) -> dict[str, Any]:
     except inference.HeavyBusy as exc:
         # AI-LITE-PAGE-CONCURRENCY: no page-model slot in time. 429 with the reason: capacity, not a
         # failure (W6F AI-WEIGHTS R3). The sidecar counts it as ai_busy and stays fail-closed.
-        raise HTTPException(status_code=429, detail=str(exc)) from exc
+        return JSONResponse(status_code=429, content={"detail": str(exc), "reason": BUSY_REASON})
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=500, detail=str(exc)) from exc
     return {

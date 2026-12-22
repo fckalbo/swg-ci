@@ -573,6 +573,7 @@
         "gatewaysUnknown": "No gateway answered the check",
         "aiReady": "Answering",
         "aiNotReady": "Not ready: sites open without the AI check",
+        "aiNotMeasured": "Not measured: monitoring did not answer, so the appliance cannot tell whether the AI checks work",
         "upOk": "Reachable",
         "upDown": "Not reachable",
         "upStale": "Last check {{time}}",

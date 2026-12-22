@@ -2670,10 +2670,10 @@ async def dashboard_system_health(principal: Identity = Depends(get_admin_identi
     # W6F-LABA-ALERTS (LABA-07): the models flag never asks Triton; with AI in the edition the Triton
     # row (probed above) decides too. A stopped Triton is "not_ready", never "ready".
     triton_row = next((c for c in components if c.get("id") == "triton"), None)
-    if models_ready and triton_row is not None and triton_row.get("status") == "unhealthy":
-        models_ready, models_detail = False, "ai_service_unreachable"
-        if models_state == "ready":
-            models_state = "not_ready"
+    if models_ready and triton_row is not None and _ai_models_flag_applies(triton_row):  # W6F R3e (end of file)
+        # Red Triton row -> not ready; AI checks not measured (unknown) -> None / not_measured, never "ready".
+        models_ready, models_detail, models_state = _ai_models_flag(triton_row, models_state)
+        # (unhealthy: False, "ai_service_unreachable", "not_ready" as before)
 
     # W4-OBS: applied signal, node facts, ready-since / images, NIC link alerts.
     try:
@@ -3384,3 +3384,21 @@ async def _ai_checks_row_state(client: Any, cid: str, status: str) -> tuple[str,
         return status, None
     detail = await _ai_checks_failing_detail(client)
     return {"ai_checks_failing": "unhealthy", "ai_checks_not_measured": "unknown"}.get(detail, status), detail
+
+
+# --- W6F AI-WEIGHTS R3e: the models flag follows a Triton row that is not green ------------------------
+# The Overview strip reads models_ready. A Triton row that could not measure the AI checks (Prometheus did
+# not answer) is "unknown"; the flag then says not measured (None), never "ready".
+
+
+def _ai_models_flag_applies(triton_row: dict[str, Any]) -> bool:
+    return triton_row.get("status") == "unhealthy" or (
+        triton_row.get("status") == "unknown" and triton_row.get("detail") == "ai_checks_not_measured"
+    )
+
+
+def _ai_models_flag(triton_row: dict[str, Any], models_state: str) -> tuple[bool | None, str, str]:
+    """(models_ready, models_detail, models_state) for a Triton row ``_ai_models_flag_applies`` accepts."""
+    if triton_row.get("status") == "unhealthy":
+        return False, "ai_service_unreachable", "not_ready" if models_state == "ready" else models_state
+    return None, "ai_checks_not_measured", "not_measured" if models_state == "ready" else models_state

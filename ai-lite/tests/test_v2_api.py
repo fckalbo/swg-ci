@@ -294,6 +294,8 @@ def test_a_page_call_that_waits_too_long_answers_429_with_the_reason(fake_weight
             for f in busy:
                 f.result()
         assert r.status_code == 429, (r.status_code, r.text)
+        # R3e: the stable marker the sidecar needs to count this as capacity (any other 429 is a failure).
+        assert r.json().get("reason") == "ai_busy" == main.BUSY_REASON, r.json()
         detail = r.json()["detail"]
         assert "heavy_ai" in detail and "AI_LITE_HEAVY_CONCURRENCY" in detail, detail
         heavy.delay = 0.0
