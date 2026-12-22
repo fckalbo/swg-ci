@@ -59,47 +59,91 @@ if [[ -n "${ps_lines}" ]] && ! grep -qE '%~?1|-Code' <<<"${ps_lines}"; then
 else
   fail "Enroll-SWG-Agent.bat: the powershell.exe command line must not carry the code (%1 / -Code): ${ps_lines:-no powershell line}"
 fi
-if [[ "$(grep -cE '%~?1' <<<"${bat_code}")" == 2 ]] && grep -qxF 'if "%~1"=="" goto usage' <<<"${bat_code}" \
-  && grep -qxF 'if "%~2"=="" goto usage' <<<"${bat_code}"; then
-  ok "Enroll-SWG-Agent.bat: %1 is read only by the usage check and the environment hand-over"
+# Review r2 (P2): an argument must never be re-embedded as %~1 / %~2 inside quotes the .bat adds: an
+# embedded quote ends that quote, and set "X=%~2" with CODE "http://x""&echo INJECTED&rem" ran the
+# trailing command elevated. Each argument is used once, as the raw %1 / %2 in a FOR set with delayed
+# expansion off: the raw token keeps the quoting it had on the caller's command line (what the caller
+# quoted stays quoted, an odd quote only breaks the FOR line), and %%~A is expanded after cmd has
+# parsed the line. Each value is then allowlisted with delayed expansion on (expanded, never parsed);
+# anything else is refused with exit 3 before PowerShell runs. No cmd.exe on the runner: static checks
+# and a python model of the allowlist; the cmd behaviour itself is proved live.
+# The whole file, comments included: cmd expands an argument reference even on a comment line.
+args_use="$(tr -d '\r' <"${BAT}" | grep -E '%~?[0-9*]|%%~')"
+want_use=$'for %%A in (%1) do set "SWG_ENROLL_CODE=%%~A"\nfor %%A in (%2) do set "SWG_SERVER_ARG=%%~A"'
+if [[ "${args_use}" == "${want_use}" ]]; then
+  ok "Enroll-SWG-Agent.bat: %1 and %2 are used only once each, raw, in a FOR set (never %~1 / %~2 in quotes)"
 else
-  fail "Enroll-SWG-Agent.bat: %1 must appear only in 'if \"%~1\"==\"\" goto usage' and 'set \"SWG_ENROLL_CODE=%~1\"'"
+  fail "Enroll-SWG-Agent.bat: the only lines using an argument must be the two FOR loads; found: ${args_use//$'\n'/ | }"
 fi
-b_echo="$(head -1 "${BAT}" | tr -d '\r')"
-b_local="$(line_x "${BAT}" 'setlocal')"
-b_set="$(line_x "${BAT}" 'set "SWG_ENROLL_CODE=%~1"')"
-b_ps="$(line_x "${BAT}" 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0Enroll-SWG-Agent.ps1" -Server "%~2"')"
-b_clear="$(line_x "${BAT}" 'set "SWG_ENROLL_CODE="')"
-b_end="$(line_after "${BAT}" 'endlocal' "${b_clear:-0}")"
-b_pause="$(line_after "${BAT}" 'pause' "${b_clear:-0}")"
-if [[ "${b_echo}" == '@echo off' ]] && before "${b_local}" "${b_set}" && before "${b_set}" "${b_ps}" \
-  && before "${b_ps}" "${b_clear}" && before "${b_clear}" "${b_end}" && before "${b_end}" "${b_pause}" \
-  && [[ "$((b_ps - b_set))" == 1 && "$((b_clear - b_ps))" == 1 ]]; then
-  ok "Enroll-SWG-Agent.bat: @echo off; setlocal; SWG_ENROLL_CODE set just before PowerShell and cleared just after"
+load=('setlocal DisableDelayedExpansion' 'set "SWG_ENROLL_CODE="' 'set "SWG_SERVER_ARG="'
+  'for %%A in (%1) do set "SWG_ENROLL_CODE=%%~A"' 'for %%A in (%2) do set "SWG_SERVER_ARG=%%~A"'
+  'if not defined SWG_ENROLL_CODE goto usage' 'if not defined SWG_SERVER_ARG goto usage'
+  'setlocal EnableDelayedExpansion' 'set "SWG_LEFT=!SWG_ENROLL_CODE!"')
+AZ09='a b c d e f g h i j k l m n o p q r s t u v w x y z 0 1 2 3 4 5 6 7 8 9'
+v_code="for %%c in (${AZ09} _ -) do if defined SWG_LEFT set \"SWG_LEFT=!SWG_LEFT:%%c=!\""
+v_srv="for %%c in (${AZ09} _ - . : / [ ]) do if defined SWG_LEFT set \"SWG_LEFT=!SWG_LEFT:%%c=!\""
+load+=("${v_code}" 'if defined SWG_LEFT goto badarg' 'set "SWG_LEFT=!SWG_SERVER_ARG!"' "${v_srv}"
+  'if defined SWG_LEFT goto badarg' 'endlocal'
+  'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0Enroll-SWG-Agent.ps1" -Server "%SWG_SERVER_ARG%"'
+  'set "SWG_ENROLL_CODE="' 'endlocal' 'pause' 'goto :eof')
+b_first="$(line_x "${BAT}" "${load[0]}")"
+b_bad=""
+if [[ -n "${b_first}" ]]; then
+  i=0
+  while IFS= read -r l; do
+    [[ "${l}" == "${load[i]}" ]] || b_bad="${b_bad} [line $((b_first + i)): want '${load[i]}']"
+    i=$((i + 1))
+  done < <(tail -n "+${b_first}" "${BAT}" | tr -d '\r' | head -n "${#load[@]}")
+  ((i == ${#load[@]})) || b_bad="${b_bad} [short]"
 else
-  fail "Enroll-SWG-Agent.bat needs @echo off, setlocal, set \"SWG_ENROLL_CODE=%~1\", the powershell.exe line with only -Server, set \"SWG_ENROLL_CODE=\", endlocal, then pause (echo='${b_echo}' setlocal=${b_local} set=${b_set} ps=${b_ps} clear=${b_clear} endlocal=${b_end} pause=${b_pause})"
+  b_bad=" [no 'setlocal DisableDelayedExpansion']"
 fi
-# Review W6F-ENROL-CODE (b): a SERVER with a double quote would end the quoted -Server argument and add
-# arguments of its own. Checked first, with delayed expansion (no parse on the value), before %~2 is
-# used anywhere else: refused with exit 3, nothing run.
-q_dx="$(line_x "${BAT}" 'setlocal EnableDelayedExpansion')"
-q_arg="$(line_x "${BAT}" 'set "SWG_SERVER_ARG=%~2"')"
-q_nq="$(line_x "${BAT}" 'set "SWG_SERVER_NQ=!SWG_SERVER_ARG:"=!"')"
-q_if="$(line_x "${BAT}" 'if not "!SWG_SERVER_NQ!"=="!SWG_SERVER_ARG!" goto badserver')"
-q_end="$(line_x "${BAT}" 'endlocal')"
-q_use="$(grep -nF '%~2' "${BAT}" | grep -vF 'set "SWG_SERVER_ARG=%~2"' | grep -v ':::' | head -1 | cut -d: -f1)"
-q_lbl="$(line_x "${BAT}" ':badserver')"
-q_blk="$( [[ -n "${q_lbl}" ]] && tail -n "+${q_lbl}" "${BAT}" | tr -d '\r')"
-if [[ "$((q_arg - q_dx))" == 1 && "$((q_nq - q_arg))" == 1 && "$((q_if - q_nq))" == 1 && "$((q_end - q_if))" == 1 ]] \
-  && before "${q_end}" "${q_use}" && before "${b_pause}" "${q_lbl}" \
-  && grep -qE '^echo .*double quote.*Nothing was sent' <<<"${q_blk}" && [[ "$(tail -1 <<<"${q_blk}")" == 'exit /b 3' ]] \
-  && ! grep -qiE 'powershell|goto' <<<"${q_blk}"; then
-  ok "Enroll-SWG-Agent.bat: a SERVER_URL with a double quote is refused first (exit 3, nothing run)"
+b_head="$(head -n "$(( ${b_first:-1} - 1 ))" "${BAT}" | tr -d '\r' | code_of)"
+if [[ "$(head -1 "${BAT}" | tr -d '\r')" == '@echo off' && "${b_head}" == '@echo off' && -z "${b_bad}" ]]; then
+  ok "Enroll-SWG-Agent.bat: @echo off; clear, load (FOR, delayed off), require, allowlist (delayed on), then PowerShell with -Server only, SWG_ENROLL_CODE cleared right after"
 else
-  fail "Enroll-SWG-Agent.bat: setlocal EnableDelayedExpansion; set \"SWG_SERVER_ARG=%~2\"; set \"SWG_SERVER_NQ=!SWG_SERVER_ARG:\"=!\"; if not \"!SWG_SERVER_NQ!\"==\"!SWG_SERVER_ARG!\" goto badserver; endlocal - before any other %~2, and :badserver (after the main pause) echoes the refusal and ends with exit /b 3 (dx=${q_dx} arg=${q_arg} nq=${q_nq} if=${q_if} end=${q_end} first-use=${q_use} label=${q_lbl})"
+  fail "Enroll-SWG-Agent.bat must be @echo off, comments, then exactly the load / allowlist / run / clear sequence:${b_bad}"
 fi
-if grep -qxF 'echo Usage: Enroll-SWG-Agent.bat ENROLLMENT_CODE SERVER_URL' <<<"${bat_code}" \
-  && grep -qxF 'if "%~2"=="" goto usage' <<<"${bat_code}"; then
+b_lbl="$(line_x "${BAT}" ':badarg')"
+b_blk="$( [[ -n "${b_lbl}" ]] && tail -n "+${b_lbl}" "${BAT}" | tr -d '\r')"
+if before "$((b_first + ${#load[@]}))" "${b_lbl}" && grep -qE '^echo .*Nothing was sent' <<<"${b_blk}" \
+  && [[ "$(tail -1 <<<"${b_blk}")" == 'exit /b 3' ]] && ! grep -qiE 'powershell|goto|%' <<<"${b_blk}"; then
+  ok "Enroll-SWG-Agent.bat: :badarg says nothing was sent and exits 3 (no PowerShell, no argument echoed)"
+else
+  fail "Enroll-SWG-Agent.bat: :badarg (after the main path) must echo '... Nothing was sent.', never run PowerShell or echo an argument, and end with exit /b 3 (label=${b_lbl})"
+fi
+if command -v python3 >/dev/null 2>&1; then
+  allow="$(python3 -I - "${AZ09}" <<'PY'
+import secrets
+import sys
+
+az = sys.argv[1].split()
+code = set(az + ["_", "-"])
+srv = set(az + ["_", "-", ".", ":", "/", "[", "]"])
+
+
+def left(value, allowed):
+    # cmd's !V:c=! substitution is case-insensitive: model it on the lower-case value.
+    return "".join(ch for ch in value.lower() if ch not in allowed)
+
+
+ok = all(left(secrets.token_urlsafe(18), code) == "" for _ in range(500))
+ok &= all(left(s, srv) == "" for s in ("http://10.0.0.5:8010", "http://data.example.lan:8010", "http://[fd00::5]:8010"))
+bad = '"&|<>^%!()*?, ;=`$' + "'\t"
+ok &= all(left("abc" + ch, code) and left("http://x:8010" + ch, srv) for ch in bad)
+ok &= left('http://127.0.0.1:8010"&echo INJECTED&rem', srv) != ""
+print("yes" if ok else "no")
+PY
+)"
+  if [[ "${allow}" == yes ]]; then
+    ok "allowlist model: every token_urlsafe code and http://<IPv4|name|[IPv6]>:8010 pass; quote, & | < > ^ % ! ( ) * ? , ; = space are refused"
+  else
+    fail "allowlist model: the .bat allowlists refuse a valid code/server or let a cmd special through (${allow})"
+  fi
+else
+  fail "python3 is needed for the allowlist model (a check that cannot run must fail)"
+fi
+if grep -qxF 'echo Usage: Enroll-SWG-Agent.bat ENROLLMENT_CODE SERVER_URL' <<<"${bat_code}"; then
   ok "Enroll-SWG-Agent.bat: user-facing usage unchanged (Enroll-SWG-Agent.bat CODE SERVER)"
 else
   fail "Enroll-SWG-Agent.bat: the usage 'Enroll-SWG-Agent.bat ENROLLMENT_CODE SERVER_URL' must stay"
@@ -196,7 +240,17 @@ if [[ -z "${argv_bad}" ]]; then
 else
   fail "the code is still put on a command line by:${argv_bad}"
 fi
+# Review r2 (P3): a double quote in the wizard's server box would end the quoted -Server argument.
+s_q="$(line_x "${SETUP}" "  if (\$server.Contains('\"')) {")"
+s_empty="$(line_x "${SETUP}" '  if (-not $enrollCode -or -not $server) {')"
 s_arg="$(line_x "${SETUP}" '  $arg = "-NoProfile -ExecutionPolicy Bypass -File `"$enroll`" -Server `"$server`""')"
+if before "${s_empty}" "${s_q}" && before "${s_q}" "${s_arg}" \
+  && sed -n "$((s_q + 1)),$((s_q + 5))p" "${SETUP}" | grep -qF 'double quote' \
+  && [[ "$(sed -n "$((s_q + 1)),$((s_q + 6))p" "${SETUP}" | grep -nxF '    return' | head -1 | cut -d: -f1)" != "" ]]; then
+  ok "Setup wizard: a server with a double quote is refused (message, return) before the enrol command line is built"
+else
+  fail "Setup-SWG-Agent.ps1: after the empty check, if (\$server.Contains('\"')) { MessageBox '... double quote ...'; return } before \$arg (empty=${s_empty} quote=${s_q} arg=${s_arg})"
+fi
 s_set="$(line_x "${SETUP}" '  $env:SWG_ENROLL_CODE = $enrollCode')"
 s_try="$(grep -nxF '  try {' "${SETUP}" | awk -F: -v s="${s_set:-0}" '$1 > s {print $1; exit}')"
 s_run="$(line_x "${SETUP}" "    \$proc = Start-Process -FilePath 'powershell.exe' -Wait -PassThru -WindowStyle Hidden -ArgumentList \$arg")"

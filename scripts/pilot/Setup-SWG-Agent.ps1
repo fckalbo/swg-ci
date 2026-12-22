@@ -200,6 +200,14 @@ $next.Add_Click({
     ) | Out-Null
     return
   }
+  # A double quote would end the quoted -Server argument below and add arguments of its own.
+  if ($server.Contains('"')) {
+    [System.Windows.Forms.MessageBox]::Show(
+      'The server address must not contain a double quote.',
+      'SWG Agent Setup'
+    ) | Out-Null
+    return
+  }
   $next.Enabled = $false
   $enroll = Join-Path $here 'Enroll-SWG-Agent.ps1'
   $arg = "-NoProfile -ExecutionPolicy Bypass -File `"$enroll`" -Server `"$server`""
