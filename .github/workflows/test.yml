@@ -325,6 +325,10 @@ jobs:
       - name: SWG agent package version resolution
         run: bash tests/pilot/test_swg_agent_version.sh
 
+      # W6F: the uninstaller undoes what the installer and the agent added, and only that (static).
+      - name: SWG agent uninstall undoes the installer
+        run: bash tests/pilot/test_swg_agent_uninstall.sh
+
   appliance-cli:
     name: Appliance CLI Go tests
     runs-on: ubuntu-latest
