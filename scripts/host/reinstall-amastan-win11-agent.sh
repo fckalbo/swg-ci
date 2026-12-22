@@ -61,7 +61,9 @@ ps = (
     "$d='C:\\Windows\\Temp\\SWG-Agent-Windows'; New-Item -ItemType Directory -Force -Path $d | Out-Null;"
     "Invoke-WebRequest -Uri 'http://192.168.122.1:8765/Reinstall-SWG-Agent-Live.ps1' "
     "-OutFile (Join-Path $d 'Reinstall-SWG-Agent-Live.ps1') -UseBasicParsing;"
-    f"powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $d 'Reinstall-SWG-Agent-Live.ps1') -Code '{code}' -Server '{server}'"
+    # P3 ENROL-CODE-PS-EVENTLOG: Reinstall takes the code only from SWG_ENROLL_CODE. The WinRM script
+    # text (powershell -encodedcommand) still carries it: lab-only residual.
+    f"$env:SWG_ENROLL_CODE='{code}'; powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $d 'Reinstall-SWG-Agent-Live.ps1') -Server '{server}'"
 )
 s = winrm.Session(
     f"http://{ip}:5985/wsman",

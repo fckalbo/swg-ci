@@ -35,6 +35,10 @@ Silent path
 -----------
   Install-SWG-Agent.bat
   Enroll-SWG-Agent.bat YOUR_CODE http://DATA-ADDRESS:8010
+  The .bat hands the code to PowerShell in its environment, never on a command
+  line. Type it in an elevated Command Prompt; never pass the code to
+  Enroll-SWG-Agent.ps1 or powershell.exe yourself (the Windows PowerShell event
+  log, readable by every user of the PC, records that command line).
 
 Clean rebuild
 -------------

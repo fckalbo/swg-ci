@@ -348,9 +348,11 @@ enr_code="$(code_of <"${ENR}")"
 # answer since round 3, section 15), proxy, enrol and its exit code, the service (re)start.
 # Round 3 changed only the server guard (a9e65f52/fb870b10 pin was f2b8f29c...d016). Round 5 changed
 # only the guard again: http and port 8010 required (section 22; round 3-4 pin was 79ad8ca1...74be).
+# P3 ENROL-CODE-PS-EVENTLOG changed only how the code arrives: SWG_ENROLL_CODE instead of -Code, and
+# set for the CLI only (tests/pilot/test_swg_agent_enrol_code.sh; round 5 pin was 4406d938...5d72).
 svc_end="$(grep -nxF "  Restart-Service -Name 'SWGAgent' -Force" "${ENR}" | head -1 | cut -d: -f1)"
 enr_pin="$( [[ -n "${svc_end}" ]] && head -n "$((svc_end + 1))" "${ENR}" | sha256sum | cut -c1-64)"
-if [[ "${enr_pin}" == 4406d938d9c8765ef0be70986d7dd039f2d5005bf698ec904e2621a7833d5d72 ]]; then
+if [[ "${enr_pin}" == 540fdb8a9719386299135485fe8c9ecb7043c2ef8889a2c03406f6a617392ded ]]; then
   ok "Enroll: admin, server (never :8080 / mgmt), enrol and service steps are unchanged (pinned)"
 else
   fail "Enroll: the strict part (start of file to the service restart) changed (sha256 ${enr_pin:-none})"
@@ -532,20 +534,23 @@ user_values = {"ENROLLCODE", "SERVER"}  # typed by the admin on the msiexec line
 ps = ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass"]
 uninstall_log = "C:\\Windows\\Logs\\Amastan-Agent-Uninstall.log"
 # Which program each custom action starts (its Property), and what that property holds.
-want_prop = {"SwgInstall": "SWGPS", "SwgEnroll": "SWGPS", "SwgUninstall": "SWGCMD"}
+# P3 ENROL-CODE-PS-EVENTLOG: SwgEnroll is a JScript action now (no command line; checked by
+# tests/pilot/test_swg_agent_enrol_code.sh).
+want_prop = {"SwgInstall": "SWGPS", "SwgUninstall": "SWGCMD"}
 want_set = {"SWGPS": "[System64Folder]WindowsPowerShell\\v1.0\\powershell.exe", "SWGCMD": "[System64Folder]cmd.exe"}
 sets = {ca.get("Property"): ca.get("Value") for ca in root.iter(W + "CustomAction") if ca.get("ExeCommand") is None}
 for prop, val in want_set.items():
     say(sets.get(prop) == val, "%s is set to %s (got %r)" % (prop, val, sets.get(prop)))
 want = {
     "SwgInstall": ps + ["-File", inst + "Install-SWG-Agent.ps1", "-Source", inst.rstrip("\\")],
-    "SwgEnroll": ps + ["-File", inst + "Enroll-SWG-Agent.ps1", "-Code", "ABCD-2345", "-Server", "http://10.0.0.5:8010"],
     "SwgUninstall": ps + ["-File", inst + "Uninstall-SWG-Agent.ps1"],
 }
 seen = set()
 for ca in root.iter(W + "CustomAction"):
     cid = ca.get("Id")
     cmd = ca.get("ExeCommand")
+    if cmd is None and ca.get("BinaryKey"):
+        continue
     if cmd is None:
         say('"' not in (ca.get("Value") or ""), "%s: sets a property, no command line" % cid)
         continue
@@ -634,7 +639,7 @@ if before "${i_throw}" "${i_state}" && before "${i_state}" "${i_enr}" && before 
 else
   fail "installer must, after the readiness throw, read device_id from state.json and only Write-Host 'Not enrolled yet - enrol next' when it is empty (throw=${i_throw} state=${i_state} enrolled=${i_enr} info=${i_info})"
 fi
-e_cli="$(grep -nxF '& $cli enroll --code $Code --server $Server' "${ENR}" | head -1 | cut -d: -f1)"
+e_cli="$(grep -nxF '  & $cli enroll --server $Server' "${ENR}" | head -1 | cut -d: -f1)"
 e_prev="${e_cli}"
 e_restart_ok=1
 for s in "\$svc = Get-Service -Name 'SWGAgent' -ErrorAction SilentlyContinue" 'if (-not $svc) {' \
@@ -685,7 +690,12 @@ def wixl_type(ca):
 
 cas = {ca.get("Id"): ca for ca in root.iter(W + "CustomAction") if ca.get("ExeCommand") is not None}
 updates = {a: int(t) for t, a in re.findall(r"UPDATE CustomAction SET Type=(\d+) WHERE Action='(\w+)'", build)}
+# P3 ENROL-CODE-PS-EVENTLOG: SwgEnroll (JScript) and SwgEnrollData (type 51) are not EXE actions; their
+# types are checked by tests/pilot/test_swg_agent_enrol_code.sh.
+enrol = {"SwgEnroll", "SwgEnrollData"}
 for cid, t in updates.items():
+    if cid in enrol:
+        continue
     ca = cas.get(cid)
     say(ca is not None and t & ~HIDE == wixl_type(ca),
         "build script: %s Type=%d only adds HideTarget to what wixl writes (%s)" % (cid, t, wixl_type(ca) if ca is not None else "no such action"))
@@ -696,9 +706,9 @@ def verified(cid, t):
     return ("grep -qE '^%s[[:space:]]+%d[[:space:]]' CustomAction.idt" % (cid, t)) in build
 
 
-e = final.get("SwgEnroll")
-say(e is not None and bool(e & HIDE) and e == wixl_type(cas["SwgEnroll"]) | HIDE and e == 11314,
-    "SwgEnroll: CustomAction.Type %s = 3122 + HideTarget 0x2000 (want 11314): -Code never reaches /l*v" % e)
+e = updates.get("SwgEnroll")
+say(e is not None and bool(e & HIDE) and "SwgEnroll" not in cas and e == 11269,
+    "SwgEnroll: CustomAction.Type %s = JScript 5 + 0x400 + 0x800 + HideTarget 0x2000 (want 11269): its data never reaches /l*v" % e)
 say(e is not None and verified("SwgEnroll", e), "build fails unless CustomAction.idt has SwgEnroll %s" % e)
 u = final.get("SwgUninstall")
 say(u is not None and not u & IGNORE and cas["SwgUninstall"].get("Return") == "check",
@@ -707,7 +717,7 @@ say(u is not None and not u & HIDE, "SwgUninstall: no HideTarget, so its line in
 say(u is not None and verified("SwgUninstall", u), "build fails unless CustomAction.idt has SwgUninstall %s" % u)
 say(not final.get("SwgInstall", 0) & IGNORE, "SwgInstall: its result is still checked")
 hidden = {p.get("Id"): p.get("Value") for p in root.iter(W + "Property")}.get("MsiHiddenProperties")
-say(hidden == "ENROLLCODE", "MsiHiddenProperties is still ENROLLCODE (got %r)" % hidden)
+say(hidden == "ENROLLCODE;SwgEnroll", "MsiHiddenProperties is ENROLLCODE;SwgEnroll (got %r)" % hidden)
 seq = {c.get("Action"): int(c.get("Sequence")) for c in root.iter(W + "Custom") if c.get("Sequence")}
 fixed = {a: int(s) for s, a in re.findall(r"UPDATE InstallExecuteSequence SET Sequence=(\d+) WHERE Action='(\w+)'", build)}
 say(seq.get("SetCmdPath") == fixed.get("SetCmdPath") == 1002 and fixed.get("SetPsPath") == 1001

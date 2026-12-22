@@ -202,8 +202,15 @@ $next.Add_Click({
   }
   $next.Enabled = $false
   $enroll = Join-Path $here 'Enroll-SWG-Agent.ps1'
-  $arg = "-NoProfile -ExecutionPolicy Bypass -File `"$enroll`" -Code `"$enrollCode`" -Server `"$server`""
-  $proc = Start-Process -FilePath 'powershell.exe' -Wait -PassThru -WindowStyle Hidden -ArgumentList $arg
+  $arg = "-NoProfile -ExecutionPolicy Bypass -File `"$enroll`" -Server `"$server`""
+  # P3 ENROL-CODE-PS-EVENTLOG: the code goes to the enrol child in its environment, never on its
+  # command line (the Windows PowerShell event log records that line, readable by every user).
+  $env:SWG_ENROLL_CODE = $enrollCode
+  try {
+    $proc = Start-Process -FilePath 'powershell.exe' -Wait -PassThru -WindowStyle Hidden -ArgumentList $arg
+  } finally {
+    Remove-Item -Path Env:\SWG_ENROLL_CODE -ErrorAction SilentlyContinue
+  }
   if ($proc.ExitCode -ne 0) {
     [System.Windows.Forms.MessageBox]::Show("Enrollment failed (exit $($proc.ExitCode)).", 'SWG Agent Setup') | Out-Null
     $next.Enabled = $true

@@ -70,7 +70,7 @@ func usage() {
 	fmt.Print(`Usage: swg-agent-cli <command> [options]
 
 Commands:
-  enroll         --code CODE --server URL [--bundle DIR]
+  enroll         --server URL [--bundle DIR]   code from SWG_ENROLL_CODE (or --code CODE)
   heartbeat
   status
   install-ca     [--ca PATH] [--system]
@@ -93,6 +93,9 @@ func resolveCA(st state.File) string {
 	}
 	return ""
 }
+
+// enrolCodeEnv carries the enrolment code from Enroll-SWG-Agent.ps1 to enroll (never on a command line).
+const enrolCodeEnv = "SWG_ENROLL_CODE"
 
 func cmdEnroll(args []string) error {
 	code, server, bundleDir := "", "", ""
@@ -120,8 +123,16 @@ func cmdEnroll(args []string) error {
 			return fmt.Errorf("unknown arg %s", args[i])
 		}
 	}
+	// P3 ENROL-CODE-PS-EVENTLOG: Enroll-SWG-Agent.ps1 (the .bat, the MSI SwgEnroll action, the Setup
+	// wizard) hands the code over in the environment, never as --code on a command line (process
+	// auditing and the PowerShell event log record command lines). Read once, unset always, so
+	// nothing this process starts inherits it.
+	if code == "" {
+		code = os.Getenv(enrolCodeEnv)
+	}
+	_ = os.Unsetenv(enrolCodeEnv)
 	if code == "" || server == "" {
-		return fmt.Errorf("usage: enroll --code CODE --server URL")
+		return fmt.Errorf("usage: enroll --server URL, with the code in %s (or --code CODE)", enrolCodeEnv)
 	}
 	// The trust anchor comes from the install bundle, never from the network (F-002). Read it
 	// before the one-time code is spent: without it this PC cannot be enrolled.

@@ -1,13 +1,22 @@
 # Day-1 Windows agent DLP smoke (run on Windows VM after building dist/*.exe).
 # Usage:
-#   .\smoke-dlp-day1.ps1 -Server http://192.168.122.244:8000 -Code <enroll-code>
+#   $env:SWG_ENROLL_CODE = '<enroll-code>'; .\smoke-dlp-day1.ps1 -Server http://192.168.122.244:8000
+# P3 ENROL-CODE-PS-EVENTLOG: the code comes in SWG_ENROLL_CODE, never as -Code or --code.
 param(
   [Parameter(Mandatory = $true)][string]$Server,
-  [Parameter(Mandatory = $true)][string]$Code,
+  [string]$Code,
   [string]$Dist = ".\dist"
 )
 
 $ErrorActionPreference = "Stop"
+if ($PSBoundParameters.ContainsKey('Code')) {
+  throw '-Code is refused and nothing was sent: a code on the PowerShell command line is written to the Windows PowerShell event log, which every user of this PC can read. Revoke that code in the Admin UI, then enrol with a new one passed in SWG_ENROLL_CODE.'
+}
+$enrolCode = $env:SWG_ENROLL_CODE
+Remove-Item -Path Env:\SWG_ENROLL_CODE -ErrorAction SilentlyContinue
+if (-not $enrolCode) {
+  throw 'No enrolment code: set SWG_ENROLL_CODE for this run.'
+}
 $cli = Join-Path $Dist "swg-agent-cli.exe"
 $svc = Join-Path $Dist "SWG-Agent-Service.exe"
 $tray = Join-Path $Dist "SWG-Agent.exe"
@@ -17,7 +26,13 @@ foreach ($b in @($cli, $svc, $tray)) {
 }
 
 Write-Host "==> Enroll"
-& $cli enroll --code $Code --server $Server
+$env:SWG_ENROLL_CODE = $enrolCode
+try {
+  & $cli enroll --server $Server
+} finally {
+  Remove-Item -Path Env:\SWG_ENROLL_CODE -ErrorAction SilentlyContinue
+  $enrolCode = $null
+}
 
 Write-Host "==> Start service (foreground for lab)"
 $svcProc = Start-Process -FilePath $svc -PassThru -WindowStyle Hidden

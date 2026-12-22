@@ -1,11 +1,21 @@
 # Copied to WIN11-01 and run via a short WinRM command.
+# P3 ENROL-CODE-PS-EVENTLOG: the enrolment code comes in SWG_ENROLL_CODE, never as -Code (the Windows
+# PowerShell event log records powershell.exe's command line for every user of the PC to read).
 param(
-  [Parameter(Mandatory = $true)][string]$Code,
+  [string]$Code,
   [Parameter(Mandatory = $true)][string]$Server,
   [string]$PackageUrl = 'http://192.168.122.1:8765'
 )
 
 $ErrorActionPreference = 'Stop'
+if ($PSBoundParameters.ContainsKey('Code')) {
+  throw '-Code is refused and nothing was sent: a code on the PowerShell command line is written to the Windows PowerShell event log, which every user of this PC can read. Revoke that code in the Admin UI, then enrol with a new one passed in SWG_ENROLL_CODE.'
+}
+$enrolCode = $env:SWG_ENROLL_CODE
+Remove-Item -Path Env:\SWG_ENROLL_CODE -ErrorAction SilentlyContinue
+if (-not $enrolCode) {
+  throw 'No enrolment code: set SWG_ENROLL_CODE for this run.'
+}
 $src = 'C:\Windows\Temp\SWG-Agent-Windows'
 New-Item -ItemType Directory -Force -Path $src | Out-Null
 $files = @(
@@ -33,7 +43,14 @@ if (Test-Path 'C:\Program Files\AI-SWG\Uninstall-SWG-Agent.ps1') {
 }
 
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $src 'Install-SWG-Agent.ps1') -Source $src
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $src 'Enroll-SWG-Agent.ps1') -Code $Code -Server $Server
+# P3 ENROL-CODE-PS-EVENTLOG: the code goes to Enroll-SWG-Agent.ps1 in its environment, never as -Code.
+$env:SWG_ENROLL_CODE = $enrolCode
+try {
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $src 'Enroll-SWG-Agent.ps1') -Server $Server
+} finally {
+  Remove-Item -Path Env:\SWG_ENROLL_CODE -ErrorAction SilentlyContinue
+  $enrolCode = $null
+}
 
 $exe = 'C:\Program Files\AI-SWG\SWG-Agent.exe'
 Get-Process SWG-Agent -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
