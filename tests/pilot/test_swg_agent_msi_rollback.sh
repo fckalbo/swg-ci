@@ -30,6 +30,9 @@
 # Static checks: no Windows or msiexec on the runner (python3 evaluates the MSI conditions for each
 # case). What only a live run proves is listed in the W6F report.
 # Every check runs and is reported; the exit code is 1 when any check fails.
+# The public CI copy carries no docs/ (docs are private): with no docs/ directory at all, the three
+# guide wording greps print one named SKIP line and their .wxs halves run on their own. With docs/
+# there, a missing guide or a missing sentence fails as before.
 # Run: bash tests/pilot/test_swg_agent_msi_rollback.sh
 set -uo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -40,12 +43,17 @@ COMMON="${P}/SWG-Agent-Common.ps1"
 UNINST="${P}/Uninstall-SWG-Agent.ps1"
 DOC="${REPO_ROOT}/docs/ops/windows-agent-mass-deploy.md"
 WF="${REPO_ROOT}/.github/workflows/test.yml"
+# Keyed on the docs/ directory, never on the guide file: docs/ there and the guide gone is a FAIL.
+have_docs=0
+[[ -d "${REPO_ROOT}/docs" ]] && have_docs=1
 
 failures=0
 fail() { printf 'FAIL: %s\n' "$*"; failures=$((failures + 1)); }
 ok() { printf 'ok: %s\n' "$*"; }
 
-for f in "${WXS}" "${MSIB}" "${COMMON}" "${UNINST}" "${DOC}" "${WF}"; do
+need=("${WXS}" "${MSIB}" "${COMMON}" "${UNINST}" "${WF}")
+((have_docs)) && need+=("${DOC}")
+for f in "${need[@]}"; do
   [[ -f "${f}" ]] || { printf 'FAIL: missing %s\n' "${f}"; exit 1; }
 done
 
@@ -281,20 +289,34 @@ else
 fi
 
 # --- 8. Operators are told; CI runs this test -----------------------------------------------------
-if grep -qF 'enrolled by this install' "${DOC}" && grep -qF 'enrolled by this install' "${WXS}"; then
-  ok "residual documented in the guide and the .wxs: an existing state folder keeps a device enrolled by this install"
+if ((have_docs)); then
+  if grep -qF 'enrolled by this install' "${DOC}" && grep -qF 'enrolled by this install' "${WXS}"; then
+    ok "residual documented in the guide and the .wxs: an existing state folder keeps a device enrolled by this install"
+  else
+    fail "document the residual (state folder already there + a device enrolled by this install) in the guide and the .wxs"
+  fi
+  if grep -qF 'RemoveExistingProducts' "${DOC}" && ! grep -qiE 'restores the earlier product' "${DOC}"; then
+    ok "the guide says why a failed upgrade is not undone (RemoveExistingProducts after InstallFinalize)"
+  else
+    fail "docs/ops/windows-agent-mass-deploy.md must say a failed upgrade keeps the old product because RemoveExistingProducts runs after InstallFinalize"
+  fi
+  if grep -qF 'Amastan-Agent-Rollback.log' "${DOC}" && grep -qF 'Amastan-Agent-Rollback.log' "${WXS}"; then
+    ok "the mass-deploy guide and the .wxs name the rollback log (C:\\Windows\\Logs\\Amastan-Agent-Rollback.log)"
+  else
+    fail "docs/ops/windows-agent-mass-deploy.md and the .wxs must name C:\\Windows\\Logs\\Amastan-Agent-Rollback.log"
+  fi
 else
-  fail "document the residual (state folder already there + a device enrolled by this install) in the guide and the .wxs"
-fi
-if grep -qF 'RemoveExistingProducts' "${DOC}" && ! grep -qiE 'restores the earlier product' "${DOC}"; then
-  ok "the guide says why a failed upgrade is not undone (RemoveExistingProducts after InstallFinalize)"
-else
-  fail "docs/ops/windows-agent-mass-deploy.md must say a failed upgrade keeps the old product because RemoveExistingProducts runs after InstallFinalize"
-fi
-if grep -qF 'Amastan-Agent-Rollback.log' "${DOC}" && grep -qF 'Amastan-Agent-Rollback.log' "${WXS}"; then
-  ok "the mass-deploy guide and the .wxs name the rollback log (C:\\Windows\\Logs\\Amastan-Agent-Rollback.log)"
-else
-  fail "docs/ops/windows-agent-mass-deploy.md and the .wxs must name C:\\Windows\\Logs\\Amastan-Agent-Rollback.log"
+  printf 'SKIP: docs leg (public copy carries no docs/; the CTO runs it on the private tree)\n'
+  if grep -qF 'enrolled by this install' "${WXS}"; then
+    ok "residual documented in the .wxs: an existing state folder keeps a device enrolled by this install"
+  else
+    fail "document the residual (state folder already there + a device enrolled by this install) in the .wxs"
+  fi
+  if grep -qF 'Amastan-Agent-Rollback.log' "${WXS}"; then
+    ok "the .wxs names the rollback log (C:\\Windows\\Logs\\Amastan-Agent-Rollback.log)"
+  else
+    fail "the .wxs must name C:\\Windows\\Logs\\Amastan-Agent-Rollback.log"
+  fi
 fi
 if grep -qF 'run: bash tests/pilot/test_swg_agent_msi_rollback.sh' "${WF}"; then
   ok "CI runs tests/pilot/test_swg_agent_msi_rollback.sh"
