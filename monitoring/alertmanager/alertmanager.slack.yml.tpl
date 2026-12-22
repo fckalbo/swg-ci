@@ -59,4 +59,4 @@ inhibit_rules:
   # so a clock step buys nobody quiet time. sidecar/tests/test_w6f_laba_alerts.py checks the list.
   - source_matchers: [alertname = ApplianceClockSetBack]
     target_matchers:
-      - alertname =~ "EnvoyRestarted|ApplianceRestarted|GatewayHigh5xxRatio|HighBlockRate|HighBlockRateSurge|HighBlockRateSpike|HighLatency|HighTritonTimeoutRate|AiChecksFailing|RbiHopUnreachable|HighClassifyErrorRate|HighTritonP99Latency|HighCircuitBreakerOpenRate|HighLeaderLockRenewalFailures|HostDiskWillFillIn6h"
+      - alertname =~ "EnvoyRestarted|ApplianceRestarted|GatewayHigh5xxRatio|HighBlockRate|HighBlockRateSurge|HighBlockRateSpike|HighLatency|HighTritonTimeoutRate|AiChecksFailing|AiPageModelBusy|RbiHopUnreachable|HighClassifyErrorRate|HighTritonP99Latency|HighCircuitBreakerOpenRate|HighLeaderLockRenewalFailures|HostDiskWillFillIn6h"

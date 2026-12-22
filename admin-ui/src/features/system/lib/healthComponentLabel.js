@@ -50,6 +50,7 @@ function internetNote(row, t, clock) {
  * Plain words under a row's state chip, or null.
  * W6-R (ruling L3141): the red "Admin trail signing" row says which case it is.
  * W6F LABA-05: the internet row says reachable, or what is wrong and since when.
+ * W6F AI-WEIGHTS R3: the AI row says most checks fail, or that they were not measured.
  * @param {{ id?: string, status?: string, reason?: string, detail?: string, since?: string, checked_at?: string } | undefined} row
  * @param {(key: string, options?: object | string) => string} t
  * @param {(iso: string | undefined) => string} [clock]
@@ -64,6 +65,10 @@ export function healthRowNote(row, t, clock = localClock) {
   }
   // LABA-11: company sign-in fails for every AD user while the directory does not answer.
   if (row.id === 'directory' && row.status === 'unhealthy') return t('healthPage.directoryUnreachable')
+  // W6F AI-WEIGHTS R3: the AI service answered ready, but most of its checks fail (red), or the
+  // monitoring that counts them did not answer (unknown). Plain words, never the raw code.
+  if (row.id === 'triton' && row.detail === 'ai_checks_failing') return t('healthPage.aiChecksFailing')
+  if (row.id === 'triton' && row.detail === 'ai_checks_not_measured') return t('healthPage.aiChecksNotMeasured')
   if (row.status === 'unknown' && row.detail) return t('healthPage.unknownReason', { reason: row.detail })
   return null
 }

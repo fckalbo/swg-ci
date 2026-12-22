@@ -1116,3 +1116,12 @@ GUIDANCE["AiChecksFailing"] = (
     "that do not match this version fail every check.",
 )
 _ALERT_MODULE["AiChecksFailing"] = "ai-edge"
+
+# W6F AI-WEIGHTS R3: the page model was busy (ai-lite 429), not broken. Capacity warning.
+GUIDANCE["AiPageModelBusy"] = (
+    "The AI page check is too busy",
+    "The AI gets more page checks than it runs at once, so some sites your rules do not know are blocked "
+    "(unless set to fail open) while it is busy. The AI itself works. Check the traffic and Health; if it "
+    "stays, the appliance needs more AI capacity.",
+)
+_ALERT_MODULE["AiPageModelBusy"] = "ai-edge"

@@ -3349,10 +3349,12 @@ async def _directory_reachability_row() -> dict[str, Any]:
 # Kept at the end of the file so the line cites of earlier code stay valid.
 # Triton "ready" only says each model scored once at start (ai-lite warm-up). lab1 had every page-model
 # call fail (HTTP 500) under a green row. The row is not green while most AI checks fail: the share the
-# AiChecksFailing alert reads (monitoring/prometheus/alert-rules.yml; the alert fires from 10 % over
-# 10 min, the row turns red above half over the last 5 min).
+# AiChecksFailing alert reads (monitoring/prometheus/alert-rules.yml). Two bars on purpose: the alert is
+# the early warning (over 10 % for 10 min); Health means "most checks failing" (over 50 % over the last
+# 5 min). no_gpu_slot and ai_busy (ai-lite 429) are capacity, left out of both (AiPageModelBusy).
+# W6F AI-WEIGHTS R3: Prometheus unanswered -> the row is "unknown" (ai_checks_not_measured), never green.
 _AI_CHECKS_FAILING_SHARE_EXPR = (
-    'sum(rate(swg_triton_unavailable_total{reason!="no_gpu_slot"}[5m]))'
+    'sum(rate(swg_triton_unavailable_total{reason!~"no_gpu_slot|ai_busy"}[5m]))'
     ' / clamp_min(sum(rate(swg_classify_path_total{path="ml_path"}[5m])), 0.0001)'
 )
 _AI_CHECKS_FAILING_HEALTH_SHARE = 0.5
@@ -3376,8 +3378,9 @@ async def _ai_checks_failing_detail(client: Any) -> str | None:
 
 
 async def _ai_checks_row_state(client: Any, cid: str, status: str) -> tuple[str, str | None]:
-    """(status, detail) of a system-health HTTP row: only a Triton row that answered ready is checked."""
+    """(status, detail) of a system-health HTTP row: only a Triton row that answered ready is checked.
+    Most checks failing -> unhealthy; share not measured -> unknown (the console says both in words)."""
     if cid != "triton" or status != "healthy":
         return status, None
     detail = await _ai_checks_failing_detail(client)
-    return ("unhealthy" if detail == "ai_checks_failing" else status), detail
+    return {"ai_checks_failing": "unhealthy", "ai_checks_not_measured": "unknown"}.get(detail, status), detail

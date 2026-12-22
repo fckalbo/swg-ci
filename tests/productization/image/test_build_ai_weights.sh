@@ -77,4 +77,13 @@ env -u AI_LITE_MAX_LENGTH -u AI_LITE_MAX_LENGTH_EDGE -u AI_LITE_MAX_LENGTH_HEAVY
   AI_LITE_SRC="$s" bash "$REPO_ROOT/ai-lite/scripts/stage-weights.sh" "$dest" >/dev/null ||
   die "stage-weights.sh must stage a matching set"
 cmp -s "$s/heavy_ai/model_fp32.onnx" "$dest/heavy_ai/model.onnx" || die "stage-weights did not install the heavy model"
+# W6F AI-WEIGHTS R3 (P4): an explicit length of 0 or below is a usage error, never read as "not set".
+chk="$REPO_ROOT/ai-lite/scripts/check-onnx-input-length.py"
+for flag in --max-length-edge --max-length-heavy; do
+  for bad in 0 -1; do
+    if out=$(python3 -I "$chk" "$w" "$flag" "$bad" 2>&1); then die "$flag $bad must be a usage error, not 'unset'"; fi
+    grep -q -- "$flag" <<<"$out" || die "$flag $bad: the error must name the flag: $out"
+  done
+done
+python3 -I "$chk" "$w" --max-length-edge 128 --max-length-heavy 256 >/dev/null || die "explicit matching lengths must pass"
 echo "test_build_ai_weights: OK"

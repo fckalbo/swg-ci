@@ -91,11 +91,15 @@ services:
       - SWG_ML_DISABLED=${SWG_ML_DISABLED:-}
 
   triton:
+    # W6F AI-WEIGHTS R3: same gate as compose/layout/lite.yml (this file comes after it and its
+    # !override wins): live + the URL model. /v2/health/ready is 503 while the page model cannot score,
+    # which must not mark the container unhealthy at boot; Health and AiClassificationDown read it.
+    # tests/scripts/test_w6f_ai_lite_healthcheck_compose.py checks the merged Community render.
     healthcheck: !override
       test:
         [
           "CMD-SHELL",
-          "curl -sf http://localhost:8000/v2/health/ready && curl -sf http://localhost:8000/v2/models/edge_ai/ready",
+          "curl -sf http://localhost:8000/v2/health/live && curl -sf http://localhost:8000/v2/models/edge_ai/ready",
         ]
       interval: 20s
       timeout: 5s

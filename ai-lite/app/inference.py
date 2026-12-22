@@ -1,6 +1,9 @@
 """ONNX Runtime sessions for edge_ai (DistilBERT URL) and heavy_ai (DeBERTa page)."""
 from __future__ import annotations
 
+import asyncio
+import collections
+import concurrent.futures
 import logging
 import math
 import os
@@ -38,13 +41,14 @@ def _bound_env(name: str, default: str, parse, ok) -> float:
 
 
 # AI-LITE-PAGE-CONCURRENCY (CTO ruling): fp32 page-model runs at once. 8 concurrent calls (the sidecar
-# allows 8) peaked at 1541-1584 MiB under the 1536m Community limit. Callers wait up to HEAVY_WAIT_SEC
-# (below the sidecar's TRITON_INFER_TIMEOUT_SEC 5.5) for a slot, then get HeavyBusy (503). The URL model
-# is not bounded. compose/layout/lite.yml passes AI_LITE_HEAVY_CONCURRENCY with the same default.
+# allows 8) peaked at 1541-1584 MiB under the then 1536m Community limit (now 2048m, founder ruling
+# AI-LITE-MEM-LIMIT). Callers wait up to HEAVY_WAIT_SEC
+# (below the sidecar's TRITON_INFER_TIMEOUT_SEC 5.5) for a slot, then get HeavyBusy (429: capacity, not a
+# failure; the sidecar counts it as ai_busy). The URL model is not bounded. compose/layout/lite.yml passes
+# AI_LITE_HEAVY_CONCURRENCY with the same default.
 DEFAULT_HEAVY_CONCURRENCY = 2
 HEAVY_CONCURRENCY = int(_bound_env("AI_LITE_HEAVY_CONCURRENCY", str(DEFAULT_HEAVY_CONCURRENCY), int, lambda v: v >= 1))
 HEAVY_WAIT_SEC = _bound_env("AI_LITE_HEAVY_WAIT_SEC", "4", float, lambda v: math.isfinite(v) and v > 0)
-_heavy_gate = threading.BoundedSemaphore(HEAVY_CONCURRENCY)
 # Wait for a page-model slot (seconds), every call incl. those that timed out; plus timeouts.
 HEAVY_WAIT_BUCKETS = (0.005, 0.05, 0.25, 0.5, 1.0, 2.0, 4.0, 8.0)
 _wait_lock = threading.Lock()
@@ -53,7 +57,103 @@ _wait_stats = {"count": 0, "sum": 0.0, "timeouts": 0}
 
 
 class HeavyBusy(RuntimeError):
-    """No page-model slot within HEAVY_WAIT_SEC (answered 503; the sidecar stays fail-closed)."""
+    """No page-model slot within HEAVY_WAIT_SEC (answered 429; the sidecar stays fail-closed)."""
+
+
+class _HeavyGate:
+    """At most ``size`` page-model runs at once, first come first served.
+
+    W6F AI-WEIGHTS R3: the infer endpoint waits here without a thread (``acquire``), so a burst of page
+    calls cannot take the threadpool the URL model runs on; the start-up warm-up waits on its thread
+    (``acquire_blocking``). Who owns a slot is decided under one lock: a waiter still queued when its
+    wait ends gave up; one already taken off the queue was handed the slot and owns it.
+    """
+
+    class _Thread:
+        def __init__(self) -> None:
+            self.event = threading.Event()
+
+        def grant(self) -> bool:
+            self.event.set()
+            return True
+
+    class _Task:
+        def __init__(self) -> None:
+            self.loop = asyncio.get_running_loop()
+            self.future = self.loop.create_future()
+
+        def grant(self) -> bool:
+            def _set() -> None:
+                if not self.future.done():
+                    self.future.set_result(True)
+
+            try:
+                self.loop.call_soon_threadsafe(_set)
+            except RuntimeError:  # its event loop is closed: pass the slot on
+                return False
+            return True
+
+    def __init__(self, size: int) -> None:
+        self._lock = threading.Lock()
+        self._free = size
+        self._waiters: collections.deque = collections.deque()
+
+    def _take_or_queue(self, waiter) -> bool:
+        with self._lock:
+            if self._free > 0 and not self._waiters:
+                self._free -= 1
+                return True
+            self._waiters.append(waiter)
+            return False
+
+    def _gave_up(self, waiter) -> bool:
+        """Drop a waiter whose wait ended; False when release() handed it the slot first."""
+        with self._lock:
+            try:
+                self._waiters.remove(waiter)
+            except ValueError:
+                return False
+            return True
+
+    def acquire_blocking(self, timeout: float) -> bool:
+        waiter = self._Thread()
+        if self._take_or_queue(waiter):
+            return True
+        if waiter.event.wait(timeout):
+            return True
+        return not self._gave_up(waiter)
+
+    async def acquire(self, timeout: float) -> bool:
+        waiter = self._Task()
+        if self._take_or_queue(waiter):
+            return True
+        try:
+            await asyncio.wait_for(asyncio.shield(waiter.future), timeout)
+            return True
+        except asyncio.TimeoutError:
+            return not self._gave_up(waiter)
+        except asyncio.CancelledError:
+            if not self._gave_up(waiter):
+                self.release()
+            raise
+
+    def release(self) -> None:
+        while True:
+            with self._lock:
+                if not self._waiters:
+                    self._free += 1
+                    return
+                waiter = self._waiters.popleft()
+            if waiter.grant():
+                return
+
+
+_heavy_gate = _HeavyGate(HEAVY_CONCURRENCY)
+# W6F AI-WEIGHTS R3b: the fp32 page model runs only on these threads (warm-up and every call), made at
+# start and never the default pool, so a fixed set of threads touches the session (fewer malloc arenas:
+# R3 peaked at 1448.5 MiB with runs spread over up to 20 default-pool threads). The gate keeps it from
+# queueing.
+_heavy_pool = concurrent.futures.ThreadPoolExecutor(max_workers=HEAVY_CONCURRENCY, thread_name_prefix="ai-lite-heavy")
 
 
 def _record_wait(seconds: float, timed_out: bool) -> None:
@@ -80,7 +180,7 @@ def heavy_wait_metrics() -> list[str]:
         f'ai_lite_heavy_wait_seconds_bucket{{le="+Inf"}} {stats["count"]}',
         f"ai_lite_heavy_wait_seconds_sum {stats['sum']:.6f}",
         f"ai_lite_heavy_wait_seconds_count {stats['count']}",
-        "# HELP ai_lite_heavy_wait_timeouts_total Page-model calls answered 503 after waiting for a slot",
+        "# HELP ai_lite_heavy_wait_timeouts_total Page-model calls answered 429 after waiting for a slot",
         "# TYPE ai_lite_heavy_wait_timeouts_total counter",
         f"ai_lite_heavy_wait_timeouts_total {stats['timeouts']}",
     ]
@@ -194,19 +294,24 @@ def _softmax_phish(logits: np.ndarray) -> float:
     return float((e / e.sum())[1])
 
 
+def _busy() -> HeavyBusy:
+    return HeavyBusy(
+        f"heavy_ai busy: {HEAVY_CONCURRENCY} page-model calls already running "
+        f"(AI_LITE_HEAVY_CONCURRENCY), no slot within {HEAVY_WAIT_SEC:g} s (AI_LITE_HEAVY_WAIT_SEC)"
+    )
+
+
 def _infer(name: str, text: str) -> float:
+    """Score on the calling thread (start-up warm-up, ``score``)."""
     if name != "heavy_ai":
         return _run(name, text)
     started = time.monotonic()
-    got = _heavy_gate.acquire(timeout=HEAVY_WAIT_SEC)
+    got = _heavy_gate.acquire_blocking(HEAVY_WAIT_SEC)
     _record_wait(time.monotonic() - started, timed_out=not got)
     if not got:
-        raise HeavyBusy(
-            f"heavy_ai busy: {HEAVY_CONCURRENCY} page-model calls already running "
-            f"(AI_LITE_HEAVY_CONCURRENCY), no slot within {HEAVY_WAIT_SEC:g} s (AI_LITE_HEAVY_WAIT_SEC)"
-        )
+        raise _busy()
     try:
-        return _run(name, text)
+        return _heavy_pool.submit(_run, name, text).result()
     finally:
         _heavy_gate.release()
 
@@ -233,3 +338,26 @@ def score(name: str, text: str) -> float:
     if not _ready.get(name):
         raise RuntimeError(f"model {name} not ready")
     return _infer(name, text)
+
+
+async def score_async(name: str, text: str) -> float:
+    """The infer endpoint's path: wait for a page-model slot without a thread, then run only the
+    model in an executor (the page model: _heavy_pool). The slot is released when the run ends, even
+    if the caller left first."""
+    if not _ready.get(name):
+        raise RuntimeError(f"model {name} not ready")
+    loop = asyncio.get_running_loop()
+    if name != "heavy_ai":
+        return await loop.run_in_executor(None, _run, name, text)
+    started = time.monotonic()
+    got = await _heavy_gate.acquire(HEAVY_WAIT_SEC)
+    _record_wait(time.monotonic() - started, timed_out=not got)
+    if not got:
+        raise _busy()
+    try:
+        run = loop.run_in_executor(_heavy_pool, _run, name, text)
+    except BaseException:
+        _heavy_gate.release()
+        raise
+    run.add_done_callback(lambda done: (_heavy_gate.release(), done.cancelled() or done.exception()))
+    return await asyncio.shield(run)

@@ -219,11 +219,15 @@ groups:
       - alert: AiChecksFailing
         # W6F-AI-WEIGHTS (P1): the AI service said "ready" while every page-model call failed (HTTP 500,
         # weights the code does not expect); the sidecar counted them and blocked, nothing alerted.
-        # Share of AI-path classifies whose model call failed. no_gpu_slot is capacity, not a failure.
-        # Health reads the same share (metrics_api._AI_CHECKS_FAILING_SHARE_EXPR).
+        # Share of AI-path classifies whose model call failed. no_gpu_slot (sidecar slots) and ai_busy
+        # (ai-lite answered 429: no page-model slot in time) are capacity, not failures: AiPageModelBusy.
+        # Health reads the same share (metrics_api._AI_CHECKS_FAILING_SHARE_EXPR) with another bar, on
+        # purpose: this alert is the early warning (over 10 % for 10 min); the Health row turns red only
+        # when most checks fail (over 50 % over the last 5 min). Between the two the alert fires while
+        # the row stays green.
         expr: |
           (
-            sum(rate(swg_triton_unavailable_total{reason!="no_gpu_slot"}[5m]))
+            sum(rate(swg_triton_unavailable_total{reason!~"no_gpu_slot|ai_busy"}[5m]))
             /
             clamp_min(sum(rate(swg_classify_path_total{path="ml_path"}[5m])), 0.0001)
           ) > 0.10
@@ -235,6 +239,26 @@ groups:
         annotations:
           summary: "AI checks are failing"
           description: "More than 10% of the AI checks on sites the rules do not know have failed for 10 minutes (swg_triton_unavailable_total). Those sites get the degraded verdict (blocked unless the tenant is set to fail open). Check Health and the triton container log; an AI service that answers ready can still fail every check (for example weights that do not match this version)."
+
+      - alert: AiPageModelBusy
+        # W6F AI-WEIGHTS R3: ai-lite runs AI_LITE_HEAVY_CONCURRENCY page-model calls at once (2 on
+        # Community, the 2048m limit) and answers 429 when a call waits longer than AI_LITE_HEAVY_WAIT_SEC;
+        # the sidecar counts that as reason="ai_busy" and keeps its fail-closed verdict. Capacity, not
+        # broken weights: a warning on the same 10 % / 10 min bar as AiChecksFailing, which leaves it out.
+        expr: |
+          (
+            sum(rate(swg_triton_unavailable_total{reason="ai_busy"}[5m]))
+            /
+            clamp_min(sum(rate(swg_classify_path_total{path="ml_path"}[5m])), 0.0001)
+          ) > 0.10
+          and on() (max(amastan_ai_module_enabled) == 1)
+        for: 10m
+        labels:
+          severity: warning
+          module: ai-edge
+        annotations:
+          summary: "The AI page check is too busy"
+          description: "More than 10% of the AI checks on sites the rules do not know found the page model busy for 10 minutes (swg_triton_unavailable_total{reason=\"ai_busy\"}). Those sites get the degraded verdict (blocked unless the tenant is set to fail open). The AI works; it gets more page checks than it runs at once. Check the traffic and the ai_lite_heavy_wait_seconds metric of the triton container."
 
       - alert: ModuleEditionGaugesAbsent
         # W6F-LABA-ALERTS (LABA-13): only while Prometheus stores readings at all. After the clock was

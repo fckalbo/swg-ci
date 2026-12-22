@@ -72,7 +72,9 @@ def model_ready(model: str) -> Response:
 
 
 @app.post("/v2/models/{model}/infer")
-def model_infer(model: str, body: InferRequest) -> dict[str, Any]:
+async def model_infer(model: str, body: InferRequest) -> dict[str, Any]:
+    # W6F AI-WEIGHTS R3: async, so a page call waiting for a slot holds no threadpool thread (the URL
+    # model would queue behind a burst of them); only the model run goes to the executor.
     if model not in ("edge_ai", "heavy_ai"):
         raise HTTPException(status_code=404, detail="unknown model")
     if not inference.model_ready(model):
@@ -93,10 +95,11 @@ def model_infer(model: str, body: InferRequest) -> dict[str, Any]:
     else:
         text = str(cell)
     try:
-        score = inference.score(model, text)
+        score = await inference.score_async(model, text)
     except inference.HeavyBusy as exc:
-        # AI-LITE-PAGE-CONCURRENCY: no page-model slot in time. 503 with the reason (sidecar fail-closed).
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
+        # AI-LITE-PAGE-CONCURRENCY: no page-model slot in time. 429 with the reason: capacity, not a
+        # failure (W6F AI-WEIGHTS R3). The sidecar counts it as ai_busy and stays fail-closed.
+        raise HTTPException(status_code=429, detail=str(exc)) from exc
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=500, detail=str(exc)) from exc
     return {

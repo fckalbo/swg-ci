@@ -40,7 +40,7 @@ _NAME_CATEGORY: dict[str, str] = {
             "HostDiskSpaceCritical", "HostDiskSpaceLow", "HostDiskWillFillIn6h",
             "MongoReplicaSetNoPrimary", "MongoReplicaSetMemberDown",
             "NoHealthySidecar", "SidecarDown", "EnvoyDown", "EnvoyRestarted", "EdgePolicyChangeLag",
-            "SyntheticGatewayDown", "HighTritonTimeoutRate", "AiChecksFailing",
+            "SyntheticGatewayDown", "HighTritonTimeoutRate", "AiChecksFailing", "AiPageModelBusy",
             "InternetUnreachable", "InternetDnsNotAnswering", "InternetCheckNotRunning",
 
             "CircuitBreakerOpen", "CertificateExpiryCritical", "CertRenewalFailing", "CertRotatorDown",

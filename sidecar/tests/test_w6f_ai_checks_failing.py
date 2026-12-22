@@ -117,12 +117,13 @@ async def test_the_ai_row_stays_green_while_ai_checks_mostly_work(monkeypatch: p
 async def test_an_unanswered_share_never_breaks_health_and_says_it_was_not_measured(
     monkeypatch: pytest.MonkeyPatch, _registry, prom: str
 ) -> None:
-    """Prometheus down: the readiness probe (one real inference per model at start) still decides,
-    and the row says the share was not measured instead of claiming it is fine."""
+    """Prometheus down: the share was not measured, so the row is "unknown" with that reason (R3: never
+    green with a detail the console does not show). Readiness still answered, so the models flag holds."""
     _community(monkeypatch)
     _prometheus_answers(monkeypatch, None, prom=prom)
-    row, _body = await _triton(monkeypatch)
-    assert row["status"] == "healthy", row
+    row, body = await _triton(monkeypatch)
+    assert row["status"] == "unknown", row
+    assert body["models_ready"] is True
     assert row.get("detail") == "ai_checks_not_measured", row
 
 
@@ -158,7 +159,7 @@ def test_the_alert_reads_the_unavailable_counter_on_ai_path_traffic_in_an_ai_edi
     rule = _rules(RULES).get(ALERT)
     assert rule, f"{ALERT} missing from {RULES.relative_to(ROOT)}"
     expr = re.sub(r"\s+", "", str(rule["expr"]))
-    assert 'swg_triton_unavailable_total{reason!="no_gpu_slot"}[5m]' in expr, expr
+    assert 'swg_triton_unavailable_total{reason!~"no_gpu_slot|ai_busy"}[5m]' in expr, expr
     assert 'swg_classify_path_total{path="ml_path"}[5m]' in expr, expr
     assert "amastan_ai_module_enabled" in expr, "gated on the edition like AiClassificationDown"
     assert rule["labels"].get("severity") == "critical"
@@ -245,7 +246,8 @@ def test_no_layout_changes_the_token_lengths_ai_lite_sends() -> None:
 
 def test_community_bounds_page_model_inference_in_ai_lite() -> None:
     """AI-LITE-PAGE-CONCURRENCY (CTO ruling): 8 concurrent fp32 page-model calls peaked above the
-    1536m limit; lite.yml passes the bound (default 2), and it is the same default as ai-lite's."""
+    then 1536m limit (now 2048m, founder ruling AI-LITE-MEM-LIMIT); lite.yml passes the bound (default 2),
+    and it is the same default as ai-lite's."""
     import ast
 
     env = [str(e) for e in _lite_triton()["environment"]]
@@ -257,4 +259,182 @@ def test_community_bounds_page_model_inference_in_ai_lite() -> None:
         if isinstance(node, ast.Assign) and any(getattr(t, "id", "") == "DEFAULT_HEAVY_CONCURRENCY" for t in node.targets)
     )
     assert default == 2
-    assert "${SWG_TRITON_MEM_LIMIT:-1536m}" in str(_lite_triton()["mem_limit"]), "the ruling keeps 1536m"
+    assert "${SWG_TRITON_MEM_LIMIT:-2048m}" in str(_lite_triton()["mem_limit"]), "founder ruling AI-LITE-MEM-LIMIT: 2048m"
+
+
+# --- W6F AI-WEIGHTS R3: busy is capacity, not failure ------------------------------------------------
+# ai-lite answers 429 when no page-model slot frees in time (AI_LITE_HEAVY_WAIT_SEC). The sidecar keeps
+# its fail-closed verdict, counts the call as reason="ai_busy", does not open its breaker on it, and
+# AiChecksFailing / Health leave it out (like no_gpu_slot). AiPageModelBusy (warning) shows capacity.
+
+from unittest.mock import AsyncMock, MagicMock  # noqa: E402
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from sidecar.app import auth as auth_mod  # noqa: E402
+from sidecar.app import classifier, classifier_ml  # noqa: E402
+from sidecar.app import main as app_main  # noqa: E402
+from sidecar.app.classifier_metrics import swg_triton_unavailable_total  # noqa: E402
+from sidecar.tests.test_resilience import _patch_resilience_lifespan, _resilience_identity  # noqa: E402
+
+BUSY = "AiPageModelBusy"
+AM_FILES = [
+    ROOT / "monitoring/alertmanager/alertmanager.yml",
+    ROOT / "monitoring/alertmanager/alertmanager.slack.yml.tpl",
+    ROOT / "monitoring/alertmanager/alertmanager.webhook.yml.tpl",
+]
+
+
+class _AiLite:
+    """Answers every infer call with ``code`` (ai-lite's busy answer is 429 with a reason)."""
+
+    def __init__(self, code: int) -> None:
+        self.code = code
+        self.posts = 0
+
+    async def post(self, url, json=None, **_kw):
+        self.posts += 1
+        r = MagicMock()
+        r.status_code = self.code
+        r.json = MagicMock(return_value={"detail": "heavy_ai busy: 2 page-model calls already running"}
+                           if self.code != 200 else {"outputs": [{"data": [0.12]}]})
+
+        async def _aclose():
+            return None
+
+        r.aclose = _aclose
+        return r
+
+
+@pytest.fixture()
+def _no_slot_limits(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(classifier.tracing, "get_tracer", lambda: None)
+    monkeypatch.setattr(classifier_ml, "acquire_distributed_gpu_slot", AsyncMock(return_value=(0, "t")))
+    monkeypatch.setattr(classifier_ml, "release_distributed_gpu_slot", AsyncMock(return_value=None))
+
+
+def _count(reason: str) -> float:
+    return swg_triton_unavailable_total.labels(reason=reason)._value.get()
+
+
+@pytest.mark.asyncio
+async def test_a_busy_ai_service_is_counted_as_ai_busy(monkeypatch: pytest.MonkeyPatch, _no_slot_limits) -> None:
+    monkeypatch.setattr(classifier, "http_client", _AiLite(429))
+    before = _count("ai_busy")
+    with pytest.raises(classifier_ml.TritonUnavailableError) as exc:
+        await classifier.call_triton("http://z.example", classifier.TRITON_URL_HEAVY, input_text="page")
+    assert exc.value.reason == "ai_busy"
+    assert isinstance(exc.value, classifier_ml.TritonTimeoutError), "the degraded verdict handlers catch it"
+    assert _count("ai_busy") == before + 1
+
+
+@pytest.mark.asyncio
+async def test_busy_answers_never_open_the_breaker(monkeypatch: pytest.MonkeyPatch, _no_slot_limits) -> None:
+    """Opening the breaker on capacity would fail every AI check (URL model too) for the breaker window."""
+    monkeypatch.setattr(config_mod, "TRITON_BREAKER_FAILURES", 3)
+    client = _AiLite(429)
+    monkeypatch.setattr(classifier, "http_client", client)
+    for _ in range(10):
+        with pytest.raises(classifier_ml.TritonUnavailableError) as exc:
+            await classifier.call_triton("http://z.example", classifier.TRITON_URL_HEAVY, input_text="page")
+        assert exc.value.reason == "ai_busy"
+    assert client.posts == 10, "every call still reached the AI service"
+    assert classifier_ml._triton_breaker.open_until == 0.0
+    client.code = 200
+    assert await classifier.call_triton("http://z.example", classifier.TRITON_URL_EDGE) == 0.12
+
+
+@pytest.mark.asyncio
+async def test_http_500_answers_still_open_the_breaker(monkeypatch: pytest.MonkeyPatch, _no_slot_limits) -> None:
+    monkeypatch.setattr(config_mod, "TRITON_BREAKER_FAILURES", 3)
+    client = _AiLite(500)
+    monkeypatch.setattr(classifier, "http_client", client)
+    for _ in range(3):
+        with pytest.raises(classifier_ml.TritonUnavailableError) as exc:
+            await classifier.call_triton("http://z.example", classifier.TRITON_URL_HEAVY, input_text="page")
+        assert exc.value.reason == "http_500"
+    with pytest.raises(classifier_ml.TritonUnavailableError) as exc:
+        await classifier.call_triton("http://z.example", classifier.TRITON_URL_HEAVY, input_text="page")
+    assert exc.value.reason == "circuit_open"
+    assert client.posts == 3
+
+
+def test_a_busy_ai_service_keeps_the_fail_closed_verdict(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def busy(*_a, **_k):
+        raise classifier_ml.TritonUnavailableError("ai_busy")
+
+    _patch_resilience_lifespan(monkeypatch)
+    monkeypatch.setattr(config_mod, "FAIL_OPEN", False)
+    monkeypatch.setattr(config_mod, "fail_open_on_degraded", lambda **_k: False)
+    for name in ("is_blocklisted", "is_whitelisted"):
+        monkeypatch.setattr(classifier, name, AsyncMock(return_value=False))
+    monkeypatch.setattr(classifier, "get_override", AsyncMock(return_value=None))
+    monkeypatch.setattr(classifier, "_redis_call", AsyncMock(return_value=None))
+    monkeypatch.setattr(classifier, "call_triton", busy)
+    app_main.app.dependency_overrides[auth_mod.get_current_identity] = _resilience_identity
+    try:
+        with TestClient(app_main.app) as client:
+            r = client.post("/classify", json={"url": "http://unknown.example", "method": "GET"})
+    finally:
+        app_main.app.dependency_overrides.pop(auth_mod.get_current_identity, None)
+    body = r.json()
+    assert body["verdict"] == "block" and body.get("fail_closed") is True, body
+    assert body.get("triton_reason") == "ai_busy", body
+
+
+def test_the_failing_alert_and_health_leave_busy_out() -> None:
+    expr = re.sub(r"\s+", "", str(_rules(RULES)[ALERT]["expr"]))
+    assert 'reason!~"no_gpu_slot|ai_busy"' in expr, expr
+    assert 'reason!~"no_gpu_slot|ai_busy"' in metrics_mod._AI_CHECKS_FAILING_SHARE_EXPR
+
+
+@pytest.mark.asyncio
+async def test_health_asks_prometheus_for_the_share_without_busy(monkeypatch: pytest.MonkeyPatch, _registry) -> None:
+    _community(monkeypatch)
+    client = _prometheus_answers(monkeypatch, 0.0)
+    await _triton(monkeypatch)
+    asked = [q for q in client.queries if "swg_triton_unavailable_total" in q]
+    assert asked and all('reason!~"no_gpu_slot|ai_busy"' in q for q in asked), asked
+
+
+def test_a_busy_page_model_has_its_own_warning() -> None:
+    rule = _rules(RULES).get(BUSY)
+    assert rule, f"{BUSY} missing from {RULES.relative_to(ROOT)}"
+    expr = re.sub(r"\s+", "", str(rule["expr"]))
+    assert 'swg_triton_unavailable_total{reason="ai_busy"}[5m]' in expr, expr
+    assert 'swg_classify_path_total{path="ml_path"}[5m]' in expr, expr
+    assert ">0.10" in expr, "busy share above 10 %"
+    assert "amastan_ai_module_enabled" in expr
+    assert rule["labels"].get("severity") == "warning"
+    assert rule["labels"].get("module") == "ai-edge"
+    for_s = sum(int(n) * {"s": 1, "m": 60, "h": 3600}[u] for n, u in re.findall(r"(\d+)([smh])", rule["for"]))
+    assert for_s == 10 * 60
+
+
+@pytest.mark.parametrize("path", AM_FILES, ids=lambda p: p.name)
+def test_the_busy_warning_is_held_with_the_other_rate_alerts(path: Path) -> None:
+    text = path.read_text(encoding="utf-8")
+    assert re.search(rf"\|{ALERT}\|", text), path.name
+    assert re.search(rf"\|{BUSY}\|", text), f"{BUSY} missing from the clock hold list in {path.name}"
+
+
+def test_the_bell_explains_busy_as_a_system_warning_of_the_ai_module() -> None:
+    title, todo = inbox.GUIDANCE[BUSY]
+    assert title and todo
+    assert "blocked" in todo.lower()
+    assert category_for(BUSY, "warning") == "system"
+    assert inbox.alert_module_id(BUSY, {}) == "ai-edge"
+
+
+# --- W6F AI-WEIGHTS R3b: fewer malloc arenas in ai-lite ---------------------------------------------
+# With the page model on its own pool of 2 threads, 5 real-image passes still peaked at 1377-1477 MiB
+# under the 1536m limit (bar: 1420). glibc keeps one arena per thread that touched malloc; ai-lite
+# sets MALLOC_ARENA_MAX=2 in the image and in the Community layout.
+
+
+def test_ai_lite_caps_malloc_arenas_in_the_layout_and_the_image() -> None:
+    env = [str(e) for e in _lite_triton()["environment"]]
+    assert "MALLOC_ARENA_MAX=2" in env, env
+    docker = (ROOT / "ai-lite/Dockerfile").read_text(encoding="utf-8")
+    env_block = re.search(r"^ENV (?:[^\n]*\\\n)*[^\n]*$", docker, re.M)
+    assert env_block and re.search(r"\bMALLOC_ARENA_MAX=2\b", env_block.group(0)), "Dockerfile ENV sets MALLOC_ARENA_MAX=2"

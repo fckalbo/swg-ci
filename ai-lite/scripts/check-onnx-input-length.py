@@ -150,17 +150,28 @@ def check(weights: Path, lengths: dict[str, int]) -> tuple[list[str], list[str]]
     return ok, problems
 
 
+def _tokens(raw: str) -> int:
+    """A length given on the command line: an integer >= 1 (0 is a usage error, never "not set")."""
+    try:
+        value = int(raw)
+    except ValueError:
+        value = 0
+    if value < 1:
+        raise argparse.ArgumentTypeError(f"{raw!r} is not a token count (want an integer >= 1)")
+    return value
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("weights", type=Path)
-    ap.add_argument("--max-length-edge", type=int)
-    ap.add_argument("--max-length-heavy", type=int)
+    ap.add_argument("--max-length-edge", type=_tokens)
+    ap.add_argument("--max-length-heavy", type=_tokens)
     args = ap.parse_args(argv)
     try:
         lengths = default_lengths()
-        if args.max_length_edge:
+        if args.max_length_edge is not None:
             lengths["edge_ai"] = args.max_length_edge
-        if args.max_length_heavy:
+        if args.max_length_heavy is not None:
             lengths["heavy_ai"] = args.max_length_heavy
         ok, problems = check(args.weights, lengths)
     except Unreadable as exc:

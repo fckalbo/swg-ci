@@ -464,6 +464,11 @@ class TritonUnavailableError(TritonTimeoutError):
         self.reason = reason
 
 
+# ai-lite answered 429 (no page-model slot within AI_LITE_HEAVY_WAIT_SEC): fail-closed like any outage,
+# but not a breaker failure, and AiChecksFailing / Health leave it out (AiPageModelBusy shows it).
+AI_BUSY = "ai_busy"
+
+
 class _TritonBreaker:
     """Per-worker breaker: open after N consecutive failures, half-open after a cool-down."""
 
@@ -500,6 +505,9 @@ _triton_breaker = _TritonBreaker()
 
 def _triton_score_from_response(response: httpx.Response) -> float:
     """Parse first output tensor value from Triton JSON; raise when Triton cannot score."""
+    if response.status_code == 429:
+        # W6F AI-WEIGHTS R3: ai-lite has no page-model slot free in time. Capacity, not a failure.
+        raise TritonUnavailableError(AI_BUSY)
     if response.status_code >= 400:
         raise TritonUnavailableError(f"http_{response.status_code}")
     res = response.json()
@@ -602,7 +610,8 @@ async def call_triton(url: str, model_url: str, input_text: str = None) -> float
         logger.warning("Triton timeout for url=%s", safe_url)
         raise TritonTimeoutError()
     except TritonUnavailableError as exc:
-        _triton_breaker.failure()
+        if exc.reason != AI_BUSY:  # busy is capacity: opening the breaker would fail every AI check
+            _triton_breaker.failure()
         swg_triton_unavailable_total.labels(reason=exc.reason).inc()
         logger.warning("Triton unavailable (%s) for url=%s", exc.reason, sanitize_url_for_logging(url))
         raise
