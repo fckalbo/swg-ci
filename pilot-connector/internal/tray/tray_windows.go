@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"log"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -359,22 +358,6 @@ func openURL(url string) error {
 	return hiddenexec.Command("cmd", "/c", "start", "", url).Start()
 }
 
-func stateDir() string {
-	if d := os.Getenv("PILOT_STATE_DIR"); d != "" {
-		return d
-	}
-	return `C:\ProgramData\AI-SWG\pilot`
-}
-
-func openTrayLog() *os.File {
-	_ = os.MkdirAll(stateDir(), 0o755)
-	f, err := os.OpenFile(filepath.Join(stateDir(), "tray.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
-	if err != nil {
-		return nil
-	}
-	return f
-}
-
 func alreadyRunning() bool {
 	name, err := windows.UTF16PtrFromString("Local\\AmastanSWGAgentTray")
 	if err != nil {
@@ -403,15 +386,6 @@ func openKindFromArgs() string {
 		}
 	}
 	return ""
-}
-
-func openRequestPath() string {
-	return filepath.Join(stateDir(), "open-ui")
-}
-
-func writeOpenRequest(kind string) error {
-	_ = os.MkdirAll(stateDir(), 0o755)
-	return os.WriteFile(openRequestPath(), []byte(kind), 0o644)
 }
 
 func consumeOpenRequest() {

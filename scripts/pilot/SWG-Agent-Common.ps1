@@ -5,12 +5,96 @@ $script:SWGInstallDir = 'C:\Program Files\AI-SWG'
 $script:SWGStateDir = 'C:\ProgramData\AI-SWG\pilot'
 $script:SWGServiceName = 'SWGAgent'
 $script:SWGServiceDisplay = 'Amastan Endpoint Agent'
-$script:SWGDefaultGateway = $(if ($env:SWG_LAB_GATEWAY) { $env:SWG_LAB_GATEWAY } else { '192.168.122.79' })
+# W6F-INSTALL-R4: no built-in gateway. The Windows proxy is the data gateway the package names
+# (appliance.json, written by the appliance download from SWG_DATA_IP) or a lab override
+# (SWG_LAB_GATEWAY, port SWG_LAB_GATEWAY_PORT, default 80). With neither, the install sets no proxy:
+# the agent applies proxy_mode=direct from desired state after enrolment (frozen baseline).
+$script:SWGDefaultGateway = $(if ($env:SWG_LAB_GATEWAY) { $env:SWG_LAB_GATEWAY } else { '' })
 $script:SWGDefaultGatewayPort = $(if ($env:SWG_LAB_GATEWAY_PORT) { $env:SWG_LAB_GATEWAY_PORT } else { '80' })
-$script:SWGProxyOverride = '<local>;localhost;127.*;192.168.122.*;*.corp.amastan.local'
+# Bypass list: local names and loopback; Set-SWGProxyForUserAndMachine adds the gateway's address.
+$script:SWGProxyOverride = '<local>;localhost;127.*'
+$script:SWGApplianceFile = 'appliance.json'
+# W6F-INSTALL-R5 (F-227): the service trusts state.json (the enrolment, the appliance pin), so only
+# SYSTEM and Administrators may write the state folder and its parent; Users (BU) read them. OW
+# (OWNER RIGHTS) takes the implicit WRITE_DAC away from an owner, such as a user who created the
+# folder before the install. The interactive user's own files (the tray's open-ui request,
+# tray.log) go in one subfolder, 'user', the only place there a user can write; the service reads
+# nothing from it. pilot-connector internal/tray/paths.go UserDirName must be the same name.
+$script:SWGStateDirSddl = 'D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FRFX;;;BU)(A;OICI;FRFX;;;OW)'
+$script:SWGStateFileSddl = 'D:PAI(A;;FA;;;SY)(A;;FA;;;BA)(A;;FRFX;;;BU)(A;;FRFX;;;OW)'
+$script:SWGUserDirName = 'user'
+$script:SWGUserDirSddl = 'D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;SDFRFWFX;;;BU)'
 
 function Get-SWGInstallDir { $script:SWGInstallDir }
 function Get-SWGStateDir { $script:SWGStateDir }
+function Get-SWGUserDir { Join-Path $script:SWGStateDir $script:SWGUserDirName }
+
+# W6F-INSTALL-R5: replace the DACL of an agent folder or file with Sddl (protected: nothing inherited
+# from ProgramData). A link (reparse point) is refused: it may point anywhere, and the ACL would
+# follow it.
+function Set-SWGPathSddl {
+    param([Parameter(Mandatory = $true)][string]$Path, [Parameter(Mandatory = $true)][string]$Sddl)
+    $item = Get-Item -LiteralPath $Path -Force -ErrorAction Stop
+    if ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
+        throw "$Path is a link (reparse point), not the agent's own folder or file. Remove it, then install again."
+    }
+    if ($item.PSIsContainer) {
+        $acl = New-Object System.Security.AccessControl.DirectorySecurity
+    } else {
+        $acl = New-Object System.Security.AccessControl.FileSecurity
+    }
+    $acl.SetSecurityDescriptorSddlForm($Sddl, [System.Security.AccessControl.AccessControlSections]::Access)
+    $acl.SetAccessRuleProtection($true, $false)
+    $item.SetAccessControl($acl)
+}
+
+# W6F-INSTALL-R5: why Path is not locked as the state folder must be (inheritance off; nobody but
+# SYSTEM and Administrators may write, delete or change its ACL), or $null when it is. Read back
+# from the disk: a lock that cannot be shown is not there.
+function Get-SWGPathLockProblem {
+    param([Parameter(Mandatory = $true)][string]$Path)
+    $acl = Get-Acl -LiteralPath $Path
+    if (-not $acl.AreAccessRulesProtected) {
+        return "$Path still inherits its ACL"
+    }
+    # WriteData, AppendData, WriteExtendedAttributes, DeleteSubdirectoriesAndFiles, WriteAttributes,
+    # Delete, ChangePermissions, TakeOwnership, GENERIC_ALL, GENERIC_WRITE.
+    $writeMask = 0x2 -bor 0x4 -bor 0x10 -bor 0x40 -bor 0x100 -bor 0x10000 -bor 0x40000 -bor 0x80000 -bor 0x10000000 -bor 0x40000000
+    foreach ($r in $acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier])) {
+        $sid = $r.IdentityReference.Value
+        if ($r.AccessControlType -eq 'Allow' -and $sid -notin @('S-1-5-18', 'S-1-5-32-544') -and ([int]$r.FileSystemRights -band $writeMask)) {
+            return "$Path lets $sid write ($($r.FileSystemRights))"
+        }
+    }
+    return $null
+}
+
+# W6F-INSTALL-R5 (F-227): lock the state folder before anything writes state.json. Its parent and
+# the folder: SYSTEM and Administrators full, Users read; state.json too when it is already there
+# (an upgrade). The 'user' subfolder: Users may also write (the tray's own files). Throws unless
+# the lock reads back from the disk.
+function Protect-SWGStateDir {
+    $parent = Split-Path -Parent $script:SWGStateDir
+    foreach ($d in @($parent, $script:SWGStateDir)) {
+        New-Item -ItemType Directory -Force -Path $d | Out-Null
+        Set-SWGPathSddl -Path $d -Sddl $script:SWGStateDirSddl
+    }
+    $userDir = Get-SWGUserDir
+    New-Item -ItemType Directory -Force -Path $userDir | Out-Null
+    Set-SWGPathSddl -Path $userDir -Sddl $script:SWGUserDirSddl
+    $stateFile = Join-Path $script:SWGStateDir 'state.json'
+    $locked = @($parent, $script:SWGStateDir)
+    if (Test-Path -LiteralPath $stateFile) {
+        Set-SWGPathSddl -Path $stateFile -Sddl $script:SWGStateFileSddl
+        $locked += $stateFile
+    }
+    foreach ($p in $locked) {
+        $problem = Get-SWGPathLockProblem -Path $p
+        if ($problem) {
+            throw "The agent state is not locked: $problem."
+        }
+    }
+}
 
 # F-117: one-line package version from Dir\SWG-Agent.version. $null when the file is absent.
 function Get-SWGAgentPackageVersion {
@@ -142,27 +226,118 @@ function Set-SWGProxyOnKey {
     Set-ItemProperty -Path $KeyPath -Name AutoDetect -Value 0 -Type DWord
 }
 
+# W6F-INSTALL-R5: the same refusals as the appliance's own check (sidecar agent_package._data_address):
+# loopback, unspecified, link-local and multicast, IPv4 and IPv6. None of them is, seen from a PC,
+# the appliance's data address.
+function Test-SWGUsableDataAddress {
+    param([Parameter(Mandatory = $true)][System.Net.IPAddress]$Address)
+    if ([System.Net.IPAddress]::IsLoopback($Address)) { return $false }
+    if ($Address.Equals([System.Net.IPAddress]::Any) -or $Address.Equals([System.Net.IPAddress]::IPv6Any)) { return $false }
+    if ($Address.AddressFamily -eq [System.Net.Sockets.AddressFamily]::InterNetwork) {
+        $b = $Address.GetAddressBytes()
+        if ($b[0] -eq 169 -and $b[1] -eq 254) { return $false }  # link-local 169.254.0.0/16
+        if ($b[0] -ge 224 -and $b[0] -le 239) { return $false }  # multicast 224.0.0.0/4
+        return $true
+    }
+    if ($Address.IsIPv6LinkLocal -or $Address.IsIPv6Multicast) { return $false }  # fe80::/10, ff00::/8
+    return $true
+}
+
+# W6F-INSTALL-R4: appliance.json in the package (copied into the install dir): the appliance's data
+# address, its gateway port and its enrolment URL, written by the appliance download (sidecar
+# agent_package.py). $null when the package has none (a generic package, the MSI). A file that is
+# there but does not name a usable gateway stops the caller: never a guessed gateway.
+function Get-SWGApplianceInfo {
+    param([string]$Dir = $script:SWGInstallDir)
+    $path = Join-Path $Dir $script:SWGApplianceFile
+    if (-not (Test-Path -LiteralPath $path)) {
+        return $null
+    }
+    $bad = "$path does not name this appliance's data gateway. Download the agent package again from the Admin UI."
+    try {
+        $j = Get-Content -Raw -LiteralPath $path -ErrorAction Stop | ConvertFrom-Json
+    } catch {
+        throw $bad
+    }
+    $ip = $null
+    $port = 0
+    $url = $null
+    if (-not [System.Net.IPAddress]::TryParse([string]$j.data_address, [ref]$ip) -or
+        -not [int]::TryParse([string]$j.data_gateway_port, [ref]$port) -or $port -lt 1 -or $port -gt 65535 -or
+        -not [Uri]::TryCreate([string]$j.enroll_server_url, [UriKind]::Absolute, [ref]$url) -or $url.Scheme -ne 'http' -or
+        $url.Host.Trim('[', ']') -ne $ip.ToString() -or -not (Test-SWGUsableDataAddress -Address $ip)) {
+        throw $bad
+    }
+    return [pscustomobject]@{
+        DataAddress     = $ip.ToString()
+        GatewayPort     = [string]$port
+        EnrollServerUrl = $url.GetLeftPart([UriPartial]::Authority)
+    }
+}
+
+# One gateway as the install writes it: host:port (an IPv6 address in brackets); the host also goes
+# in the bypass list.
+function New-SWGGateway {
+    param([string]$GatewayHost, [string]$GatewayPort, [string]$Source)
+    $h = $GatewayHost
+    if ($h.Contains(':') -and -not $h.StartsWith('[')) {
+        $h = "[$h]"
+    }
+    return [pscustomobject]@{
+        Host       = $GatewayHost
+        Port       = $GatewayPort
+        Proxy      = "${h}:${GatewayPort}"
+        BypassHost = $h
+        Source     = $Source
+    }
+}
+
+# W6F-INSTALL-R4: the gateway the install sets as the Windows proxy, or $null: the lab override,
+# else the gateway the package names, else none. Never a built-in address.
+function Get-SWGGateway {
+    param([string]$Dir = $script:SWGInstallDir)
+    if ($script:SWGDefaultGateway) {
+        return New-SWGGateway -GatewayHost $script:SWGDefaultGateway -GatewayPort $script:SWGDefaultGatewayPort -Source 'SWG_LAB_GATEWAY'
+    }
+    $info = Get-SWGApplianceInfo -Dir $Dir
+    if (-not $info) {
+        return $null
+    }
+    return New-SWGGateway -GatewayHost $info.DataAddress -GatewayPort $info.GatewayPort -Source $script:SWGApplianceFile
+}
+
 function Set-SWGProxyForUserAndMachine {
     param(
-        [string]$GatewayHost = $script:SWGDefaultGateway,
+        [string]$GatewayHost,
         [string]$GatewayPort = $script:SWGDefaultGatewayPort
     )
-    $proxy = "${GatewayHost}:${GatewayPort}"
-    $override = $script:SWGProxyOverride
+    # W6F-INSTALL-R4: the gateway passed (Apply-SWG-Lab-Proxy.ps1, lab builds only), else the one
+    # the package names or the lab override (Get-SWGGateway). None: nothing is written and $null is
+    # returned; the agent sets proxy_mode=direct from desired state after enrolment.
+    if ($GatewayHost) {
+        $gateway = New-SWGGateway -GatewayHost $GatewayHost -GatewayPort $GatewayPort -Source 'parameter'
+    } else {
+        $gateway = Get-SWGGateway
+    }
+    if (-not $gateway) {
+        return $null
+    }
+    $proxy = $gateway.Proxy
+    $override = "$($script:SWGProxyOverride);$($gateway.BypassHost)"
 
-    Set-SWGProxyOnKey -KeyPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings' -Proxy $proxy
-    Set-SWGProxyOnKey -KeyPath 'HKCU:\Software\Policies\Microsoft\Windows\CurrentVersion\Internet Settings' -Proxy $proxy
+    Set-SWGProxyOnKey -KeyPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings' -Proxy $proxy -Override $override
+    Set-SWGProxyOnKey -KeyPath 'HKCU:\Software\Policies\Microsoft\Windows\CurrentVersion\Internet Settings' -Proxy $proxy -Override $override
     Remove-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings' -Name AutoConfigURL -ErrorAction SilentlyContinue
 
-    Set-SWGProxyOnKey -KeyPath 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Internet Settings' -Proxy $proxy
-    Set-SWGProxyOnKey -KeyPath 'HKLM:\Software\Policies\Microsoft\Windows\CurrentVersion\Internet Settings' -Proxy $proxy
+    Set-SWGProxyOnKey -KeyPath 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Internet Settings' -Proxy $proxy -Override $override
+    Set-SWGProxyOnKey -KeyPath 'HKLM:\Software\Policies\Microsoft\Windows\CurrentVersion\Internet Settings' -Proxy $proxy -Override $override
 
     $interactive = Get-SWGInteractiveUser
     if ($interactive) {
         $userKey = "Registry::HKEY_USERS\$($interactive.Sid)\Software\Microsoft\Windows\CurrentVersion\Internet Settings"
         $polKey = "Registry::HKEY_USERS\$($interactive.Sid)\Software\Policies\Microsoft\Windows\CurrentVersion\Internet Settings"
-        Set-SWGProxyOnKey -KeyPath $userKey -Proxy $proxy
-        Set-SWGProxyOnKey -KeyPath $polKey -Proxy $proxy
+        Set-SWGProxyOnKey -KeyPath $userKey -Proxy $proxy -Override $override
+        Set-SWGProxyOnKey -KeyPath $polKey -Proxy $proxy -Override $override
         Remove-ItemProperty -Path $userKey -Name AutoConfigURL -ErrorAction SilentlyContinue
     }
 
@@ -308,8 +483,8 @@ function Start-SWGTrayNow {
     param([Parameter(Mandatory = $true)][string]$AgentExe)
     Get-Process -Name SWG-Agent, pilot-tray -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
     Start-Sleep -Milliseconds 500
-    New-Item -ItemType Directory -Force -Path $script:SWGStateDir | Out-Null
-    Set-Content -Path (Join-Path $script:SWGStateDir 'open-ui') -Value 'open' -Encoding ascii
+    New-Item -ItemType Directory -Force -Path (Get-SWGUserDir) | Out-Null
+    Set-Content -Path (Join-Path (Get-SWGUserDir) 'open-ui') -Value 'open' -Encoding ascii
 
     Register-SWGTrayLogonTask -AgentExe $AgentExe
     # explorer.exe starts the exe as the desktop user (not the UAC admin token).
@@ -323,10 +498,82 @@ function Start-SWGTrayNow {
         $alive = Get-Process -Name SWG-Agent -ErrorAction SilentlyContinue
     }
     if (-not $alive) {
-        $log = Join-Path $script:SWGStateDir 'tray.log'
+        $log = Join-Path (Get-SWGUserDir) 'tray.log'
         throw "Tray process did not stay running (unelevated). See $log. Double-click Start-SWG-Tray.bat without Run as administrator."
     }
     return $alive | Select-Object -First 1
+}
+
+# W7: Intune, GPO, an RMM tool, WinRM and the MSI (deferred custom action, Impersonate="no") run the
+# installer as SYSTEM or in session 0, often with nobody logged on. Session 0 has no user desktop: a
+# tray started from there (explorer.exe included) never reaches a user. Returns why the run is
+# unattended, or $null for an interactive run (admin double-click, Setup wizard).
+function Get-SWGUnattendedReason {
+    $id = [Security.Principal.WindowsIdentity]::GetCurrent()
+    if ($id.User -and $id.User.Value -eq 'S-1-5-18') {
+        return 'running as SYSTEM'
+    }
+    if ([System.Diagnostics.Process]::GetCurrentProcess().SessionId -eq 0) {
+        return "running in session 0 as $($id.Name)"
+    }
+    return $null
+}
+
+# Users with a desktop now: one entry per session that runs explorer.exe (never session 0).
+function Get-SWGDesktopSession {
+    $seen = @{}
+    Get-CimInstance Win32_Process -Filter "Name = 'explorer.exe'" -ErrorAction SilentlyContinue | ForEach-Object {
+        $sessionId = [int]$_.SessionId
+        if ($sessionId -eq 0 -or $seen.ContainsKey($sessionId)) { return }
+        $own = Invoke-CimMethod -InputObject $_ -MethodName GetOwner -ErrorAction SilentlyContinue
+        if (-not $own -or -not $own.User) { return }
+        $seen[$sessionId] = $true
+        [pscustomobject]@{ User = "$($own.Domain)\$($own.User)"; SessionId = $sessionId }
+    }
+}
+
+# W7: the tray step of an unattended install (Get-SWGUnattendedReason). Never throws for the tray
+# and never starts explorer.exe or the tray itself (it would run as SYSTEM / in session 0). Registers
+# the tray logon task as Start-SWGTrayNow does, so the tray starts at the next logon. When a user is
+# logged on, Task Scheduler starts that task now: it runs in the user's own session, unelevated
+# (BUILTIN\Users, RunLevel Limited). No open-ui request: a silent install opens no window on a
+# user's desktop. Prints and returns what was done (Started, Sessions, Message).
+function Start-SWGTrayUnattended {
+    param(
+        [Parameter(Mandatory = $true)][string]$AgentExe,
+        [int]$WaitSeconds = 10
+    )
+    $task = 'SWG Agent'
+    Register-SWGTrayLogonTask -AgentExe $AgentExe | Out-Null
+    Write-Host "Tray: logon task '$task' registered; the tray starts when a user logs on."
+    $sessions = @(Get-SWGDesktopSession)
+    if ($sessions.Count -eq 0) {
+        $msg = "nobody is logged on; the tray starts at the next logon (task '$task')."
+        Write-Host "Tray: $msg" -ForegroundColor Yellow
+        return [pscustomobject]@{ Started = $false; Sessions = @(); Message = $msg }
+    }
+    $who = ($sessions | ForEach-Object { '{0} (session {1})' -f $_.User, $_.SessionId }) -join ', '
+    try {
+        Start-ScheduledTask -TaskName $task -ErrorAction Stop | Out-Null
+    } catch {
+        Write-Warning "Tray: could not start task '$task' now: $_"
+    }
+    $ids = @($sessions | ForEach-Object { [int]$_.SessionId })
+    $deadline = (Get-Date).AddSeconds($WaitSeconds)
+    while ($true) {
+        $running = @(Get-Process -Name SWG-Agent -ErrorAction SilentlyContinue | Where-Object { $ids -contains [int]$_.SessionId })
+        if ($running.Count -gt 0 -or (Get-Date) -ge $deadline) { break }
+        Start-Sleep -Seconds 1
+    }
+    if ($running.Count -gt 0) {
+        $runIn = (@($running | ForEach-Object { [int]$_.SessionId }) | Sort-Object -Unique) -join ', '
+        $msg = "started in session $runIn through task '$task' (logged on: $who)."
+        Write-Host "Tray: $msg" -ForegroundColor Green
+        return [pscustomobject]@{ Started = $true; Sessions = $sessions; Message = $msg }
+    }
+    $msg = "not running for $who after $WaitSeconds s; it starts at the next logon (task '$task'), or now from Start > Amastan Agent."
+    Write-Warning "Tray: $msg"
+    return [pscustomobject]@{ Started = $false; Sessions = $sessions; Message = $msg }
 }
 
 function New-SWGAgentShortcuts {
@@ -366,7 +613,11 @@ function Remove-SWGAgentShortcuts {
 }
 
 function Test-SWGProxyWritten {
-    $want = "${script:SWGDefaultGateway}:${script:SWGDefaultGatewayPort}"
+    $gateway = Get-SWGGateway
+    if (-not $gateway) {
+        return $false
+    }
+    $want = $gateway.Proxy
     $inet = Get-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings' -ErrorAction SilentlyContinue
     if ($inet -and [int]$inet.ProxyEnable -eq 1 -and [string]$inet.ProxyServer -eq $want) {
         return $true
@@ -382,7 +633,13 @@ function Test-SWGProxyWritten {
 }
 
 function Test-SWGAgentReady {
-    param([switch]$RequireEnroll)
+    param(
+        [switch]$RequireEnroll,
+        # W7: an unattended install (Get-SWGUnattendedReason) does not start the tray itself; it
+        # starts at the next logon. Only the tray check becomes optional: files, service, pipe and
+        # proxy (when the install set one) stay required. Default: the tray is required, as before.
+        [switch]$TrayOptional
+    )
     $dir = $script:SWGInstallDir
     $errors = New-Object System.Collections.Generic.List[string]
     foreach ($f in @('SWG-Agent.exe', 'SWG-Agent-Service.exe', 'SWG-Agent-CLI.exe', 'ca.crt')) {
@@ -396,7 +653,8 @@ function Test-SWGAgentReady {
     } elseif ($svc.Status -ne 'Running') {
         $errors.Add("Service SWGAgent is $($svc.Status)") | Out-Null
     }
-    if (-not (Get-Process -Name SWG-Agent -ErrorAction SilentlyContinue)) {
+    $trayRunning = [bool](Get-Process -Name SWG-Agent -ErrorAction SilentlyContinue)
+    if (-not $trayRunning -and -not $TrayOptional) {
         $errors.Add('Tray process SWG-Agent.exe is not running') | Out-Null
     }
     $pipe = '\\.\pipe\swg-agent'
@@ -406,8 +664,11 @@ function Test-SWGAgentReady {
             $errors.Add('Named pipe \\.\pipe\swg-agent is missing') | Out-Null
         }
     }
-    if (-not (Test-SWGProxyWritten)) {
-        $errors.Add("Win11 proxy is not ${script:SWGDefaultGateway}:${script:SWGDefaultGatewayPort}") | Out-Null
+    # W6F-INSTALL-R4: the proxy is required only when the install set one (the package's gateway or
+    # a lab override); otherwise the agent sets it from desired state after enrolment.
+    $gateway = Get-SWGGateway
+    if ($gateway -and -not (Test-SWGProxyWritten)) {
+        $errors.Add("Win11 proxy is not $($gateway.Proxy)") | Out-Null
     }
     if ($RequireEnroll) {
         $cli = Join-Path $dir 'SWG-Agent-CLI.exe'
@@ -418,14 +679,30 @@ function Test-SWGAgentReady {
         }
     }
     return [pscustomobject]@{
-        Ok     = ($errors.Count -eq 0)
-        Errors = @($errors)
+        Ok           = ($errors.Count -eq 0)
+        Errors       = @($errors)
+        TrayRunning  = $trayRunning
+        TrayOptional = [bool]$TrayOptional
+        ProxyApplied = [bool]$gateway
     }
 }
 
 function Write-SWGAgentReady {
     param($Result)
     if ($Result.Ok) {
+        # W6F-INSTALL-R4: the proxy is named only when the install set one.
+        $proxyNote = ' No proxy was set at install (this package names no appliance gateway): the agent sets it from the appliance after enrolment.'
+        if ($Result.ProxyApplied) {
+            $proxyNote = ''
+        }
+        if ($Result.TrayOptional -and -not $Result.TrayRunning) {
+            Write-Host "SWG Agent ready: service$(if ($Result.ProxyApplied) { ', proxy,' }) and pipe are up. The tray is not running yet: it starts at the next logon.$proxyNote" -ForegroundColor Green
+            return
+        }
+        if (-not $Result.ProxyApplied) {
+            Write-Host "SWG Agent ready: service, tray, and pipe are up.$proxyNote" -ForegroundColor Green
+            return
+        }
         Write-Host 'SWG Agent ready: service, tray, proxy, and pipe are up.' -ForegroundColor Green
         return
     }

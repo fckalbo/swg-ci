@@ -78,7 +78,15 @@ if (Test-Path -LiteralPath (Join-Path $src $verName)) {
 }
 Register-SWGTrayLogonTask -AgentExe $exe
 New-SWGAgentShortcuts -AgentExe $exe
-Start-SWGTrayNow -AgentExe $exe | Out-Null
-$ready = Test-SWGAgentReady
+# W7: run over WinRM or as SYSTEM (session 0), often with nobody logged on: no desktop here. Then
+# the tray step never throws (the logon task starts the tray in a logged-on user's session, or at
+# the next logon) and the readiness check does not need the tray. Interactive runs are unchanged.
+$unattended = Get-SWGUnattendedReason
+if ($unattended) {
+  Start-SWGTrayUnattended -AgentExe $exe | Out-Null
+} else {
+  Start-SWGTrayNow -AgentExe $exe | Out-Null
+}
+$ready = Test-SWGAgentReady -TrayOptional:([bool]$unattended)
 Write-SWGAgentReady $ready
 Write-Output UPDATE_DONE

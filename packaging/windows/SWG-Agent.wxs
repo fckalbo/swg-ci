@@ -4,7 +4,11 @@
   The MSI stages the package and runs the existing, tested Install-SWG-Agent.ps1 (frozen baseline
   untouched). Silent enrolment when ENROLLCODE + SERVER are passed:
     msiexec /i Amastan-Agent.msi /qn ENROLLCODE=<deployment code> SERVER=http://<data IP>:8010
-  ENROLLCODE is a hidden property (kept out of msiexec logs).
+  ENROLLCODE is a hidden property (kept out of msiexec logs), and SwgEnroll hides its formatted
+  command line (HideTarget, set by the build script) so -Code "[ENROLLCODE]" never reaches /l*v logs.
+  Uninstall writes the uninstaller's Removed / Left / Could not remove lists to
+  C:\Windows\Logs\Amastan-Agent-Uninstall.log (named on the SwgUninstall line of the /l*v log), and
+  fails the uninstall when the uninstaller says something the agent added could not be removed.
 -->
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
   <Product Id="*" Name="Amastan Agent" Language="1033" Version="$(var.Version)"
@@ -27,6 +31,7 @@
         </Directory>
       </Directory>
       <Directory Id="System64Folder" />
+      <Directory Id="WindowsFolder" />
     </Directory>
 
     <Feature Id="Main" Title="Amastan Agent" Level="1">
@@ -34,19 +39,37 @@
     </Feature>
 
     <!-- wixl has no Directory= on CustomAction: set the PowerShell path in a property (type 51), then run
-         deferred, elevated (Impersonate="no") commands from it (type 50). -->
+         deferred, elevated (Impersonate="no") commands from it (type 50).
+         W7: a directory property always ends with a backslash, and powershell.exe reads backslash +
+         quote as an escaped quote, so -Source "[INSTALLDIR]" reached the installer as
+         ...\AgentPackage" and Resolve-Path failed. Never end a quoted argument with a folder
+         property: "[INSTALLDIR]." ends with a dot (Install-SWG-Agent.bat passes "%~dp0." the same
+         way) and the installer's Resolve-Path turns <folder>\. into <folder>.
+         tests/pilot/test_swg_agent_silent_install.sh checks every ExeCommand below.
+         W6F-INSTALL-R3: an EXE custom action's output never reaches the msiexec log, so SwgUninstall
+         runs the uninstaller through cmd.exe with its output (Removed / Left / Could not remove)
+         redirected to a log this command line names (the line is in the /l*v log: no HideTarget).
+         The log is in C:\Windows\Logs: standard users cannot create files there (C:\Windows\Temp and
+         ProgramData they can, so a fixed name written as SYSTEM could be pre-created by them), and
+         it outlives the uninstall. [SWGPS] stays unquoted: a quote right after /c makes cmd strip
+         the first and last quote of the line; the System32 path has no space.
+         cmd /c exits with powershell -File's exit code, which is the uninstaller's own (0 done, 1 not
+         finished). Return="check": a failed uninstall fails the MSI, before RemoveFiles, so the
+         product, its files and the uninstaller stay for a re-run once the cause is fixed. -->
     <CustomAction Id="SetPsPath" Property="SWGPS" Value="[System64Folder]WindowsPowerShell\v1.0\powershell.exe" />
+    <CustomAction Id="SetCmdPath" Property="SWGCMD" Value="[System64Folder]cmd.exe" />
     <CustomAction Id="SwgInstall" Property="SWGPS" Execute="deferred" Impersonate="no" Return="check"
-                  ExeCommand="-NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[INSTALLDIR]Install-SWG-Agent.ps1&quot; -Source &quot;[INSTALLDIR]&quot;" />
+                  ExeCommand="-NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[INSTALLDIR]Install-SWG-Agent.ps1&quot; -Source &quot;[INSTALLDIR].&quot;" />
     <CustomAction Id="SwgEnroll" Property="SWGPS" Execute="deferred" Impersonate="no" Return="check"
                   ExeCommand="-NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[INSTALLDIR]Enroll-SWG-Agent.ps1&quot; -Code &quot;[ENROLLCODE]&quot; -Server &quot;[SERVER]&quot;" />
-    <CustomAction Id="SwgUninstall" Property="SWGPS" Execute="deferred" Impersonate="no" Return="ignore"
-                  ExeCommand="-NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[INSTALLDIR]Uninstall-SWG-Agent.ps1&quot;" />
+    <CustomAction Id="SwgUninstall" Property="SWGCMD" Execute="deferred" Impersonate="no" Return="check"
+                  ExeCommand="/d /c [SWGPS] -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[INSTALLDIR]Uninstall-SWG-Agent.ps1&quot; &gt; &quot;[WindowsFolder]Logs\Amastan-Agent-Uninstall.log&quot; 2&gt;&amp;1" />
 
     <InstallExecuteSequence>
-      <!-- wixl mis-places these; the build script rewrites them with msibuild: SetPsPath 1001,
+      <!-- wixl mis-places these; the build script rewrites them with msibuild: SetPsPath 1001, SetCmdPath 1002,
            SwgUninstall 3490 (before RemoveFiles 3500), SwgInstall 4010, SwgEnroll 4020 (after InstallFiles 4000). -->
       <Custom Action="SetPsPath" Sequence="1001" />
+      <Custom Action="SetCmdPath" Sequence="1002" />
       <Custom Action="SwgUninstall" Sequence="3490">REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
       <Custom Action="SwgInstall" Sequence="4010">NOT REMOVE</Custom>
       <Custom Action="SwgEnroll" Sequence="4020">NOT REMOVE AND ENROLLCODE AND SERVER</Custom>

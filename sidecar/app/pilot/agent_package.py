@@ -118,6 +118,12 @@ def _role_address(name: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | 
     return ip
 
 
+def _data_address() -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+    """``SWG_DATA_IP`` under the ``_role_address`` rules; the PC's own check
+    (SWG-Agent-Common.ps1 Test-SWGUsableDataAddress) mirrors it (W6F-INSTALL-R5)."""
+    return _role_address("SWG_DATA_IP")
+
+
 def enroll_server_url() -> str:
     """``http://<SWG_DATA_IP>:8010``, the second argument of ``Enroll-SWG-Agent.bat`` (F-087).
 
@@ -128,6 +134,27 @@ def enroll_server_url() -> str:
         return ""
     host = f"[{ip}]" if ip.version == 6 else str(ip)
     return f"http://{host}:{_ENROLL_PUBLIC_PORT}"
+
+
+# W6F-INSTALL-R4: the appliance file in the Windows download. The installer sets the Windows proxy
+# only when the package names the data gateway (SWG-Agent-Common.ps1 Get-SWGApplianceInfo); without
+# it the PC gets no proxy until the agent applies proxy_mode=direct from desired state after
+# enrolment. Same source as enroll_server_url: SWG_DATA_IP, never the management address.
+APPLIANCE_FILE = "appliance.json"
+_DATA_GATEWAY_PORT = 80  # HAProxy on the data address (frozen baseline: proxy_mode=direct to data :80)
+
+
+def appliance_file_bytes() -> bytes | None:
+    """``appliance.json`` for the Windows download, or ``None`` without a usable data address."""
+    ip = _data_address()
+    if ip is None:
+        return None
+    doc = {
+        "data_address": str(ip),
+        "data_gateway_port": _DATA_GATEWAY_PORT,
+        "enroll_server_url": enroll_server_url(),
+    }
+    return (json.dumps(doc, indent=2, sort_keys=True) + "\n").encode("ascii")
 
 
 # W7-LINUX L7: the Linux agent's pin file names the appliance's roles. The agent refuses to enrol
@@ -281,11 +308,13 @@ def agent_packages_summary() -> dict[str, Any]:
     }
 
 
-def _zip_dir(base: Path, filename: str, replace: dict[str, bytes] | None = None) -> tuple[bytes, str]:
+def _zip_dir(
+    base: Path, filename: str, replace: dict[str, bytes] | None = None, omit: frozenset[str] = frozenset()
+) -> tuple[bytes, str]:
     """Zip all files under ``base``, preserving relative paths (e.g. ``native/fanotifyd``).
 
     ``replace`` maps an archive name to the bytes shipped instead of the file on disk; a name
-    with no file on disk is added.
+    with no file on disk is added. A name in ``omit`` is never shipped from disk.
     """
     replace = dict(replace or {})
     buf = io.BytesIO()
@@ -293,6 +322,8 @@ def _zip_dir(base: Path, filename: str, replace: dict[str, bytes] | None = None)
         for path in sorted(base.rglob("*")):
             if path.is_file():
                 arcname = str(path.relative_to(base))
+                if arcname in omit and arcname not in replace:
+                    continue
                 if arcname in replace:
                     zf.writestr(arcname, replace.pop(arcname))
                 else:
@@ -359,7 +390,13 @@ def build_agent_zip_bytes(box_public_pem: bytes | None = None) -> tuple[bytes, s
     files = {"ca.crt": ca}
     if box_public_pem is not None:
         files[BOX_KEY_FILE] = _checked_box_key(box_public_pem, "Windows")
-    return _zip_dir(base, str(info.get("download_filename") or "SWG-Agent-Windows.zip"), files)
+    # The appliance file is this appliance's answer, never one left in the package directory.
+    appliance = appliance_file_bytes()
+    if appliance is not None:
+        files[APPLIANCE_FILE] = appliance
+    return _zip_dir(
+        base, str(info.get("download_filename") or "SWG-Agent-Windows.zip"), files, omit=frozenset({APPLIANCE_FILE})
+    )
 
 
 def _checked_box_key(box_public_pem: bytes, os_label: str) -> bytes:

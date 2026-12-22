@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 )
 
 // RuntimeStatus is a non-secret on-disk snapshot of the last successful
@@ -54,17 +53,31 @@ func WriteRuntimeStatus(s RuntimeStatus) error {
 	return os.WriteFile(RuntimePath(), raw, 0o644)
 }
 
+// NotEnrolledHeartbeat is the last_heartbeat CLI/status shows on a PC with no enrolment.
+const NotEnrolledHeartbeat = "not enrolled - no heartbeat yet"
+
+// NoHeartbeatYet is the last_heartbeat CLI/status shows when the service answers on its pipe but has
+// sent no heartbeat since it started.
+const NoHeartbeatYet = "no heartbeat yet"
+
 // StatusHeartbeat picks a last_heartbeat for CLI/status.
-// Pipe (live service) wins, then runtime-status.json. Never use DPAPI state.json.
+// Pipe (live service) wins, then runtime-status.json. Never the heartbeat in DPAPI state.json.
+// W6F-INSTALL-R4: when no heartbeat is recorded, a PC with no enrolment (no device_id in
+// state.json) says so: the service answers on its pipe before the enrolment, so a live pipe is
+// not a heartbeat. A state.json that cannot be read is never taken for "not enrolled".
 func StatusHeartbeat(pipeHB string, pipeOK bool, runtime RuntimeStatus) (value, source string) {
-	if pipeOK {
-		if strings.TrimSpace(pipeHB) != "" {
-			return pipeHB, "pipe"
-		}
-		return time.Now().UTC().Format(time.RFC3339), "pipe"
+	if pipeOK && strings.TrimSpace(pipeHB) != "" {
+		return pipeHB, "pipe"
 	}
-	if strings.TrimSpace(runtime.LastHeartbeat) != "" {
+	if !pipeOK && strings.TrimSpace(runtime.LastHeartbeat) != "" {
 		return runtime.LastHeartbeat, "runtime-status"
+	}
+	if f, err := Load(); err == nil && f.DeviceID == "" {
+		return NotEnrolledHeartbeat, "none"
+	}
+	if pipeOK {
+		// W6F-INSTALL-R5: the service answers but has sent no heartbeat yet; never a made-up now().
+		return NoHeartbeatYet, "pipe"
 	}
 	return "", "none"
 }
