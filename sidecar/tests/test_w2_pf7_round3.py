@@ -38,7 +38,17 @@ def _clear_registry_cache():
     registry_loader.load_registry_raw.cache_clear()
 
 
-def _health_env(monkeypatch: pytest.MonkeyPatch, *, layout: str, pack: str, modules: str | None) -> None:
+def _health_env(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    layout: str,
+    pack: str,
+    modules: str | None,
+    ai_checks_answer: dict | None = None,
+) -> None:
+    """Every GET answers 200 "ok". ``ai_checks_answer``: a Prometheus /api/v1/query JSON body returned
+    for the AI-checks failing-share query only (W6F R3f); without it that query cannot be parsed and the
+    page-model AI reads as not measured."""
     monkeypatch.setenv("SWG_LAYOUT", layout)
     monkeypatch.setenv("SWG_PACK", pack)
     if modules is None:
@@ -57,6 +67,16 @@ def _health_env(monkeypatch: pytest.MonkeyPatch, *, layout: str, pack: str, modu
         status_code = 200
         text = "ok"
 
+    class PromResp:
+        status_code = 200
+        text = ""
+
+        def __init__(self, body: dict) -> None:
+            self._body = body
+
+        def json(self) -> dict:
+            return self._body
+
     class FakeClient:
         async def __aenter__(self):
             return self
@@ -64,7 +84,13 @@ def _health_env(monkeypatch: pytest.MonkeyPatch, *, layout: str, pack: str, modu
         async def __aexit__(self, *a):
             return None
 
-        async def get(self, *_a, **_k):
+        async def get(self, url, *_a, params=None, **_k):
+            if (
+                ai_checks_answer is not None
+                and str(url).endswith("/api/v1/query")
+                and (params or {}).get("query") == metrics_mod._AI_CHECKS_FAILING_SHARE_EXPR
+            ):
+                return PromResp(ai_checks_answer)
             return Resp()
 
     monkeypatch.setattr(metrics_mod.httpx, "AsyncClient", lambda *a, **k: FakeClient())
@@ -103,14 +129,41 @@ async def test_edition_with_ai_and_no_models_still_warns(monkeypatch: pytest.Mon
     assert body["models_detail"] == "SWG_ML_DISABLED"
 
 
+# W6F R3f: a measured healthy AI. Prometheus answers the AI-checks failing-share query with 0 (no check
+# failing) and Triton answers ready (200); only then is the page-model AI "ready".
+_AI_CHECKS_HEALTHY = {
+    "status": "success",
+    "data": {"resultType": "vector", "result": [{"metric": {}, "value": [1766400000.0, "0"]}]},
+}
+
+
 @pytest.mark.asyncio
 async def test_edition_with_ai_and_models_ready_is_quiet(monkeypatch: pytest.MonkeyPatch) -> None:
+    _health_env(
+        monkeypatch, layout="standard", pack="community", modules="core,ai-edge", ai_checks_answer=_AI_CHECKS_HEALTHY
+    )
+    monkeypatch.setattr(config_mod, "SWG_ML_DISABLED", False)
+    monkeypatch.setattr(config_mod, "TRITON_SOFT_HEALTH", False)
+    body = await metrics_mod.dashboard_system_health(_user())
+    triton = next(c for c in body["components"] if c.get("id") == "triton")
+    assert triton["status"] == "healthy", triton
+    assert body["models_ready"] is True
+    assert body["models_state"] == "ready"
+
+
+@pytest.mark.asyncio
+async def test_edition_with_ai_and_ai_checks_unmeasured_is_not_measured(monkeypatch: pytest.MonkeyPatch) -> None:
+    """W6F R3f: same box, but Prometheus gives no parsable answer (plain "ok"): not measured, never green."""
     _health_env(monkeypatch, layout="standard", pack="community", modules="core,ai-edge")
     monkeypatch.setattr(config_mod, "SWG_ML_DISABLED", False)
     monkeypatch.setattr(config_mod, "TRITON_SOFT_HEALTH", False)
     body = await metrics_mod.dashboard_system_health(_user())
-    assert body["models_ready"] is True
-    assert body["models_state"] == "ready"
+    triton = next(c for c in body["components"] if c.get("id") == "triton")
+    assert triton["status"] == "unknown", triton
+    assert triton.get("detail") == "ai_checks_not_measured", triton
+    assert body["models_ready"] is None
+    assert body["models_state"] == "not_measured"
+    assert body["models_detail"] == "ai_checks_not_measured"
 
 
 @pytest.mark.asyncio
