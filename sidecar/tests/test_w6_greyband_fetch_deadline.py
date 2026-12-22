@@ -163,12 +163,14 @@ async def test_silent_resolver_ends_at_the_deadline(monkeypatch) -> None:
         time.sleep(5.0)
         raise socket.gaierror(socket.EAI_AGAIN, "Temporary failure in name resolution")
 
+    before = _deadline_count()
     with patch("sidecar.app.classifier_utils.socket.getaddrinfo", silent):
         t0 = time.monotonic()
         text = await ml.fetch_page_text("http://no-answer.test/login")
         took = time.monotonic() - t0
     assert text == ""
     assert took < config_mod.PAGE_FETCH_TOTAL_SECONDS + 0.7
+    assert _deadline_count() == before + 1  # ended by the deadline, not by another empty path
 
 
 @pytest.mark.asyncio
@@ -245,3 +247,125 @@ def test_grey_page_fetched_in_time_still_reaches_the_page_model(monkeypatch, slo
     heavy.assert_awaited_once()
     assert body["score"] == pytest.approx((GREY_EDGE + 0.999) / 2)
     assert body["verdict"] == "rbi"
+
+
+# ---------- Round 2 (CTO W6-GREYBAND R2) ----------
+
+
+def _budget() -> float:
+    return max(1.0, config_mod.CLASSIFY_PIPELINE_TIMEOUT_SECONDS - config_mod.TRITON_INFER_TIMEOUT_SEC - 0.5)
+
+
+def test_explicit_smaller_deadline_is_kept(monkeypatch) -> None:
+    monkeypatch.setattr(config_mod, "PAGE_FETCH_TOTAL_SECONDS", 2.0)
+    assert ml.page_fetch_deadline_seconds() == 2.0
+
+
+def test_oversized_deadline_is_clamped_and_logged_once(monkeypatch, caplog) -> None:
+    """PAGE_FETCH_TOTAL_SECONDS=20 (env) would let the fetch reach the 9.5 s pipeline timeout again."""
+    monkeypatch.setattr(config_mod, "PAGE_FETCH_TOTAL_SECONDS", 20.0)
+    monkeypatch.setattr(ml, "_page_fetch_clamp_logged", None, raising=False)
+    with caplog.at_level("WARNING", logger=ml.logger.name):
+        assert ml.page_fetch_deadline_seconds() == 3.5
+        assert ml.page_fetch_deadline_seconds() == 3.5
+    assert sum("PAGE_FETCH_TOTAL_SECONDS" in r.getMessage() for r in caplog.records) == 1
+
+
+def test_env_value_is_read_as_configured(monkeypatch) -> None:
+    """The env value itself is kept in config (20.0); the clamp happens where the fetch uses it."""
+    env = dict(os.environ, PAGE_FETCH_TOTAL_SECONDS="20")
+    out = subprocess.run(
+        [sys.executable, "-c", "from sidecar.app import config as c; print(c.PAGE_FETCH_TOTAL_SECONDS)"],
+        cwd=REPO, env=env, capture_output=True, text=True, timeout=60, check=True,
+    ).stdout.split()
+    assert float(out[-1]) == 20.0
+
+
+@pytest.mark.parametrize("rbi_up", [True, False])
+def test_oversized_deadline_fail_open_grey_is_never_allowed(monkeypatch, slow_server, rbi_up) -> None:
+    """Fail-open tenant, PAGE_FETCH_TOTAL_SECONDS=20, a page that takes 11.6 s: the clamped deadline
+    makes it "could not check" -> RBI (RBI down: rbi_isolation_unavailable), never a pipeline timeout."""
+    from sidecar.app import jwt_tokens
+    from sidecar.tests.conftest import RSA_PRIVATE_KEY_PATH
+
+    monkeypatch.setattr(config_mod, "JWT_PRIVATE_KEY_PATH", str(RSA_PRIVATE_KEY_PATH))
+    jwt_tokens._load_jwt_private_key.cache_clear()
+    monkeypatch.setattr(config_mod, "PAGE_FETCH_TOTAL_SECONDS", 20.0)
+    body, took, heavy = _classify(monkeypatch, slow_server, "/redir?n=3&d=2.9", fail_open=True, rbi_up=rbi_up)
+    assert body["verdict"] != "allow", body
+    assert body.get("reason") != "classify_pipeline_timeout"
+    if rbi_up:
+        assert body["verdict"] == "rbi"
+    else:
+        assert body["reason"] == "rbi_isolation_unavailable"
+    assert took < _budget() + 1.5
+    heavy.assert_not_awaited()
+
+
+def test_small_pipeline_floor(monkeypatch, slow_server) -> None:
+    """CLASSIFY_PIPELINE_TIMEOUT_SECONDS=4: budget 4 - 5.5 - 0.5 < 1, so the floor 1.0 applies, even to
+    a larger configured value; a slow grey page is RBI at ~1 s, not a 4 s pipeline timeout."""
+    monkeypatch.setattr(config_mod, "CLASSIFY_PIPELINE_TIMEOUT_SECONDS", 4.0)
+    monkeypatch.setattr(config_mod, "PAGE_FETCH_TOTAL_SECONDS", 3.5)
+    monkeypatch.setattr(ml, "_page_fetch_clamp_logged", None, raising=False)
+    assert ml.page_fetch_deadline_seconds() == 1.0
+    body, took, _heavy = _classify(monkeypatch, slow_server, "/redir?n=3&d=2.9", fail_open=True)
+    assert body["verdict"] == "rbi", body
+    assert body.get("reason") != "classify_pipeline_timeout"
+    assert took < 2.5
+
+
+@pytest.fixture
+def stalled_resolver(monkeypatch):
+    """getaddrinfo that blocks until released (a name server that never answers)."""
+    release = threading.Event()
+    entered = threading.Event()
+
+    def stalled(host, port, *a, **k):
+        entered.set()
+        release.wait(30)
+        raise socket.gaierror(socket.EAI_AGAIN, "Temporary failure in name resolution")
+
+    monkeypatch.setattr(config_mod, "CLASSIFY_FETCH_PAGE_TEXT", True)
+    monkeypatch.setattr(classifier, "build_pinned_page_fetch_request", cu.build_pinned_page_fetch_request)
+    with patch("sidecar.app.classifier_utils.socket.getaddrinfo", stalled):
+        yield entered
+    release.set()
+
+
+@pytest.mark.asyncio
+async def test_stalled_resolver_does_not_hold_the_default_executor(stalled_resolver) -> None:
+    """Console sign-in and others share the loop's default executor: here it has one thread. A stalled
+    page-fetch DNS lookup must run elsewhere, so a to_thread call answers at once."""
+    import asyncio
+    from concurrent.futures import ThreadPoolExecutor
+
+    loop = asyncio.get_running_loop()
+    shared = ThreadPoolExecutor(max_workers=1, thread_name_prefix="shared-default")
+    loop.set_default_executor(shared)
+    fetch = asyncio.ensure_future(ml.fetch_page_text("http://no-answer.test/login"))
+    for _ in range(40):  # wait (without a thread) until the lookup is in progress
+        if stalled_resolver.is_set():
+            break
+        await asyncio.sleep(0.05)
+    assert stalled_resolver.is_set()
+    t0 = time.monotonic()
+    assert await asyncio.to_thread(lambda: "signed in") == "signed in"
+    assert time.monotonic() - t0 < 0.5
+    fetch.cancel()
+
+
+@pytest.mark.asyncio
+async def test_full_page_fetch_executor_is_could_not_check(monkeypatch, stalled_resolver) -> None:
+    """Every page-fetch thread held by a stalled lookup: the next fetch is "" at once (counted busy)."""
+    import asyncio
+
+    stalled = [asyncio.ensure_future(ml.fetch_page_text(f"http://no-answer{i}.test/")) for i in range(ml._PAGE_FETCH_THREADS)]
+    await asyncio.sleep(0.3)
+    busy_before = page_fetch_counter.labels(result="busy")._value.get()
+    t0 = time.monotonic()
+    assert await ml.fetch_page_text("http://one-more.test/") == ""
+    assert time.monotonic() - t0 < 0.5
+    assert page_fetch_counter.labels(result="busy")._value.get() == busy_before + 1
+    for t in stalled:
+        t.cancel()

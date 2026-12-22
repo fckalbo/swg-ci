@@ -631,7 +631,8 @@ CLASSIFY_PIPELINE_TIMEOUT_SECONDS = float(os.getenv("CLASSIFY_PIPELINE_TIMEOUT_S
 # Default leaves the page model its whole TRITON_INFER_TIMEOUT_SEC inside the pipeline:
 # 9.5 - 5.5 - 0.5 (edge call, measured p95 30 ms, + margin) = 3.5 s. Past it the page is "could not
 # check": the edge score decides, which in the grey band is RBI (rbi_isolation_unavailable when
-# RBI is down), never allow.
+# RBI is down), never allow. W6-GREYBAND R2: a value above that budget is clamped to it where the
+# fetch uses it (classifier_ml.page_fetch_deadline_seconds, logged once); a smaller one is kept.
 PAGE_FETCH_TOTAL_SECONDS = float(
     os.getenv(
         "PAGE_FETCH_TOTAL_SECONDS",
