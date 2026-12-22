@@ -34,6 +34,7 @@ def metrics() -> Response:
         "# HELP ai_lite_up 1 when both models are ready",
         "# TYPE ai_lite_up gauge",
         f"ai_lite_up {1 if inference.all_ready() else 0}",
+        *inference.heavy_wait_metrics(),
     ]
     return Response("\n".join(lines) + "\n", media_type="text/plain; version=0.0.4")
 
@@ -46,7 +47,12 @@ def health_live() -> Response:
 @app.get("/v2/health/ready")
 def health_ready() -> Response:
     if not inference.all_ready():
-        raise HTTPException(status_code=503, detail="models not ready")
+        # W6F-AI-WEIGHTS: say which model and why (e.g. the page model takes 128 tokens, ai-lite sends 256).
+        reasons = inference.not_ready_reasons()
+        raise HTTPException(
+            status_code=503,
+            detail="models not ready: " + "; ".join(reasons.values()) if reasons else "models not ready",
+        )
     return Response(status_code=200)
 
 
@@ -60,7 +66,8 @@ def model_ready(model: str) -> Response:
     if model not in ("edge_ai", "heavy_ai"):
         raise HTTPException(status_code=404, detail="unknown model")
     if not inference.model_ready(model):
-        raise HTTPException(status_code=503, detail=f"{model} not ready")
+        reason = inference.not_ready_reasons().get(model)
+        raise HTTPException(status_code=503, detail=reason or f"{model} not ready")
     return Response(status_code=200)
 
 
@@ -87,6 +94,9 @@ def model_infer(model: str, body: InferRequest) -> dict[str, Any]:
         text = str(cell)
     try:
         score = inference.score(model, text)
+    except inference.HeavyBusy as exc:
+        # AI-LITE-PAGE-CONCURRENCY: no page-model slot in time. 503 with the reason (sidecar fail-closed).
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=500, detail=str(exc)) from exc
     return {

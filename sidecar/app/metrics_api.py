@@ -2487,7 +2487,7 @@ async def dashboard_system_health(principal: Identity = Depends(get_admin_identi
                     components.extend(await _w6f_identity_rows(await _kerberos_windows_login_health_row(), components[-1]))
                 continue
             st, ms = await _system_health_probe_http(client, url, ok_if_status_lt=ok_lt)
-            detail = None
+            st, detail = await _ai_checks_row_state(client, cid, st)  # W6F-AI-WEIGHTS (end of file)
             row = {"name": name, "id": cid, "status": st, "latency_ms": round(ms, 2)}
             if detail:
                 row["detail"] = detail
@@ -3343,3 +3343,41 @@ async def _directory_reachability_row() -> dict[str, Any]:
     row["checked_at"] = state.get("checked_at_iso")
     _record_system_health_metrics("directory", row["status"], 0.0)
     return row
+
+
+# --- W6F-AI-WEIGHTS (P1): the Triton row of system-health ----------------------------------------
+# Kept at the end of the file so the line cites of earlier code stay valid.
+# Triton "ready" only says each model scored once at start (ai-lite warm-up). lab1 had every page-model
+# call fail (HTTP 500) under a green row. The row is not green while most AI checks fail: the share the
+# AiChecksFailing alert reads (monitoring/prometheus/alert-rules.yml; the alert fires from 10 % over
+# 10 min, the row turns red above half over the last 5 min).
+_AI_CHECKS_FAILING_SHARE_EXPR = (
+    'sum(rate(swg_triton_unavailable_total{reason!="no_gpu_slot"}[5m]))'
+    ' / clamp_min(sum(rate(swg_classify_path_total{path="ml_path"}[5m])), 0.0001)'
+)
+_AI_CHECKS_FAILING_HEALTH_SHARE = 0.5
+
+
+async def _ai_checks_failing_detail(client: Any) -> str | None:
+    """``ai_checks_failing`` when most AI checks failed in the last 5 min, ``ai_checks_not_measured``
+    when Prometheus gave no answer (never read as "fine"), else None. Never raises."""
+    try:
+        from .dashboard_trends import _prom_instant
+
+        state, share = await _prom_instant(client, _AI_CHECKS_FAILING_SHARE_EXPR)
+    except Exception:
+        logger.warning("AI checks share query failed", exc_info=True)
+        return "ai_checks_not_measured"
+    if state != "ok":
+        return "ai_checks_not_measured"
+    if share is not None and share > _AI_CHECKS_FAILING_HEALTH_SHARE:
+        return "ai_checks_failing"
+    return None
+
+
+async def _ai_checks_row_state(client: Any, cid: str, status: str) -> tuple[str, str | None]:
+    """(status, detail) of a system-health HTTP row: only a Triton row that answered ready is checked."""
+    if cid != "triton" or status != "healthy":
+        return status, None
+    detail = await _ai_checks_failing_detail(client)
+    return ("unhealthy" if detail == "ai_checks_failing" else status), detail

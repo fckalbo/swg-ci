@@ -13,6 +13,8 @@ services:
     environment: !override
       - AI_LITE_WEIGHTS=/models
       - AI_LITE_ORT_THREADS=${AI_LITE_ORT_THREADS:-2}
+      # AI-LITE-PAGE-CONCURRENCY: page-model runs at once (fp32 DeBERTa within the 1536m limit below).
+      - AI_LITE_HEAVY_CONCURRENCY=${AI_LITE_HEAVY_CONCURRENCY:-2}
       - NVIDIA_VISIBLE_DEVICES=
       - NVIDIA_DRIVER_CAPABILITIES=
     volumes: !override
@@ -27,11 +29,15 @@ services:
       - --workers
       - "1"
     mem_limit: ${SWG_TRITON_MEM_LIMIT:-1536m}
+    # W6F-AI-WEIGHTS: ai-lite now scores once per model at start, and /v2/health/ready is 503 while
+    # either model cannot. sidecar-a waits for this container to be healthy (standard.yml), so gate
+    # on the URL model only, as before: a page model that cannot score must not keep the whole
+    # gateway down at boot. Health (Triton row) and AiClassificationDown still read /v2/health/ready.
     healthcheck: !override
       test:
         [
           "CMD-SHELL",
-          "curl -sf http://localhost:8000/v2/health/ready && curl -sf http://localhost:8000/v2/models/edge_ai/ready",
+          "curl -sf http://localhost:8000/v2/health/live && curl -sf http://localhost:8000/v2/models/edge_ai/ready",
         ]
       interval: 20s
       timeout: 5s

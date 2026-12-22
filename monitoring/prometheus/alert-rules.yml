@@ -216,6 +216,26 @@ groups:
           summary: "AI classification is down"
           description: "The sidecar cannot reach the AI service (Triton) while AI is in this edition. Allow, block and remote-browser rules still apply; sites the rules do not know get the degraded verdict until the AI is back. Check the triton container."
 
+      - alert: AiChecksFailing
+        # W6F-AI-WEIGHTS (P1): the AI service said "ready" while every page-model call failed (HTTP 500,
+        # weights the code does not expect); the sidecar counted them and blocked, nothing alerted.
+        # Share of AI-path classifies whose model call failed. no_gpu_slot is capacity, not a failure.
+        # Health reads the same share (metrics_api._AI_CHECKS_FAILING_SHARE_EXPR).
+        expr: |
+          (
+            sum(rate(swg_triton_unavailable_total{reason!="no_gpu_slot"}[5m]))
+            /
+            clamp_min(sum(rate(swg_classify_path_total{path="ml_path"}[5m])), 0.0001)
+          ) > 0.10
+          and on() (max(amastan_ai_module_enabled) == 1)
+        for: 10m
+        labels:
+          severity: critical
+          module: ai-edge
+        annotations:
+          summary: "AI checks are failing"
+          description: "More than 10% of the AI checks on sites the rules do not know have failed for 10 minutes (swg_triton_unavailable_total). Those sites get the degraded verdict (blocked unless the tenant is set to fail open). Check Health and the triton container log; an AI service that answers ready can still fail every check (for example weights that do not match this version)."
+
       - alert: ModuleEditionGaugesAbsent
         # W6F-LABA-ALERTS (LABA-13): only while Prometheus stores readings at all. After the clock was
         # set back it stored nothing for ~15 min and this fired falsely; an empty store is

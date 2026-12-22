@@ -9,6 +9,8 @@ CPU ONNX Runtime stand-in for Triton’s HTTP v2 subset used by `classifier_ml.c
 **Models (default):** DistilBERT INT8 URL (`edge_ai`) + DeBERTa-v3 **fp32** page (`heavy_ai`). Do not stage DeBERTa INT8 (broken). Keep3 rollback: `AI_LITE_PROFILE=keep3`.  
 **Weights are not in git.** Stage them with `scripts/stage-weights.sh` from `ai-lite-workspace/retrain-2026-11-10/onnx/` (git-ignored), then mount the staged directory at `/models`.
 
+**Ready means "can score" (W6F-AI-WEIGHTS).** At start ai-lite runs one real inference per model at the length it sends (`edge_ai` 128 tokens, `heavy_ai` 256; `DEFAULT_MAX_LENGTH` in `app/inference.py`). A model that cannot (for example the keep3 page model, fixed at 128 tokens) is not ready: `/v2/health/ready` and `/v2/models/<name>/ready` answer 503 with the reason. Nothing shortens the input to fit the model. `scripts/stage-weights.sh` and the image build (`build-qcow2.sh`) refuse weights whose ONNX input length differs, using `scripts/check-onnx-input-length.py` (Python standard library only). Keep3 therefore needs `AI_LITE_MAX_LENGTH_HEAVY=128` at run time, which no shipped layout sets.
+
 ```bash
 ./ai-lite/scripts/stage-weights.sh /var/lib/amastan/ai-lite-weights
 # rollback: AI_LITE_PROFILE=keep3 ./ai-lite/scripts/stage-weights.sh /var/lib/amastan/ai-lite-weights

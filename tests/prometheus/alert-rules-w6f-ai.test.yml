@@ -1,0 +1,90 @@
+# promtool unit tests for AiChecksFailing (W6F-AI-WEIGHTS, P1). Run by
+# tests/scripts/test_alert_rules_promtool_live.py. lab1 run5: the AI service said "ready" while every
+# page-model call failed (HTTP 500); 89 of 114 AI-path classifies ended in triton_unavailable and no
+# alert fired. The series and labels are the sidecar's own (classifier_metrics.py).
+rule_files: [alert-rules.yml]
+evaluation_interval: 1m
+tests:
+  - name: most AI checks failing for 10 minutes fires (lab1 share, about 78 %)
+    interval: 1m
+    input_series:
+      - series: 'swg_classify_path_total{instance="sc:8000",job="sidecar",path="ml_path"}'
+        values: '0+9x40'
+      - series: 'swg_triton_unavailable_total{instance="sc:8000",job="sidecar",reason="http_500"}'
+        values: '0+7x40'
+      - series: 'amastan_ai_module_enabled{instance="sc:8000",job="sidecar"}'
+        values: '1x40'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="AiChecksFailing",alertstate="firing"}) or vector(0)
+        eval_time: 8m
+        exp_samples: [{labels: '{}', value: 0}]
+      - expr: count(ALERTS{alertname="AiChecksFailing",alertstate="firing",severity="critical",module="ai-edge"})
+        eval_time: 20m
+        exp_samples: [{labels: '{}', value: 1}]
+  - name: an occasional failure (5 %) stays quiet
+    interval: 1m
+    input_series:
+      - series: 'swg_classify_path_total{instance="sc:8000",job="sidecar",path="ml_path"}'
+        values: '0+20x40'
+      - series: 'swg_triton_unavailable_total{instance="sc:8000",job="sidecar",reason="http_500"}'
+        values: '0+1x40'
+      - series: 'amastan_ai_module_enabled{instance="sc:8000",job="sidecar"}'
+        values: '1x40'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="AiChecksFailing",alertstate="firing"}) or vector(0)
+        eval_time: 30m
+        exp_samples: [{labels: '{}', value: 0}]
+  - name: no free heavy slot is capacity, not a failing AI check
+    interval: 1m
+    input_series:
+      - series: 'swg_classify_path_total{instance="sc:8000",job="sidecar",path="ml_path"}'
+        values: '0+9x40'
+      - series: 'swg_triton_unavailable_total{instance="sc:8000",job="sidecar",reason="no_gpu_slot"}'
+        values: '0+7x40'
+      - series: 'amastan_ai_module_enabled{instance="sc:8000",job="sidecar"}'
+        values: '1x40'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="AiChecksFailing",alertstate="firing"}) or vector(0)
+        eval_time: 30m
+        exp_samples: [{labels: '{}', value: 0}]
+  - name: AI service unreachable from two workers counts every reason but no_gpu_slot
+    interval: 1m
+    input_series:
+      - series: 'swg_classify_path_total{instance="sc:8000",job="sidecar",path="ml_path"}'
+        values: '0+9x40'
+      - series: 'swg_triton_unavailable_total{instance="sc:8000",job="sidecar",reason="unreachable"}'
+        values: '0+3x40'
+      - series: 'swg_triton_unavailable_total{instance="sc:8000",job="sidecar",reason="circuit_open"}'
+        values: '0+4x40'
+      - series: 'amastan_ai_module_enabled{instance="sc:8000",job="sidecar"}'
+        values: '1x40'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="AiChecksFailing",alertstate="firing"})
+        eval_time: 20m
+        exp_samples: [{labels: '{}', value: 1}]
+  - name: an edition without AI raises nothing
+    interval: 1m
+    input_series:
+      - series: 'swg_classify_path_total{instance="sc:8000",job="sidecar",path="ml_path"}'
+        values: '0+9x40'
+      - series: 'swg_triton_unavailable_total{instance="sc:8000",job="sidecar",reason="http_500"}'
+        values: '0+7x40'
+      - series: 'amastan_ai_module_enabled{instance="sc:8000",job="sidecar"}'
+        values: '0x40'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="AiChecksFailing",alertstate="firing"}) or vector(0)
+        eval_time: 30m
+        exp_samples: [{labels: '{}', value: 0}]
+  - name: no AI traffic and no failures is quiet
+    interval: 1m
+    input_series:
+      - series: 'swg_classify_path_total{instance="sc:8000",job="sidecar",path="ml_path"}'
+        values: '0x40'
+      - series: 'swg_triton_unavailable_total{instance="sc:8000",job="sidecar",reason="http_500"}'
+        values: '0x40'
+      - series: 'amastan_ai_module_enabled{instance="sc:8000",job="sidecar"}'
+        values: '1x40'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="AiChecksFailing",alertstate="firing"}) or vector(0)
+        eval_time: 30m
+        exp_samples: [{labels: '{}', value: 0}]
