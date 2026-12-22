@@ -395,8 +395,22 @@ say(bool(rarg) and "d[0]" not in rarg and "-Server" in rarg and "-Code" not in r
     "JScript: the PowerShell command line names d[3]Enroll-SWG-Agent.ps1 and -Server d[1], never d[0] (the code)")
 say(fb.count("d[0]") == 3 and 'd[0] == ""' in fb and 'd[0] = "";' in fb,
     "JScript: the code (d[0]) is only checked, put in the environment and wiped")
-say("Session.Message" not in body and "Session.Log" not in body and "WScript.Echo" not in body,
-    "JScript: writes nothing to the MSI log")
+# P3 M3 (W6F run 4): a refused or failed enrolment gave a 1603 with no reason in the MSI log. The action
+# now writes one line saying why, through SwgLog only (Session.Message, msiMessageTypeError / Info);
+# its text is fixed, the server (after the address check) or an exit code: never d[0] or the data.
+say(body.count("Session.Message(") == 1 and "Session.Log" not in body and "WScript.Echo" not in body
+    and re.search(r"function SwgLog\(type, text\) \{[^}]*Session\.Message\(type, rec\);\s*\}", body) is not None,
+    "JScript: writes to the MSI log only through SwgLog (one Session.Message)")
+say(re.search(r"^var SWG_MSG_ERROR = 0x01000000;$", body, re.M) is not None
+    and re.search(r"^var SWG_MSG_INFO = 0x04000000;$", body, re.M) is not None,
+    "JScript: SwgLog types are msiMessageTypeError 0x01000000 and msiMessageTypeInfo 0x04000000")
+logs = re.findall(r"SwgLog\((.*?)\);", fb, re.S)
+say(len(logs) >= 4 and not any("d[0]" in a or "CustomActionData" in a or re.search(r"\bd\b(?!\[1\])", a) for a in logs),
+    "JScript: no SwgLog call names d[0], d or the CustomActionData (%d calls)" % len(logs))
+s_form = fb.find("if (!SwgIsEnrolUrl(d[1])) {")
+say(-1 < s_q < s_form < fb.find("var sh = new ActiveXObject") and fb[s_form:].split("}", 1)[0].strip().endswith("return 3;")
+    and "d[1]" not in fb[s_form:].split("}", 1)[0].split("{", 1)[1],
+    "JScript: a SERVER that is not http://<host>:8010 -> refused (return 3) before anything is set or run, without echoing it")
 say(re.search(r"return rc == 0 \? 1 : 3;\s*$", fb) is not None,
     "JScript: returns 1 (success) only when Enroll-SWG-Agent.ps1 exits 0, else 3 (fails the install)")
 PY
@@ -422,14 +436,18 @@ if [[ -f "${JS}" ]] && command -v node >/dev/null 2>&1; then
     fail "swg-enroll-ca.js does not parse"
   fi
   # Run it with stand-ins for the MSI Session and WScript.Shell. JScript's COM put env("X") = v has no
-  # node equivalent: that one line becomes env.put("X", v) (and must exist exactly once).
+  # node equivalent: that one line becomes env.put("X", v) (and must exist exactly once); the same for
+  # SwgLog's two record puts rec.StringData(N) = v (Session.Installer.CreateRecord, Session.Message).
   sim="$(node - "${JS}" 2>&1 <<'JSIM'
 const fs = require("fs");
 const say = (good, msg) => console.log((good ? "ok: " : "FAIL: ") + msg);
 const put = 'env("SWG_ENROLL_CODE") = d[0];';
 const raw = fs.readFileSync(process.argv[2], "utf8");
 say(raw.split(put).length === 2, "JScript sim: exactly one COM put of SWG_ENROLL_CODE");
-const src = raw.replace(put, 'env.put("SWG_ENROLL_CODE", d[0]);');
+const recPut = /rec\.StringData\(([01])\) = (.*);/g;
+say((raw.match(recPut) || []).length === 2, "JScript sim: exactly two record puts (SwgLog fields 0 and 1)");
+const src = raw.replace(put, 'env.put("SWG_ENROLL_CODE", d[0]);').replace(recPut, "rec.put($1, $2);");
+const ERR = 0x01000000, INFO = 0x04000000;
 const code = "-Zx9_secret-CODE_42";
 const ps = "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";
 const inst = "C:\\Program Files\\Amastan\\AgentPackage\\";
@@ -440,30 +458,78 @@ function run(data, rc, boom) {
     Environment: (scope) => { if (scope !== "PROCESS") throw new Error("scope " + scope); return env; },
     Run: (cmd, style, wait) => { runs.push({ cmd, style, wait, env: vars.SWG_ENROLL_CODE }); if (boom) throw new Error("boom"); return rc; },
   };
-  const Session = { Property: (n) => (n === "CustomActionData" ? data : "") };
+  const msgs = [];
+  const Session = {
+    Property: (n) => (n === "CustomActionData" ? data : ""),
+    Installer: { CreateRecord: (n) => { const f = {}; return { n, f, put: (i, v) => { f[i] = String(v); } }; } },
+    Message: (type, rec) => { msgs.push({ type, f0: rec.f[0], text: rec.f[1] }); return 1; },
+  };
   function ActiveXObject(name) { if (name !== "WScript.Shell") throw new Error(name); return shell; }
   let ret, err;
   try { ret = new Function("Session", "ActiveXObject", src + "\nreturn SwgEnroll();")(Session, ActiveXObject); } catch (e) { err = e; }
-  return { ret, err, runs, left: Object.prototype.hasOwnProperty.call(vars, "SWG_ENROLL_CODE") };
+  return { ret, err, runs, msgs, left: Object.prototype.hasOwnProperty.call(vars, "SWG_ENROLL_CODE") };
 }
+// Every MSI log line: template "[1]" (the text is printed as it is), prefixed, never the code or the data.
+const all = [];
+const errs = (r) => r.msgs.filter((m) => m.type === ERR);
 const data = [code, "http://10.0.0.5:8010", ps, inst].join("|");
 const want = '"' + ps + '" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + inst +
   'Enroll-SWG-Agent.ps1" -Server "http://10.0.0.5:8010"';
 let r = run(data, 0);
+all.push(r);
+say(r.msgs.length === 1 && r.msgs[0].type === INFO && r.msgs[0].text.includes("http://10.0.0.5:8010"),
+  "JScript sim: success -> one Info line naming the server, no Error line " + JSON.stringify(r.msgs.map((m) => m.text)));
 say(r.runs.length === 1 && r.runs[0].cmd === want && !r.runs[0].cmd.includes(code),
   "JScript sim: PowerShell command line is exactly " + want + " (no code)" + (r.runs[0] ? "" : " - not run"));
 say(r.runs.length === 1 && r.runs[0].env === code && r.runs[0].style === 0 && r.runs[0].wait === true,
   "JScript sim: SWG_ENROLL_CODE holds the code while PowerShell runs (hidden window, waited for)");
 say(r.ret === 1 && !r.left, "JScript sim: exit 0 -> 1 (success), SWG_ENROLL_CODE removed afterwards");
 r = run(data, 1);
+all.push(r);
 say(r.ret === 3 && !r.left, "JScript sim: exit 1 -> 3 (install fails), SWG_ENROLL_CODE removed");
+say(errs(r).length === 1 && errs(r)[0].text.includes("enrolment failed: Enroll-SWG-Agent.ps1 exit 1"),
+  "JScript sim: exit 1 -> Error line 'enrolment failed: Enroll-SWG-Agent.ps1 exit 1' " + JSON.stringify(errs(r).map((m) => m.text)));
+say(errs(r).length === 1 && errs(r)[0].text.includes("The install was stopped; C:\\Windows\\Logs\\Amastan-Agent-Rollback.log lists what was undone")
+  && !errs(r)[0].text.includes("rolled back"),
+  "JScript sim: exit 1 -> the line says the install was stopped and names the rollback log (no 'rolled back' claim)");
 r = run(data, 0, true);
-say(r.err && !r.left, "JScript sim: Run throws -> the error propagates (install fails), SWG_ENROLL_CODE removed");
+all.push(r);
+say(!r.err && r.ret === 3 && !r.left && errs(r).length === 1 && errs(r)[0].text.includes("enrolment failed: PowerShell could not be started"),
+  "JScript sim: Run throws -> 3 (install fails) with one Error line saying why, SWG_ENROLL_CODE removed " + JSON.stringify(errs(r).map((m) => m.text)));
+// Both failure lines after PowerShell was asked for carry the same caveat: nothing is undone when an agent
+// was already installed (upgrade, zip / script install).
+const caveat = "The install was stopped; C:\\Windows\\Logs\\Amastan-Agent-Rollback.log lists what was undone (nothing when an agent was already installed).";
+say(errs(r).length === 1 && errs(r)[0].text.includes(caveat) && errs(run(data, 1)).every((m) => m.text.includes(caveat)),
+  "JScript sim: Run throw and exit N lines both end with the same caveat: " + caveat);
 for (const bad of [[code, 'http://x:8010" -Code "y', ps, inst].join("|"), [code, "http://x:8010", ps + '"', inst].join("|"),
   [code, "http://x:8010", ps, 'C:\\Evil" -X "\\'].join("|"), "", "|http://x:8010|" + ps + "|" + inst, code + "|http://x:8010|" + ps, code + "||" + ps + "|" + inst]) {
   r = run(bad, 0);
+  all.push(r);
   say(r.ret === 3 && r.runs.length === 0 && !r.left, "JScript sim: CustomActionData " + JSON.stringify(bad.replace(code, "<code>")) + " -> 3, nothing run");
+  say(errs(r).length === 1 && /^SwgEnroll: enrolment (refused|not started): /.test(errs(r)[0].text),
+    "JScript sim: " + JSON.stringify(bad.replace(code, "<code>")) + " -> one Error line saying why " + JSON.stringify(errs(r).map((m) => m.text)));
 }
+// P3 M3 (W6F run 4): SERVER = the management address / Admin UI :8080 gave 1603 with no reason. Any
+// SERVER that is not http://<host>:8010 is refused here with the reason, before PowerShell runs; a
+// SERVER holding the code by mistake (ENROLLCODE and SERVER swapped) is never echoed.
+for (const srv of ["http://10.0.0.6:8080", "https://10.0.0.5:8010", "http://10.0.0.5", "http://10.0.0.5:8010/enroll",
+  "http://10.0.0.5:8010?x=1", "10.0.0.5:8010", code]) {
+  r = run([code, srv, ps, inst].join("|"), 0);
+  all.push(r);
+  say(r.ret === 3 && r.runs.length === 0 && !r.left && errs(r).length === 1
+    && errs(r)[0].text.includes("enrolment refused: SERVER is not the data-plane enrolment address http://<data address>:8010"),
+    "JScript sim: SERVER " + JSON.stringify(srv.replace(code, "<code>")) + " -> refused with the reason, nothing run " + JSON.stringify(errs(r).map((m) => m.text.replace(code, "<code>"))));
+}
+for (const srv of ["http://[fd00::5]:8010", "HTTP://agent-gw.example:8010/", "http://10.0.0.5:8010/"]) {
+  r = run([code, srv, ps, inst].join("|"), 0);
+  all.push(r);
+  say(r.ret === 1 && r.runs.length === 1 && errs(r).length === 0, "JScript sim: SERVER " + srv + " is an enrolment address -> run");
+}
+const lines = all.flatMap((x) => x.msgs);
+say(lines.length > 0 && lines.every((m) => m.f0 === "[1]" && /^SwgEnroll: /.test(m.text) && (m.type === ERR || m.type === INFO)),
+  "JScript sim: every MSI log line is template [1] + 'SwgEnroll: ...', type Error or Info (" + lines.length + " lines)");
+say(lines.every((m) => !m.text.includes(code) && !m.text.includes("|")),
+  "JScript sim: no MSI log line holds the code or the CustomActionData");
 JSIM
 )"
   while IFS= read -r line; do

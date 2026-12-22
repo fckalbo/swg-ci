@@ -533,10 +533,14 @@ values = {"INSTALLDIR": inst, "ENROLLCODE": "ABCD-2345", "SERVER": "http://10.0.
 user_values = {"ENROLLCODE", "SERVER"}  # typed by the admin on the msiexec line, never a folder
 ps = ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass"]
 uninstall_log = "C:\\Windows\\Logs\\Amastan-Agent-Uninstall.log"
+rollback_log = "C:\\Windows\\Logs\\Amastan-Agent-Rollback.log"
+cmd_logs = {"SwgUninstall": uninstall_log, "SwgRollback": rollback_log, "SwgRollbackPurge": rollback_log}
 # Which program each custom action starts (its Property), and what that property holds.
 # P3 ENROL-CODE-PS-EVENTLOG: SwgEnroll is a JScript action now (no command line; checked by
 # tests/pilot/test_swg_agent_enrol_code.sh).
-want_prop = {"SwgInstall": "SWGPS", "SwgUninstall": "SWGCMD"}
+# P2 M3-ROLLBACK-LEFTOVERS: SwgRollback / SwgRollbackPurge run the same uninstaller through cmd.exe,
+# output in their own log (tests/pilot/test_swg_agent_msi_rollback.sh checks when they run).
+want_prop = {"SwgInstall": "SWGPS", "SwgUninstall": "SWGCMD", "SwgRollback": "SWGCMD", "SwgRollbackPurge": "SWGCMD"}
 want_set = {"SWGPS": "[System64Folder]WindowsPowerShell\\v1.0\\powershell.exe", "SWGCMD": "[System64Folder]cmd.exe"}
 sets = {ca.get("Property"): ca.get("Value") for ca in root.iter(W + "CustomAction") if ca.get("ExeCommand") is None}
 for prop, val in want_set.items():
@@ -544,6 +548,8 @@ for prop, val in want_set.items():
 want = {
     "SwgInstall": ps + ["-File", inst + "Install-SWG-Agent.ps1", "-Source", inst.rstrip("\\")],
     "SwgUninstall": ps + ["-File", inst + "Uninstall-SWG-Agent.ps1"],
+    "SwgRollback": ps + ["-File", inst + "Uninstall-SWG-Agent.ps1"],
+    "SwgRollbackPurge": ps + ["-File", inst + "Uninstall-SWG-Agent.ps1", "-PurgeState"],
 }
 seen = set()
 for ca in root.iter(W + "CustomAction"):
@@ -570,16 +576,16 @@ for ca in root.iter(W + "CustomAction"):
         say(False, "%s: new CustomAction command line; add its expected arguments to this test" % cid)
         continue
     say(ca.get("Property") == want_prop.get(cid), "%s: starts %s (Property=%r)" % (cid, want_prop.get(cid), ca.get("Property")))
-    if cid == "SwgUninstall":
+    if cid in cmd_logs:
         # W6F-INSTALL-R3: cmd.exe /d /c runs PowerShell with stdout and stderr in the uninstall log.
         run, why = cmd_c(line)
         if run is None:
-            say(False, "SwgUninstall: not a plain cmd /d /c PowerShell > \"log\" 2>&1 line: %s" % why)
+            say(False, "%s: not a plain cmd /d /c PowerShell > \"log\" 2>&1 line: %s" % (cid, why))
             continue
         prog, got, logfile, merged = run
-        say(prog == psexe, "SwgUninstall: cmd starts %r (want PowerShell %r)" % (prog, psexe))
-        say(logfile == uninstall_log and merged,
-            "SwgUninstall: the uninstaller's output and errors go to %r (want %r, 2>&1)" % (logfile, uninstall_log))
+        say(prog == psexe, "%s: cmd starts %r (want PowerShell %r)" % (cid, prog, psexe))
+        say(logfile == cmd_logs[cid] and merged,
+            "%s: the uninstaller's output and errors go to %r (want %r, 2>&1)" % (cid, logfile, cmd_logs[cid]))
     if cid == "SwgInstall" and "-Source" in got and got.index("-Source") + 1 < len(got):
         k = got.index("-Source") + 1
         got = got[:k] + [ntpath.normpath(got[k])] + got[k + 1:]
@@ -693,8 +699,11 @@ updates = {a: int(t) for t, a in re.findall(r"UPDATE CustomAction SET Type=(\d+)
 # P3 ENROL-CODE-PS-EVENTLOG: SwgEnroll (JScript) and SwgEnrollData (type 51) are not EXE actions; their
 # types are checked by tests/pilot/test_swg_agent_enrol_code.sh.
 enrol = {"SwgEnroll", "SwgEnrollData"}
+# P2 M3-ROLLBACK-LEFTOVERS: wixl drops Execute="rollback"; the build sets SwgRollback / SwgRollbackPurge
+# to 3378 (rollback 0x100 + in-script 0x400 + 0x800 + 50), checked by tests/pilot/test_swg_agent_msi_rollback.sh.
+rollback = {"SwgRollback", "SwgRollbackPurge"}
 for cid, t in updates.items():
-    if cid in enrol:
+    if cid in enrol or cid in rollback:
         continue
     ca = cas.get(cid)
     say(ca is not None and t & ~HIDE == wixl_type(ca),
