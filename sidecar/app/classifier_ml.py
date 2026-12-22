@@ -23,6 +23,7 @@ from .classifier_metrics import (
     TRITON_URL_HEAVY,
     _PAGE_FETCH_MAX_BYTES,
     _PAGE_FETCH_MAX_REDIRECTS,
+    _PAGE_FETCH_THREADS,
     _PAGE_FETCH_TIMEOUT,
     edge_score_histogram,
     heavy_score_histogram,
@@ -351,8 +352,97 @@ def _parse_and_redact_html(raw_html: str) -> str:
     return redact_text(extracted)
 
 
+_page_fetch_clamp_logged: tuple[float, float] | None = None
+
+
+def page_fetch_deadline_seconds() -> float:
+    """The page-fetch deadline in force: ``PAGE_FETCH_TOTAL_SECONDS``, never above the budget the
+    pipeline leaves (``max(1.0, pipeline - page model - 0.5)``). A smaller explicit value is kept; a
+    larger one is clamped (logged once per value), so it cannot reopen the pipeline timeout."""
+    global _page_fetch_clamp_logged
+    configured = config.PAGE_FETCH_TOTAL_SECONDS
+    budget = max(1.0, config.CLASSIFY_PIPELINE_TIMEOUT_SECONDS - config.TRITON_INFER_TIMEOUT_SEC - 0.5)
+    if configured <= budget:
+        return configured
+    if _page_fetch_clamp_logged != (configured, budget):
+        _page_fetch_clamp_logged = (configured, budget)
+        logger.warning(
+            "PAGE_FETCH_TOTAL_SECONDS=%.1f is above the %.1f s the classify pipeline leaves the page "
+            "fetch (CLASSIFY_PIPELINE_TIMEOUT_SECONDS - TRITON_INFER_TIMEOUT_SEC - 0.5); using %.1f s",
+            configured,
+            budget,
+            budget,
+        )
+    return budget
+
+
+class _PageFetchBusy(RuntimeError):
+    """Every page-fetch thread is taken (stalled lookups): this page is "could not check"."""
+
+
+_page_fetch_pool: ThreadPoolExecutor | None = None
+_page_fetch_pool_lock = threading.Lock()
+_page_fetch_slots = threading.BoundedSemaphore(_PAGE_FETCH_THREADS)
+
+
+def _page_fetch_executor() -> ThreadPoolExecutor:
+    """W6-GREYBAND R2: page-fetch DNS pin and text extraction run here, never on the default executor
+    console sign-in shares; a lookup cut by the deadline keeps its thread until the resolver gives up."""
+    global _page_fetch_pool
+    if _page_fetch_pool is None:
+        with _page_fetch_pool_lock:
+            if _page_fetch_pool is None:
+                _page_fetch_pool = ThreadPoolExecutor(max_workers=_PAGE_FETCH_THREADS, thread_name_prefix="page-fetch")
+    return _page_fetch_pool
+
+
+async def _on_page_fetch_thread(fn, *args):
+    """Run ``fn`` on a page-fetch thread; ``_PageFetchBusy`` at once when all are taken (no queue).
+
+    The slot is held until ``fn`` returns, not until the caller stops waiting, so a stalled lookup
+    keeps counting against the bound."""
+    if not _page_fetch_slots.acquire(blocking=False):
+        raise _PageFetchBusy()
+
+    def run():
+        try:
+            return fn(*args)
+        finally:
+            _page_fetch_slots.release()
+
+    try:
+        fut = _page_fetch_executor().submit(run)
+    except BaseException:
+        _page_fetch_slots.release()
+        raise
+    # Cancelled before it started (never ran ``run``): give the slot back here.
+    fut.add_done_callback(lambda f: f.cancelled() and _page_fetch_slots.release())
+    return await asyncio.wrap_future(fut)
+
+
 async def fetch_page_text(url: str) -> str:
     """Fetch page body (capped size), parse text, redact PII; empty string on SSRF/block/errors.
+
+    W6-GREYBAND-DIAG: the whole fetch (every hop, its DNS, the body, the text extraction) ends by
+    ``page_fetch_deadline_seconds()``, so the page model keeps its budget inside the classify
+    pipeline timeout. Past it the page is "could not check" (empty string) like any failed fetch;
+    the grey-band caller then decides on the edge score alone (RBI), never a pipeline timeout.
+    """
+    deadline = page_fetch_deadline_seconds()
+    try:
+        return await asyncio.wait_for(_fetch_page_text_hops(url), timeout=deadline)
+    except asyncio.TimeoutError:
+        logger.warning(
+            "Page fetch passed its %.1f s deadline for URL: %s",
+            deadline,
+            sanitize_url_for_logging(url),
+        )
+        page_fetch_counter.labels(result="deadline").inc()
+        return ""
+
+
+async def _fetch_page_text_hops(url: str) -> str:
+    """``fetch_page_text`` without the total deadline.
 
     Follows a small number of redirects with resolve→validate→pin on every hop (S-5).
     Auto-follow without that check would let ``Location: http://169.254.169.254/`` bypass
@@ -371,7 +461,7 @@ async def fetch_page_text(url: str) -> str:
 
     try:
         for _hop in range(_PAGE_FETCH_MAX_REDIRECTS + 1):
-            pinned = await asyncio.to_thread(_facade().build_pinned_page_fetch_request, current)
+            pinned = await _on_page_fetch_thread(_facade().build_pinned_page_fetch_request, current)
             if pinned is None:
                 logger.warning(
                     "SSRF blocked: Attempted to fetch internal/reserved URL: %s",
@@ -422,11 +512,15 @@ async def fetch_page_text(url: str) -> str:
             def _page_input(html: str) -> str:
                 return redact_text(page_model_text(html))[:2000]
 
-            text = await asyncio.to_thread(_page_input, raw_html)
+            text = await _on_page_fetch_thread(_page_input, raw_html)
             page_fetch_counter.labels(result="ok" if text else "empty").inc()
             return text
 
         page_fetch_counter.labels(result="empty").inc()
+        return ""
+    except _PageFetchBusy:
+        logger.warning("Page fetch threads all busy; could not check URL: %s", sanitize_url_for_logging(url))
+        page_fetch_counter.labels(result="busy").inc()
         return ""
     except httpx.TimeoutException:
         logger.warning("Timeout fetching page text for URL: %s", sanitize_url_for_logging(url))

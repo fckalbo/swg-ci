@@ -625,6 +625,20 @@ TRUSTED_TLS_PROXY_IPS = (os.getenv("TRUSTED_TLS_PROXY_IPS") or "").strip()
 CLASSIFY_ML_MAX_INFLIGHT = max(1, int(os.getenv("CLASSIFY_ML_MAX_INFLIGHT", "32")))
 CLASSIFY_SLOT_WAIT_TIMEOUT_SECONDS = float(os.getenv("CLASSIFY_SLOT_WAIT_TIMEOUT_SECONDS", "8"))
 CLASSIFY_PIPELINE_TIMEOUT_SECONDS = float(os.getenv("CLASSIFY_PIPELINE_TIMEOUT_SECONDS", "9.5"))
+# W6-GREYBAND-DIAG: one deadline for the whole grey-band page fetch (every hop's DNS, connect,
+# headers, body and redirect, then text extraction). httpx.Timeout(3.0) still bounds each operation;
+# this bounds their sum (4 hops x 2.9 s measured 11.6 s, a trickled body 15 s, a silent resolver 10 s).
+# Default leaves the page model its whole TRITON_INFER_TIMEOUT_SEC inside the pipeline:
+# 9.5 - 5.5 - 0.5 (edge call, measured p95 30 ms, + margin) = 3.5 s. Past it the page is "could not
+# check": the edge score decides, which in the grey band is RBI (rbi_isolation_unavailable when
+# RBI is down), never allow. W6-GREYBAND R2: a value above that budget is clamped to it where the
+# fetch uses it (classifier_ml.page_fetch_deadline_seconds, logged once); a smaller one is kept.
+PAGE_FETCH_TOTAL_SECONDS = float(
+    os.getenv(
+        "PAGE_FETCH_TOTAL_SECONDS",
+        str(max(1.0, CLASSIFY_PIPELINE_TIMEOUT_SECONDS - TRITON_INFER_TIMEOUT_SEC - 0.5)),
+    )
+)
 
 # When true, POST /classify emits one JSON line per request on stdout (docker logs); see classifier timing payload.
 LOG_CLASSIFY_TIMING = os.getenv("LOG_CLASSIFY_TIMING", "").lower() in ("1", "true", "yes")

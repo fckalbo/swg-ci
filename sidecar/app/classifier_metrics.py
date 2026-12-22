@@ -12,7 +12,7 @@ triage_path_counter = Counter("swg_triage_path_total", "Which triage path was ta
 page_fetch_counter = Counter(
     "swg_page_fetch_total",
     "Classify page-text fetch outcomes",
-    ["result"],  # ok|empty|timeout|error|ssrf|disabled|redirect_ssrf
+    ["result"],  # ok|empty|timeout|deadline|busy|error|ssrf|disabled|redirect_ssrf
 )
 milvus_learn_counter = Counter(
     "swg_milvus_learn_total",
@@ -172,3 +172,7 @@ TRITON_URL_HEAVY = _triton_infer_url("heavy_ai")
 _PAGE_FETCH_MAX_BYTES = 500 * 1024
 _PAGE_FETCH_TIMEOUT = httpx.Timeout(3.0)
 _PAGE_FETCH_MAX_REDIRECTS = 3
+# W6-GREYBAND R2: threads for the page-fetch DNS pin and text extraction (classifier_ml owns the pool).
+# Both take milliseconds; only a resolver that does not answer holds one (up to ~10 s). Four stalled
+# lookups at once is a resolver outage: a further grey page is "could not check" (RBI), not queued.
+_PAGE_FETCH_THREADS = 4
