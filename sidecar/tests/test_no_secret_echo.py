@@ -46,6 +46,8 @@ SECRET_ROUTES: list[tuple[str, str, tuple[str, ...]]] = [
     ("POST", "/api/v1/security/webhooks/inbound/accept", ("token",)),
     ("POST", "/api/v1/saas-posture/configure", ("key_pem_b64",)),
     ("POST", "/admin/integrations/email/accept", ("token", "rotate_token")),
+    # W9-2: the customer Prometheus bearer token (success, refusal, trail and log: test_w9_2_metrics_push).
+    ("POST", "/admin/metrics-export/destinations", ("token",)),
 ]
 NOT_SECRET = {
     ("POST", "/admin/certificates/ca/rotate/start", "key_size"): "a number of bits",

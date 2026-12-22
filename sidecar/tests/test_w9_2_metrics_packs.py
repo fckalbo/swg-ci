@@ -379,16 +379,26 @@ def test_export_table_is_current() -> None:
     )
 
 
-def test_export_table_trips_on_a_new_metric() -> None:
-    from prometheus_client import REGISTRY, Counter
+def test_export_table_ignores_what_other_tests_registered(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Full-suite order (public CI run 51180659784): the cert-rotator tests import the daemon, whose
+    gauges then sit in this process's REGISTRY. The table is still the sidecar code's alone."""
+    import importlib
 
-    probe = Counter("w9_2_probe_new_series", "test only", ["user"])
-    try:
-        fams = table_mod.sidecar_families()
-        assert "w9_2_probe_new_series" in fams
-        assert fams != TABLE["sidecar_families"]
-    finally:
-        REGISTRY.unregister(probe)
+    monkeypatch.syspath_prepend(str(ROOT / "scripts/runtime"))
+    importlib.import_module("cert_rotation_daemon")
+    assert table_mod.render(table_mod.build_table()) == table_mod.FIXTURE.read_text(encoding="utf-8")
+
+
+def test_export_table_trips_on_a_new_metric(tmp_path: Path) -> None:
+    # The families are read in a fresh interpreter, so the new metric is code run there too.
+    probe = tmp_path / "w9_2_probe.py"
+    probe.write_text(
+        'from prometheus_client import Counter\nCounter("w9_2_probe_new_series", "test only", ["user"])\n',
+        encoding="utf-8",
+    )
+    fams = table_mod.sidecar_families(extra=(probe,))
+    assert "w9_2_probe_new_series" in fams
+    assert fams != TABLE["sidecar_families"]
 
 
 def test_export_table_has_no_personal_label() -> None:

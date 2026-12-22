@@ -4,7 +4,8 @@ What a customer Prometheus may receive is a closed table of exact series names, 
 label names: ``profiles`` for push (remote_write) and ``pull_profiles`` for pull (``/federate``: only
 Amastan's own registries, ruling R3). It is built from:
 
-* the sidecar registry after importing every ``sidecar.app`` module (lazy imports included);
+* the sidecar registry after importing every ``sidecar.app`` module (lazy imports included), read in
+  a fresh interpreter so that no other code loaded in a test process counts as sidecar code;
 * the other Amastan exporters, read from their source (cert-rotator, email ingester, the Wasm filter
   counters, the synthetic gateway probe);
 * the series the 11 dashboards and the 53 alert rules (+ 1 recording rule) query.
@@ -24,13 +25,18 @@ import importlib
 import json
 import pkgutil
 import re
+import runpy
+import subprocess
 import sys
+from contextlib import redirect_stdout
 from pathlib import Path
 
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURE = ROOT / "sidecar/tests/fixtures/w9_2_export_table.json"
+# Importing every sidecar.app module takes a few seconds; a hung import must fail, not hang the suite.
+FAMILIES_TIMEOUT_S = 120
 
 # Value series per metric type (``_created`` is a timestamp of the process, never exported).
 _SUFFIXES = {
@@ -88,8 +94,21 @@ _GROUPING = re.compile(r"\b(by|without|on|ignoring|group_left|group_right)\s*\((
 # ---------------------------------------------------------------- sources
 
 
-def sidecar_families() -> dict[str, dict]:
-    """Every family in the sidecar registry once every sidecar.app module is imported."""
+def sidecar_families(extra: tuple[Path, ...] = ()) -> dict[str, dict]:
+    """Every family in the sidecar registry once every sidecar.app module is imported.
+
+    Read in a fresh interpreter: the global REGISTRY of a pytest process also holds what other tests
+    imported (the cert-rotator, the email ingester), which is not sidecar code. ``extra``: files run
+    after the sidecar imports, in that interpreter (the trip test's probe).
+    """
+    cmd = [sys.executable, "-m", "sidecar.tests.w9_2_export_table", "--sidecar-families", *map(str, extra)]
+    done = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, timeout=FAMILIES_TIMEOUT_S, check=False)
+    if done.returncode != 0:
+        raise RuntimeError(f"sidecar registry read failed (exit {done.returncode}): {done.stderr[-2000:]}")
+    return json.loads(done.stdout)
+
+
+def _sidecar_families_here(extra: tuple[Path, ...] = ()) -> dict[str, dict]:
     sys.path.insert(0, str(ROOT))
     import sidecar.app as pkg
     from prometheus_client import REGISTRY
@@ -97,6 +116,8 @@ def sidecar_families() -> dict[str, dict]:
     importlib.import_module("sidecar.app.main")
     for mod in sorted(pkgutil.walk_packages(pkg.__path__, "sidecar.app."), key=lambda m: m.name):
         importlib.import_module(mod.name)
+    for path in extra:
+        runpy.run_path(str(path))
     out: dict[str, dict] = {}
     for collector in list(REGISTRY._collector_to_names):
         fam = getattr(collector, "_name", None)
@@ -253,6 +274,11 @@ def render(table: dict) -> str:
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--sidecar-families"]:
+        with redirect_stdout(sys.stderr):  # stdout carries the JSON only
+            fams = _sidecar_families_here(tuple(Path(p) for p in sys.argv[2:]))
+        sys.stdout.write(json.dumps(fams))
+        sys.exit(0)
     text = render(build_table())
     if "--write" in sys.argv:
         FIXTURE.write_text(text, encoding="utf-8")
