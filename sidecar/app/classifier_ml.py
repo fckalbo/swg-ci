@@ -354,6 +354,26 @@ def _parse_and_redact_html(raw_html: str) -> str:
 async def fetch_page_text(url: str) -> str:
     """Fetch page body (capped size), parse text, redact PII; empty string on SSRF/block/errors.
 
+    W6-GREYBAND-DIAG: the whole fetch (every hop, its DNS, the body, the text extraction) ends by
+    ``config.PAGE_FETCH_TOTAL_SECONDS``, so the page model keeps its budget inside the classify
+    pipeline timeout. Past it the page is "could not check" (empty string) like any failed fetch;
+    the grey-band caller then decides on the edge score alone (RBI), never a pipeline timeout.
+    """
+    try:
+        return await asyncio.wait_for(_fetch_page_text_hops(url), timeout=config.PAGE_FETCH_TOTAL_SECONDS)
+    except asyncio.TimeoutError:
+        logger.warning(
+            "Page fetch passed its %.1f s deadline for URL: %s",
+            config.PAGE_FETCH_TOTAL_SECONDS,
+            sanitize_url_for_logging(url),
+        )
+        page_fetch_counter.labels(result="deadline").inc()
+        return ""
+
+
+async def _fetch_page_text_hops(url: str) -> str:
+    """``fetch_page_text`` without the total deadline.
+
     Follows a small number of redirects with resolve→validate→pin on every hop (S-5).
     Auto-follow without that check would let ``Location: http://169.254.169.254/`` bypass
     the guard; connecting to the pinned peer prevents DNS TOCTOU on the HTTP client.

@@ -12,7 +12,7 @@ triage_path_counter = Counter("swg_triage_path_total", "Which triage path was ta
 page_fetch_counter = Counter(
     "swg_page_fetch_total",
     "Classify page-text fetch outcomes",
-    ["result"],  # ok|empty|timeout|error|ssrf|disabled|redirect_ssrf
+    ["result"],  # ok|empty|timeout|deadline|error|ssrf|disabled|redirect_ssrf
 )
 milvus_learn_counter = Counter(
     "swg_milvus_learn_total",
