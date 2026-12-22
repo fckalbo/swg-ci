@@ -30,7 +30,19 @@ DESIGN = REPO / "docs" / "design" / "w9-3-zabbix.md"
 ZBX_README = REPO / "monitoring" / "integrations" / "zabbix" / "README.md"
 NAGIOS_README = REPO / "monitoring" / "integrations" / "nagios" / "README.md"
 TEMPLATES = [REPO / "monitoring" / "integrations" / "zabbix" / f"amastan-template-{v}.yaml" for v in ("6.0", "7.0")]
-DOCS = [DESIGN, ZBX_README, NAGIOS_README]
+# PUBLIC-COPY DOCS LEG r2 (CTO 2026-12-22), same key as tests/pilot/test_swg_agent_msi_rollback.sh:
+# the design-note leg is keyed on the private docs set (docs/release-notes/, never in the public
+# copy), never on the design file itself: docs/release-notes/ there and the note gone is a FAIL.
+# The monitoring/ READMEs are public and are checked everywhere.
+HAVE_DOCS = (REPO / "docs" / "release-notes").is_dir()
+DESIGN_LEG = pytest.param(
+    DESIGN,
+    marks=pytest.mark.skipif(
+        not HAVE_DOCS,
+        reason="docs leg: public copy carries no private docs (docs/release-notes/); the CTO runs it on the private tree",
+    ),
+)
+DOCS = [DESIGN_LEG, ZBX_README, NAGIOS_README]
 URL = "https://mgmt.example.test:8443"
 FIXTURE_TOKEN = "amst_" + "e" * 40
 HEALTH = "/api/dashboard/system-health"
