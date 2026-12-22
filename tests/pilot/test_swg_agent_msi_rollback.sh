@@ -1,0 +1,333 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2016
+# SC2016: the patterns are literal MSI / PowerShell text ([PROP], $var), never expanded here.
+# P2 M3-ROLLBACK-LEFTOVERS (W6F live run 4, check M3): msiexec /i /qn ENROLLCODE=... SERVER=<the
+# management address :8080> failed with 1603 as it should, but Windows Installer rolled back only the
+# MSI's own part (C:\Program Files\Amastan\AgentPackage, the Apps entry). Everything the deferred
+# SwgInstall action (Install-SWG-Agent.ps1 as SYSTEM) had done stayed: service SWGAgent Running from
+# C:\Program Files\AI-SWG, the 'SWG Agent' task, HKLM\SOFTWARE\Policies\AI-SWG, PILOT_STATE_DIR, the
+# appliance CA in LocalMachine Root and the proxy, with no Apps entry to remove them. The enrolment
+# state an earlier msiexec /x keeps was there, so the orphan service resumed as the earlier device and
+# heartbeated to the appliance on :8443.
+# The rule checked here: a failed first install leaves the PC as it was before it started.
+#   - SwgRollback / SwgRollbackPurge are rollback custom actions (SYSTEM) scheduled after InstallFiles
+#     and before SwgInstall: when SwgInstall, SwgEnroll or anything after them fails, Windows Installer
+#     runs the one that was scheduled. Both run the same Uninstall-SWG-Agent.ps1 as SwgUninstall
+#     (it removes only what is provably the agent's, and a proxy only when it is a value the install
+#     or the agent recorded: run 3 G/H), with its output in C:\Windows\Logs\Amastan-Agent-Rollback.log.
+#   - Only a first install with no agent on the PC is undone: NOT Installed (repair), NOT REMOVE,
+#     NOT WIX_UPGRADE_DETECTED (major upgrade: the build pins RemoveExistingProducts at 6601, after
+#     InstallFinalize, so a failed upgrade keeps the old product, its Apps entry, its agent and its
+#     enrolment; wixl 0.101 only orders it after InstallValidate, and a probe .wxs got 1401, where a
+#     failed upgrade would leave no Apps entry), NOT SwgPriorAgent (service SWGAgent was
+#     already there: an earlier zip or MSI install a failed MSI must never remove).
+#   - Enrolment state: -PurgeState only when the state folder was not there before this install
+#     (SwgPriorState, AppSearch on C:\ProgramData\AI-SWG\pilot before anything runs), so a device this
+#     install enrolled never resumes later; a folder that was there (an earlier agent's, kept by
+#     msiexec /x) is kept. Residual (documented): with that folder there, a device this install
+#     enrolled before a later action failed stays in it.
+#   - -PurgeState also removes C:\ProgramData\AI-SWG when it is then empty (never with -Recurse).
+# Static checks: no Windows or msiexec on the runner (python3 evaluates the MSI conditions for each
+# case). What only a live run proves is listed in the W6F report.
+# Every check runs and is reported; the exit code is 1 when any check fails.
+# The public CI copy carries no private docs (only two CI fixtures under docs/): with no
+# docs/release-notes/ directory (private-only), the three guide wording greps print one named SKIP
+# line and their .wxs halves run on their own. With docs/release-notes/ there, a missing guide or a
+# missing sentence fails as before.
+# Run: bash tests/pilot/test_swg_agent_msi_rollback.sh
+set -uo pipefail
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+P="${REPO_ROOT}/scripts/pilot"
+WXS="${REPO_ROOT}/packaging/windows/SWG-Agent.wxs"
+MSIB="${P}/build-swg-agent-msi.sh"
+COMMON="${P}/SWG-Agent-Common.ps1"
+UNINST="${P}/Uninstall-SWG-Agent.ps1"
+DOC="${REPO_ROOT}/docs/ops/windows-agent-mass-deploy.md"
+WF="${REPO_ROOT}/.github/workflows/test.yml"
+# Keyed on the private docs set (docs/release-notes/, never in the public copy), never on the guide
+# file: docs/release-notes/ there and the guide gone is a FAIL.
+have_docs=0
+[[ -d "${REPO_ROOT}/docs/release-notes" ]] && have_docs=1
+
+failures=0
+fail() { printf 'FAIL: %s\n' "$*"; failures=$((failures + 1)); }
+ok() { printf 'ok: %s\n' "$*"; }
+
+need=("${WXS}" "${MSIB}" "${COMMON}" "${UNINST}" "${WF}")
+((have_docs)) && need+=("${DOC}")
+for f in "${need[@]}"; do
+  [[ -f "${f}" ]] || { printf 'FAIL: missing %s\n' "${f}"; exit 1; }
+done
+
+if ! command -v python3 >/dev/null 2>&1; then
+  fail "python3 is needed to check the MSI rollback (a check that cannot run must fail)"
+else
+  out="$(python3 -I - "${WXS}" "${MSIB}" "${COMMON}" "${UNINST}" 2>&1 <<'PY'
+import re
+import sys
+import xml.etree.ElementTree as ET
+
+
+def say(good, msg):
+    print(("ok: " if good else "FAIL: ") + msg)
+
+
+W = "{http://schemas.microsoft.com/wix/2006/wi}"
+root = ET.parse(sys.argv[1]).getroot()
+build = open(sys.argv[2], encoding="utf-8").read()
+common = open(sys.argv[3], encoding="utf-8").read()
+uninst = open(sys.argv[4], encoding="utf-8").read()
+cas = {ca.get("Id"): ca for ca in root.iter(W + "CustomAction")}
+conds = {c.get("Action"): (c.text or "").strip() for c in root.iter(W + "Custom")}
+ROLLBACK, INSCRIPT, NOIMP, IGNORE, HIDE = 0x100, 0x400, 0x800, 0x40, 0x2000
+RB = ("SwgRollback", "SwgRollbackPurge")
+
+# --- 1. Two rollback actions run the shipped uninstaller as SYSTEM, output in a named log ---------
+ps = "/d /c [SWGPS] -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"[INSTALLDIR]Uninstall-SWG-Agent.ps1\""
+want_cmd = {
+    "SwgRollback": ps + ' > "[WindowsFolder]Logs\\Amastan-Agent-Rollback.log" 2>&1',
+    "SwgRollbackPurge": ps + ' -PurgeState > "[WindowsFolder]Logs\\Amastan-Agent-Rollback.log" 2>&1',
+}
+for cid in RB:
+    ca = cas.get(cid)
+    say(ca is not None and ca.get("Property") == "SWGCMD" and ca.get("Execute") == "rollback"
+        and ca.get("Impersonate") == "no" and ca.get("Return") != "ignore",
+        "%s: rollback action, cmd.exe (SWGCMD) as SYSTEM (Impersonate=no)" % cid)
+    got = ca.get("ExeCommand") if ca is not None else None
+    say(got == want_cmd[cid], "%s: runs %r (got %r)" % (cid, want_cmd[cid], got))
+su = cas.get("SwgUninstall")
+say(su is not None and (su.get("ExeCommand") or "").startswith(ps + " > "),
+    "the rollback runs the same Uninstall-SWG-Agent.ps1 as SwgUninstall (proxy only when provably the agent's: run 3 G/H)")
+say(not any(re.search(r"\[(ENROLLCODE|SwgEnroll)\]", (cas[c].get("ExeCommand") or "")) for c in RB if c in cas),
+    "the rollback command lines never format the enrolment code or SwgEnroll's CustomActionData")
+
+# --- 2. Table fixes: wixl drops Execute="rollback"; the build sets the type and fails without it ---
+upd = {a: int(t) for t, a in re.findall(r"UPDATE CustomAction SET Type=(\d+) WHERE Action='(\w+)'", build)}
+want_t = 50 | ROLLBACK | INSCRIPT | NOIMP  # exe named by a property, rollback, in-script, no impersonation
+for cid in RB:
+    t = upd.get(cid)
+    say(t == want_t == 3378, "%s: CustomAction.Type %s (want 3378 = 50 + rollback 0x100 + 0x400 + no-impersonate 0x800)" % (cid, t))
+    say(t is not None and not t & (IGNORE | HIDE),
+        "%s: no 0x40 / HideTarget (its /l*v line names the rollback log)" % cid)
+    say(("grep -qE '^%s[[:space:]]+%d[[:space:]]' CustomAction.idt" % (cid, want_t)) in build,
+        "build fails unless CustomAction.idt has %s %d" % (cid, want_t))
+
+# --- 3. Order: after InstallFiles (the uninstaller is in INSTALLDIR), before SwgInstall ------------
+seq = {a: int(s) for s, a in re.findall(r"UPDATE InstallExecuteSequence SET Sequence=(\d+) WHERE Action='(\w+)'", build)}
+wseq = {c.get("Action"): int(c.get("Sequence")) for c in root.iter(W + "Custom") if c.get("Sequence")}
+say(4000 < seq.get("SwgRollback", 0) < seq.get("SwgRollbackPurge", 0) < seq.get("SwgInstall", 0) < seq.get("SwgEnroll", 0),
+    "InstallFiles 4000 < SwgRollback %s < SwgRollbackPurge %s < SwgInstall %s < SwgEnroll %s"
+    % (seq.get("SwgRollback"), seq.get("SwgRollbackPurge"), seq.get("SwgInstall"), seq.get("SwgEnroll")))
+say(all(wseq.get(c) is not None and wseq.get(c) == seq.get(c) for c in RB),
+    "the .wxs and the build agree on the rollback sequence (%r / %r)" % ({c: wseq.get(c) for c in RB}, {c: seq.get(c) for c in RB}))
+say(all(("grep -q '^%s.*%d' InstallExecuteSequence.idt" % (c, seq.get(c, -1))) in build for c in RB),
+    "build fails unless InstallExecuteSequence.idt has both rollback actions at their sequence")
+# The upgrade branch below is right only while the old product is removed after InstallFinalize: a
+# failed upgrade then never touches it. wixl 0.101 orders RemoveExistingProducts only "after
+# InstallValidate" (a probe .wxs got 1401, before InstallInitialize: the old product would be gone
+# with no Apps entry), so the build pins it and fails without it.
+say(seq.get("RemoveExistingProducts") == 6601
+    and "grep -qE '^RemoveExistingProducts[[:space:]]+6601' InstallExecuteSequence.idt" in build
+    and "grep -qE '^InstallFinalize[[:space:]]+6600' InstallExecuteSequence.idt" in build,
+    "build pins RemoveExistingProducts at 6601 (after InstallFinalize 6600) and fails unless the table has it (%r)" % seq.get("RemoveExistingProducts"))
+say("RemoveExistingProducts 6601" in open(sys.argv[1], encoding="utf-8").read(),
+    "the .wxs condition matrix names RemoveExistingProducts 6601")
+
+# --- 4. What existed before the install: AppSearch, private properties ---------------------------
+# Private names (lowercase letters): msiexec never hands a private property from its command line to
+# the elevated install, so nobody can force "keep" or "skip" from the command line.
+svc = re.search(r"^\$script:SWGServiceName = '([^']+)'$", common, re.M)
+svc = svc.group(1) if svc else None
+state = re.search(r"^\$script:SWGStateDir = '([^']+)'$", common, re.M)
+state = state.group(1) if state else None
+props = {p.get("Id"): p for p in root.iter(W + "Property")}
+pa = props.get("SwgPriorAgent")
+rs = pa.find(W + "RegistrySearch") if pa is not None else None
+say(rs is not None and rs.get("Root") == "HKLM" and rs.get("Key") == "SYSTEM\\CurrentControlSet\\Services\\%s" % svc
+    and rs.get("Name") == "ImagePath" and rs.get("Win64") == "yes" and rs.get("Type") == "raw",
+    "SwgPriorAgent: AppSearch reads HKLM\\SYSTEM\\CurrentControlSet\\Services\\%s ImagePath (64-bit view)" % svc)
+want_path = None
+if state and state.lower().startswith("c:\\programdata\\"):
+    want_path = "[CommonAppDataFolder]" + state[len("C:\\ProgramData\\"):]
+say(want_path == "[CommonAppDataFolder]AI-SWG\\pilot",
+    "the state folder in SWG-Agent-Common.ps1 is ProgramData\\AI-SWG\\pilot (got %r)" % state)
+# wixl has no DirectorySearch: the build creates DrLocator and adds the AppSearch row with msibuild.
+dr = re.search(r"INSERT INTO DrLocator \(Signature_, Path, Depth\) VALUES \('(\w+)', '([^']*)', (\d+)\)", build)
+ap = re.search(r"INSERT INTO AppSearch \(Property, Signature_\) VALUES \('(\w+)', '(\w+)'\)", build)
+dr_path = dr.group(2).replace("\\\\\\\\", "\\") if dr else None
+say("CREATE TABLE DrLocator (Signature_ CHAR(72) NOT NULL, Parent CHAR(72), Path CHAR(255), Depth SHORT PRIMARY KEY Signature_, Parent, Path)" in build,
+    "build creates the DrLocator table (Windows Installer schema) that wixl does not write")
+say(dr is not None and dr_path == want_path and dr.group(3) == "0",
+    "DrLocator searches exactly %s, depth 0 (got %r)" % (want_path, dr_path))
+say(ap is not None and dr is not None and ap.group(1) == "SwgPriorState" and ap.group(2) == dr.group(1),
+    "AppSearch sets SwgPriorState from that DrLocator row")
+say(dr is not None and ("grep -qF '%s' DrLocator.idt" % dr.group(1)) in build and "grep -qE '^SwgPriorState[[:space:]]' AppSearch.idt" in build,
+    "build fails unless DrLocator.idt and AppSearch.idt hold the state folder search")
+sec = re.search(r"UPDATE Property SET Value='([^']*)' WHERE Property='SecureCustomProperties'", build)
+say(all(re.search(r"[a-z]", n) for n in ("SwgPriorAgent", "SwgPriorState")) and sec is not None and "SwgPrior" not in sec.group(1),
+    "SwgPriorAgent / SwgPriorState are private (lowercase, not in SecureCustomProperties): not settable from the msiexec command line")
+
+
+# --- 5. Conditions, evaluated the way Windows Installer does for each case ------------------------
+def tokens(s):
+    return re.findall(r'"[^"]*"|\(|\)|=|<>|[A-Za-z_][A-Za-z0-9_.]*', s)
+
+
+def evaluate(cond, p):
+    """Windows Installer condition subset: NOT, AND, OR, ( ), PROP, PROP="text", PROP<>"text".
+    A property is true when it is set (not empty). Raises on anything else."""
+    if not cond:
+        return True
+    t = tokens(cond)
+    if "".join(t).replace(" ", "") != cond.replace(" ", ""):
+        raise ValueError("condition outside the tested subset: %r" % cond)
+    pos = [0]
+
+    def peek():
+        return t[pos[0]] if pos[0] < len(t) else None
+
+    def take():
+        pos[0] += 1
+        return t[pos[0] - 1]
+
+    def expr():
+        v = term()
+        while peek() == "OR":
+            take()
+            v = term() or v
+        return v
+
+    def term():
+        v = factor()
+        while peek() == "AND":
+            take()
+            v = factor() and v
+        return v
+
+    def factor():
+        tok = take()
+        if tok == "NOT":
+            return not factor()
+        if tok == "(":
+            v = expr()
+            if take() != ")":
+                raise ValueError("unbalanced %r" % cond)
+            return v
+        val = p.get(tok, "")
+        if peek() in ("=", "<>"):
+            op, rhs = take(), take().strip('"')
+            return (val == rhs) if op == "=" else (val != rhs)
+        return bool(val)
+
+    v = expr()
+    if pos[0] != len(t):
+        raise ValueError("trailing tokens in %r" % cond)
+    return v
+
+
+STATE = "C:\\ProgramData\\AI-SWG\\pilot\\"
+cases = [
+    # name, properties, which of SwgRollback / SwgRollbackPurge / SwgUninstall must be scheduled
+    ("fresh PC, first install", {}, {"SwgRollbackPurge"}),
+    ("M3: earlier agent removed by msiexec /x, its state kept", {"SwgPriorState": STATE}, {"SwgRollback"}),
+    ("fresh PC with ENROLLCODE + SERVER", {"ENROLLCODE": "x", "SERVER": "http://d:8010"}, {"SwgRollbackPurge"}),
+    ("agent installed from the zip (service there)", {"SwgPriorAgent": "C:\\Program Files\\AI-SWG\\SWG-Agent-Service.exe", "SwgPriorState": STATE}, set()),
+    # REP 6601 (pinned above): a failed upgrade keeps the old product, its Apps entry and its agent.
+    ("major upgrade of an older MSI", {"WIX_UPGRADE_DETECTED": "{OLD}", "SwgPriorAgent": "x", "SwgPriorState": STATE}, set()),
+    ("major upgrade, old agent service gone", {"WIX_UPGRADE_DETECTED": "{OLD}", "SwgPriorState": STATE}, set()),
+    ("major upgrade, no state folder", {"WIX_UPGRADE_DETECTED": "{OLD}", "SwgPriorAgent": "x"}, set()),
+    ("repair of this product", {"Installed": "00:00:00", "SwgPriorAgent": "x", "SwgPriorState": STATE}, set()),
+    ("msiexec /x", {"Installed": "00:00:00", "REMOVE": "ALL", "SwgPriorAgent": "x", "SwgPriorState": STATE}, {"SwgUninstall"}),
+    ("old product removed by an upgrade", {"Installed": "00:00:00", "REMOVE": "ALL", "UPGRADINGPRODUCTCODE": "{NEW}", "SwgPriorAgent": "x"}, set()),
+]
+for name, p, want in cases:
+    try:
+        got = {a for a in ("SwgRollback", "SwgRollbackPurge", "SwgUninstall") if evaluate(conds.get(a, "FALSE_NOT_SCHEDULED"), p)}
+    except ValueError as e:
+        say(False, "%s: %s" % (name, e))
+        continue
+    say(got == want, "%s: scheduled %s (want %s)" % (name, sorted(got) or "nothing", sorted(want) or "nothing"))
+say(conds.get("SwgInstall") == "NOT REMOVE", "SwgInstall still runs on every install and repair (NOT REMOVE)")
+say(conds.get("SwgUninstall") == 'REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE',
+    "SwgUninstall unchanged: a full uninstall, never the old product's removal inside an upgrade")
+
+# --- 6. The uninstaller: -PurgeState removes only the state folder; never waits for a key ---------
+say(re.search(r"^param\(\s*\[switch\]\$PurgeState,\s*\[switch\]\$NoPause\s*\)", uninst, re.M) is not None,
+    "Uninstall-SWG-Agent.ps1 still takes -PurgeState")
+purge = re.search(r"^if \(\$PurgeState\) \{\n(.*?)\n\}$", uninst, re.M | re.S)
+pb = purge.group(1) if purge else ""
+rm = re.findall(r"Remove-Item[^\n]*", pb)
+say("Remove-Item -LiteralPath $stateDir -Recurse -Force -ErrorAction SilentlyContinue" in rm and len(rm) == 2
+    and "Remove-Item -LiteralPath $stateParent -Force -ErrorAction SilentlyContinue" in rm,
+    "-PurgeState removes $stateDir (recursive) and its parent (never recursive), nothing else: %r" % rm)
+# P4: the parent the install created (C:\ProgramData\AI-SWG) goes only when it is empty after the purge.
+pe = pb.find("$stateParent = Split-Path -Parent $stateDir")
+pl = pb.find("(Split-Path -Leaf $stateParent) -eq 'AI-SWG'")
+pc = pb.find("@(Get-ChildItem -LiteralPath $stateParent -Force -ErrorAction SilentlyContinue).Count -eq 0")
+pr = pb.find("Remove-Item -LiteralPath $stateParent")
+say(-1 < pb.find("Remove-Item -LiteralPath $stateDir") < pe < pl < pr and pl < pc < pr,
+    "-PurgeState: after the state folder, its parent only when it is named AI-SWG and empty")
+say("Read-Host" not in uninst and "ReadKey" not in uninst and "pause" not in uninst.lower().replace("nopause", ""),
+    "Uninstall-SWG-Agent.ps1 never waits for a key (a rollback runs it as SYSTEM, nobody to press one)")
+PY
+)"
+  py_rc=$?
+  while IFS= read -r line; do
+    case "${line}" in
+      "ok: "*) ok "${line#ok: }" ;;
+      "FAIL: "*) fail "${line#FAIL: }" ;;
+      "") ;;
+      *) fail "python3: ${line}" ;;
+    esac
+  done <<<"${out}"
+  if ((py_rc != 0)); then fail "the MSI rollback check exited ${py_rc}"; fi
+fi
+
+# --- 7. Frozen baseline: no PAC, enrolment http data :8010, nothing new on :8443 -------------------
+if grep -qiE 'AutoConfigURL|\.pac|https://[^ ]*:8010|ApplyPACForCurrentUser|labDirectProxy' "${WXS}" "${MSIB}"; then
+  fail "frozen baseline: the MSI names PAC or a TLS :8010"
+else
+  ok "frozen baseline: the MSI names no PAC and no TLS :8010"
+fi
+
+# --- 8. Operators are told; CI runs this test -----------------------------------------------------
+if ((have_docs)); then
+  if grep -qF 'enrolled by this install' "${DOC}" && grep -qF 'enrolled by this install' "${WXS}"; then
+    ok "residual documented in the guide and the .wxs: an existing state folder keeps a device enrolled by this install"
+  else
+    fail "document the residual (state folder already there + a device enrolled by this install) in the guide and the .wxs"
+  fi
+  if grep -qF 'RemoveExistingProducts' "${DOC}" && ! grep -qiE 'restores the earlier product' "${DOC}"; then
+    ok "the guide says why a failed upgrade is not undone (RemoveExistingProducts after InstallFinalize)"
+  else
+    fail "docs/ops/windows-agent-mass-deploy.md must say a failed upgrade keeps the old product because RemoveExistingProducts runs after InstallFinalize"
+  fi
+  if grep -qF 'Amastan-Agent-Rollback.log' "${DOC}" && grep -qF 'Amastan-Agent-Rollback.log' "${WXS}"; then
+    ok "the mass-deploy guide and the .wxs name the rollback log (C:\\Windows\\Logs\\Amastan-Agent-Rollback.log)"
+  else
+    fail "docs/ops/windows-agent-mass-deploy.md and the .wxs must name C:\\Windows\\Logs\\Amastan-Agent-Rollback.log"
+  fi
+else
+  printf 'SKIP: docs leg (public copy carries no private docs (docs/release-notes/); the CTO runs it on the private tree)\n'
+  if grep -qF 'enrolled by this install' "${WXS}"; then
+    ok "residual documented in the .wxs: an existing state folder keeps a device enrolled by this install"
+  else
+    fail "document the residual (state folder already there + a device enrolled by this install) in the .wxs"
+  fi
+  if grep -qF 'Amastan-Agent-Rollback.log' "${WXS}"; then
+    ok "the .wxs names the rollback log (C:\\Windows\\Logs\\Amastan-Agent-Rollback.log)"
+  else
+    fail "the .wxs must name C:\\Windows\\Logs\\Amastan-Agent-Rollback.log"
+  fi
+fi
+if grep -qF 'run: bash tests/pilot/test_swg_agent_msi_rollback.sh' "${WF}"; then
+  ok "CI runs tests/pilot/test_swg_agent_msi_rollback.sh"
+else
+  fail "add 'run: bash tests/pilot/test_swg_agent_msi_rollback.sh' to the pilot-connect job"
+fi
+
+if ((failures > 0)); then
+  printf 'test_swg_agent_msi_rollback: %d failure(s)\n' "${failures}"
+  exit 1
+fi
+echo "test_swg_agent_msi_rollback: OK"

@@ -659,6 +659,18 @@ if ($PurgeState) {
       $script:Removed.Add("$stateDir (enrolment state and device token)")
     }
   }
+  # The folder the installer created around it (C:\ProgramData\AI-SWG) goes only when it is named
+  # AI-SWG and empty once the state folder is gone; never -Recurse, so anything else in it stays.
+  $stateParent = Split-Path -Parent $stateDir
+  if (-not (Test-Path -LiteralPath $stateDir) -and (Split-Path -Leaf $stateParent) -eq 'AI-SWG' -and (Test-Path -LiteralPath $stateParent) -and
+    @(Get-ChildItem -LiteralPath $stateParent -Force -ErrorAction SilentlyContinue).Count -eq 0) {
+    Remove-Item -LiteralPath $stateParent -Force -ErrorAction SilentlyContinue
+    if (Test-Path -LiteralPath $stateParent) {
+      $script:Left.Add("$stateParent (empty folder; could not be removed)")
+    } else {
+      $script:Removed.Add("$stateParent (empty)")
+    }
+  }
 }
 if (-not $PurgeState -and (Test-Path -LiteralPath $stateDir)) {
   $script:Left.Add("$stateDir (enrolment state and device token; run with -PurgeState to remove)")

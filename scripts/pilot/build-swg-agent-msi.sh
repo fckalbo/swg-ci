@@ -54,19 +54,34 @@ docker run --rm -v "${WORK}:/w" -w /w debian:bookworm-slim sh -c \
    && msibuild /w/out.msi -q \"UPDATE InstallExecuteSequence SET Sequence=1001 WHERE Action='SetPsPath'\" \
    && msibuild /w/out.msi -q \"UPDATE InstallExecuteSequence SET Sequence=1002 WHERE Action='SetCmdPath'\" \
    && msibuild /w/out.msi -q \"UPDATE InstallExecuteSequence SET Sequence=3490 WHERE Action='SwgUninstall'\" \
+   && msibuild /w/out.msi -q \"UPDATE InstallExecuteSequence SET Sequence=4005 WHERE Action='SwgRollback'\" \
+   && msibuild /w/out.msi -q \"UPDATE InstallExecuteSequence SET Sequence=4006 WHERE Action='SwgRollbackPurge'\" \
+   && msibuild /w/out.msi -q \"UPDATE InstallExecuteSequence SET Sequence=6601 WHERE Action='RemoveExistingProducts'\" \
    && msibuild /w/out.msi -q \"UPDATE InstallExecuteSequence SET Sequence=4010 WHERE Action='SwgInstall'\" \
    && msibuild /w/out.msi -q \"UPDATE InstallExecuteSequence SET Sequence=4015 WHERE Action='SwgEnrollData'\" \
    && msibuild /w/out.msi -q \"UPDATE InstallExecuteSequence SET Sequence=4020 WHERE Action='SwgEnroll'\" \
    && msibuild /w/out.msi -q \"UPDATE CustomAction SET Type=8243 WHERE Action='SwgEnrollData'\" \
    && msibuild /w/out.msi -q \"UPDATE CustomAction SET Type=11269 WHERE Action='SwgEnroll'\" \
+   && msibuild /w/out.msi -q \"UPDATE CustomAction SET Type=3378 WHERE Action='SwgRollback'\" \
+   && msibuild /w/out.msi -q \"UPDATE CustomAction SET Type=3378 WHERE Action='SwgRollbackPurge'\" \
+   && msibuild /w/out.msi -q \"CREATE TABLE DrLocator (Signature_ CHAR(72) NOT NULL, Parent CHAR(72), Path CHAR(255), Depth SHORT PRIMARY KEY Signature_, Parent, Path)\" \
+   && msibuild /w/out.msi -q \"INSERT INTO DrLocator (Signature_, Path, Depth) VALUES ('SwgPriorStateDir', '[CommonAppDataFolder]AI-SWG\\\\pilot', 0)\" \
+   && msibuild /w/out.msi -q \"INSERT INTO AppSearch (Property, Signature_) VALUES ('SwgPriorState', 'SwgPriorStateDir')\" \
    && msibuild /w/out.msi -q \"UPDATE Property SET Value='WIX_DOWNGRADE_DETECTED;WIX_UPGRADE_DETECTED;ENROLLCODE;SERVER' WHERE Property='SecureCustomProperties'\" \
    && cd /tmp && msidump -t /w/out.msi >/dev/null \
    && grep -q '^SetPsPath.*1001' InstallExecuteSequence.idt && grep -q '^SetCmdPath.*1002' InstallExecuteSequence.idt \
    && grep -q '^SwgUninstall.*3490' InstallExecuteSequence.idt \
+   && grep -q '^SwgRollback.*4005' InstallExecuteSequence.idt && grep -q '^SwgRollbackPurge.*4006' InstallExecuteSequence.idt \
+   && grep -qE '^InstallFinalize[[:space:]]+6600' InstallExecuteSequence.idt \
+   && grep -qE '^RemoveExistingProducts[[:space:]]+6601' InstallExecuteSequence.idt \
    && grep -q '^SwgEnrollData.*4015' InstallExecuteSequence.idt \
    && grep -qE '^SwgEnrollData[[:space:]]+8243[[:space:]]' CustomAction.idt \
    && grep -qE '^SwgEnroll[[:space:]]+11269[[:space:]]' CustomAction.idt \
    && grep -qE '^SwgUninstall[[:space:]]+3122[[:space:]]' CustomAction.idt \
+   && grep -qE '^SwgRollback[[:space:]]+3378[[:space:]]' CustomAction.idt \
+   && grep -qE '^SwgRollbackPurge[[:space:]]+3378[[:space:]]' CustomAction.idt \
+   && grep -qF 'SwgPriorStateDir' DrLocator.idt && grep -qF '[CommonAppDataFolder]AI-SWG\\pilot' DrLocator.idt \
+   && grep -qE '^SwgPriorState[[:space:]]' AppSearch.idt && grep -qE '^SwgPriorAgent[[:space:]]' AppSearch.idt \
    && grep -q 'ENROLLCODE;SERVER' Property.idt"
 # ^ wixl ignores Before/After/Sequence on custom actions, Secure= on properties and HideTarget; fix the
 #   tables with msibuild SQL and fail the build if the result is not what Windows Installer needs.
@@ -74,6 +89,15 @@ docker run --rm -v "${WORK}:/w" -w /w debian:bookworm-slim sh -c \
 #   no-impersonate 0x800 + HideTarget 0x2000 (its CustomActionData, which holds the code, never reaches
 #   a /l*v log); SwgEnrollData 8243 = set a property 51 + HideTarget. SwgUninstall 3122: its
 #   result is checked (no 0x40 "ignore") and its target, which names the uninstall log, stays logged.
+#   P2 M3-ROLLBACK-LEFTOVERS: SwgRollback / SwgRollbackPurge 3378 = exe named by a property 50 +
+#   rollback 0x100 + in-script 0x400 + no-impersonate 0x800 (wixl writes 2098: no rollback, not in the
+#   script). DrLocator + AppSearch SwgPriorState: wixl has no DirectorySearch; the search finds the
+#   state folder that was there before the install (SwgRollback keeps it, SwgRollbackPurge removes it).
+#   RemoveExistingProducts 6601 (after InstallFinalize 6600): wixl 0.101 only orders it after
+#   InstallValidate (a probe .wxs got 1401, the shipped builds 6601). Pinned, because the rollback
+#   conditions rely on it: a failed upgrade never reaches the old product's removal, so the old product,
+#   its Apps entry and its agent stay. The component GUIDs are the same in every build, so the old
+#   product's removal after the new install leaves the shared files in place.
 cp "${WORK}/out.msi" "${OUT}"
 
 # Optional signing — no certificate purchase needed for managed fleets (docs/ops/windows-agent-mass-deploy.md):

@@ -12,6 +12,10 @@
   Uninstall writes the uninstaller's Removed / Left / Could not remove lists to
   C:\Windows\Logs\Amastan-Agent-Uninstall.log (named on the SwgUninstall line of the /l*v log), and
   fails the uninstall when the uninstaller says something the agent added could not be removed.
+  P2 M3-ROLLBACK-LEFTOVERS: when a first install fails (SwgEnroll refuses SERVER, 1603), SwgRollback or
+  SwgRollbackPurge undoes what SwgInstall and SwgEnroll did with the same uninstaller, its output in
+  C:\Windows\Logs\Amastan-Agent-Rollback.log; an upgrade, a repair or an install over an agent
+  already on the PC is never undone (condition matrix next to SwgRollback).
 -->
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
   <Product Id="*" Name="Amastan Agent" Language="1033" Version="$(var.Version)"
@@ -24,6 +28,15 @@
     <!-- wixl ignores Secure= / Hidden=; the build script sets SecureCustomProperties (ENROLLCODE;SERVER). -->
     <Property Id="MsiHiddenProperties" Value="ENROLLCODE;SwgEnroll" />
     <Property Id="ARPNOMODIFY" Value="1" />
+    <!-- P2 M3-ROLLBACK-LEFTOVERS: what was on the PC before this install, read by AppSearch before
+         anything runs. Private names (lowercase): msiexec never passes a private property from its
+         command line to the elevated install. SwgPriorAgent: the agent service is installed (zip or
+         earlier MSI). SwgPriorState: the state folder C:\ProgramData\AI-SWG\pilot exists (an earlier
+         agent's enrolment, kept by msiexec /x); wixl has no DirectorySearch, so the build script adds
+         that search (DrLocator + AppSearch) with msibuild. -->
+    <Property Id="SwgPriorAgent">
+      <RegistrySearch Id="SwgPriorAgentSvc" Root="HKLM" Key="SYSTEM\CurrentControlSet\Services\SWGAgent" Name="ImagePath" Type="raw" Win64="yes" />
+    </Property>
 
     <Directory Id="TARGETDIR" Name="SourceDir">
       <Directory Id="ProgramFiles64Folder">
@@ -70,14 +83,47 @@
     <CustomAction Id="SwgEnroll" BinaryKey="SwgEnrollJs" JScriptCall="SwgEnroll" Execute="deferred" Impersonate="no" Return="check" />
     <CustomAction Id="SwgUninstall" Property="SWGCMD" Execute="deferred" Impersonate="no" Return="check"
                   ExeCommand="/d /c [SWGPS] -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[INSTALLDIR]Uninstall-SWG-Agent.ps1&quot; &gt; &quot;[WindowsFolder]Logs\Amastan-Agent-Uninstall.log&quot; 2&gt;&amp;1" />
+    <!-- P2 M3-ROLLBACK-LEFTOVERS: Windows Installer rolled back only its own files; the service, AI-SWG,
+         task, Policies\AI-SWG, PILOT_STATE_DIR, CA and proxy that SwgInstall added stayed, and the
+         service resumed as the earlier device. Rollback actions (run only when the install fails after
+         them) between InstallFiles (the uninstaller is in INSTALLDIR) and SwgInstall run the same
+         Uninstall-SWG-Agent.ps1 as SwgUninstall, as SYSTEM: it removes only what is provably the
+         agent's, a proxy only when it is a value the install or the agent recorded (run 3 G/H).
+         Condition matrix (when the install fails after 4005/4006):
+           first install, no state folder        -> SwgRollbackPurge: undo all, state folder removed
+           first install, state folder there     -> SwgRollback: undo all, state folder kept (M3: an
+                                                    earlier agent's, kept by msiexec /x)
+           agent already there, not an upgrade   -> nothing (SwgPriorAgent: zip / script install; a
+             (zip / script, no MSI product)         failed MSI never removes an agent it did not add)
+           major upgrade (WIX_UPGRADE_DETECTED)  -> nothing: the build pins RemoveExistingProducts 6601,
+                                                    after InstallFinalize 6600, so a failed upgrade never
+                                                    reaches the old product's removal; the old product,
+                                                    its Apps entry, its agent and its enrolment stay
+           repair (Installed), uninstall (REMOVE) -> nothing (UPGRADINGPRODUCTCODE, the old product's
+                                                    removal inside an upgrade, is a REMOVE too)
+         wixl 0.101 orders RemoveExistingProducts only after InstallValidate (a probe .wxs got 1401,
+         before InstallInitialize: the old product would then be gone with no Apps entry, and the
+         upgrade row above would have to become SwgRollback); tests/pilot/test_swg_agent_msi_rollback.sh
+         fails if the pin moves. Residual: with the state folder already there, a device
+         enrolled by this install before a later action failed stays in that folder (no undo of an
+         enrolment; revoke it in the Admin UI).
+         Output: C:\Windows\Logs\Amastan-Agent-Rollback.log (named on the line in the /l*v log).
+         wixl drops Execute="rollback": the build sets the type. -->
+    <CustomAction Id="SwgRollback" Property="SWGCMD" Execute="rollback" Impersonate="no" Return="check"
+                  ExeCommand="/d /c [SWGPS] -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[INSTALLDIR]Uninstall-SWG-Agent.ps1&quot; &gt; &quot;[WindowsFolder]Logs\Amastan-Agent-Rollback.log&quot; 2&gt;&amp;1" />
+    <CustomAction Id="SwgRollbackPurge" Property="SWGCMD" Execute="rollback" Impersonate="no" Return="check"
+                  ExeCommand="/d /c [SWGPS] -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[INSTALLDIR]Uninstall-SWG-Agent.ps1&quot; -PurgeState &gt; &quot;[WindowsFolder]Logs\Amastan-Agent-Rollback.log&quot; 2&gt;&amp;1" />
 
     <InstallExecuteSequence>
       <!-- wixl mis-places these; the build script rewrites them with msibuild: SetPsPath 1001, SetCmdPath 1002,
-           SwgUninstall 3490 (before RemoveFiles 3500), SwgInstall 4010, SwgEnrollData 4015, SwgEnroll 4020
-           (after InstallFiles 4000). -->
+           SwgUninstall 3490 (before RemoveFiles 3500), SwgRollback 4005, SwgRollbackPurge 4006, SwgInstall 4010,
+           SwgEnrollData 4015, SwgEnroll 4020 (after InstallFiles 4000), RemoveExistingProducts 6601 (after
+           InstallFinalize 6600). -->
       <Custom Action="SetPsPath" Sequence="1001" />
       <Custom Action="SetCmdPath" Sequence="1002" />
       <Custom Action="SwgUninstall" Sequence="3490">REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
+      <Custom Action="SwgRollback" Sequence="4005">NOT Installed AND NOT REMOVE AND NOT WIX_UPGRADE_DETECTED AND NOT SwgPriorAgent AND SwgPriorState</Custom>
+      <Custom Action="SwgRollbackPurge" Sequence="4006">NOT Installed AND NOT REMOVE AND NOT WIX_UPGRADE_DETECTED AND NOT SwgPriorAgent AND NOT SwgPriorState</Custom>
       <Custom Action="SwgInstall" Sequence="4010">NOT REMOVE</Custom>
       <Custom Action="SwgEnrollData" Sequence="4015">NOT REMOVE AND ENROLLCODE AND SERVER</Custom>
       <Custom Action="SwgEnroll" Sequence="4020">NOT REMOVE AND ENROLLCODE AND SERVER</Custom>
