@@ -54,6 +54,8 @@ docker run --rm -v "${WORK}:/w" -w /w debian:bookworm-slim sh -c \
    && msibuild /w/out.msi -q \"UPDATE InstallExecuteSequence SET Sequence=1001 WHERE Action='SetPsPath'\" \
    && msibuild /w/out.msi -q \"UPDATE InstallExecuteSequence SET Sequence=1002 WHERE Action='SetCmdPath'\" \
    && msibuild /w/out.msi -q \"UPDATE InstallExecuteSequence SET Sequence=3490 WHERE Action='SwgUninstall'\" \
+   && msibuild /w/out.msi -q \"UPDATE InstallExecuteSequence SET Sequence=4002 WHERE Action='SwgPrecheckData'\" \
+   && msibuild /w/out.msi -q \"UPDATE InstallExecuteSequence SET Sequence=4003 WHERE Action='SwgPrecheck'\" \
    && msibuild /w/out.msi -q \"UPDATE InstallExecuteSequence SET Sequence=4005 WHERE Action='SwgRollback'\" \
    && msibuild /w/out.msi -q \"UPDATE InstallExecuteSequence SET Sequence=4006 WHERE Action='SwgRollbackPurge'\" \
    && msibuild /w/out.msi -q \"UPDATE InstallExecuteSequence SET Sequence=6601 WHERE Action='RemoveExistingProducts'\" \
@@ -62,6 +64,8 @@ docker run --rm -v "${WORK}:/w" -w /w debian:bookworm-slim sh -c \
    && msibuild /w/out.msi -q \"UPDATE InstallExecuteSequence SET Sequence=4020 WHERE Action='SwgEnroll'\" \
    && msibuild /w/out.msi -q \"UPDATE CustomAction SET Type=8243 WHERE Action='SwgEnrollData'\" \
    && msibuild /w/out.msi -q \"UPDATE CustomAction SET Type=11269 WHERE Action='SwgEnroll'\" \
+   && msibuild /w/out.msi -q \"UPDATE CustomAction SET Type=8243 WHERE Action='SwgPrecheckData'\" \
+   && msibuild /w/out.msi -q \"UPDATE CustomAction SET Type=11269 WHERE Action='SwgPrecheck'\" \
    && msibuild /w/out.msi -q \"UPDATE CustomAction SET Type=3378 WHERE Action='SwgRollback'\" \
    && msibuild /w/out.msi -q \"UPDATE CustomAction SET Type=3378 WHERE Action='SwgRollbackPurge'\" \
    && msibuild /w/out.msi -q \"CREATE TABLE DrLocator (Signature_ CHAR(72) NOT NULL, Parent CHAR(72), Path CHAR(255), Depth SHORT PRIMARY KEY Signature_, Parent, Path)\" \
@@ -71,12 +75,15 @@ docker run --rm -v "${WORK}:/w" -w /w debian:bookworm-slim sh -c \
    && cd /tmp && msidump -t /w/out.msi >/dev/null \
    && grep -q '^SetPsPath.*1001' InstallExecuteSequence.idt && grep -q '^SetCmdPath.*1002' InstallExecuteSequence.idt \
    && grep -q '^SwgUninstall.*3490' InstallExecuteSequence.idt \
+   && grep -qE '^SwgPrecheckData[[:space:]].*4002' InstallExecuteSequence.idt && grep -qE '^SwgPrecheck[[:space:]].*4003' InstallExecuteSequence.idt \
    && grep -q '^SwgRollback.*4005' InstallExecuteSequence.idt && grep -q '^SwgRollbackPurge.*4006' InstallExecuteSequence.idt \
    && grep -qE '^InstallFinalize[[:space:]]+6600' InstallExecuteSequence.idt \
    && grep -qE '^RemoveExistingProducts[[:space:]]+6601' InstallExecuteSequence.idt \
    && grep -q '^SwgEnrollData.*4015' InstallExecuteSequence.idt \
    && grep -qE '^SwgEnrollData[[:space:]]+8243[[:space:]]' CustomAction.idt \
    && grep -qE '^SwgEnroll[[:space:]]+11269[[:space:]]' CustomAction.idt \
+   && grep -qE '^SwgPrecheckData[[:space:]]+8243[[:space:]]' CustomAction.idt \
+   && grep -qE '^SwgPrecheck[[:space:]]+11269[[:space:]]' CustomAction.idt \
    && grep -qE '^SwgUninstall[[:space:]]+3122[[:space:]]' CustomAction.idt \
    && grep -qE '^SwgRollback[[:space:]]+3378[[:space:]]' CustomAction.idt \
    && grep -qE '^SwgRollbackPurge[[:space:]]+3378[[:space:]]' CustomAction.idt \
@@ -93,6 +100,12 @@ docker run --rm -v "${WORK}:/w" -w /w debian:bookworm-slim sh -c \
 #   rollback 0x100 + in-script 0x400 + no-impersonate 0x800 (wixl writes 2098: no rollback, not in the
 #   script). DrLocator + AppSearch SwgPriorState: wixl has no DirectorySearch; the search finds the
 #   state folder that was there before the install (SwgRollback keeps it, SwgRollbackPurge removes it).
+#   P2 B2-FAILED-MSI-REPLACES-AGENT-BINARIES: SwgPrecheckData 8243 / SwgPrecheck 11269 (the same types as
+#   SwgEnrollData / SwgEnroll) at 4002 / 4003: after InstallFiles 4000 (Enroll-SWG-Agent.ps1 is staged in
+#   INSTALLDIR), before SwgRollback 4005, SwgRollbackPurge 4006 and SwgInstall 4010, so a refused SERVER
+#   fails the install before anything outside the MSI's own staged files changes and before any rollback
+#   action is scheduled. Both are far below InstallFinalize 6600 / RemoveExistingProducts 6601: in an
+#   upgrade the old product is still whole when the check runs, and a failure never reaches its removal.
 #   RemoveExistingProducts 6601 (after InstallFinalize 6600): wixl 0.101 only orders it after
 #   InstallValidate (a probe .wxs got 1401, the shipped builds 6601). Pinned, because the rollback
 #   conditions rely on it: a failed upgrade never reaches the old product's removal, so the old product,

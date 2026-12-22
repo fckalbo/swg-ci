@@ -158,7 +158,9 @@ else
 fi
 e_read="$(line_x "${ENR}" '$enrolCode = $env:SWG_ENROLL_CODE')"
 e_rm1="$(line_x "${ENR}" 'Remove-Item -Path Env:\SWG_ENROLL_CODE -ErrorAction SilentlyContinue')"
-e_none="$(line_x "${ENR}" 'if (-not $enrolCode) {')"
+# B2 (W6F run 5b): -CheckServer (MSI SwgPrecheck) needs no code; it stops after the server checks,
+# before anything uses one (tests/pilot/test_swg_agent_msi_rollback.sh section 7).
+e_none="$(line_x "${ENR}" 'if (-not $enrolCode -and -not $CheckServer) {')"
 e_admin="$(line_x "${ENR}" 'if (-not (Test-SWGAdmin)) {')"
 e_probe="$(line_x "${ENR}" '$listenerProblem = Get-SWGEnrolListenerProblem -Url $Server')"
 e_proxy="$(line_x "${ENR}" 'Set-SWGProxyForUserAndMachine | Out-Null')"
@@ -172,7 +174,7 @@ fi
 if [[ -n "${e_none}" ]] && sed -n "$((e_none + 1))p" "${ENR}" | grep -qE "^  throw '"; then
   ok "Enroll-SWG-Agent.ps1: no code in the environment -> throws before anything is sent"
 else
-  fail "Enroll-SWG-Agent.ps1: if (-not \$enrolCode) { throw '...' } (fail closed, nothing sent)"
+  fail "Enroll-SWG-Agent.ps1: if (-not \$enrolCode -and -not \$CheckServer) { throw '...' } (fail closed, nothing sent)"
 fi
 # A caller that still passes -Code: refused before anything is sent, told the code is now in a log.
 c_trap="$(line_x "${ENR}" "if (\$PSBoundParameters.ContainsKey('Code')) {")"
@@ -353,8 +355,8 @@ say(d is not None and d.get("Property") == "SwgEnroll" and d.get("Value") == "[E
     % (d.get("Value") if d is not None else None))
 
 hidden = {p.get("Id"): p.get("Value") for p in root.iter(W + "Property")}.get("MsiHiddenProperties") or ""
-say(set(hidden.split(";")) == {"ENROLLCODE", "SwgEnroll"},
-    "MsiHiddenProperties = ENROLLCODE;SwgEnroll: the code and the CustomActionData built from it never reach the log (got %r)" % hidden)
+say(set(hidden.split(";")) == {"ENROLLCODE", "SwgEnroll", "SwgPrecheck"},
+    "MsiHiddenProperties = ENROLLCODE;SwgEnroll;SwgPrecheck: the code and the CustomActionData built from it (and SERVER's copy) never reach the log (got %r)" % hidden)
 upd = {a: int(t) for t, a in re.findall(r"UPDATE CustomAction SET Type=(\d+) WHERE Action='(\w+)'", build)}
 want_e = 5 | DEFER | NOIMP | HIDE        # JScript in a Binary stream, deferred, no impersonation, HideTarget
 want_d = 51 | HIDE                       # set a property from a formatted value, HideTarget
@@ -413,6 +415,18 @@ say(-1 < s_q < s_form < fb.find("var sh = new ActiveXObject") and fb[s_form:].sp
     "JScript: a SERVER that is not http://<host>:8010 -> refused (return 3) before anything is set or run, without echoing it")
 say(re.search(r"return rc == 0 \? 1 : 3;\s*$", fb) is not None,
     "JScript: returns 1 (success) only when Enroll-SWG-Agent.ps1 exits 0, else 3 (fails the install)")
+# B2 (W6F run 5b): SwgPrecheck (before SwgInstall) checks SERVER and never touches the code. It sits
+# before SwgEnroll in the file (SwgEnroll's body above runs to the end of the file).
+pm = re.search(r"function SwgPrecheck\(\) \{(.*?)\n\}\n", body, re.S)
+pb = pm.group(1) if pm else ""
+say(bool(pb) and body.find("function SwgPrecheck()") < body.find("function SwgEnroll()"),
+    "JScript: function SwgPrecheck exists, before SwgEnroll")
+say(bool(pb) and "SWG_ENROLL_CODE" not in pb and "Environment(" not in pb and "-Code" not in pb,
+    "JScript SwgPrecheck: no code in its data, no environment set, no -Code: nothing can be sent")
+p_form = pb.find("if (!SwgIsEnrolUrl(server)) {")
+p_info = pb.find("SwgLog(SWG_MSG_INFO")
+say(-1 < p_form < p_info < pb.find("var sh = new ActiveXObject") and "server" not in pb[p_form:].split("}", 1)[0].split("{", 1)[1],
+    "JScript SwgPrecheck: a SERVER that is not http://<host>:8010 is refused before it is logged or PowerShell runs, without echoing it")
 PY
 )"
   py_rc=$?
@@ -451,7 +465,7 @@ const ERR = 0x01000000, INFO = 0x04000000;
 const code = "-Zx9_secret-CODE_42";
 const ps = "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";
 const inst = "C:\\Program Files\\Amastan\\AgentPackage\\";
-function run(data, rc, boom) {
+function run(data, rc, boom, fn) {
   const vars = {}; const runs = [];
   const env = { put: (k, v) => { vars[k] = v; }, Remove: (k) => { delete vars[k]; } };
   const shell = {
@@ -466,7 +480,7 @@ function run(data, rc, boom) {
   };
   function ActiveXObject(name) { if (name !== "WScript.Shell") throw new Error(name); return shell; }
   let ret, err;
-  try { ret = new Function("Session", "ActiveXObject", src + "\nreturn SwgEnroll();")(Session, ActiveXObject); } catch (e) { err = e; }
+  try { ret = new Function("Session", "ActiveXObject", src + "\nreturn " + (fn || "SwgEnroll") + "();")(Session, ActiveXObject); } catch (e) { err = e; }
   return { ret, err, runs, msgs, left: Object.prototype.hasOwnProperty.call(vars, "SWG_ENROLL_CODE") };
 }
 // Every MSI log line: template "[1]" (the text is printed as it is), prefixed, never the code or the data.
@@ -524,6 +538,44 @@ for (const srv of ["http://[fd00::5]:8010", "HTTP://agent-gw.example:8010/", "ht
   r = run([code, srv, ps, inst].join("|"), 0);
   all.push(r);
   say(r.ret === 1 && r.runs.length === 1 && errs(r).length === 0, "JScript sim: SERVER " + srv + " is an enrolment address -> run");
+}
+// B2 (W6F run 5b): SwgPrecheck, before SwgInstall: server | powershell | folder, never the code.
+// PowerShell runs Enroll-SWG-Agent.ps1 -CheckServer (no SWG_ENROLL_CODE); a refusal fails the install.
+const pdata = ["http://10.0.0.5:8010", ps, inst].join("|");
+const pwant = '"' + ps + '" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + inst +
+  'Enroll-SWG-Agent.ps1" -Server "http://10.0.0.5:8010" -CheckServer';
+r = run(pdata, 0, false, "SwgPrecheck");
+all.push(r);
+say(r.ret === 1 && r.runs.length === 1 && r.runs[0].cmd === pwant && r.runs[0].env === undefined && r.runs[0].style === 0 && r.runs[0].wait === true,
+  "JScript sim SwgPrecheck: runs exactly " + pwant + " (hidden, waited for, no SWG_ENROLL_CODE) and exit 0 -> 1");
+say(r.msgs.length === 1 && r.msgs[0].type === INFO && r.msgs[0].text.includes("http://10.0.0.5:8010"),
+  "JScript sim SwgPrecheck: success -> one Info line naming the server " + JSON.stringify(r.msgs.map((m) => m.text)));
+const untouched = "the install was stopped before it changed anything";
+r = run(pdata, 1, false, "SwgPrecheck");
+all.push(r);
+say(r.ret === 3 && errs(r).length === 1 && errs(r)[0].text.includes("did not answer as the data-plane enrolment listener")
+  && errs(r)[0].text.includes("-CheckServer exit 1") && errs(r)[0].text.includes(untouched) && errs(r)[0].text.includes("Nothing was sent")
+  && !errs(r)[0].text.includes("Rollback.log"),
+  "JScript sim SwgPrecheck: exit 1 -> 3 with one Error line (not the listener, nothing sent, stopped before any change) " + JSON.stringify(errs(r).map((m) => m.text)));
+r = run(pdata, 0, true, "SwgPrecheck");
+all.push(r);
+say(!r.err && r.ret === 3 && errs(r).length === 1 && errs(r)[0].text.includes("PowerShell could not be started") && errs(r)[0].text.includes(untouched),
+  "JScript sim SwgPrecheck: Run throws -> 3 with one Error line " + JSON.stringify(errs(r).map((m) => m.text)));
+for (const srv of ["http://10.0.0.6:8080", "https://10.0.0.5:8010", "http://10.0.0.5", "http://10.0.0.5:8010/enroll",
+  "http://10.0.0.5:8010?x=1", "10.0.0.5:8010", code]) {
+  r = run([srv, ps, inst].join("|"), 0, false, "SwgPrecheck");
+  all.push(r);
+  say(r.ret === 3 && r.runs.length === 0 && errs(r).length === 1 && errs(r)[0].text.includes(untouched)
+    && errs(r)[0].text.includes("enrolment refused: SERVER is not the data-plane enrolment address http://<data address>:8010"),
+    "JScript sim SwgPrecheck: SERVER " + JSON.stringify(srv.replace(code, "<code>")) + " -> refused before PowerShell, install stopped " + JSON.stringify(errs(r).map((m) => m.text.replace(code, "<code>"))));
+}
+// SwgEnroll's data (code first) handed to SwgPrecheck by mistake: refused, nothing run, the code not logged.
+for (const bad of [data, "", "http://x:8010|" + ps, 'http://x:8010" -X "|' + ps + "|" + inst, "http://x:8010|" + ps + '"|' + inst,
+  "http://x:8010|" + ps + '|C:\\Evil" -X "\\', "|" + ps + "|" + inst]) {
+  r = run(bad, 0, false, "SwgPrecheck");
+  all.push(r);
+  say(r.ret === 3 && r.runs.length === 0 && errs(r).length === 1 && /^SwgEnroll: (address check (refused|not started)|enrolment refused): /.test(errs(r)[0].text),
+    "JScript sim SwgPrecheck: CustomActionData " + JSON.stringify(bad.replace(code, "<code>")) + " -> 3, nothing run, one Error line " + JSON.stringify(errs(r).map((m) => m.text)));
 }
 const lines = all.flatMap((x) => x.msgs);
 say(lines.length > 0 && lines.every((m) => m.f0 === "[1]" && /^SwgEnroll: /.test(m.text) && (m.type === ERR || m.type === INFO)),

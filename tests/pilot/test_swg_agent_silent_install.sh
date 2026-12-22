@@ -350,9 +350,12 @@ enr_code="$(code_of <"${ENR}")"
 # only the guard again: http and port 8010 required (section 22; round 3-4 pin was 79ad8ca1...74be).
 # P3 ENROL-CODE-PS-EVENTLOG changed only how the code arrives: SWG_ENROLL_CODE instead of -Code, and
 # set for the CLI only (tests/pilot/test_swg_agent_enrol_code.sh; round 5 pin was 4406d938...5d72).
+# P2 B2-FAILED-MSI-REPLACES-AGENT-BINARIES (W6F run 5b) moved the server guard (unchanged) above the agent
+# files / admin / CLI steps and added -CheckServer, which stops right after it (MSI SwgPrecheck, before
+# SwgInstall; tests/pilot/test_swg_agent_msi_rollback.sh section 7; P3 pin was 540fdb8a...2ded).
 svc_end="$(grep -nxF "  Restart-Service -Name 'SWGAgent' -Force" "${ENR}" | head -1 | cut -d: -f1)"
 enr_pin="$( [[ -n "${svc_end}" ]] && head -n "$((svc_end + 1))" "${ENR}" | sha256sum | cut -c1-64)"
-if [[ "${enr_pin}" == 540fdb8a9719386299135485fe8c9ecb7043c2ef8889a2c03406f6a617392ded ]]; then
+if [[ "${enr_pin}" == 9d93f2f1d22f4b088cdd800bfbf4ccfb1af1af447ac15902dcd8f8e4703cba93 ]]; then
   ok "Enroll: admin, server (never :8080 / mgmt), enrol and service steps are unchanged (pinned)"
 else
   fail "Enroll: the strict part (start of file to the service restart) changed (sha256 ${enr_pin:-none})"
@@ -699,6 +702,9 @@ updates = {a: int(t) for t, a in re.findall(r"UPDATE CustomAction SET Type=(\d+)
 # P3 ENROL-CODE-PS-EVENTLOG: SwgEnroll (JScript) and SwgEnrollData (type 51) are not EXE actions; their
 # types are checked by tests/pilot/test_swg_agent_enrol_code.sh.
 enrol = {"SwgEnroll", "SwgEnrollData"}
+# P2 B2-FAILED-MSI-REPLACES-AGENT-BINARIES: SwgPrecheck / SwgPrecheckData have the same types (JScript and
+# type 51), checked by tests/pilot/test_swg_agent_msi_rollback.sh section 7.
+enrol |= {"SwgPrecheck", "SwgPrecheckData"}
 # P2 M3-ROLLBACK-LEFTOVERS: wixl drops Execute="rollback"; the build sets SwgRollback / SwgRollbackPurge
 # to 3378 (rollback 0x100 + in-script 0x400 + 0x800 + 50), checked by tests/pilot/test_swg_agent_msi_rollback.sh.
 rollback = {"SwgRollback", "SwgRollbackPurge"}
@@ -726,7 +732,7 @@ say(u is not None and not u & HIDE, "SwgUninstall: no HideTarget, so its line in
 say(u is not None and verified("SwgUninstall", u), "build fails unless CustomAction.idt has SwgUninstall %s" % u)
 say(not final.get("SwgInstall", 0) & IGNORE, "SwgInstall: its result is still checked")
 hidden = {p.get("Id"): p.get("Value") for p in root.iter(W + "Property")}.get("MsiHiddenProperties")
-say(hidden == "ENROLLCODE;SwgEnroll", "MsiHiddenProperties is ENROLLCODE;SwgEnroll (got %r)" % hidden)
+say(hidden == "ENROLLCODE;SwgEnroll;SwgPrecheck", "MsiHiddenProperties is ENROLLCODE;SwgEnroll;SwgPrecheck (got %r)" % hidden)
 seq = {c.get("Action"): int(c.get("Sequence")) for c in root.iter(W + "Custom") if c.get("Sequence")}
 fixed = {a: int(s) for s, a in re.findall(r"UPDATE InstallExecuteSequence SET Sequence=(\d+) WHERE Action='(\w+)'", build)}
 say(seq.get("SetCmdPath") == fixed.get("SetCmdPath") == 1002 and fixed.get("SetPsPath") == 1001
