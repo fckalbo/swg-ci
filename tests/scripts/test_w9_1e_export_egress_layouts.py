@@ -300,6 +300,23 @@ def test_exports_leave_from_the_management_address(layout: str, compose_env, fw)
 
 
 @pytest.mark.parametrize("egress", [True, False], ids=["egress", "no-egress"])
+@pytest.mark.parametrize("layout", LAYOUTS)
+def test_the_exporter_has_a_writable_prometheus_multiproc_dir(layout: str, egress: bool, compose_env) -> None:
+    """The exporter runs the sidecar image (built, or amastan/sidecar on Community), whose ENV sets
+    PROMETHEUS_MULTIPROC_DIR=/tmp/prom-multiproc, and it does write counter files there: the app
+    modules it imports create metrics, and prometheus_client opens ``counter_<pid>.db`` in that
+    directory (FileNotFoundError at import when it is missing). Its root is read-only and its /tmp
+    is an empty tmpfs, so the directory must be a mount of its own, as for the other workers."""
+    exp = _render(layout, compose_env, egress=egress)["services"]["siem-exporter"]
+    d = _env_of(exp).get("PROMETHEUS_MULTIPROC_DIR")
+    assert d == "/tmp/prom-multiproc", f"{layout}: exporter PROMETHEUS_MULTIPROC_DIR {d!r}"
+    tmpfs = [str(t).split(":")[0] for t in (exp.get("tmpfs") or [])]
+    targets = [v.get("target") for v in _volumes(exp)]
+    assert d in tmpfs or d in targets, f"{layout}: {d} has no tmpfs or volume (tmpfs {tmpfs}, volumes {targets})"
+    assert exp.get("read_only") is True, f"{layout}: the exporter root must stay read-only"
+
+
+@pytest.mark.parametrize("egress", [True, False], ids=["egress", "no-egress"])
 @pytest.mark.parametrize("layout", ["community-lite", "community"])
 def test_every_community_service_runs_a_preloaded_image(layout: str, egress: bool, compose_env) -> None:
     """amastan-stack-up starts the product with ``up -d --no-build --pull never``: a service with no

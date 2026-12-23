@@ -20,6 +20,8 @@ PASSWORD_KEYS = (
     "MONGODB_DLP_WORKER_PASSWORD",
     "MONGODB_SAAS_POSTURE_WORKER_PASSWORD",
     "MONGODB_MAIL_ENGINE_PASSWORD",
+    # Ruling W9-1 ACCOUNTS (as W9-1 R3): the SIEM exporter's account.
+    "MONGODB_SIEM_EXPORTER_PASSWORD",
 )
 FIXTURE_PW = {k: f"fixture-{k.lower()}-pw" for k in PASSWORD_KEYS}
 

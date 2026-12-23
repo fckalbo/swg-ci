@@ -40,6 +40,8 @@ ACCOUNTS = {
     "dlp-worker": ("swg_dlp_worker", "MONGODB_DLP_WORKER_PASSWORD"),
     "saas-posture-worker": ("swg_saas_posture_worker", "MONGODB_SAAS_POSTURE_WORKER_PASSWORD"),
     "mail-engine": ("swg_mail_engine", "MONGODB_MAIL_ENGINE_PASSWORD"),
+    # Ruling W9-1 ACCOUNTS (as W9-1 R3): the SIEM exporter's account.
+    "siem-exporter": ("swg_siem_exporter", "MONGODB_SIEM_EXPORTER_PASSWORD"),
 }
 CONTENT_WORKERS = tuple(ACCOUNTS)
 ROOT_KEYS = ("MONGODB_ROOT_USER", "MONGODB_ROOT_PASSWORD")
@@ -56,6 +58,7 @@ FIXTURE_WORKER_PW = {
     "MONGODB_DLP_WORKER_PASSWORD": "fixture dlp worker $x #y",
     "MONGODB_SAAS_POSTURE_WORKER_PASSWORD": 'fixture-saas"q"\\b',
     "MONGODB_MAIL_ENGINE_PASSWORD": "fixture-mail~engine",
+    "MONGODB_SIEM_EXPORTER_PASSWORD": "fixture-siem exporter+/=$x",
 }
 
 # Stack commands (file lists) the product and the lab render. Read from the scripts that build
@@ -464,6 +467,9 @@ FORBIDDEN_ROLES = {"root", "dbOwner", "userAdmin", "userAdminAnyDatabase", "dbAd
                    "readWriteAnyDatabase", "readAnyDatabase", "clusterAdmin", "clusterManager", "clusterMonitor",
                    "hostManager", "restore", "backup", "__system", "readWrite", "read"}
 ALLOWED_ACTIONS = {"find", "insert", "update", "createIndex", "createCollection"}
+# Ruling W9-1 ACCOUNTS: the SIEM exporter also watches (changeStream) what it exports, and holds
+# no createIndex or createCollection; its exact set is pinned in test_w3_k_r5 and test_w9_1e.
+ALLOWED_ACTIONS_OF = {"siem-exporter": {"find", "changeStream", "insert", "update"}}
 
 
 def test_init_script_accounts_are_least_privilege() -> None:
@@ -479,8 +485,9 @@ def test_init_script_accounts_are_least_privilege() -> None:
         roles_seen.add(a["role"])
         for coll, actions in a["collections"].items():
             assert re.fullmatch(r"[a-z_]+", coll), f"{service}: {coll!r} is not one named collection"
-            assert set(actions) <= ALLOWED_ACTIONS, f"{service} {coll}: {sorted(set(actions) - ALLOWED_ACTIONS)}"
-    assert len(roles_seen) == 4, "one role per account"
+            allowed = ALLOWED_ACTIONS_OF.get(service, ALLOWED_ACTIONS)
+            assert set(actions) <= allowed, f"{service} {coll}: {sorted(set(actions) - allowed)}"
+    assert len(roles_seen) == 5, "one role per account"
     # W3-K r5 (CTO ruling 1): no shared init grants. The workers start with
     # database.init_mongo_worker (no index build, no rbi_sessions migration).
     assert "init_index_collections" not in spec and "init_find_collections" not in spec, sorted(spec)

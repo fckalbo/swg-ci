@@ -1398,13 +1398,18 @@ services:
     cap_drop: [ALL]
     security_opt:
       - no-new-privileges:true
+    # The app modules it imports write prometheus_client counter files to PROMETHEUS_MULTIPROC_DIR
+    # (the sidecar image ENV; missing directory: FileNotFoundError at import). /tmp is empty on a
+    # tmpfs, so the directory is a tmpfs of its own, as on the other workers.
     tmpfs:
       - /tmp
+      - /tmp/prom-multiproc
     # Own secrets file only: REDIS_PASSWORD and its own Mongo account (swg_siem_exporter).
     env_file:
       - ./secrets/siem-exporter.env
     environment:
       - ENVIRONMENT=${ENVIRONMENT:-production}
+      - PROMETHEUS_MULTIPROC_DIR=/tmp/prom-multiproc
       - SWG_SIEM_EXPORTER=1
       - SIEM_EXPORT_IN_PROCESS=0
       - SWG_MGMT_IP=${SWG_MGMT_IP:?set SWG_MGMT_IP}
