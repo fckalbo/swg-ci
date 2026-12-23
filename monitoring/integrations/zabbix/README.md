@@ -20,10 +20,11 @@ in Lab G, not yet done.
 ## Before you start
 
 1. **Management HTTPS is required.** The console must be served over HTTPS on the management
-   address: `https://<management address>:8443`. That needs `ADMIN_UI_SCHEME=https` in the
-   appliance's settings, which adds `compose/admin-ui-https.yml` at start. A Community box defaults
-   to plain HTTP on `:8080`: switch it to management HTTPS first. The template has no HTTP option
-   and never will (the token would cross the network in clear).
+   address: `https://<management address>:8443`. Setup writes `ADMIN_UI_SCHEME=https` on every
+   install, which adds `compose/admin-ui-https.yml` at start, so an appliance installed with Setup is
+   already on HTTPS. If the console still answers on plain HTTP `:8080` (an older or lab install),
+   turn on HTTPS first: System > Settings > Remote access, card "Admin UI HTTPS", button "Use HTTPS".
+   The template has no HTTP option and never will (the token would cross the network in clear).
    **Never the data `:8443`**: it is another address (the Windows PCs' control plane) and its
    `DataPlaneGuard` answers 404 to these routes.
 2. **Trust the appliance's certificate.** Zabbix checks the certificate and the host name (always;

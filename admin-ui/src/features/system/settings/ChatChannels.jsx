@@ -10,8 +10,9 @@ import { addChatChannel, getChatChannels, removeChatChannel, testChatChannels } 
 import { formatApiError } from '@/shared/lib/formatApiError.js'
 
 /**
- * ME-6: Teams / Slack / webhook channels (Apprise URLs). System and Security problems are posted
- * once per occurrence. URLs hold secrets: write-only, shown masked.
+ * ME-6: chat channels, each a webhook link in Apprise form. System and Security problems are posted
+ * once per occurrence. URLs hold secrets: write-only, shown masked. W9 texts (B-173): no chat
+ * provider is named here until it passes Lab G; the example link is HTTPS (jsons://).
  */
 export default function ChatChannels() {
   const { t } = useTranslation()
@@ -28,9 +29,9 @@ export default function ChatChannels() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>{t('mailSettings.chatTitle', 'Chat channels (Teams, Slack, webhook)')}</CardTitle>
+        <CardTitle>{t('mailSettings.chatTitle', 'Chat channels (webhook)')}</CardTitle>
         <CardDescription>
-          {t('mailSettings.chatHint', 'System and Security problems are also posted here, once each. Paste the channel address, e.g. a Teams workflow or Slack webhook in Apprise form (slack://…, msteams://…, json://…).')}
+          {t('mailSettings.chatHint', 'System and Security problems are also posted here, once each. Paste the webhook link your chat tool gives for incoming messages, written in Apprise form. Example of the format only: jsons://chat.example.com/hooks/alerts')}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
@@ -53,7 +54,7 @@ export default function ChatChannels() {
         <div className="flex flex-wrap gap-2">
           {isSuperadmin ? (
             <>
-              <Input className="max-w-md font-mono text-xs" value={url} autoComplete="off" placeholder="slack://TokenA/TokenB/TokenC" aria-label={t('mailSettings.chatUrl', 'Channel address')} onChange={(e) => setUrl(e.target.value)} />
+              <Input className="max-w-md font-mono text-xs" value={url} autoComplete="off" placeholder="jsons://chat.example.com/hooks/alerts" aria-label={t('mailSettings.chatUrl', 'Channel address')} onChange={(e) => setUrl(e.target.value)} />
               <Button type="button" variant="outline" disabled={!url || add.isPending} onClick={() => add.mutate()}>
                 {t('notifPrefs.sharedAdd', 'Add')}
               </Button>
