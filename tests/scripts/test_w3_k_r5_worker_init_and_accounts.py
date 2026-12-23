@@ -399,8 +399,11 @@ def test_lab_deploy_secrets_step_gives_each_worker_its_own_account(tmp_path: Pat
     env_text = envf.read_text(encoding="utf-8")
     for key in PASSWORD_KEYS.values():
         assert re.search(rf"(?m)^{key}=[A-Za-z0-9+/]{{43}}=$", env_text), f"{script.name}: {key} not minted"
-    for service, user in (("dlp-engine", "swg_dlp_engine"), ("dlp-worker", "swg_dlp_worker"),
-                          ("saas-posture-worker", "swg_saas_posture_worker"), ("mail-engine", "swg_mail_engine")):
+    # Ruling W9-1 ACCOUNTS-P3: every account of PASSWORD_KEYS (the exporter's included).
+    user_of = {a["service"]: a["user"] for a in json.loads(_heredoc("JSON"))["accounts"]}
+    assert set(user_of) == set(PASSWORD_KEYS), sorted(user_of)
+    for service in PASSWORD_KEYS:
+        user = user_of[service]
         body = (root / "secrets" / f"{service}.env").read_text(encoding="utf-8")
         assert re.search(rf"(?m)^MONGODB_URI='?mongodb://{user}:", body), f"{script.name}: {service}.env has no own account"
         assert "fixture-root-pw" not in body and "fixture_root" not in body
