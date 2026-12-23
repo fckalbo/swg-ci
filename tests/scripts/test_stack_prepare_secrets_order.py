@@ -50,6 +50,64 @@ def _steps(lines: list[str]) -> list[str]:
     return [line.split()[0] for line in lines if line.strip()]
 
 
+# Ruling W9-1 SECRETS-ORDER-GATE: one extra compose call is allowed, the management egress gate
+# (W9-1 R4j). It is recognised by the gate function's name, called in exactly the R4j form on the
+# COMPOSE array, after the secrets step, and the gate function itself only renders
+# (`"${argv[@]}" config ...`, which starts nothing). Anything else stays a refusal.
+GATE = "amastan_mgmt_egress_gate"
+_GATE_CALL_LINE = re.compile(r'^\s*amastan_mgmt_egress_gate "\$\{COMPOSE\[@\]\}"\s*$')
+_GATE_ARGV_RUN = re.compile(r'"\$\{argv\[@\]\}"\s+(\S+)')
+
+
+def _gate_function_refusals(funcs: dict[str, list[str]]) -> list[str]:
+    """Why the gate function is not a render-only compose call ([] when it is)."""
+    if GATE not in funcs:
+        return [f"{GATE} is not defined"]
+    # A message (log/die/echo/printf of a plain string) starts nothing; one with $( ) still counts.
+    body = "\n".join(
+        line for line in funcs[GATE] if not (re.match(r"^\s*(?:log|die|echo|printf)\b", line) and "$(" not in line)
+    )
+    subcommands = _GATE_ARGV_RUN.findall(body)
+    out = [] if subcommands else ["the gate runs no compose render"]
+    out += [f"the gate runs `compose {sub}`, not `config`" for sub in subcommands if sub != "config"]
+    if _LIB_COMPOSE_CALL.search(body):
+        out.append("the gate runs compose another way")
+    for other in funcs:
+        if other != GATE and re.search(rf"(?<![A-Za-z0-9_]){re.escape(other)}(?![A-Za-z0-9_])", body) and _calls_compose(other, funcs):
+            out.append(f"the gate calls {other}, which runs compose")
+    return out
+
+
+def _gate_calls(lines: list[str], secrets: int, funcs: dict[str, list[str]]) -> tuple[list[int], list[str]]:
+    """(indexes of the gate calls, refusals): each in the R4j form, after the secrets step, and
+    the gate function render-only."""
+    idx = [i for i, line in enumerate(lines) if re.match(rf"^\s*{GATE}(?![A-Za-z0-9_])", line)]
+    refusals = []
+    for i in idx:
+        if not _GATE_CALL_LINE.match(lines[i]):
+            refusals.append(f"a gate call not in the R4j form: {lines[i].strip()}")
+        if i < secrets:
+            refusals.append(f"a gate call before the secrets step: {lines[i].strip()}")
+    if idx:
+        refusals += _gate_function_refusals(funcs)
+    return idx, refusals
+
+
+def _prepare_body_refusals(body: list[str], funcs: dict[str, list[str]]) -> list[str]:
+    """Nothing in the amastan_stack_prepare body runs compose outside a step function, except
+    exactly one allowed gate call."""
+    secrets = [i for i, line in enumerate(body) if line.strip() == "prep_write_service_secrets"]
+    if len(secrets) != 1:
+        return ["no single prep_write_service_secrets step"]
+    idx, refusals = _gate_calls(body, secrets[0], funcs)
+    if len(idx) != 1:
+        refusals.append(f"{len(idx)} gate calls in the prepare body, exactly one is allowed")
+    rest = "\n".join(line for i, line in enumerate(body) if i not in idx)
+    if _LIB_COMPOSE_CALL.search(rest):
+        refusals.append("the prepare body runs compose outside a step function")
+    return refusals
+
+
 def test_stack_prepare_writes_service_secrets_before_its_first_compose_call():
     funcs = _functions(LIB)
     steps = _steps(funcs["amastan_stack_prepare"])
@@ -69,8 +127,54 @@ def test_stack_prepare_writes_service_secrets_before_its_first_compose_call():
             f"{step} must come before {first}, the first step of amastan_stack_prepare that runs docker compose",
             steps,
         )
-    # Nothing in the body runs compose outside a step function either.
-    assert not _LIB_COMPOSE_CALL.search("\n".join(funcs["amastan_stack_prepare"]))
+    # Nothing in the body runs compose outside a step function either, except the one gate call
+    # (ruling W9-1 SECRETS-ORDER-GATE).
+    refusals = _prepare_body_refusals(funcs["amastan_stack_prepare"], funcs)
+    assert not refusals, refusals
+
+
+_SECRETS_BODY = ["  prep_merge_missing_secrets", "  prep_write_service_secrets"]
+_GATE_LINE = '  amastan_mgmt_egress_gate "${COMPOSE[@]}"'
+_RENDER_GATE = ['  model="$("${argv[@]}" config --format json)" || rc=$?']
+
+
+def test_the_gate_allowance_does_not_stretch():
+    """Ruling W9-1 SECRETS-ORDER-GATE: only the render-only gate, by name, after the secrets step."""
+    real = _functions(LIB)
+    assert not _gate_function_refusals(real), _gate_function_refusals(real)
+    ok = {GATE: _RENDER_GATE}
+    assert not _prepare_body_refusals([*_SECRETS_BODY, _GATE_LINE, "  prep_tls"], ok)
+    # The gate function runs something other than a render.
+    for bad in ('  "${argv[@]}" up -d', '  "${argv[@]}" run --rm x', '  "${argv[@]}" create',
+                '  "${argv[@]}" start', '  "${argv[@]}" build x'):  # fmt: skip
+        refusals = _prepare_body_refusals([*_SECRETS_BODY, _GATE_LINE], {GATE: [*_RENDER_GATE, bad]})
+        assert any("not `config`" in r for r in refusals), (bad, refusals)
+    assert _prepare_body_refusals([*_SECRETS_BODY, _GATE_LINE], {GATE: ["  :"]})
+    assert _prepare_body_refusals([*_SECRETS_BODY, _GATE_LINE], {GATE: [*_RENDER_GATE, '  "${COMPOSE[@]}" up -d']})
+    assert not _prepare_body_refusals([*_SECRETS_BODY, _GATE_LINE], {GATE: [*_RENDER_GATE, '  log "docker compose config failed"']})
+    assert _prepare_body_refusals([*_SECRETS_BODY, _GATE_LINE], {GATE: [*_RENDER_GATE, '  log "$(docker compose up -d)"']})
+    helper = {GATE: [*_RENDER_GATE, "  helper"], "helper": ['  "${COMPOSE[@]}" run --rm x']}
+    assert any("which runs compose" in r for r in _prepare_body_refusals([*_SECRETS_BODY, _GATE_LINE], helper))
+    # The gate placed before the secrets step.
+    early = ["  prep_merge_missing_secrets", _GATE_LINE, "  prep_write_service_secrets"]
+    assert any("before the secrets step" in r for r in _prepare_body_refusals(early, ok))
+    # Any other compose call in the body, beside or smuggled onto the gate line.
+    for extra in ('  "${COMPOSE[@]}" run --rm x', "  docker compose up -d",
+                  '  amastan_mgmt_egress_gate "${COMPOSE[@]}"; "${COMPOSE[@]}" up -d'):  # fmt: skip
+        assert _prepare_body_refusals([*_SECRETS_BODY, _GATE_LINE, extra], ok), extra
+    # A second gate call, or none.
+    assert _prepare_body_refusals([*_SECRETS_BODY, _GATE_LINE, _GATE_LINE], ok)
+    assert _prepare_body_refusals([*_SECRETS_BODY, "  prep_tls"], ok)
+    # Lab deploy: the gate is skipped only when allowed; the first other compose call is still seen.
+    lab = ["  prep_write_service_secrets", _GATE_LINE, "  ${HA_COMPOSE} up -d sidecar-a", "  ${HA_COMPOSE} build x"]
+    own, refusals = _lab_own_compose(lab, ok)
+    assert not refusals and lab[own[0]].strip().startswith("${HA_COMPOSE} up "), (own, refusals)
+    own, refusals = _lab_own_compose([_GATE_LINE, *lab], ok)
+    assert any("before the secrets step" in r for r in refusals), refusals
+    own, refusals = _lab_own_compose(["  prep_write_service_secrets", _GATE_LINE, *lab], ok)
+    assert any("before the secrets step" in r for r in refusals), ("before the last secrets step", refusals)
+    own, refusals = _lab_own_compose(lab, {GATE: ['  "${argv[@]}" up -d']})
+    assert refusals, "a gate that starts containers is not the allowed call"
 
 
 def test_the_compose_detector_follows_calls_between_library_functions():
@@ -193,12 +297,26 @@ def test_lab_deploy_prepares_before_its_first_compose_call():
     teardown = _first(lines, f"./{TEARDOWN}")
     assert first == teardown and TEARDOWN in why, ("the legacy teardown is the first compose caller of the lab deploy", why)
 
-    own = [i for i, line in enumerate(lines) if _runs_compose(line)]
+    # Ruling W9-1 SECRETS-ORDER-GATE: the management egress gate calls (render only, after the
+    # secrets step) are the one allowed extra compose call; every other one still counts.
+    own, refusals = _lab_own_compose(lines, _functions(LIB))
+    assert not refusals, refusals
     assert own and lines[own[0]].strip().startswith("${HA_COMPOSE} build "), lines[own[0]]
     # The ownership step is where it was: after the files the deploy creates, before the build.
     dirs = _first(lines, "prep_dirs")
     assert teardown < dirs < own[0]
     assert sum(1 for line in lines if line.strip() == "prep_dirs") == 1
+
+
+def _lab_own_compose(lines: list[str], funcs: dict[str, list[str]]) -> tuple[list[int], list[str]]:
+    """The deploy's own compose calls without the allowed gate calls, and the refusals. The
+    deploy writes the secrets twice (an early subshell, then after sourcing the library): a gate
+    call must come after the last one."""
+    secrets = [i for i, line in enumerate(lines) if line.strip() == "prep_write_service_secrets"]
+    if not secrets:
+        return [], ["no prep_write_service_secrets step"]
+    idx, refusals = _gate_calls(lines, secrets[-1], funcs)
+    return [i for i, line in enumerate(lines) if _runs_compose(line) and i not in idx], refusals
 
 
 def test_deploy_appliance_prepares_before_its_first_compose_call():

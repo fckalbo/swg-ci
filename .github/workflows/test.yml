@@ -476,6 +476,12 @@ jobs:
       - name: Goblin session cap unit tests
         run: python -m pytest tests/scripts/test_goblin_max_sessions.py -q -p no:cacheprovider -o addopts=
 
+      # W9-1 CI-COVER: the stack-prepare secrets order (with the one render-only egress gate) and the
+      # W9-1e management egress / siem-exporter tests ran in no job. Static checks, fake docker/ip and
+      # firewall stubs, and `docker compose config` renders only (the stubs above); pytest + PyYAML.
+      - name: Stack-prepare secrets order and W9-1e egress tests
+        run: python -m pytest tests/scripts/test_stack_prepare_secrets_order.py tests/scripts/test_w9_1e_*.py -q -p no:cacheprovider -o addopts=
+
       # W6R-CERT: no step ran the Prometheus rule unit tests (tests/prometheus/*.test.yml). promtool
       # comes from the image the stack pins (same digest the runner reads from docker-compose.yml);
       # AMASTAN_REQUIRE_LIVE=1 makes a missing Docker or image a failure, never a skip.

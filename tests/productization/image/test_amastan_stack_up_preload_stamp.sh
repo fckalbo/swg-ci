@@ -17,6 +17,17 @@ mkdir -p "$STUB_DIR/bin" "$STUB_DIR/opt/amastan" "$STUB_DIR/etc/amastan" \
 mkdir -p "$STUB_DIR/opt/amastan/scripts/appliance"
 cp "$REPO_ROOT/scripts/appliance/lib-sso-enabled.sh" "$STUB_DIR/opt/amastan/scripts/appliance/"
 
+# W9-1e R4j: the start refuses to run compose up without the rendered-model gate, which lives in
+# the prepare library a real install tree ships. This test ran with no library: the real one,
+# with every other stack-up hook removed and the preparation reduced to the image check it ran
+# before (no TLS, Mongo, sidecar staging, HAProxy result or CA followers).
+mkdir -p "$STUB_DIR/opt/amastan/scripts/appliance/stack-prepare"
+cat >"$STUB_DIR/opt/amastan/scripts/appliance/stack-prepare/lib-stack-prepare.sh" <<EOF
+source "$REPO_ROOT/scripts/appliance/stack-prepare/lib-stack-prepare.sh"
+unset -f prep_ensure_upgrade_defaults amastan_stack_up_result prep_ca_followers
+amastan_stack_prepare() { amastan_stack_verify_product_images; }
+EOF
+
 # SWG_COMPOSE_CMD is filled after the docker stub exists.
 
 cat >"$STUB_DIR/var/lib/amastan/preloaded-images-manifest.json" <<'EOF'
@@ -76,6 +87,10 @@ sed \
   -e "s|^DOCKER=\${AMASTAN_STACK_DOCKER:-docker}|DOCKER=\${AMASTAN_STACK_DOCKER:-$STUB_DIR/bin/docker}|" \
   "$STACK_SRC" >"$STUB_DIR/stack-up"
 chmod +x "$STUB_DIR/stack-up"
+# W9-1e: every start makes the egress directory and runs the host firewall's verify (design
+# w9-1-siem-tls item 5); keep both inside the test tree (no /run, no real firewall: egress off).
+export AMASTAN_MGMT_EGRESS_DIR="$STUB_DIR/run/amastan/egress"
+export AMASTAN_HOST_FIREWALL_SCRIPT="$STUB_DIR/no-host-firewall"
 
 out=$("$STUB_DIR/stack-up" 2>&1)
 [[ $out == *"COMPOSE_UP"* ]] || {

@@ -1,6 +1,7 @@
 package update_test
 
-// Ruling W9-1 NO-COMPOSE-CMD, through Apply: with AMASTAN_MGMT_EGRESS=on a runtime.env without
+// Ruling W9-1 NO-COMPOSE-CMD, through Apply: with the egress on (the host firewall's egress state
+// file present under the live root, see w9_no_compose_cmd_internal_test.go) a runtime.env without
 // SWG_COMPOSE_CMD stops the update before compose up (no StackRestart), and the live files the
 // update had installed are put back. With the switch not on and no stored argv the same box
 // updates as before (the existing Apply tests keep their fixtures; this is the explicit case).
@@ -25,7 +26,13 @@ func forceRuntimeEnvWithoutComposeCmd(t *testing.T, root string) {
 func TestApplyStopsBeforeComposeUpWithoutComposeCmdWhenEgressOn(t *testing.T) {
 	root := testRoot(t)
 	forceRuntimeEnvWithoutComposeCmd(t, root)
-	t.Setenv("AMASTAN_MGMT_EGRESS", "on")
+	state := filepath.Join(root, "run/amastan/egress/mgmt-egress.json")
+	if err := os.MkdirAll(filepath.Dir(state), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(state, []byte(`{"state": "ready"}`+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	deps := onN(t, root)
 	lf := seedLiveFiles(t, root)
 	restarts := 0
@@ -44,8 +51,7 @@ func TestApplyStopsBeforeComposeUpWithoutComposeCmdWhenEgressOn(t *testing.T) {
 
 func TestApplyWithoutComposeCmdStillUpdatesWhenEgressOffAndNoStoredArgv(t *testing.T) {
 	root := testRoot(t)
-	forceRuntimeEnvWithoutComposeCmd(t, root)
-	t.Setenv("AMASTAN_MGMT_EGRESS", "off")
+	forceRuntimeEnvWithoutComposeCmd(t, root) // no egress state file under root
 	deps := onN(t, root)
 	lf := seedLiveFiles(t, root)
 	task, err := update.Apply(update.ApplyOptions{BundleDir: configBundle(t, root), StartedBy: "test", Deps: deps})

@@ -1780,11 +1780,14 @@ _prep_is_mgmt_egress_overlay() {
 # no fallback. The environment is the caller's, unchanged (COMPOSE_PROFILES, .env, ...).
 amastan_mgmt_egress_gate() {
   local -a argv=("$@")
-  local model verdict switch=off
+  local model verdict switch=off rc=0
   [[ ${AMASTAN_MGMT_EGRESS:-} == on ]] && switch=on
   ((${#argv[@]} >= 2)) || die "mgmt_egress_render_failed:no_argv"
   command -v python3 >/dev/null 2>&1 || die "mgmt_egress_render_failed:no_python"
-  if ! model="$("${argv[@]}" config --format json)"; then
+  model="$("${argv[@]}" config --format json)" || rc=$?
+  if ((rc)); then
+    # The same report as every other model reader (prep_compose_model); compose's message is above.
+    log "docker compose config failed (exit $rc) for the management egress gate (see above)"
     die "mgmt_egress_render_failed:render"
   fi
   [[ -n $model ]] || die "mgmt_egress_render_failed:empty"
@@ -1893,10 +1896,6 @@ amastan_stack_prepare() {
   prep_ensure_mongo_worker_passwords
   prep_require_mongo_worker_passwords
   prep_write_service_secrets
-  # W9-1e R4j: the secrets files exist, so the model renders. Refuse it here, before the first
-  # step that runs compose, when it disagrees with the management egress switch.
-  amastan_mgmt_egress_gate "${COMPOSE[@]}"
-  prep_mgmt_egress_subnet
   # Before the first compose call of this start: every sidecar gets the appeal address from it.
   prep_appeal_base_url
   # The secrets files exist from here on: the first point where the compose files render on a
@@ -1913,6 +1912,12 @@ amastan_stack_prepare() {
   # volume; the rest of the appliance still starts.
   prep_nonroot_volume_ownership || true
   prep_box_key_volume_mode || true
+  # W9-1e R4j: the secrets files exist, so the model renders. Refuse it here, before prep_tls (the
+  # first step that runs a container), when it disagrees with the management egress switch. The
+  # steps above only render the model and touch host files, so a broken render keeps their
+  # r1.1.0 report (the product-image check, the first model reader), and no container has run.
+  amastan_mgmt_egress_gate "${COMPOSE[@]}"
+  prep_mgmt_egress_subnet
   # W4-CA: tls-bump/ before tls-bootstrap (mint interception CA); again after for owner/mode.
   prep_tls_bump_ca
   prep_tls

@@ -198,9 +198,12 @@ EOF
   chmod +x "$R/bin/docker"
 }
 
+# W9-1e: every start makes the egress directory and runs the host firewall's verify (design
+# w9-1-siem-tls item 5); keep both inside the test tree (no /run, no real firewall: egress off).
 run_stack() { # run_stack NAME [env...]
   local R=$W/$1; shift
   env PATH="$R/bin:$PATH" AMASTAN_STACK_ROOT="$R/opt/amastan" AMASTAN_STACK_RUNTIME="$R/etc/amastan/runtime.env" \
+    AMASTAN_MGMT_EGRESS_DIR="$R/run/amastan/egress" AMASTAN_HOST_FIREWALL_SCRIPT="$R/no-host-firewall" \
     AMASTAN_STACK_MANIFEST="$R/none.json" AMASTAN_STACK_LIB_VERIFY="$R/none.sh" \
     AMASTAN_STACK_DOCKER="$R/bin/docker" "$@" bash "$STACK_SRC"
 }

@@ -1,9 +1,17 @@
 package update
 
 // Ruling W9-1 NO-COMPOSE-CMD: a runtime.env without SWG_COMPOSE_CMD means "nothing to rebuild"
-// only when AMASTAN_MGMT_EGRESS is not on and no stored runtime argv exists, and that is logged.
-// With AMASTAN_MGMT_EGRESS=on, or a stored argv in a rollback slot, the missing line is an error:
-// the update stops before compose up (Apply's undo runs before StackRestart).
+// only when the management egress is not on and no stored runtime argv exists, and that is logged.
+// With the egress on, or a stored argv in a rollback slot, the missing line is an error: the update
+// stops before compose up (Apply's undo runs before StackRestart).
+//
+// Where "the egress is on" comes from: AMASTAN_MGMT_EGRESS is decided per start by the prep and
+// amastan-stack-up and never reaches amastan-priv, and an AMASTAN_* process-env read in product Go
+// code must be on the test-gated list (diskencrypt/amastan-test-env-vars.list: stripped in
+// production; "production paths use fixed install locations and state files"). So the update reads
+// the host firewall's egress state file at its fixed path (/run/amastan/egress/mgmt-egress.json
+// under the live root): present means the egress is in service on this box. A path it cannot stat
+// cannot prove the egress is off: an error.
 
 import (
 	"io"
@@ -55,6 +63,32 @@ func captureStderr(t *testing.T, fn func()) string {
 	return string(out)
 }
 
+// liveRoot points the live root at a temp dir (no real /run is read) and returns it.
+func liveRoot(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	t.Setenv("AMASTAN_PRIV_LIVE_ROOT", root)
+	return root
+}
+
+// egressStateFile writes the host firewall's egress state under the live root (state "ready").
+func egressStateFile(t *testing.T, root string) string {
+	t.Helper()
+	return egressStateFileIn(t, root, `{"state": "ready", "src": "192.0.2.10", "subnet": "172.31.4.0/28"}`)
+}
+
+func egressStateFileIn(t *testing.T, root, body string) string {
+	t.Helper()
+	p := filepath.Join(root, "run/amastan/egress/mgmt-egress.json")
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(body+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
 func mustRefuseMissingComposeCmd(t *testing.T, rt, body, why string) {
 	t.Helper()
 	prev, err := RebuildCommunityArgv(rt, t.TempDir())
@@ -71,7 +105,7 @@ func mustRefuseMissingComposeCmd(t *testing.T, rt, body, why string) {
 
 func TestNoComposeCmdIsNothingToRebuildOnlyWhenEgressOffAndNoStoredArgv(t *testing.T) {
 	pointSlot(t) // test update root; the rollback point slot exists, empty
-	t.Setenv("AMASTAN_MGMT_EGRESS", "off")
+	liveRoot(t)  // no egress state file
 	slotWithPoint(t, rollbackPointName, noArgvPoint)
 	rt, body := runtimeWithoutComposeCmd(t, "")
 	var prev *RuntimeArgv
@@ -88,23 +122,74 @@ func TestNoComposeCmdIsNothingToRebuildOnlyWhenEgressOffAndNoStoredArgv(t *testi
 	}
 }
 
-func TestNoComposeCmdWithEgressOnInTheProcessIsAnError(t *testing.T) {
+func TestNoComposeCmdWithTheEgressStateFileIsAnError(t *testing.T) {
 	pointSlot(t)
-	t.Setenv("AMASTAN_MGMT_EGRESS", "on")
+	egressStateFile(t, liveRoot(t))
 	rt, body := runtimeWithoutComposeCmd(t, "")
-	mustRefuseMissingComposeCmd(t, rt, body, "AMASTAN_MGMT_EGRESS=on (process)")
+	mustRefuseMissingComposeCmd(t, rt, body, "the egress state file present (egress on)")
+}
+
+// Ruling W9-1 EGRESS-FAIL-CLOSED: the file in any state (a box whose firewall check failed
+// writes not_ready) is an error; its content is never a way to a looser update path.
+func TestNoComposeCmdWithTheEgressStateFileInAnyStateIsAnError(t *testing.T) {
+	for _, body := range []string{
+		`{"state": "not_ready", "not_ready_since": "2026-12-23T00:00:00Z", "src": null, "iface": null}`,
+		`{"state": "degraded", "not_ready_since": "2026-12-23T00:00:00Z", "src": "192.0.2.10", "iface": "eth0"}`,
+		`{"state": "off"}`,
+		`not json`,
+		``,
+	} {
+		t.Run(body, func(t *testing.T) {
+			pointSlot(t)
+			egressStateFileIn(t, liveRoot(t), body)
+			rt, rtBody := runtimeWithoutComposeCmd(t, "")
+			mustRefuseMissingComposeCmd(t, rt, rtBody, "the egress state file present ("+body+")")
+		})
+	}
+}
+
+// A state path that cannot be stat'ed cannot prove the egress is off.
+func TestNoComposeCmdWithAnUnreadableEgressStatePathIsAnError(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads a 0000 directory: this case needs an unprivileged user")
+	}
+	pointSlot(t)
+	root := liveRoot(t)
+	dir := filepath.Join(root, "run/amastan/egress")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+	rt, body := runtimeWithoutComposeCmd(t, "")
+	mustRefuseMissingComposeCmd(t, rt, body, "an egress state path that cannot be read")
+}
+
+// The process environment is not a source (only the prep decides the switch, per start; the
+// update never sees it): AMASTAN_MGMT_EGRESS=on there, with no state file and no stored argv,
+// changes nothing. The state file is what makes it an error (the test above).
+func TestNoComposeCmdIgnoresTheSwitchInTheProcessEnvironment(t *testing.T) {
+	pointSlot(t)
+	liveRoot(t)
+	t.Setenv("AMASTAN_MGMT_EGRESS", "on")
+	rt, _ := runtimeWithoutComposeCmd(t, "")
+	if prev, err := RebuildCommunityArgv(rt, t.TempDir()); err != nil || prev != nil {
+		t.Fatalf("the process env is not read: got %+v %v", prev, err)
+	}
 }
 
 func TestNoComposeCmdWithEgressOnInRuntimeEnvIsAnError(t *testing.T) {
 	pointSlot(t)
-	t.Setenv("AMASTAN_MGMT_EGRESS", "")
+	liveRoot(t)
 	rt, body := runtimeWithoutComposeCmd(t, "AMASTAN_MGMT_EGRESS=on\n")
 	mustRefuseMissingComposeCmd(t, rt, body, "AMASTAN_MGMT_EGRESS=on (runtime.env)")
 }
 
 func TestNoComposeCmdWithAStoredArgvInTheRollbackPointIsAnError(t *testing.T) {
 	pointSlot(t)
-	t.Setenv("AMASTAN_MGMT_EGRESS", "off")
+	liveRoot(t)
 	slotWithPoint(t, rollbackPointName, keptArgvPoint)
 	rt, body := runtimeWithoutComposeCmd(t, "")
 	mustRefuseMissingComposeCmd(t, rt, body, "a stored argv in the rollback point")
@@ -112,7 +197,7 @@ func TestNoComposeCmdWithAStoredArgvInTheRollbackPointIsAnError(t *testing.T) {
 
 func TestNoComposeCmdWithAStoredArgvInPreviousIsAnError(t *testing.T) {
 	pointSlot(t)
-	t.Setenv("AMASTAN_MGMT_EGRESS", "off")
+	liveRoot(t)
 	slotWithPoint(t, previousName, keptArgvPoint)
 	rt, body := runtimeWithoutComposeCmd(t, "")
 	mustRefuseMissingComposeCmd(t, rt, body, "a stored argv in previous/")
@@ -121,7 +206,7 @@ func TestNoComposeCmdWithAStoredArgvInPreviousIsAnError(t *testing.T) {
 // A slot whose point.json cannot be read cannot prove "no stored argv": fail closed.
 func TestNoComposeCmdWithAnUnreadableSlotIsAnError(t *testing.T) {
 	pointSlot(t)
-	t.Setenv("AMASTAN_MGMT_EGRESS", "off")
+	liveRoot(t)
 	slotWithPoint(t, previousName, `{"format": 1, "runtime_argv": `)
 	rt, body := runtimeWithoutComposeCmd(t, "")
 	mustRefuseMissingComposeCmd(t, rt, body, "an unreadable previous/point.json")

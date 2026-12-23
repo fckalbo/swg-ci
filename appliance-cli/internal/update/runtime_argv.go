@@ -9,12 +9,14 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"syscall"
 
+	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/priv"
 	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/stackenv"
 )
 
@@ -113,13 +115,26 @@ func RebuildCommunityArgv(runtimeEnv, installRoot string) (*RuntimeArgv, error) 
 	return prev, nil
 }
 
-// composeCmdRequired says why a missing SWG_COMPOSE_CMD is an error ("" when it is not):
-// AMASTAN_MGMT_EGRESS on in this process or in runtime.env, or a rollback slot that keeps a stored
-// argv. A slot that cannot be read cannot prove there is none, so it is an error too.
+// MgmtEgressStateLogical is the host firewall's management egress state file
+// (packaging/host/firewall/amastan-host-firewall.sh, amastan-egress-state-write). It exists only
+// where the host firewall runs the management egress.
+const MgmtEgressStateLogical = "/run/amastan/egress/mgmt-egress.json"
+
+// composeCmdRequired says why a missing SWG_COMPOSE_CMD is an error ("" when it is not): the
+// management egress is in service on this box (its state file exists, or a runtime.env says
+// AMASTAN_MGMT_EGRESS=on), or a rollback slot keeps a stored argv. A state path or a slot that
+// cannot be read cannot prove the negative, so it is an error too. The process environment is not
+// read: the prep decides the switch per start and it never reaches this process, and an AMASTAN_*
+// variable read here would have to be a test-gated one (diskencrypt/amastan-test-env-vars.list).
 func composeCmdRequired(runtimeEnv map[string]string) string {
-	if strings.TrimSpace(os.Getenv("AMASTAN_MGMT_EGRESS")) == "on" ||
-		strings.TrimSpace(runtimeEnv["AMASTAN_MGMT_EGRESS"]) == "on" {
-		return "AMASTAN_MGMT_EGRESS is on"
+	statePath := priv.PathInRoot(MgmtEgressStateLogical)
+	if _, err := os.Stat(statePath); err == nil {
+		return "the management egress is on (" + MgmtEgressStateLogical + " exists)"
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Sprintf("the management egress state cannot be read (%v)", err)
+	}
+	if strings.TrimSpace(runtimeEnv["AMASTAN_MGMT_EGRESS"]) == "on" {
+		return "AMASTAN_MGMT_EGRESS is on in runtime.env"
 	}
 	for _, slot := range []string{rollbackPointName, previousName} {
 		kept, err := slotRuntimeArgv(slot)

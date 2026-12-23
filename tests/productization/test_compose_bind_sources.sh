@@ -39,9 +39,10 @@ mapfile -t paths < <(REPO_ROOT="$ROOT" amastan_source_archive_paths)
 git -C "$ROOT" archive --format=tar "$REF" "${paths[@]}" | tar -x -C "$tree"
 mkdir -p "$tree/secrets"
 # Every per-service secrets file stack-prepare writes before the first compose call (W3-K
-# added the content workers' files); compose refuses to render while one is missing.
+# added the content workers' files, W9-1 siem-exporter's); compose refuses to render while one
+# is missing.
 for f in cert-rotator.env sidecar.env mongodb.env keycloak.env keycloak-db.env \
-  dlp-engine.env dlp-worker.env saas-posture-worker.env mail-engine.env; do
+  dlp-engine.env dlp-worker.env saas-posture-worker.env mail-engine.env siem-exporter.env; do
   : >"$tree/secrets/$f"
   chmod 600 "$tree/secrets/$f" 2>/dev/null || true
 done
