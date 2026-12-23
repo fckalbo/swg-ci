@@ -1,12 +1,21 @@
-"""Settings › Email: mail server settings (superadmin), test email and delivery log (admin)."""
+"""Settings › Email: mail server settings (superadmin), test email and delivery log (admin).
+
+W9-5 (R2): every change (settings, chat channels, SNMP, Microsoft 365 sync) goes through
+``guarded_admin_change``: the started row is written before the mail engine is called, so with the
+audit trail down nothing changes and nothing is sent. Trail rows never carry a link, token or key.
+"""
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Body, Depends, HTTPException
+from typing import Any, Awaitable, Callable, Literal
 
+from fastapi import APIRouter, Body, Depends, HTTPException, Request
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
+
+from .. import admin_audit_chain
 from ..auth import Identity
 from ..rbac import require_role
-from . import client
+from . import client, pagerduty
 
 from ..modules import require_module
 
@@ -17,22 +26,62 @@ router = APIRouter(
 )
 
 
+class ChatChannelBody(BaseModel):
+    """One chat channel form (W9-5 §1). The server builds the Apprise URL; ``url`` alone is the
+    "Other webhook (advanced)" link or an old-style Apprise URL, checked the same way."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    type: str | None = Field(default=None, max_length=32)
+    webhook_url: str | None = Field(default=None, max_length=2048)
+    bot_token: str | None = Field(default=None, max_length=256)
+    chat_id: str | None = Field(default=None, max_length=128)
+    # Kept so an old PagerDuty form gets the engine's own refusal (pagerduty_via_alert_service),
+    # not a bare "extra field" (CTO Q2: Alertmanager sends PagerDuty; see /admin/mail/pagerduty).
+    routing_key: str | None = Field(default=None, max_length=128)
+    region: str | None = Field(default=None, max_length=8)
+    url: str | None = Field(default=None, max_length=2048)
+
+
+class PagerDutyKeyBody(BaseModel):
+    """The Events API v2 integration key Alertmanager sends PagerDuty pages with (write-only)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    routing_key: str = Field(..., max_length=128)
+    # CTO Q11: PagerDuty's service region, mapped to its documented endpoint; never a URL.
+    region: Literal["us", "eu"] = "us"
+
+
+class ChatPrivacyBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    include_names: StrictBool
+
+
+class ChatPreviewBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: str = Field(..., max_length=32)
+    include_names: StrictBool = False
+
+
 def _actor(p: Identity) -> str:
     return str(getattr(p, "user_id", "") or "admin")
 
 
-async def _audit(user: str, action: str, details: dict) -> None:
-    try:
-        from .. import database
-        from ..admin_audit_chain import append_admin_audit_entry
-
-        if database.admin_audit_collection is not None and database.admin_audit_meta_collection is not None:
-            await append_admin_audit_entry(
-                database.admin_audit_collection, meta_coll=database.admin_audit_meta_collection,
-                user_id=user, tenant_id="global", action=action, details=details,
-            )
-    except Exception:
-        pass
+async def _guarded(
+    request: Request,
+    principal: Identity,
+    action: str,
+    started: dict[str, Any],
+    perform: Callable[[], Awaitable[Any]],
+    completed: Callable[[Any], dict[str, Any]] | None = None,
+) -> Any:
+    return await admin_audit_chain.guarded_admin_change(
+        request, user_id=_actor(principal), tenant_id="global", action=action,
+        started_details=started, perform=perform, completed_details=completed,
+    )
 
 
 async def _engine(method: str, path: str, **kw):
@@ -59,22 +108,27 @@ async def get_mail_settings(principal: Identity = Depends(require_role("admin"))
 
 
 @router.put("/settings")
-async def put_mail_settings(body: dict = Body(...), principal: Identity = Depends(require_role("superadmin"))):
+async def put_mail_settings(request: Request, body: dict = Body(...),
+                            principal: Identity = Depends(require_role("superadmin"))):
     user = _actor(principal)
-    saved = await _engine("PUT", "/v1/settings", json=body, actor=user)
-    await _audit(user, "mail.settings_updated", {
-        "host": saved.get("host"), "port": saved.get("port"), "security": saved.get("security"),
-        "password_changed": body.get("password") is not None,
-    })
-    return saved
+    return await _guarded(
+        request, principal, "mail.settings_updated",
+        {"host": str(body.get("host") or "")[:253], "port": body.get("port"),
+         "security": str(body.get("security") or "")[:16], "password_changed": body.get("password") is not None},
+        lambda: _engine("PUT", "/v1/settings", json=body, actor=user),
+        lambda saved: {"host": saved.get("host"), "port": saved.get("port"), "security": saved.get("security")},
+    )
 
 
 @router.post("/test")
-async def send_test_mail(body: dict = Body(...), principal: Identity = Depends(require_role("admin"))):
+async def send_test_mail(request: Request, body: dict = Body(...),
+                         principal: Identity = Depends(require_role("admin"))):
     user = _actor(principal)
-    result = await _engine("POST", "/v1/test", json={"to": body.get("to")}, actor=user, timeout=90.0)
-    await _audit(user, "mail.test_sent", {"to": body.get("to"), "status": result.get("status")})
-    return result
+    return await _guarded(
+        request, principal, "mail.test_sent", {"to": body.get("to")},
+        lambda: _engine("POST", "/v1/test", json={"to": body.get("to")}, actor=user, timeout=90.0),
+        lambda result: {"status": result.get("status")},
+    )
 
 
 @router.get("/deliveries")
@@ -85,37 +139,86 @@ async def mail_deliveries(limit: int = 50, principal: Identity = Depends(require
 
 @router.get("/chat")
 async def chat_channels(principal: Identity = Depends(require_role("admin"))):
-    """Teams / Slack / webhook channels for System and Security problems (URLs masked)."""
+    """Named chat channels for System and Security problems (labels only, never the link)."""
     _ = principal
     return await _engine("GET", "/v1/chat")
 
 
 @router.post("/chat")
-async def chat_add(body: dict = Body(...), principal: Identity = Depends(require_role("superadmin"))):
+async def chat_add(request: Request, body: ChatChannelBody,
+                   principal: Identity = Depends(require_role("superadmin"))):
     user = _actor(principal)
-    out = await _engine("POST", "/v1/chat", json={"url": body.get("url")}, actor=user)
-    await _audit(user, "mail.chat_channel_added", {"count": len(out.get("channels") or [])})
-    return out
+    form = body.model_dump(exclude_none=True)
+
+    def done(out: dict) -> dict:
+        rows = out.get("channels") or []
+        return {"count": len(rows), "index": len(rows) - 1, "type": rows[-1].get("type") if rows else None}
+
+    return await _guarded(
+        request, principal, "mail.chat_channel_added", {"type": str(form.get("type") or "url")[:32]},
+        lambda: _engine("POST", "/v1/chat", json=form, actor=user),
+        done,
+    )
 
 
 @router.delete("/chat/{index}")
-async def chat_remove(index: int, principal: Identity = Depends(require_role("superadmin"))):
+async def chat_remove(request: Request, index: int, principal: Identity = Depends(require_role("superadmin"))):
     user = _actor(principal)
-    out = await _engine("DELETE", f"/v1/chat/{int(index)}", actor=user)
-    await _audit(user, "mail.chat_channel_removed", {"index": int(index)})
-    return out
+    return await _guarded(
+        request, principal, "mail.chat_channel_removed", {"index": int(index)},
+        lambda: _engine("DELETE", f"/v1/chat/{int(index)}", actor=user),
+        lambda out: {"count": len(out.get("channels") or [])},
+    )
+
+
+@router.put("/chat/{index}/privacy")
+async def chat_privacy(request: Request, index: int, body: ChatPrivacyBody,
+                       principal: Identity = Depends(require_role("superadmin"))):
+    """W9-5 §3.3: send user names to this channel or not (off by default)."""
+    user = _actor(principal)
+    return await _guarded(
+        request, principal, "mail.chat_channel_privacy_changed",
+        {"index": int(index), "include_names": body.include_names},
+        lambda: _engine("PUT", f"/v1/chat/{int(index)}/privacy", json={"include_names": body.include_names},
+                        actor=user),
+        lambda out: {"type": (out.get("changed") or {}).get("type"),
+                     "previous": (out.get("changed") or {}).get("previous")},
+    )
+
+
+@router.post("/chat/preview")
+async def chat_preview(body: ChatPreviewBody, principal: Identity = Depends(require_role("admin"))):
+    """W9-5 §3.5: the exact posts a channel of this type would receive (no secret, no change)."""
+    _ = principal
+    return await _engine("POST", "/v1/chat/preview", json=body.model_dump())
 
 
 @router.post("/chat/test")
-async def chat_test(principal: Identity = Depends(require_role("admin"))):
+async def chat_test(request: Request, principal: Identity = Depends(require_role("admin"))):
+    """Every channel at once (the console before W9-5's per-channel test); same checks as alerts."""
     user = _actor(principal)
     import time
 
-    return await _engine("POST", "/v1/notify", json={
-        "title": "[Amastan] Test message",
-        "body": "This channel will receive System and Security problems from your Amastan appliance.",
-        "idempotency_key": f"chat-test:{user}:{int(time.time())}",
-    }, actor=user, timeout=40.0)
+    return await _guarded(
+        request, principal, "mail.chat_test_sent", {},
+        lambda: _engine("POST", "/v1/notify", json={
+            "title": "[Amastan] Test message",
+            "body": "This channel will receive System and Security problems from your Amastan appliance.",
+            "idempotency_key": f"chat-test:{user}:{int(time.time())}",
+        }, actor=user, timeout=40.0),
+        lambda out: {"status": out.get("status"), "reason": out.get("reason"), "refused": out.get("refused")},
+    )
+
+
+@router.post("/chat/{index}/test")
+async def chat_test_one(request: Request, index: int, principal: Identity = Depends(require_role("admin"))):
+    """W9-5 §4: the test message to this channel only; kept as its last-sent / last-error."""
+    user = _actor(principal)
+    return await _guarded(
+        request, principal, "mail.chat_channel_tested", {"index": int(index)},
+        lambda: _engine("POST", f"/v1/chat/{int(index)}/test", actor=user, timeout=40.0),
+        lambda out: {"type": out.get("type"), "result": out.get("status"), "reason": out.get("reason")},
+    )
 
 
 @router.get("/snmp")
@@ -126,11 +229,15 @@ async def snmp_settings(principal: Identity = Depends(require_role("admin"))):
 
 
 @router.put("/snmp")
-async def snmp_settings_put(body: dict = Body(...), principal: Identity = Depends(require_role("superadmin"))):
+async def snmp_settings_put(request: Request, body: dict = Body(...),
+                            principal: Identity = Depends(require_role("superadmin"))):
     user = _actor(principal)
-    out = await _engine("PUT", "/v1/snmp", json=body, actor=user)
-    await _audit(user, "mail.snmp_updated", {"host": out.get("host"), "port": out.get("port"), "enabled": out.get("enabled")})
-    return out
+    return await _guarded(
+        request, principal, "mail.snmp_updated",
+        {"host": str(body.get("host") or "")[:253], "port": body.get("port"), "enabled": body.get("enabled")},
+        lambda: _engine("PUT", "/v1/snmp", json=body, actor=user),
+        lambda out: {"host": out.get("host"), "port": out.get("port"), "enabled": out.get("enabled")},
+    )
 
 
 @router.post("/snmp/test")
@@ -152,12 +259,14 @@ async def graph_sync_get(principal: Identity = Depends(require_role("admin"))):
 
 
 @router.put("/sync")
-async def graph_sync_put(body: dict = Body(...), principal: Identity = Depends(require_role("superadmin"))):
+async def graph_sync_put(request: Request, body: dict = Body(...),
+                         principal: Identity = Depends(require_role("superadmin"))):
     user = _actor(principal)
-    out = await _engine("PUT", "/v1/sync/graph", json=body, actor=user)
-    await _audit(user, "mail.graph_sync_updated", {"mailboxes": len(out.get("mailboxes") or []), "enabled": out.get("enabled"),
-                                                    "secret_changed": body.get("client_secret") is not None})
-    return out
+    return await _guarded(
+        request, principal, "mail.graph_sync_updated", {"secret_changed": body.get("client_secret") is not None},
+        lambda: _engine("PUT", "/v1/sync/graph", json=body, actor=user),
+        lambda out: {"mailboxes": len(out.get("mailboxes") or []), "enabled": out.get("enabled")},
+    )
 
 
 @router.post("/sync/test")
@@ -167,8 +276,53 @@ async def graph_sync_test(principal: Identity = Depends(require_role("admin"))):
 
 
 @router.post("/sync/run")
-async def graph_sync_run(principal: Identity = Depends(require_role("admin"))):
-    user = _actor(principal)
-    out = await _engine("POST", "/v1/sync/graph/run", timeout=120.0)
-    await _audit(user, "mail.graph_sync_run", {"messages": out.get("messages")})
-    return out
+async def graph_sync_run(request: Request, principal: Identity = Depends(require_role("admin"))):
+    return await _guarded(
+        request, principal, "mail.graph_sync_run", {},
+        lambda: _engine("POST", "/v1/sync/graph/run", timeout=120.0),
+        lambda out: {"messages": out.get("messages")},
+    )
+
+
+# --- PagerDuty through Alertmanager (W9-5, CTO Q2 and Q7) ---------------------------------------
+
+
+def _pd_local(fn: Callable[[], Any]) -> Callable[[], Awaitable[Any]]:
+    async def perform() -> Any:
+        try:
+            fn()
+        except pagerduty.NotAvailable as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except OSError as exc:
+            raise HTTPException(status_code=503, detail=f"the key file cannot be written ({type(exc).__name__})") from exc
+        return await pagerduty.status()
+
+    return perform
+
+
+@router.get("/pagerduty")
+async def pagerduty_status(principal: Identity = Depends(require_role("admin"))):
+    """Whether the key is saved and whether the running Alertmanager sends to PagerDuty (never the key)."""
+    _ = principal
+    return await pagerduty.status()
+
+
+@router.put("/pagerduty")
+async def pagerduty_save(request: Request, body: PagerDutyKeyBody,
+                         principal: Identity = Depends(require_role("superadmin"))):
+    return await _guarded(
+        request, principal, "mail.pagerduty_key_saved", {"replaces": pagerduty.key_saved(), "region": body.region},
+        _pd_local(lambda: pagerduty.save_key(body.routing_key, body.region)),
+        lambda out: {"state": out.get("state"), "region": out.get("region")},
+    )
+
+
+@router.delete("/pagerduty")
+async def pagerduty_remove(request: Request, principal: Identity = Depends(require_role("superadmin"))):
+    return await _guarded(
+        request, principal, "mail.pagerduty_key_removed", {"key_saved": pagerduty.key_saved()},
+        _pd_local(pagerduty.remove_key),
+        lambda out: {"state": out.get("state")},
+    )

@@ -177,7 +177,16 @@ def _mini_smtp():
 
 def test_real_smtp_conversation(monkeypatch):
     port, got = _mini_smtp()
-    monkeypatch.setattr(ms, "load", _settings(port=port))
+    # W9-5 (CTO Q13) fixture: loopback relays are refused, so the relay is a name answering a private
+    # address (allowed); only the checked dial is then carried to the local server.
+    monkeypatch.setenv("SWG_MGMT_IP", "192.0.2.10")
+    monkeypatch.setenv("SWG_DATA_IP", "192.0.2.11")
+    monkeypatch.setattr(socket, "getaddrinfo", lambda h, p, *_a, **_k: [
+        (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("10.20.0.25", int(p)))] if h == "relay.lab.test" else [])
+    real_connect = socket.socket.connect
+    monkeypatch.setattr(socket.socket, "connect", lambda self, sa: real_connect(
+        self, ("127.0.0.1", sa[1]) if tuple(sa) == ("10.20.0.25", port) else sa))
+    monkeypatch.setattr(ms, "load", _settings(port=port, host="relay.lab.test"))
     out = asyncio.run(outbound.send(to=["it@customer.test"], subject="[Amastan · System] Disk almost full", text="hello"))
     assert out["status"] == "sent", out
     assert "it@customer.test" in got["rcpt"][0] and "swg@lab.test" in got["from"]

@@ -11,6 +11,7 @@ import logging
 import os
 import random
 import socket
+import struct
 import time
 from dataclasses import dataclass
 from urllib.parse import urlsplit, urlunsplit
@@ -21,7 +22,7 @@ import httpx
 from bson import ObjectId
 from pymongo.errors import OperationFailure, PyMongoError
 
-from .. import config, database
+from .. import config, database, metrics_custody
 from ..async_runtime import create_tracked_task
 from ..integrations import siem_tls
 from ..integrations.log_export import (
@@ -1123,8 +1124,9 @@ def _own_address_kind(addr: str) -> str | None:
     """Ruling W9-1 OWN-ADDR: 'management-plane' or 'data-plane' when a resolved address is the
     box's own SWG_MGMT_IP or SWG_DATA_IP (read from ``os.environ`` at every call, as the egress
     gate), 'box_address_unreadable' when a role variable is set but is not an address (the check
-    cannot verify, so it refuses), else None. The kind never carries the address. Other private
-    addresses (an on-site SIEM) are not refused here."""
+    cannot verify, so it refuses), then the sender's own networks (:func:`_own_network_kind`,
+    ruling W9-5 Q15), else None. The kind never carries the address. Other private addresses (an
+    on-site SIEM) are not refused here."""
     try:
         ip = _v4(ipaddress.ip_address(addr.split("%", 1)[0]))
     except ValueError:
@@ -1139,11 +1141,62 @@ def _own_address_kind(addr: str) -> str | None:
             return "box_address_unreadable"
         if ip == own:
             return kind
-    return None
+    return _own_network_kind(ip)
+
+
+# Ruling W9-5 Q15 (P2, both senders): a destination on one of the sender's own container networks
+# (Mongo's swg-network, any other link) is reached on that connected route, never through the
+# management egress bridge. The routes of this process's network namespace are read at every check.
+_ROUTES_V4 = "/proc/self/net/route"
+_ROUTES_V6 = "/proc/self/net/ipv6_route"
+_RTF_UP, _RTF_GATEWAY, _RTF_REJECT = 0x0001, 0x0002, 0x0200
+_DOCKER_NETS = tuple(ipaddress.ip_network(c) for c in metrics_custody.DOCKER_CIDRS)
+
+
+def _connected_subnets(version: int) -> list[ipaddress.IPv4Network | ipaddress.IPv6Network] | None:
+    """The subnets on a link of this container's interfaces (an up route without a gateway, not a
+    reject route, not a default), or None when the table cannot be read or parsed."""
+    nets: list[ipaddress.IPv4Network | ipaddress.IPv6Network] = []
+    try:
+        with open(_ROUTES_V4 if version == 4 else _ROUTES_V6, encoding="ascii") as fh:
+            lines = fh.read(1 << 20).splitlines()
+        for line in lines[1:] if version == 4 else lines:
+            f = line.split()
+            if not f:
+                continue
+            if version == 4:  # Iface Destination Gateway Flags RefCnt Use Metric Mask ...
+                flags = int(f[3], 16)
+                dest = ipaddress.IPv4Address(struct.pack("=I", int(f[1], 16)))
+                mask = ipaddress.IPv4Address(struct.pack("=I", int(f[7], 16)))
+                net: ipaddress.IPv4Network | ipaddress.IPv6Network = ipaddress.ip_network(f"{dest}/{mask}", strict=False)
+            else:  # dest plen src splen next_hop metric refcnt use flags dev
+                flags = int(f[8], 16)
+                net = ipaddress.ip_network(f"{ipaddress.IPv6Address(bytes.fromhex(f[0]))}/{int(f[1], 16)}", strict=False)
+            if net.prefixlen == 0 or flags & (_RTF_GATEWAY | _RTF_REJECT) or not flags & _RTF_UP:
+                continue
+            nets.append(net)
+    except (OSError, ValueError, IndexError, struct.error):
+        return None
+    return nets
+
+
+def _own_network_kind(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> str | None:
+    """'container-network' when ``ip`` is in one of the box's container ranges (W9-2's
+    ``metrics_custody.DOCKER_CIDRS``: the pinned Docker pools and the fixed compose subnets) or on a
+    link of this container's interfaces; 'own_networks_unreadable' when those routes cannot be read
+    (the check cannot verify, so it refuses); else None. Other private addresses stay allowed."""
+    if any(ip in net for net in _DOCKER_NETS):
+        return "container-network"
+    nets = _connected_subnets(ip.version)
+    if nets is None:
+        return "own_networks_unreadable"
+    return "container-network" if any(ip in net for net in nets) else None
 
 
 def _own_address_phrase(kind: str) -> str:
     """The fixed refusal phrase (metrics_custody style: "data-plane address")."""
+    if kind == "own_networks_unreadable":
+        return "own networks unreadable"
     return "box address unreadable" if kind == "box_address_unreadable" else f"{kind} address"
 
 

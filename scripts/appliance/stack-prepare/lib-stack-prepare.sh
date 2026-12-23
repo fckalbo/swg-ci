@@ -1666,7 +1666,7 @@ PY
 }
 
 # ---------- W9-1e: management egress (design docs/design/w9-1-siem-tls.md §14.12-§14.18) ----------
-# The mgmt-egress overlay puts siem-exporter, keycloak and keycloak-init on the amastan-mgmt0
+# The mgmt-egress overlay puts siem-exporter, keycloak, keycloak-init and mail-engine on the amastan-mgmt0
 # bridge, which the host firewall SNATs to the management address. Without the host firewall
 # baseline (it drops -i amastan-mgmt0 until SNAT is installed) no member may start.
 PREP_MGMT_EGRESS_OVERLAY="compose/overlays/mgmt-egress.yml"

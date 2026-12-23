@@ -16,6 +16,7 @@ from prometheus_client import Counter
 from pymongo.errors import DuplicateKeyError
 
 from .. import database
+from . import egress_pin
 from . import settings as mail_settings
 
 logger = logging.getLogger(__name__)
@@ -88,12 +89,45 @@ def _build(
     return msg
 
 
+class ClearLoginRefused(RuntimeError):
+    """W9-5 §5.1: a login over a connection without TLS would send the password in clear."""
+
+
+def login_without_tls(security: Any, username: Any, password: Any = None) -> bool:
+    """True when ``security == "none"`` would carry a login (a user name, or a new password on save)."""
+    return str(security or "") == "none" and bool(str(username or "").strip() or str(password or ""))
+
+
+def _connect(s: dict[str, Any], ctx: ssl.SSLContext) -> smtplib.SMTP:
+    """W9-5 (CTO Q13): the relay gets chat's destination check and pinned connect (egress_pin): one
+    bounded lookup, every address checked (SIEM rule plus this box's own addresses), only those
+    dialled. smtplib keeps the relay name as ``_host``, so implicit TLS and STARTTLS check the
+    certificate against the name, not the address."""
+    implicit_tls = s["security"] == "ssl"
+    client: smtplib.SMTP = (smtplib.SMTP_SSL(timeout=SMTP_TIMEOUT_S, context=ctx) if implicit_tls
+                            else smtplib.SMTP(timeout=SMTP_TIMEOUT_S))
+
+    def _get_socket(host: str, port: int, timeout: float) -> Any:
+        sock = egress_pin.connect(host, port, timeout)
+        return ctx.wrap_socket(sock, server_hostname=host) if implicit_tls else sock
+
+    client._get_socket = _get_socket  # type: ignore[method-assign]
+    # smtplib sets _host (STARTTLS's server_hostname) only in __init__, which would connect at once
+    # without the pin: set it to the relay name here.
+    client._host = s["host"]
+    try:
+        client.connect(s["host"], int(s["port"]))
+    except BaseException:
+        client.close()
+        raise
+    return client
+
+
 def _submit(s: dict[str, Any], msg: EmailMessage) -> None:
+    if login_without_tls(s.get("security"), s.get("username")):
+        raise ClearLoginRefused("security none cannot carry a login")  # before any connection
     ctx = ssl.create_default_context()
-    if s["security"] == "ssl":
-        client: smtplib.SMTP = smtplib.SMTP_SSL(s["host"], s["port"], timeout=SMTP_TIMEOUT_S, context=ctx)
-    else:
-        client = smtplib.SMTP(s["host"], s["port"], timeout=SMTP_TIMEOUT_S)
+    client = _connect(s, ctx)
     with client:
         client.ehlo()
         if s["security"] == "starttls":
@@ -105,6 +139,10 @@ def _submit(s: dict[str, Any], msg: EmailMessage) -> None:
 
 
 def _reason(exc: Exception) -> str:
+    if isinstance(exc, ClearLoginRefused):
+        return "clear_login_refused"
+    if isinstance(exc, egress_pin.AddressRefused):
+        return exc.code
     if isinstance(exc, smtplib.SMTPAuthenticationError):
         return "auth_failed"
     if isinstance(exc, smtplib.SMTPRecipientsRefused):
@@ -152,6 +190,11 @@ async def send(
     s = await mail_settings.load()
     if not (s.get("host") and s.get("from_addr")):
         return await _finish("failed", reason="not_configured")
+    if login_without_tls(s.get("security"), s.get("username")):
+        # W9-5 §5.1: also the .env bootstrap (REPORT_SMTP_STARTTLS=false with REPORT_SMTP_USER).
+        FAILED_TOTAL.labels(kind, "clear_login_refused").inc()
+        _last.update(failed_at=datetime.now(UTC).isoformat(), error="clear_login_refused")
+        return await _finish("failed", reason="clear_login_refused")
 
     if sum(len(a.get("data") or b"") for a in attachments or []) > MAX_ATTACH_BYTES:
         return await _finish("failed", reason="attachment_too_large")
@@ -169,7 +212,7 @@ async def send(
         except Exception as exc:  # noqa: BLE001 — every failure ends in the delivery log with a reason
             reason, detail = _reason(exc), str(exc)[:300]
             logger.warning("mail send attempt %d/%d failed: %s", attempt, RETRIES, reason)
-            if reason in ("auth_failed", "recipient_refused", "tls_not_supported"):
+            if reason in ("auth_failed", "recipient_refused", "tls_not_supported", "clear_login_refused"):
                 break  # retrying does not fix these
             if attempt < RETRIES:
                 await _backoff(2 ** attempt)

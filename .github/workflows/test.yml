@@ -503,12 +503,18 @@ jobs:
 
       # W6F-LABA-ALERTS: the Alertmanager files (direct MongoDB route, clock hold) load and route in
       # the pinned Alertmanager (amtool); the Prometheus configs (out-of-order window) load in promtool.
+      # W9-5 (CTO Q9): alertmanager.pagerduty.yml.tpl is one of the files (routing_key_file receiver).
       - name: Alertmanager and Prometheus config checks (amtool, promtool)
         run: |
           image=$(grep -m1 -oE 'prom/alertmanager:[^[:space:]#]+@sha256:[0-9a-f]{64}' docker-compose.yml)
           [ -n "$image" ] || { echo "no digest-pinned prom/alertmanager image in docker-compose.yml" >&2; exit 1; }
           docker pull -q "$image"
           AMASTAN_REQUIRE_LIVE=1 python -m pytest tests/scripts/test_w6f_alertmanager_amtool_live.py -q -p no:cacheprovider -o addopts=
+
+      # W9-5 (CTO Q7): the PagerDuty key volume in real renders (docker compose config only, in a
+      # temporary project directory): Community standard and HA wire it, no Lite render has it.
+      - name: W9-5 PagerDuty key volume renders
+        run: python -m pytest tests/scripts/test_w9_5_pagerduty_compose.py -q -p no:cacheprovider -o addopts=
 
       # W6R-CERT round 3: a stack start (prep_tls) re-issues the data :8443 certificate once less
       # than 30 % of its lifetime is left. The test runs prep_tls with a stub compose, so

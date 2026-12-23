@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import struct
 import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -652,6 +653,40 @@ def _no_real_oidc_jwks_fetch(monkeypatch: pytest.MonkeyPatch) -> None:
         "urlrequest",
         SimpleNamespace(Request=auth_mod.urlrequest.Request, urlopen=_offline_urlopen),
     )
+
+
+@pytest.fixture(scope="session")
+def _container_route_tables(tmp_path_factory: pytest.TempPathFactory) -> tuple[str, str]:
+    """A sender container's routes: default via swg-network (docker-compose.yml:49), its link, fe80::/64."""
+    d = tmp_path_factory.mktemp("container-routes")
+    v4, v6 = d / "route", d / "ipv6_route"
+
+    def _hex(ip: str) -> str:  # /proc/net/route: the network-order bytes printed as a host integer
+        return "%08X" % struct.unpack("=I", bytes(int(o) for o in ip.split(".")))[0]
+
+    v4.write_text(
+        "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n"
+        f"eth0\t{_hex('0.0.0.0')}\t{_hex('10.213.80.1')}\t0003\t0\t0\t0\t{_hex('0.0.0.0')}\t0\t0\t0\n"
+        f"eth0\t{_hex('10.213.80.0')}\t{_hex('0.0.0.0')}\t0001\t0\t0\t0\t{_hex('255.255.255.0')}\t0\t0\t0\n",
+        encoding="ascii",
+    )
+    v6.write_text(
+        "fe800000000000000000000000000000 40 00000000000000000000000000000000 00 "
+        "00000000000000000000000000000000 00000100 00000001 00000000 00000001     eth0\n",
+        encoding="ascii",
+    )
+    return str(v4), str(v6)
+
+
+@pytest.fixture(autouse=True)
+def _sender_routes_are_a_containers(monkeypatch: pytest.MonkeyPatch, _container_route_tables: tuple[str, str]) -> None:
+    """Ruling W9-5 Q15: the shared address rule reads the sender's routes. Unit tests read a fixed
+    container table, never the test host's (its LAN and Docker links would refuse test addresses).
+    Tests of the rule point it at their own tables."""
+    from sidecar.app.workers import siem_forwarder
+
+    monkeypatch.setattr(siem_forwarder, "_ROUTES_V4", _container_route_tables[0])
+    monkeypatch.setattr(siem_forwarder, "_ROUTES_V6", _container_route_tables[1])
 
 
 @pytest.fixture(autouse=True)

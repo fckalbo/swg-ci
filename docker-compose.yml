@@ -1700,6 +1700,10 @@ services:
       - REPORT_SMTP_PORT=${MAIL_BOOTSTRAP_SMTP_PORT:-${REPORT_SMTP_PORT:-587}}
       - REPORT_SMTP_FROM=${MAIL_BOOTSTRAP_SMTP_FROM:-${REPORT_SMTP_FROM:-}}
       - REPORT_SMTP_STARTTLS=${MAIL_BOOTSTRAP_SMTP_STARTTLS:-${REPORT_SMTP_STARTTLS:-true}}
+      # W9-5 (CTO Q13): this box's own addresses, refused as chat and relay destinations
+      # (mail_engine/egress_pin.py). Empty means nothing is sent: the check cannot verify.
+      - SWG_MGMT_IP=${SWG_MGMT_IP:-}
+      - SWG_DATA_IP=${SWG_DATA_IP:-}
     tmpfs:
       - /tmp/prom-multiproc
     volumes:

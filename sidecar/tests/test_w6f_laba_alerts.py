@@ -436,7 +436,7 @@ def engine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(database_mod, "mongo_client", None)
     sent: list[tuple[list[str], str, str]] = []
 
-    def _send(urls, title, body):
+    def _send(urls, title, body, notify_type="info"):
         sent.append((list(urls), title, body))
         return True
 
@@ -460,7 +460,7 @@ def _am_payload(*, status: str = "firing", name: str = "MongoDBDown", delivery: 
 
 
 _AUTH = {"Authorization": "Bearer fixture-engine-token"}
-_CHANNEL = "json://chat.example.invalid/hook"
+_CHANNEL = "slack://T0LABA02/B0LABA02/fixturefixturefixture0000"
 
 
 def test_mongodb_down_reaches_chat_with_the_database_down(engine) -> None:
@@ -601,7 +601,7 @@ def test_the_mail_engine_starts_and_posts_mongodb_down_while_mongodb_is_unreacha
         loads.append(1)
         return [_CHANNEL]
 
-    def _send(urls, title, body):
+    def _send(urls, title, body, notify_type="info"):
         sent.append((list(urls), title, body))
         return True
 

@@ -11,15 +11,19 @@ appliance-cli/internal/update/w9_update_compose_test.go.
    ``update_config_path_deleted:<file>`` (an install cannot delete). No base release:
    ``base_ref_required``. Tested on a throw-away git repo with the real script.
 4. The compose set an updated box runs (the base release's image tree, plus the bundle's
-   config_paths, started with the base release's stored argv) renders with
-   ``docker compose config --services`` to the same services as a fresh image of this tree. The
-   live render on a box is Lab G.
+   config_paths, started with the argv ``update apply`` stores before its restart: Go's
+   ``update.RebuildCommunityArgv`` run on that tree over the base release's stored argv, ruling W9-5
+   Q17, the same builder and never a copy) renders with ``docker compose config --services`` to the
+   same services as a fresh image of this tree. When this tree adds a ``-f`` the stored base argv
+   lacks, the rebuilt argv is not the stored one and holds it. Go is required: a host without it
+   fails. The live render on a box is Lab G.
 """
 
 from __future__ import annotations
 
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -210,6 +214,33 @@ def _services(tree: Path, pack: str, argv: list[str], env: dict[str, str], overl
     return set(proc.stdout.split())
 
 
+def _files(argv: list[str]) -> list[str]:
+    return [argv[i + 1] for i, w in enumerate(argv[:-1]) if w == "-f"]
+
+
+def _rebuilt_argv(tree: Path, stored: list[str], tmp_path: Path) -> list[str]:
+    """What ``update apply`` writes to runtime.env on ``tree`` (RebuildCommunityArgv, through the Go
+    driver TestRebuildForTheUpdateRender), from a runtime.env holding the stored argv (SSO on)."""
+    go = shutil.which("go")
+    if not go:
+        pytest.fail("go required to run update.RebuildCommunityArgv; cannot verify")
+    runtime = tmp_path / "runtime.env"
+    runtime.write_text(f"SWG_COMPOSE_CMD={shlex.quote(' '.join(stored))}\nADMIN_UI_SCHEME='http'\nSWG_SSO_ENABLED='1'\n",
+                       encoding="utf-8")  # fmt: skip
+    runtime.chmod(0o600)
+    (tree / ".env").touch()
+    proc = subprocess.run(
+        [go, "test", "-count=1", "-v", "-run", "^TestRebuildForTheUpdateRender$", "./internal/update/w9argv/"],
+        cwd=ROOT / "appliance-cli", capture_output=True, text=True, timeout=600,
+        env={**os.environ, "GOTOOLCHAIN": "local", "W9_UPDATE_RENDER_RUNTIME": str(runtime), "W9_UPDATE_RENDER_ROOT": str(tree)},
+    )  # fmt: skip
+    assert proc.returncode == 0 and "--- PASS: TestRebuildForTheUpdateRender" in proc.stdout, (proc.stdout + proc.stderr)[-2000:]
+    m = re.search(r"(?m)^SWG_COMPOSE_CMD=(.*)$", runtime.read_text(encoding="utf-8"))
+    assert m, "the rebuild left no SWG_COMPOSE_CMD"
+    (line,) = shlex.split(m.group(1))
+    return line.split()
+
+
 @pytest.mark.parametrize("pack", ["lite", "community"])
 def test_an_updated_box_renders_the_same_services_as_a_fresh_image(tmp_path: Path, pack: str) -> None:
     if not shutil.which("docker"):
@@ -221,14 +252,20 @@ def test_an_updated_box_renders_the_same_services_as_a_fresh_image(tmp_path: Pat
     updated, fresh = tmp_path / "updated", tmp_path / "fresh"
     env = build_compose_test_env()
     _tree_from_ref(base, updated)
-    stored = _argv(updated, pack, env)  # the updated box keeps the base release's stored argv
-    if "sso" not in [stored[i + 1] for i, w in enumerate(stored[:-1]) if w == "--profile"]:
-        stored += ["--profile", "sso"]  # what the shipped amastan-stack-up adds at every start (SSO on)
+    stored = _argv(updated, pack, env)  # the argv the base release stored at Setup
     for rel in _config_paths():
         (updated / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / rel, updated / rel)
     _tree_from_worktree(fresh)
-    got, want = _services(updated, pack, stored, env), _services(fresh, pack, _argv(fresh, pack, env), env)
+    fresh_argv = _argv(fresh, pack, env)
+    running = _rebuilt_argv(updated, stored, tmp_path)  # update apply, before its restart
+    added = [f for f in _files(fresh_argv) if f not in _files(stored)]
+    if added:
+        assert running != stored, f"the stored base argv was reused, though this tree adds {added}"
+        assert not [f for f in added if f not in _files(running)], f"the rebuilt argv lacks {added}"
+    if "sso" not in [running[i + 1] for i, w in enumerate(running[:-1]) if w == "--profile"]:
+        running += ["--profile", "sso"]  # what the shipped amastan-stack-up adds at every start (SSO on)
+    got, want = _services(updated, pack, running, env), _services(fresh, pack, fresh_argv, env)
     assert got == want, f"updated box: missing {sorted(want - got)}, extra {sorted(got - want)}"
 
 

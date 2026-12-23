@@ -7,7 +7,8 @@ render of that layout with single sign-on on (compose profile ``sso``):
 - exactly one service sends exports (``SWG_SIEM_EXPORTER=1``): ``siem-exporter``;
 - its default route is the management egress bridge ``amastan-mgmt0`` (no masquerade, fixed /28);
 - the bridge members are exactly {siem-exporter, keycloak, keycloak-init} (W9-4 ruling: Keycloak
-  reaches a customer identity provider from the management address), each with that bridge as
+  reaches a customer identity provider from the management address), plus mail-engine where the
+  layout runs it (W9-5, CTO ruling after W9-1: chat alerts and relay mail), each with that bridge as
   its default route; no sidecar (classifier page fetches), Envoy, HAProxy or tls-bump is on it;
 - every sidecar is told not to export in process and carries SWG_MGMT_IP, so the egress gate
   binds even if the in-process switch is turned on (R3 item 4);
@@ -53,6 +54,8 @@ FW_MGMT, FW_DATA_LINKED, FW_DATA_ISOLATED = "10.0.2.15", "10.0.2.16", "10.0.3.15
 NEVER_ON_EGRESS = re.compile(r"^(sidecar|envoy|haproxy$|tls-bump$|triton$)")
 # W9-1e + W9-4 rulings: the only members of the management egress bridge.
 EGRESS_MEMBERS = {"siem-exporter", "keycloak", "keycloak-init"}
+# W9-5 (CTO ruling after W9-1): the mail engine joins on every layout that runs it (not Community lite).
+MAIL_ENGINE_LAYOUTS = {"community", "business", "ha"}
 
 FAKE_IP = r"""#!/usr/bin/env bash
 # ip -o -4 addr show to <ip>; ip -o link show dev <if>; ip -4 route show default [dev <if>]
@@ -346,12 +349,16 @@ def test_the_exporter_knows_both_box_addresses(layout: str, compose_env) -> None
 @pytest.mark.parametrize("layout", LAYOUTS)
 def test_the_egress_bridge_members_are_the_exporter_and_keycloak_only(layout: str, compose_env) -> None:
     """W9-4 ruling folded in R3 item 15: Keycloak reaches a customer identity provider from the
-    management address, through the same bridge, overlap check and SNAT. Nothing else joins."""
+    management address, through the same bridge, overlap check and SNAT. W9-5: so does the mail
+    engine where the layout runs it. Nothing else joins."""
     services: dict[str, Any] = _render(layout, compose_env)["services"]
     assert {"keycloak", "keycloak-init"} <= set(services), f"{layout}: the sso render has no Keycloak"
     assert "siem-exporter" in services, f"{layout}: no exporter in {sorted(services)}"
+    runs_mail = layout in MAIL_ENGINE_LAYOUTS
+    assert ("mail-engine" in services) == runs_mail, f"{layout}: mail-engine in the render: {not runs_mail}"
     members = {n for n, s in services.items() if EGRESS_NET in _nets_of(s)}
-    assert members == EGRESS_MEMBERS, f"{layout}: members {sorted(members)}"
+    expected = EGRESS_MEMBERS | ({"mail-engine"} if runs_mail else set())
+    assert members == expected, f"{layout}: members {sorted(members)}"
     assert not [n for n in members if n.startswith("sidecar")], f"{layout}: a sidecar is on {EGRESS_NET}"
     for name in sorted(members):
         prio = {n: int(v.get("gw_priority") or 0) for n, v in _nets_of(services[name]).items()}

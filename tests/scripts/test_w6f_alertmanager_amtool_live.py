@@ -1,8 +1,8 @@
 """W6F-LABA-ALERTS: the monitoring files load in the images the stack pins.
 
-- Every Alertmanager file (UI-only default, Slack, generic webhook) loads in the pinned
+- Every Alertmanager file (UI-only default, Slack, generic webhook, PagerDuty) loads in the pinned
   Alertmanager (amtool check-config), and amtool's own router sends MongoDBDown to the mail
-  engine's direct receiver while the Slack / webhook receivers still get it (LABA-02: the bell and
+  engine's direct receiver while the Slack / webhook / PagerDuty receivers still get it (LABA-02: the bell and
   dispatch need MongoDB, so a MongoDB outage must reach chat without it).
 - The Prometheus configurations with the out-of-order window (LABA-13) load in the pinned
   Prometheus (promtool check config --syntax-only: the rule and credential files live in the
@@ -66,7 +66,9 @@ def _run(image: str, tool: str, folder: Path, *args: str) -> subprocess.Complete
 @pytest.mark.parametrize(
     ("name", "others"),
     [("alertmanager.yml", []), ("alertmanager.slack.yml.tpl", ["slack-pilot"]),
-     ("alertmanager.webhook.yml.tpl", ["webhook-pilot"])],
+     ("alertmanager.webhook.yml.tpl", ["webhook-pilot"]),
+     # W9-5 (CTO Q2, Q9): PagerDuty through Alertmanager only (routing_key_file, no secret in the file).
+     ("alertmanager.pagerduty.yml.tpl", ["pagerduty"])],
 )
 def test_alertmanager_file_loads_and_routes_mongodb_down_to_the_mail_engine(name: str, others: list[str]) -> None:
     image = _image("prom/alertmanager")

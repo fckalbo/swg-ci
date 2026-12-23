@@ -1,0 +1,42 @@
+# W9-5 (CTO Q2, Q7): PagerDuty is sent by Alertmanager only (docs/design/w9-5-chat-channels.md §6).
+# The console (sidecar-a, the Admin UI's upstream) writes the Events API v2 key into this volume;
+# Alertmanager reads it read-only through routing_key_file. The key never enters the env or a YAML.
+# Community standard and HA only: lib-modules.sh never appends this file to a Lite argv, so the Lite
+# render is unchanged (tests/scripts/test_w9_5_pagerduty_compose.py).
+volumes:
+  alertmanager_pagerduty:
+
+services:
+  # One shot: the directory 10005 (sidecar):65534 (Alertmanager's nobody group), 2750, so the key
+  # file (0640) inherits the group and nobody else can read it. Same pinned image as Alertmanager.
+  alertmanager-pagerduty-init:
+    profiles: ["single", "appliance", "obs-lite"]
+    image: prom/alertmanager:v0.27.0@sha256:e13b6ed5cb929eeaee733479dce55e10eb3bc2e9c4586c705a4e8da41e5eacf5
+    user: "0:0"
+    network_mode: none
+    read_only: true
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["chown 10005:65534 /pagerduty && chmod 2750 /pagerduty"]
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - FOWNER
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 32m
+    volumes:
+      - alertmanager_pagerduty:/pagerduty
+    restart: "no"
+
+  alertmanager:
+    depends_on:
+      alertmanager-pagerduty-init:
+        condition: service_completed_successfully
+    volumes:
+      - ./monitoring/alertmanager/alertmanager.pagerduty.yml.tpl:/etc/alertmanager/alertmanager.pagerduty.yml.tpl:ro
+      - alertmanager_pagerduty:/etc/alertmanager/pagerduty:ro
+
+  sidecar-a:
+    volumes:
+      - alertmanager_pagerduty:/var/lib/swg/alertmanager-pagerduty
