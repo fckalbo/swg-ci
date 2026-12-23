@@ -1408,6 +1408,8 @@ services:
       - SWG_SIEM_EXPORTER=1
       - SIEM_EXPORT_IN_PROCESS=0
       - SWG_MGMT_IP=${SWG_MGMT_IP:?set SWG_MGMT_IP}
+      # Ruling W9-1 OWN-ADDR: a destination resolving to the box's own addresses is refused.
+      - SWG_DATA_IP=${SWG_DATA_IP:-}
       - SWG_MGMT_EGRESS_SUBNET=${SWG_MGMT_EGRESS_SUBNET:-172.31.4.0/28}
       - SWG_MGMT_EGRESS=off
       - SIEM_EXPORT_SPILL_PATH=/var/lib/swg-siem-queue/export-spill.jsonl

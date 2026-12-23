@@ -757,8 +757,8 @@ async def send_syslog_lines(
     a verified TLS connection to the checked address, SNI and name check on ``host``, octet-counted
     RFC 5424 frames, sent only once write, drain and the settle probe succeed (``fresh``: a new
     connection, closed after, for the Test). Either way the export gate runs first, the host is
-    resolved once and every address is checked (:func:`_refused_reason`); nothing is sent to a
-    second lookup. A False names its reason in ``siem_tls.last_error()``."""
+    resolved once and every address is checked (:func:`_own_address_kind`, :func:`_refused_reason`);
+    nothing is sent to a second lookup. A False names its reason in ``siem_tls.last_error()``."""
     siem_tls.set_last_error("")
     if not host or not lines:
         siem_tls.set_last_error("no_destination")
@@ -779,6 +779,11 @@ async def send_syslog_lines(
         logger.warning("syslog not sent: %s has no address", host)
         return False
     for addr in addrs:
+        own = _own_address_kind(addr)
+        if own:
+            siem_tls.set_last_error(f"refused_address:{own}")
+            logger.warning("syslog not sent: destination refused: %s", _own_address_phrase(own))
+            return False
         reason = _refused_reason(addr)
         if reason:
             siem_tls.set_last_error(f"refused_address:{_refused_kind(reason)}")
@@ -1110,6 +1115,38 @@ def _refused_reason(addr: str) -> str | None:
     return None
 
 
+def _v4(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> ipaddress.IPv4Address | ipaddress.IPv6Address:
+    return ip.ipv4_mapped if ip.version == 6 and ip.ipv4_mapped is not None else ip
+
+
+def _own_address_kind(addr: str) -> str | None:
+    """Ruling W9-1 OWN-ADDR: 'management-plane' or 'data-plane' when a resolved address is the
+    box's own SWG_MGMT_IP or SWG_DATA_IP (read from ``os.environ`` at every call, as the egress
+    gate), 'box_address_unreadable' when a role variable is set but is not an address (the check
+    cannot verify, so it refuses), else None. The kind never carries the address. Other private
+    addresses (an on-site SIEM) are not refused here."""
+    try:
+        ip = _v4(ipaddress.ip_address(addr.split("%", 1)[0]))
+    except ValueError:
+        return None  # _refused_reason refuses it
+    for name, kind in (("SWG_MGMT_IP", "management-plane"), ("SWG_DATA_IP", "data-plane")):
+        raw = (os.environ.get(name) or "").strip()
+        if not raw:
+            continue
+        try:
+            own = _v4(ipaddress.ip_address(raw.split("%", 1)[0]))
+        except ValueError:
+            return "box_address_unreadable"
+        if ip == own:
+            return kind
+    return None
+
+
+def _own_address_phrase(kind: str) -> str:
+    """The fixed refusal phrase (metrics_custody style: "data-plane address")."""
+    return "box address unreadable" if kind == "box_address_unreadable" else f"{kind} address"
+
+
 @dataclass(frozen=True)
 class _Pinned:
     """Where a webhook POST really goes: the checked address, with the name kept for HTTP and TLS."""
@@ -1142,6 +1179,9 @@ async def _pin_destination(url: str) -> tuple[str | None, _Pinned | None]:
     if not addrs:
         return f"destination refused: {host} has no address", None
     for addr in addrs:
+        own = _own_address_kind(addr)
+        if own:
+            return f"destination refused: {_own_address_phrase(own)}", None
         reason = _refused_reason(addr)
         if reason:
             return f"destination refused: {host} resolves to {reason} address ({addr})", None

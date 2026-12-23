@@ -136,7 +136,10 @@ def _run_writer(tmp_path: Path, root: Path) -> subprocess.CompletedProcess:
         pytest.skip("python3 not installed")
     prelude = tmp_path / "prelude.py"
     prelude.write_text(PRELUDE, encoding="utf-8")
-    fake = tmp_path / "python-loose-umask"
+    # Ruling W9-1 GATE-EXEC: AMASTAN_STACK_PYTHON is test-gated; the fixed interpreter is python3
+    # from PATH, so the loose-umask wrapper is that python3.
+    fake = tmp_path / "loose-umask-bin" / "python3"
+    fake.parent.mkdir()
     fake.write_text(
         "#!/bin/bash\n"
         '[[ "$1" == -I && "$2" == - && $# == 3 ]] || { echo "unexpected arguments: $*" >&2; exit 97; }\n'
@@ -147,7 +150,7 @@ def _run_writer(tmp_path: Path, root: Path) -> subprocess.CompletedProcess:
     return subprocess.run(
         ["bash", "-c", 'set -euo pipefail; umask 0; ROOT=$1; log() { :; }; die() { echo "die: $*" >&2; exit 1; }; '
          'source "$2"; prep_write_service_secrets', "bash", str(root), str(LIB)],
-        env={**os.environ, "AMASTAN_STACK_PYTHON": str(fake)}, capture_output=True, text=True, timeout=60,
+        env={**os.environ, "PATH": f"{fake.parent}:{os.environ.get('PATH', '')}"}, capture_output=True, text=True, timeout=60,
     )  # fmt: skip
 
 

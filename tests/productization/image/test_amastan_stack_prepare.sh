@@ -214,9 +214,15 @@ run_stack() { # run_stack NAME [env...]
   local R=$W/$1; shift
   # Ruling W9-1 GATE-ROOT: AMASTAN_STACK_ROOT is honoured only under the disposable-VM marker, and
   # this harness needs a non-root caller (no namespace). So the tree is the fixed root of a copy,
-  # as test_amastan_stack_up_preload_stamp.sh does it.
-  sed "s|^_STACK_FIXED_ROOT=/opt/amastan\$|_STACK_FIXED_ROOT=$R/opt/amastan|" "$STACK_SRC" >"$R/stack-up"
-  grep -qxF "_STACK_FIXED_ROOT=$R/opt/amastan" "$R/stack-up" || fail "the fixed root of the stack-up copy was not rewritten"
+  # as test_amastan_stack_up_preload_stamp.sh does it. Ruling W9-1 GATE-BEFORE-SOURCE: the same for
+  # the runtime and docker (the verify library is the fixed root's).
+  sed -e "s|^_STACK_FIXED_ROOT=/opt/amastan\$|_STACK_FIXED_ROOT=$R/opt/amastan|" \
+    -e "s|^_STACK_FIXED_RUNTIME=/etc/amastan/runtime.env\$|_STACK_FIXED_RUNTIME=$R/etc/amastan/runtime.env|" \
+    -e "s|^_STACK_FIXED_DOCKER=docker\$|_STACK_FIXED_DOCKER=$R/bin/docker|" "$STACK_SRC" >"$R/stack-up"
+  local want
+  for want in "_STACK_FIXED_ROOT=$R/opt/amastan" "_STACK_FIXED_RUNTIME=$R/etc/amastan/runtime.env" "_STACK_FIXED_DOCKER=$R/bin/docker"; do
+    grep -qxF "$want" "$R/stack-up" || fail "the stack-up copy was not rewritten to $want"
+  done
   env PATH="$R/bin:$PATH" AMASTAN_STACK_ROOT="$R/opt/amastan" AMASTAN_STACK_RUNTIME="$R/etc/amastan/runtime.env" \
     AMASTAN_STACK_MANIFEST="$R/none.json" AMASTAN_STACK_LIB_VERIFY="$R/none.sh" \
     AMASTAN_STACK_DOCKER="$R/bin/docker" "$@" bash "$R/stack-up"
@@ -623,7 +629,11 @@ run_checked() { # run_checked NAME: like run_stack, with the image checks on
   mkdir -p "$R/images"
   [[ -f $R/manifest.json ]] || echo '{"images":[]}' >"$R/manifest.json"
   date -u +%Y-%m-%dT%H:%M:%SZ >"$R/preload-done"
-  run_stack "$1" AMASTAN_STACK_MANIFEST="$R/manifest.json" AMASTAN_STACK_LIB_VERIFY="$VERIFY_LIB" \
+  # Ruling W9-1 GATE-BEFORE-SOURCE: the verify library is the fixed root's (test-gated), with the
+  # bundle library it sources from its own directory.
+  install -D -m 0644 "$VERIFY_LIB" "$R/opt/amastan/scripts/release/lib-verify-preloaded-images.sh"
+  install -m 0644 "$REPO_ROOT/scripts/release/lib-docker-image-bundle.sh" "$R/opt/amastan/scripts/release/"
+  run_stack "$1" AMASTAN_STACK_MANIFEST="$R/manifest.json" \
     AMASTAN_STACK_LOADED_STAMP="$R/preload-done" AMASTAN_STACK_IMAGES_DIR="$R/images"
 }
 line_of() { grep -n -m1 -E -- "$2" "$W/$1/calls.log" | cut -d: -f1; }

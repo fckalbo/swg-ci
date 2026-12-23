@@ -51,6 +51,9 @@ amastan_image_build_marker_valid_at() {
 amastan_test_env_overrides_active() {
   amastan_prod_disposable_marker_valid
 }
+# Ruling W9-1 GATE-BEFORE-SOURCE: the switch and what it calls cannot be redefined once sourced
+# (a redefinition fails; under set -e the shell stops). Sourced once per shell, or in a subshell.
+readonly -f amastan__marker_file_valid amastan_prod_disposable_marker_valid amastan_test_env_overrides_active
 
 amastan_init_marker_paths() {
   DISPOSABLE_VM_MARKER=$_AMASTAN_PROD_DISPOSABLE_MARKER

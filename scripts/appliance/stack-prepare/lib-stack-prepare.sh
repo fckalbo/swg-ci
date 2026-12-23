@@ -12,8 +12,8 @@
 #
 # Caller provides: ROOT, DOCKER, COMPOSE (array), log(), die().
 
-STACK_PREP_DIR="${AMASTAN_STACK_PREPARE_DIR:-$ROOT/scripts/appliance/stack-prepare}"
-STACK_PREP_PYTHON="${AMASTAN_STACK_PYTHON:-python3}"
+# STACK_PREP_DIR (the helpers), STACK_PREP_PYTHON (their interpreter) and PREP_PRIV_BIN are
+# test-gated: resolved with the other gated paths, after the gate is defined (W9-1 GATE-EXEC).
 STACK_PREP_WASM_TIMEOUT="${AMASTAN_STACK_WASM_TIMEOUT:-600}"
 STACK_PREP_POLL="${AMASTAN_STACK_POLL_SECONDS:-5}"
 STACK_PREP_CLASSIFY_DAYS="${AMASTAN_CLASSIFY_JWT_DAYS:-365}"
@@ -726,10 +726,10 @@ prep_goblin_gateway_reserve() {
   [[ -n $cur ]] || return 0
   cur_sess=$(sed -n 's/^GOBLIN_MAX_SESSIONS=//p' "$envf" | tail -n 1)
   if ! declare -F amastan_sso_enabled_resolve >/dev/null; then
-    local sso_lib=${AMASTAN_SSO_LIB:-$ROOT/scripts/appliance/lib-sso-enabled.sh}
-    [[ -f $sso_lib ]] || die "missing $sso_lib"
+    # PREP_SSO_LIB: test-gated, resolved when the library was sourced (ruling W9-1 GATE-BEFORE-SOURCE).
+    [[ -f $PREP_SSO_LIB ]] || die "missing $PREP_SSO_LIB"
     # shellcheck source=/opt/amastan/scripts/appliance/lib-sso-enabled.sh
-    source "$sso_lib"
+    source "$PREP_SSO_LIB"
   fi
   amastan_sso_enabled_resolve "$ROOT/.env"
   state=$(amastan_sso_enabled_reserve_state)
@@ -742,7 +742,7 @@ prep_goblin_gateway_reserve() {
   done
   pack=${pack:-lite}
   prep_need_python
-  want=$(ROOT=$ROOT "$STACK_PREP_PYTHON" -B - "$pack" "$state" <<'PY'
+  want=$(env ROOT="$ROOT" "$STACK_PREP_PYTHON" -B - "$pack" "$state" <<'PY'
 import os
 import sys
 
@@ -765,7 +765,7 @@ PY
     [[ -n $licence_cap ]] || licence_cap=$(sed -n 's/^GOBLIN_LICENCE_MAX_SESSIONS=//p' "$src" | tail -n 1 | tr -d "\"'[:space:]")
     [[ -n $licence_cap ]] || licence_cap=$(sed -n 's/^SWG_MAX_USERS=//p' "$src" | tail -n 1 | tr -d "\"'[:space:]")
   done
-  want_sess=$(ROOT=$ROOT "$STACK_PREP_PYTHON" -B - "${mem_mib}" "${licence_cap}" "$want" <<'PY'
+  want_sess=$(env ROOT="$ROOT" "$STACK_PREP_PYTHON" -B - "${mem_mib}" "${licence_cap}" "$want" <<'PY'
 import os
 import sys
 
@@ -1124,7 +1124,7 @@ prep_export_compose_env() {
 # other GenerateSecrets key added later). After setup.done, stack-dotenv-install refuses;
 # stack-dotenv-merge-missing adds only empty generated keys and never changes existing ones.
 prep_merge_missing_secrets() {
-  local priv=${AMASTAN_PRIV_BIN:-/usr/local/sbin/amastan-priv}
+  local priv=$PREP_PRIV_BIN
   if [[ -x $priv ]]; then
     "$priv" stack-dotenv-merge-missing || die "stack-dotenv-merge-missing failed — cannot add missing generated secrets to .env"
   else
@@ -1141,10 +1141,10 @@ prep_ensure_upgrade_defaults() {
   local envf=$ROOT/.env
   [[ -s $envf ]] || return 0
   if ! declare -F amastan_sso_enabled_from_dotenv >/dev/null; then
-    local sso_lib=${AMASTAN_SSO_LIB:-$ROOT/scripts/appliance/lib-sso-enabled.sh}
-    [[ -f $sso_lib ]] || die "missing $sso_lib"
+    # PREP_SSO_LIB: test-gated, resolved when the library was sourced (ruling W9-1 GATE-BEFORE-SOURCE).
+    [[ -f $PREP_SSO_LIB ]] || die "missing $PREP_SSO_LIB"
     # shellcheck source=/opt/amastan/scripts/appliance/lib-sso-enabled.sh
-    source "$sso_lib"
+    source "$PREP_SSO_LIB"
   fi
   if amastan_sso_enabled_from_dotenv "$envf" >/dev/null; then
     return 0
@@ -1704,6 +1704,22 @@ _prep_test_env_overrides_active() {
   done
   return 1
 }
+# Ruling W9-1 GATE-BEFORE-SOURCE: a file sourced after this library (the SSO reader, a caller's)
+# cannot redefine the gate: a redefinition fails, and set -e stops the caller.
+readonly -f prep_test_gated_path _prep_test_env_overrides_active
+readonly _PREP_LIB_DIR
+# Ruling W9-1 GATE-BEFORE-SOURCE: the library's gated paths are resolved here, when it is sourced,
+# before any of its steps sources or runs a file, and are readonly.
+PREP_LAB_MARKER=$(prep_test_gated_path AMASTAN_LAB_MARKER /etc/amastan/lab-appliance)
+PREP_HOST_FIREWALL=$(prep_test_gated_path AMASTAN_HOST_FIREWALL_SCRIPT /opt/amastan/packaging/host/firewall/amastan-host-firewall.sh)
+PREP_EGRESS_DIR=$(prep_test_gated_path AMASTAN_MGMT_EGRESS_DIR /run/amastan/egress)
+PREP_SSO_LIB=$(prep_test_gated_path AMASTAN_SSO_LIB "$ROOT/scripts/appliance/lib-sso-enabled.sh")
+# Ruling W9-1 GATE-EXEC: so are the programs the steps run before the gate (the interpreter, the
+# helpers it runs, amastan-priv): the fixed ones unless the disposable-VM marker is valid.
+STACK_PREP_DIR=$(prep_test_gated_path AMASTAN_STACK_PREPARE_DIR "$ROOT/scripts/appliance/stack-prepare")
+STACK_PREP_PYTHON=$(prep_test_gated_path AMASTAN_STACK_PYTHON python3)
+PREP_PRIV_BIN=$(prep_test_gated_path AMASTAN_PRIV_BIN /usr/local/sbin/amastan-priv)
+readonly PREP_LAB_MARKER PREP_HOST_FIREWALL PREP_EGRESS_DIR PREP_SSO_LIB STACK_PREP_DIR STACK_PREP_PYTHON PREP_PRIV_BIN
 
 # Deploy scripts only (amastan-stack-up never calls it): decides AMASTAN_MGMT_EGRESS for this
 # deploy. No option: the lab marker (the one refuse_lab uses) is the only selector. A value
@@ -1714,23 +1730,20 @@ prep_require_host_firewall() {
     log "AMASTAN_MGMT_EGRESS from the environment ignored (${AMASTAN_MGMT_EGRESS})"
   fi
   unset AMASTAN_MGMT_EGRESS
-  local marker
-  # Ruling W9-1 SHIPPED-ENV-OVERRIDES: a test lab marker only under the disposable-VM marker.
-  marker=$(prep_test_gated_path AMASTAN_LAB_MARKER /etc/amastan/lab-appliance)
-  if [[ -e $marker ]]; then
+  # Ruling W9-1 SHIPPED-ENV-OVERRIDES: a test lab marker only under the disposable-VM marker
+  # (PREP_LAB_MARKER, PREP_HOST_FIREWALL, PREP_EGRESS_DIR: resolved when the library was sourced).
+  if [[ -e $PREP_LAB_MARKER ]]; then
     AMASTAN_MGMT_EGRESS=off
-    log "management egress off: lab_no_host_firewall (lab marker ${marker}; the exporter holds its events)"
+    log "management egress off: lab_no_host_firewall (lab marker ${PREP_LAB_MARKER}; the exporter holds its events)"
     return 0
   fi
-  local fw egress_dir unit
-  fw=$(prep_test_gated_path AMASTAN_HOST_FIREWALL_SCRIPT /opt/amastan/packaging/host/firewall/amastan-host-firewall.sh)
-  egress_dir=$(prep_test_gated_path AMASTAN_MGMT_EGRESS_DIR /run/amastan/egress)
-  [[ -f $fw && -x $fw ]] || die "host_firewall_missing:script"
+  local unit
+  [[ -f $PREP_HOST_FIREWALL && -x $PREP_HOST_FIREWALL ]] || die "host_firewall_missing:script"
   for unit in amastan-host-firewall.service amastan-host-firewall-check.timer; do
     systemctl is-enabled --quiet "$unit" || die "host_firewall_missing:unit:${unit}"
   done
-  [[ -d $egress_dir ]] || die "host_firewall_missing:egress_dir"
-  "$fw" verify --baseline >&2 || die "host_firewall_missing:baseline"
+  [[ -d $PREP_EGRESS_DIR ]] || die "host_firewall_missing:egress_dir"
+  "$PREP_HOST_FIREWALL" verify --baseline >&2 || die "host_firewall_missing:baseline"
   AMASTAN_MGMT_EGRESS=on
   log "management egress on: host firewall baseline verified"
 }

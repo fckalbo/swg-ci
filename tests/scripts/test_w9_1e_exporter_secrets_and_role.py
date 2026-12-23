@@ -160,7 +160,10 @@ def test_the_bash_writer_makes_the_file_owner_only_for_10005(tmp_path: Path) -> 
     (root / ".env").write_text(DOTENV, encoding="utf-8")
     prelude = tmp_path / "prelude.py"
     prelude.write_text(PRELUDE, encoding="utf-8")
-    fake = tmp_path / "python-loose-umask"
+    # Ruling W9-1 GATE-EXEC: AMASTAN_STACK_PYTHON is test-gated; the fixed interpreter is python3
+    # from PATH, so the loose-umask wrapper is that python3.
+    fake = tmp_path / "loose-umask-bin" / "python3"
+    fake.parent.mkdir()
     fake.write_text(
         "#!/bin/bash\n"
         '[[ "$1" == -I && "$2" == - && $# == 3 ]] || { echo "unexpected arguments: $*" >&2; exit 97; }\n'
@@ -171,7 +174,7 @@ def test_the_bash_writer_makes_the_file_owner_only_for_10005(tmp_path: Path) -> 
     proc = subprocess.run(
         ["bash", "-c", 'set -euo pipefail; umask 0; ROOT=$1; log() { :; }; die() { echo "die: $*" >&2; exit 1; }; '
          'source "$2"; prep_write_service_secrets', "bash", str(root), str(LIB)],
-        env={**os.environ, "AMASTAN_STACK_PYTHON": str(fake)}, capture_output=True, text=True, timeout=60,
+        env={**os.environ, "PATH": f"{fake.parent}:{os.environ.get('PATH', '')}"}, capture_output=True, text=True, timeout=60,
     )  # fmt: skip
     assert proc.returncode == 0, proc.stderr[-2000:]
     created = re.findall(r"(?m)^CREATED \.tmp-[0-9a-f]+-" + re.escape(FILE) + r" (\d+)$", proc.stderr)

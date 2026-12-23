@@ -300,6 +300,17 @@ def test_exports_leave_from_the_management_address(layout: str, compose_env, fw)
 
 
 @pytest.mark.parametrize("layout", LAYOUTS)
+def test_the_exporter_knows_both_box_addresses(layout: str, compose_env) -> None:
+    """Ruling W9-1 OWN-ADDR: the exporter refuses a destination that resolves to the box's own
+    management or data address, so it carries both (SWG_MGMT_IP was already required)."""
+    for k in ("SWG_MGMT_IP", "SWG_DATA_IP"):
+        assert compose_env.get(k), f"fixture: the compose test env has no {k}; cannot verify"
+    env_ = _env_of(_render(layout, compose_env)["services"]["siem-exporter"])
+    assert env_.get("SWG_MGMT_IP") == compose_env["SWG_MGMT_IP"], f"{layout}: exporter SWG_MGMT_IP {env_.get('SWG_MGMT_IP')!r}"
+    assert env_.get("SWG_DATA_IP") == compose_env["SWG_DATA_IP"], f"{layout}: exporter SWG_DATA_IP {env_.get('SWG_DATA_IP')!r}"
+
+
+@pytest.mark.parametrize("layout", LAYOUTS)
 def test_the_egress_bridge_members_are_the_exporter_and_keycloak_only(layout: str, compose_env) -> None:
     """W9-4 ruling folded in R3 item 15: Keycloak reaches a customer identity provider from the
     management address, through the same bridge, overlap check and SNAT. Nothing else joins."""
@@ -602,13 +613,103 @@ def test_without_the_marker_the_firewall_ignores_its_egress_test_paths(fw, tmp_p
 def test_with_the_marker_the_firewall_honours_its_egress_test_paths(fw, tmp_path: Path) -> None:
     used = tmp_path / "test-checker-used"
     checker = tmp_path / "checker.py"
-    checker.write_text(f"open({str(used)!r}, 'w').close()\n", encoding="utf-8")
+    # Ruling W9-1 EGRESS-PIN: the checker also lists the container ranges (an empty list is
+    # check_failed), so the test checker answers that call with one range.
+    checker.write_text(f"import sys\nopen({str(used)!r}, 'w').close()\n"
+                       "if '--container-ranges' in sys.argv:\n    print('172.31.4.0/28')\n", encoding="utf-8")
     r = fw("linked", "render-egress-state", prior=_degraded_since(T0), now=T0 + 30,
            extra_env={"AMASTAN_MGMT_EGRESS_CHECKER": str(checker)}, **OVERLAP)
     assert r.returncode == 0, r.stderr
     assert used.exists(), "under the marker the test checker is the one run"
     assert "from the environment ignored" not in r.stderr, r.stderr[-1500:]
     assert json.loads(r.stdout) == READY
+
+
+# ---------- Ruling W9-1 EGRESS-PIN (b): the bridge never reaches the box or internal ranges ----------
+# The W9-5 finding: the open egress only said "leave by the management NIC", so a destination on
+# the box itself (delivered locally, never forwarded), a link-local one (169.254.169.254: routed to
+# the gateway by the management NIC) or a container range was not refused by the network. The
+# kernel behaviour needs root and a network namespace (test_host_firewall_rules.sh, CI); here the
+# static check is the render: every refusal is there, and before anything that lets the bridge on.
+
+CHECKER = ROOT / "scripts/integrations/check_mgmt_egress_subnet.py"
+
+
+def _container_ranges() -> set[str]:
+    """The container ranges from the checker's existing readers (not the new option under test):
+    the fixed compose subnets, the pools the image pins, and the egress bridge itself."""
+    sys.path.insert(0, str(CHECKER.parent))
+    import check_mgmt_egress_subnet as chk
+
+    fixed = {c for nets in chk.fixed_subnets_from_repo(ROOT).values() for c in nets}
+    return fixed | set(chk.pinned_docker_pools(ROOT)) | {EGRESS_SUBNET}
+
+
+def _bridge_rules(render: str, chain: str) -> list[str]:
+    return [ln for ln in render.splitlines() if ln.startswith(f"-A {chain} ") and f"-i {BRIDGE} " in ln]
+
+
+def test_the_checker_lists_the_container_ranges() -> None:
+    proc = subprocess.run([sys.executable, "-I", str(CHECKER), "--container-ranges", "--subnet", EGRESS_SUBNET],
+                          capture_output=True, text=True, timeout=60)
+    assert proc.returncode == 0, proc.stderr
+    got = set(proc.stdout.split())
+    assert got == _container_ranges(), sorted(got ^ _container_ranges())
+    assert {"172.17.0.0/16", "10.213.80.0/24", EGRESS_SUBNET} <= got
+
+
+@pytest.mark.parametrize("plane,data", [("linked", FW_DATA_LINKED), ("isolated", FW_DATA_ISOLATED)])
+def test_the_open_egress_refuses_the_box_link_local_loopback_and_container_ranges(fw, plane: str, data: str) -> None:
+    r = fw(plane, "render")
+    assert r.returncode == 0, r.stderr
+    assert _snat_sources(r.stdout) == [FW_MGMT], "the egress is open in this render"
+    fwd = _bridge_rules(r.stdout, "AMASTAN-FWD")
+    want = [f"-A AMASTAN-FWD -i {BRIDGE} -d 127.0.0.0/8 -j DROP",
+            f"-A AMASTAN-FWD -i {BRIDGE} -d 169.254.0.0/16 -j DROP",
+            f"-A AMASTAN-FWD -i {BRIDGE} -m conntrack --ctorigdst {FW_MGMT} -j DROP",
+            f"-A AMASTAN-FWD -i {BRIDGE} -m conntrack --ctorigdst {data} -j DROP"]
+    want += [f"-A AMASTAN-FWD -i {BRIDGE} -d {c} -j DROP" for c in sorted(_container_ranges())]
+    nic = f"-A AMASTAN-FWD -i {BRIDGE} ! -o ens3 -j DROP"
+    assert nic in fwd, fwd
+    for rule in want:
+        assert rule in fwd, f"missing: {rule}"
+        assert fwd.index(rule) < fwd.index(nic), f"after the NIC rule: {rule}"
+    assert all(ln.endswith("-j DROP") for ln in fwd), f"a bridge rule that lets traffic on: {fwd}"
+    # Only the established-reply RETURN of DOCKER-USER precedes the bridge rules.
+    all_fwd = [ln for ln in r.stdout.splitlines() if ln.startswith("-A AMASTAN-FWD ")]
+    first = all_fwd.index(fwd[0])
+    assert all_fwd[:first] == ["-A AMASTAN-FWD -m conntrack --ctstate RELATED,ESTABLISHED -j RETURN"], all_fwd[:first]
+
+
+@pytest.mark.parametrize("plane,args", [("linked", ()), ("isolated", ()), ("none", ("--boot",))])
+def test_the_bridge_never_reaches_the_box_itself(fw, plane: str, args: tuple[str, ...]) -> None:
+    """Locally delivered traffic (the box's management, data and Docker gateway addresses) is
+    INPUT, not FORWARD: the bridge is dropped there, before any ACCEPT but loopback and replies."""
+    r = fw(plane, "render", *args, setup_done=plane != "none")
+    assert r.returncode == 0, r.stderr
+    inp = [ln for ln in r.stdout.splitlines() if ln.startswith("-A AMASTAN-IN ")]
+    drop = f"-A AMASTAN-IN -i {BRIDGE} -j DROP"
+    assert drop in inp, inp
+    before = inp[: inp.index(drop)]
+    assert all("-j ACCEPT" not in ln or ln in ("-A AMASTAN-IN -i lo -j ACCEPT",
+               "-A AMASTAN-IN -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT") for ln in before), before
+    v6 = fw(plane, "render", "--ipv6", *args, setup_done=plane != "none")
+    assert v6.returncode == 0, v6.stderr
+    inp6 = [ln for ln in v6.stdout.splitlines() if ln.startswith("-A AMASTAN-IN ")]
+    assert drop in inp6, "IPv6: the bridge's link-local addresses never reach the box either"
+
+
+def test_container_ranges_that_cannot_be_listed_close_the_egress(fw, tmp_path: Path) -> None:
+    """Fail closed: the overlap check passes, the range listing fails: no SNAT, the bridge dropped."""
+    checker = tmp_path / "checker.py"
+    checker.write_text("import sys\nraise SystemExit(2 if '--container-ranges' in sys.argv else 0)\n", encoding="utf-8")
+    extra = {"AMASTAN_MGMT_EGRESS_CHECKER": str(checker)}
+    r = fw("linked", "render", extra_env=extra)
+    assert r.returncode == 0, r.stderr
+    assert _snat_sources(r.stdout) == []
+    assert f"-A AMASTAN-FWD -i {BRIDGE} -j DROP" in r.stdout.splitlines()
+    st = fw("linked", "render-egress-state", extra_env=extra)
+    assert json.loads(st.stdout).get("reason") == "check_failed", st.stdout
 
 
 # ---------- R4 item 9: the release notes name the sign-in coupling ----------

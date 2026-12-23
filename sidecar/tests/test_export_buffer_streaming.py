@@ -38,6 +38,14 @@ async def test_truncate_keeps_newest_portion(tmp_path, monkeypatch: pytest.Monke
     for i in range(8):
         ok = await export_buffer.spill_export_event({"event_type": "block", "url": f"https://line{i}.example/"})
         assert ok is True
-    assert spill.stat().st_size <= 400 + 128
+    # W9-1 review P4: the cap itself, no slack. One exception, the design's floor
+    # (_truncate_keep_newest_half_sync): with no older line kept, the gap line + the new line. Here
+    # the gap line alone is longer than this 400-byte cap, so the spill must be exactly that floor.
     text = spill.read_text()
+    lines = text.splitlines()
+    if spill.stat().st_size > 400:
+        assert len(lines) == 2, f"over the cap only as the floor (gap + newest line): {lines}"
+        assert json.loads(lines[0])["event_type"] == "gap"
+        assert json.loads(lines[1])["url"] == "https://line7.example/"
+    assert "line7" in lines[-1], "the newest event is kept, last"
     assert "line0" not in text or "line7" in text

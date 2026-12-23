@@ -10,7 +10,11 @@ log() { printf 'amastan-stack-up: %s\n' "$*" >&2; }
 # switch (scripts/productization/amastan-test-env.sh) comes from the fixed install root, else the
 # copy beside this script in a source tree (packaging/image/files): never from a path ROOT moves.
 _STACK_FIXED_ROOT=/opt/amastan
+_STACK_FIXED_RUNTIME=/etc/amastan/runtime.env
+_STACK_FIXED_DOCKER=docker
+_STACK_FIXED_ZSTD=zstd
 _STACK_SELF_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+readonly _STACK_FIXED_ROOT _STACK_FIXED_RUNTIME _STACK_FIXED_DOCKER _STACK_FIXED_ZSTD _STACK_SELF_DIR
 stack_test_env_overrides_active() {
   local helper
   for helper in "$_STACK_FIXED_ROOT/scripts/productization/amastan-test-env.sh" \
@@ -36,16 +40,29 @@ stack_test_gated_path() {
   fi
   printf '%s' "$fixed"
 }
+# Ruling W9-1 GATE-BEFORE-SOURCE: a file sourced later (the runtime, a library) cannot redefine
+# the gate: a redefinition fails, and set -e stops the start.
+readonly -f stack_test_env_overrides_active stack_test_gated_path
 
+# Ruling W9-1 GATE-BEFORE-SOURCE: every file this start sources or runs before the egress gate,
+# and the egress paths, are resolved here, before anything is sourced or run, and are readonly:
+# the runtime and the libraries sourced below can neither move one nor change the switch.
 ROOT=$(stack_test_gated_path AMASTAN_STACK_ROOT "$_STACK_FIXED_ROOT")
-RUNTIME=${AMASTAN_STACK_RUNTIME:-/etc/amastan/runtime.env}
+RUNTIME=$(stack_test_gated_path AMASTAN_STACK_RUNTIME "$_STACK_FIXED_RUNTIME")
 MANIFEST=${AMASTAN_STACK_MANIFEST:-/var/lib/amastan/preloaded-images-manifest.json}
 LOADED_STAMP=${AMASTAN_STACK_LOADED_STAMP:-/var/lib/amastan/images/.preload-done}
 IMAGES_DIR=${AMASTAN_STACK_IMAGES_DIR:-/var/lib/amastan/images}
-LIB_VERIFY=${AMASTAN_STACK_LIB_VERIFY:-/opt/amastan/scripts/release/lib-verify-preloaded-images.sh}
-DOCKER=${AMASTAN_STACK_DOCKER:-docker}
-ZSTD=${AMASTAN_STACK_ZSTD:-zstd}
+LIB_VERIFY=$(stack_test_gated_path AMASTAN_STACK_LIB_VERIFY "$_STACK_FIXED_ROOT/scripts/release/lib-verify-preloaded-images.sh")
+DOCKER=$(stack_test_gated_path AMASTAN_STACK_DOCKER "$_STACK_FIXED_DOCKER")
+ZSTD=$(stack_test_gated_path AMASTAN_STACK_ZSTD "$_STACK_FIXED_ZSTD")
 [[ -f $LIB_VERIFY ]] || LIB_VERIFY=""
+# The prepare library holds the management egress gate (ruling W9-1 SHIPPED-ENV-OVERRIDES).
+PREPARE_LIB=$(stack_test_gated_path AMASTAN_STACK_PREPARE_LIB "$ROOT/scripts/appliance/stack-prepare/lib-stack-prepare.sh")
+LIB_SSO=$(stack_test_gated_path AMASTAN_SSO_LIB "$ROOT/scripts/appliance/lib-sso-enabled.sh")
+# Ruling W9-1 TEST-OVERRIDES: the egress directory and the host firewall.
+_egress_dir=$(stack_test_gated_path AMASTAN_MGMT_EGRESS_DIR /run/amastan/egress)
+_egress_fw=$(stack_test_gated_path AMASTAN_HOST_FIREWALL_SCRIPT /opt/amastan/packaging/host/firewall/amastan-host-firewall.sh)
+readonly ROOT RUNTIME LIB_VERIFY DOCKER ZSTD PREPARE_LIB LIB_SSO _egress_dir _egress_fw
 
 [[ -f $RUNTIME ]] || die "missing $RUNTIME — complete setup first"
 # shellcheck source=/dev/null
@@ -125,10 +142,8 @@ read -r -a COMPOSE <<<"$SWG_COMPOSE_CMD"
 
 # Runtime files compose up needs (Mongo keyfile, TLS, Envoy render via a staged
 # sidecar-a start, scrape tokens). A real install tree always ships the library.
-# Ruling W9-1 SHIPPED-ENV-OVERRIDES: the library holds the management egress gate, so a test
-# library is honoured only under the disposable-VM marker (stack_test_gated_path, above; read
-# before the library loads). Without the marker, the tree's own library.
-PREPARE_LIB=$(stack_test_gated_path AMASTAN_STACK_PREPARE_LIB "$ROOT/scripts/appliance/stack-prepare/lib-stack-prepare.sh")
+# Ruling W9-1 SHIPPED-ENV-OVERRIDES: a test library only under the disposable-VM marker
+# (PREPARE_LIB, resolved above before the runtime was sourced). Without it, the tree's own.
 if [[ -f $PREPARE_LIB ]]; then
   # shellcheck source=/opt/amastan/scripts/appliance/stack-prepare/lib-stack-prepare.sh
   source "$PREPARE_LIB"
@@ -144,8 +159,8 @@ if declare -F prep_ensure_upgrade_defaults >/dev/null; then
   prep_ensure_upgrade_defaults
 fi
 
-# W2-L: SWG_SSO_ENABLED (runtime.env or .env) — on only when exactly 1 after trim.
-LIB_SSO=${AMASTAN_SSO_LIB:-$ROOT/scripts/appliance/lib-sso-enabled.sh}
+# W2-L: SWG_SSO_ENABLED (runtime.env or .env) — on only when exactly 1 after trim. LIB_SSO is
+# resolved above (ruling W9-1 GATE-BEFORE-SOURCE).
 # shellcheck source=/opt/amastan/scripts/appliance/lib-sso-enabled.sh
 [[ -f $LIB_SSO ]] || die "missing $LIB_SSO"
 source "$LIB_SSO"
@@ -232,14 +247,7 @@ while ((_i < ${#COMPOSE[@]})); do
 done
 COMPOSE=("${_egress_argv[@]}")
 # Ruling W9-1 TEST-OVERRIDES: the directory and the firewall are the fixed paths unless the
-# disposable-VM marker allows a test one (prep_test_gated_path, lib-stack-prepare.sh; no library:
-# the fixed paths).
-_egress_dir=/run/amastan/egress
-_egress_fw=/opt/amastan/packaging/host/firewall/amastan-host-firewall.sh
-if declare -F prep_test_gated_path >/dev/null; then
-  _egress_dir=$(prep_test_gated_path AMASTAN_MGMT_EGRESS_DIR /run/amastan/egress)
-  _egress_fw=$(prep_test_gated_path AMASTAN_HOST_FIREWALL_SCRIPT /opt/amastan/packaging/host/firewall/amastan-host-firewall.sh)
-fi
+# disposable-VM marker allows a test one (_egress_dir / _egress_fw, resolved at the top).
 install -d -m 0755 "$_egress_dir"
 if "$_egress_fw" verify --baseline >&2; then
   AMASTAN_MGMT_EGRESS=on

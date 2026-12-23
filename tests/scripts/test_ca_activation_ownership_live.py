@@ -71,6 +71,9 @@ class Box:
             """\
             set -euo pipefail
             ROOT=/opt/amastan
+            # Ruling W9-1 GATE-EXEC: AMASTAN_STACK_PREPARE_DIR is test-gated; this throwaway
+            # container is the disposable test machine, so it carries the marker.
+            install -D -m 0644 -o root -g root /dev/null /etc/amastan/disposable-vm-test
             export AMASTAN_STACK_PREPARE_DIR=/scripts/appliance/stack-prepare
             log() { printf '%s\\n' "$*"; }
             die() { printf 'DIE %s\\n' "$*" >&2; exit 1; }
@@ -383,7 +386,9 @@ def test_activation_drill_moves_8443_public_and_goblin_and_publishes_the_next_or
              "-e", "GOBLIN_PROD_DIR=/opt/amastan/etc-goblin", "-e", "AMASTAN_CA_FOLLOWERS_STATE_DIR=/opt/amastan/run",
              "-e", "AMASTAN_STACK_PREPARE_LIB=/scripts/appliance/stack-prepare/lib-stack-prepare.sh",
              "-e", "AMASTAN_STACK_PREPARE_DIR=/scripts/appliance/stack-prepare", "-e", "TMPDIR=/opt/amastan",
-             "--entrypoint", "bash", img, "/files/amastan-ca-activated")
+             # Ruling W9-1 GATE-EXEC: the throwaway container carries the disposable-VM marker.
+             "--entrypoint", "bash", img, "-c",
+             "install -D -m 0644 -o root -g root /dev/null /etc/amastan/disposable-vm-test && exec bash /files/amastan-ca-activated")
     assert r.returncode == 0, r.stdout + r.stderr
     lines = [ln for ln in (r.stdout + r.stderr).splitlines() if ln.strip()]
     assert len(lines) == 1 and lines[0].startswith("amastan-ca-activated: Goblin certificate re-signed"), lines

@@ -11,7 +11,8 @@ Stdlib only (runs on the host). ``--no-live`` reads neither the host nor Docker 
 build) and checks against the pools the image pins. ``--live`` adds the host's routes and
 addresses and Docker's networks (``ip -j``, ``docker network inspect``); ``--skip-pools`` leaves
 out the address pools (the firewall's after-boot check: pools only matter when Docker creates a
-network, which the start-time check covers).
+network, which the start-time check covers). ``--container-ranges`` prints the ranges the egress
+bridge must never reach (ruling W9-1 EGRESS-PIN; the host firewall drops them).
 """
 
 from __future__ import annotations
@@ -71,6 +72,14 @@ def pinned_docker_pools(root: Path) -> list[str]:
     if not m:
         raise ValueError("lib-provision.sh: AMASTAN_DOCKER_ADDRESS_POOLS not found")
     return [str(_net(p["base"])) for p in json.loads(m.group(1))]
+
+
+def container_ranges(root: Path, subnet: str) -> list[str]:
+    """Ruling W9-1 EGRESS-PIN: the ranges the egress bridge must never reach (the host firewall
+    drops them): every fixed compose subnet, the pools the image pins and the bridge itself."""
+    fixed = {cidr for nets in fixed_subnets_from_repo(root).values() for cidr in nets}
+    nets = fixed | set(pinned_docker_pools(root)) | {str(_net(subnet))}
+    return sorted(nets, key=lambda c: (_net(c).network_address, _net(c).prefixlen))
 
 
 def _overlaps(subnet: ipaddress.IPv4Network, items: Iterable[Any]) -> Iterable[tuple[str, str]]:
@@ -219,8 +228,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     mode.add_argument("--no-live", action="store_true", help="read neither the host nor Docker (pinned pools)")
     ap.add_argument("--skip-pools", action="store_true", help="leave out Docker's address pools (after boot)")
     ap.add_argument("--first", action="store_true", help="print only the first problem on stdout")
+    ap.add_argument("--container-ranges", action="store_true",
+                    help="print the container ranges the egress bridge must never reach, one per line")
     args = ap.parse_args(argv)
     root = Path(args.root)
+    if args.container_ranges:
+        try:
+            print("\n".join(container_ranges(root, args.subnet)))
+        except (OSError, ValueError) as exc:
+            print(f"check_failed:{type(exc).__name__}: {exc}", file=sys.stderr)
+            return 2
+        return 0
     try:
         lans = [x.strip() for x in args.customer_lans.split(",") if x.strip()]
         fixed = [(where, cidr) for where, nets in fixed_subnets_from_repo(root).items() for cidr in nets]

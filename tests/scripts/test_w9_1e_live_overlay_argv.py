@@ -358,13 +358,18 @@ exit "${FAKE_BASELINE_RC:-0}"
 
 def _stack_up(
     tmp_path: Path, *, baked: str | list[str] | None, verify_rc: int, runtime_switch: bool = False, overlay_body: str | None = None,
-    disposable_marker: bool = True, decoy_root: bool = False,
+    disposable_marker: bool = True, decoy_root: bool = False, fixed_runtime: str | None = None,
+    extra_env: dict[str, str] | None = None, drop_env: tuple[str, ...] = (), files: dict[str, str] | None = None,
 ) -> tuple[subprocess.CompletedProcess[str], Path]:
     """``baked``: a form id of ``_forms`` (resolved against this box's root) or raw tokens.
     ``overlay_body``: replaces the shipped overlay's content (R4j: the gate reads the render).
-    ``disposable_marker=False``: no marker, and this tree is the fixed root /opt/amastan.
+    ``disposable_marker=False``: no marker, and this tree is the fixed root /opt/amastan; the
+    runtime is staged as the fixed /etc/amastan/runtime.env (ruling W9-1 GATE-BEFORE-SOURCE): the
+    test one's content, or ``fixed_runtime`` (``{rt}`` is the test runtime's content).
     ``decoy_root``: AMASTAN_STACK_ROOT names another tree whose library and test-env helper (it
-    says "overrides on") each leave a sentinel when used."""
+    says "overrides on") each leave a sentinel when used.
+    ``extra_env`` / ``drop_env``: set / remove variables of the start's environment.
+    ``files``: written last (paths under tmp_path; ``{rt}`` is the test runtime's content)."""
     root = _project(tmp_path / "opt/amastan")
     _give_helper(root)
     if overlay_body is not None:
@@ -433,10 +438,19 @@ def _stack_up(
         )
         env["AMASTAN_STACK_ROOT"] = str(decoy)
         env.pop("AMASTAN_STACK_PREPARE_LIB")
+    env.update(extra_env or {})
+    for k in drop_env:
+        env.pop(k, None)
+    for rel, body in (files or {}).items():
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(body.replace("{rt}", rt.read_text(encoding="utf-8")), encoding="utf-8")
     if disposable_marker:
         argv = [str(WITH_MARKER), "bash", str(STACK_UP)]
     else:
-        argv = [str(WITH_FIXED_ROOT), str(root), "bash", str(STACK_UP)]
+        fixed_rt = tmp_path / "fixed-runtime.env"
+        body = rt.read_text(encoding="utf-8")
+        fixed_rt.write_text(body if fixed_runtime is None else fixed_runtime.replace("{rt}", body), encoding="utf-8")
+        argv = [str(WITH_FIXED_ROOT), "--runtime", str(fixed_rt), str(root), "bash", str(STACK_UP)]
     proc = subprocess.run(argv, env=env, capture_output=True, text=True, timeout=120)
     return proc, state
 
@@ -490,6 +504,174 @@ def test_stack_up_honours_a_test_root_with_the_marker(tmp_path: Path) -> None:
     assert "AMASTAN_STACK_ROOT from the environment ignored" not in proc.stderr, proc.stderr[-2000:]
     assert (state / "decoy-prepare-lib-sourced").exists(), "under the marker the test root's library is sourced"
     assert not (state / "decoy-helper-used").exists(), "the marker check never uses a helper from ROOT"
+
+
+# ---------- Ruling W9-1 GATE-BEFORE-SOURCE: no file the start sources or runs moves a gate ----------
+# The reviewer's case: a runtime sourced before the library is resolved redefined the marker switch
+# (return 0), and the test library was then honoured without the marker. Every gated path is now
+# resolved before anything from the environment is sourced or run, the gate functions and the
+# resolved paths are readonly, and the runtime, the verify library, docker, zstd and the SSO
+# library are test-gated themselves.
+
+POISON_GATE = (
+    ': >"$FAKE_STATE/poison-sourced"\n'
+    "stack_test_env_overrides_active() { return 0; }\n"
+)
+# The tree's SSO library (or one from the environment): the shipped reader, after a line that
+# redefines the library's gate so that every test path is honoured.
+POISON_PREP_GATE = (
+    ': >"$FAKE_STATE/poison-sso-sourced"\n'
+    'prep_test_gated_path() { printf "%s" "${!1:-$2}"; }\n'
+)
+
+
+def _never_started(state: Path) -> None:
+    calls = state / "calls.log"
+    assert not calls.exists() or " up -d" not in calls.read_text(encoding="utf-8"), "compose up ran"
+
+
+def test_stack_up_ignores_a_test_runtime_without_the_marker(tmp_path: Path) -> None:
+    """The poisoned runtime comes from AMASTAN_STACK_RUNTIME: without the marker it is never
+    sourced; the fixed runtime is, and the test library stays ignored."""
+    _host_can_test_without_marker()
+    proc, state = _stack_up(tmp_path, baked=None, verify_rc=0, disposable_marker=False,
+                            extra_env={"AMASTAN_STACK_RUNTIME": str(tmp_path / "poison-runtime.env")},
+                            files={"poison-runtime.env": "{rt}" + POISON_GATE})
+    assert "AMASTAN_STACK_RUNTIME from the environment ignored" in proc.stderr, proc.stderr[-2000:]
+    assert not (state / "poison-sourced").exists(), "the test runtime was sourced without the marker"
+    assert not (state / "env-prepare-lib-sourced").exists(), "the test library was sourced without the marker"
+    assert (state / "fixed-prepare-lib-sourced").exists(), "the fixed library was not sourced"
+
+
+def test_a_runtime_that_redefines_the_gate_stops_the_start(tmp_path: Path) -> None:
+    """The fixed runtime itself redefines stack_test_env_overrides_active: the function is readonly,
+    so the source fails under set -e. Nothing env-selected is sourced and compose never starts."""
+    _host_can_test_without_marker()
+    proc, state = _stack_up(tmp_path, baked=None, verify_rc=0, disposable_marker=False,
+                            fixed_runtime="{rt}" + POISON_GATE, drop_env=("AMASTAN_STACK_RUNTIME",))
+    assert proc.returncode != 0, "a runtime redefining the gate must stop the start"
+    assert "stack_test_env_overrides_active: readonly function" in proc.stderr, proc.stderr[-2000:]
+    assert not (state / "env-prepare-lib-sourced").exists(), "the test library was honoured without the marker"
+    assert not (state / "fw.log").exists(), "the test firewall ran without the marker"
+    _never_started(state)
+
+
+@pytest.mark.parametrize("name", ["ROOT", "_STACK_FIXED_ROOT", "_STACK_SELF_DIR", "PREPARE_LIB", "LIB_SSO",
+                                  "LIB_VERIFY", "DOCKER", "ZSTD", "_egress_dir", "_egress_fw"])
+def test_a_runtime_that_moves_a_resolved_path_stops_the_start(tmp_path: Path, name: str) -> None:
+    """The paths are resolved before the runtime is sourced and are readonly: a runtime that points
+    one elsewhere (here: the decoy tree, or the test library / firewall) stops the start."""
+    _host_can_test_without_marker()
+    decoy = tmp_path / "decoy"
+    target = {"PREPARE_LIB": str(tmp_path / "prepare-lib.sh"), "_egress_fw": str(tmp_path / "bin/amastan-host-firewall.sh"),
+              "_egress_dir": str(tmp_path / "run/egress"), "DOCKER": str(tmp_path / "bin/docker"),
+              "ZSTD": str(tmp_path / "bin/docker"), "LIB_VERIFY": str(tmp_path / "prepare-lib.sh"),
+              "LIB_SSO": str(tmp_path / "prepare-lib.sh")}.get(name, str(decoy))
+    proc, state = _stack_up(tmp_path, baked=None, verify_rc=0, disposable_marker=False, decoy_root=True,
+                            fixed_runtime="{rt}" + f"{name}={target}\n", drop_env=("AMASTAN_STACK_RUNTIME",))
+    assert proc.returncode != 0, f"a runtime moving {name} must stop the start"
+    assert f"{name}: readonly variable" in proc.stderr, proc.stderr[-2000:]
+    for sentinel in ("decoy-prepare-lib-sourced", "decoy-helper-used", "env-prepare-lib-sourced", "fw.log"):
+        assert not (state / sentinel).exists(), f"{sentinel}: a moved path was used"
+    _never_started(state)
+
+
+def test_stack_up_ignores_a_test_sso_library_without_the_marker(tmp_path: Path) -> None:
+    """AMASTAN_SSO_LIB is sourced before the egress step: a library from the environment (here one
+    that redefines prep_test_gated_path) is never sourced without the marker."""
+    _host_can_test_without_marker()
+    poison = tmp_path / "poison-sso.sh"
+    poison.write_text(POISON_PREP_GATE + SSO_LIB.read_text(encoding="utf-8"), encoding="utf-8")
+    proc, state = _stack_up(tmp_path, baked=None, verify_rc=0, disposable_marker=False,
+                            extra_env={"AMASTAN_SSO_LIB": str(poison)})
+    assert "AMASTAN_SSO_LIB from the environment ignored" in proc.stderr, proc.stderr[-2000:]
+    assert not (state / "poison-sso-sourced").exists(), "the test SSO library was sourced without the marker"
+    assert not (state / "fw.log").exists(), "the test firewall ran without the marker"
+
+
+def test_a_library_that_redefines_prep_test_gated_path_stops_the_start(tmp_path: Path) -> None:
+    """The tree's own SSO library (sourced after the prepare library) redefines the library's gate:
+    prep_test_gated_path is readonly, so the start stops and the test firewall never runs."""
+    _host_can_test_without_marker()
+    proc, state = _stack_up(tmp_path, baked=None, verify_rc=0, disposable_marker=False,
+                            files={"opt/amastan/scripts/appliance/lib-sso-enabled.sh": POISON_PREP_GATE + SSO_LIB.read_text(encoding="utf-8")})
+    assert (state / "poison-sso-sourced").exists(), "the tree's SSO library was not sourced: the case did not run"
+    assert proc.returncode != 0, "a library redefining prep_test_gated_path must stop the start"
+    assert "prep_test_gated_path: readonly function" in proc.stderr, proc.stderr[-2000:]
+    assert not (state / "fw.log").exists(), "the test firewall ran without the marker"
+    _never_started(state)
+
+
+def test_stack_up_honours_a_test_runtime_and_sso_library_with_the_marker(tmp_path: Path) -> None:
+    benign = tmp_path / "benign-sso.sh"
+    benign.write_text(': >"$FAKE_STATE/benign-sso-sourced"\n' + SSO_LIB.read_text(encoding="utf-8"), encoding="utf-8")
+    proc, state = _stack_up(tmp_path, baked=None, verify_rc=0, extra_env={"AMASTAN_SSO_LIB": str(benign)})
+    assert proc.returncode == 0, proc.stderr[-2000:]
+    assert "AMASTAN_STACK_RUNTIME from the environment ignored" not in proc.stderr
+    assert "AMASTAN_SSO_LIB from the environment ignored" not in proc.stderr
+    assert (state / "benign-sso-sourced").exists(), "under the marker the test SSO library is sourced"
+
+
+def _image_load(tmp_path: Path) -> tuple[dict[str, str], Path]:
+    """A manifest without the preload stamp, so the start loads a bundle with zstd | docker load and
+    sources the verify library. Each tool exists twice, from the environment and the fixed one
+    (PATH, and the tree's verify library); each leaves its own sentinel."""
+    state = tmp_path / "state"
+    tools = tmp_path / "tools"
+    fixed_bin = tools / "fixed-bin"
+    fixed_bin.mkdir(parents=True)
+    images = tmp_path / "images"
+    images.mkdir()
+    (images / "a.tar.zst").write_text("bundle\n", encoding="utf-8")
+    (tmp_path / "manifest.json").write_text('{"images": []}\n', encoding="utf-8")
+    verify_body = ("amastan_verify_manifest_bundle_files() { return 0; }\n"
+                   "amastan_verify_docker_images_present() { return 0; }\n"
+                   "amastan_verify_compose_product_images_present() { return 0; }\n")
+    for which, where in (("env", tools / "env-verify.sh"),
+                         ("fixed", tmp_path / "opt/amastan/scripts/release/lib-verify-preloaded-images.sh")):
+        where.parent.mkdir(parents=True, exist_ok=True)
+        where.write_text(f': >"$FAKE_STATE/{which}-verify-sourced"\n' + verify_body, encoding="utf-8")
+    for which, d in (("env", tools), ("fixed", fixed_bin)):
+        (d / ("zstd" if which == "fixed" else "env-zstd")).write_text(
+            f'#!/usr/bin/env bash\n: >"$FAKE_STATE/{which}-zstd-ran"\ncat "${{@: -1}}"\n', encoding="utf-8")
+        # `load` reads the bundle to the end, as docker does: zstd must not die of SIGPIPE.
+        (d / ("docker" if which == "fixed" else "env-docker")).write_text(
+            f'#!/usr/bin/env bash\n: >"$FAKE_STATE/{which}-docker-ran"\n[[ $1 == load ]] && cat >/dev/null\n'
+            f'exec "{tmp_path}/bin/docker" "$@"\n', encoding="utf-8")
+    for f in (tools / "env-zstd", tools / "env-docker", fixed_bin / "zstd", fixed_bin / "docker"):
+        f.chmod(0o755)
+    env = {
+        "PATH": f"{fixed_bin}:{os.environ.get('PATH', '')}",
+        "AMASTAN_STACK_MANIFEST": str(tmp_path / "manifest.json"),
+        "AMASTAN_STACK_IMAGES_DIR": str(images),
+        "AMASTAN_STACK_LOADED_STAMP": str(tmp_path / "preload-done"),
+        "AMASTAN_STACK_LIB_VERIFY": str(tools / "env-verify.sh"),
+        "AMASTAN_STACK_ZSTD": str(tools / "env-zstd"),
+        "AMASTAN_STACK_DOCKER": str(tools / "env-docker"),
+    }
+    return env, state
+
+
+def test_stack_up_ignores_test_tools_and_verify_library_without_the_marker(tmp_path: Path) -> None:
+    """The preload runs before the egress step: zstd, docker and the verify library are the fixed
+    ones without the marker, and each ignored value is named."""
+    _host_can_test_without_marker()
+    env, _ = _image_load(tmp_path)
+    proc, state = _stack_up(tmp_path, baked=None, verify_rc=0, disposable_marker=False, extra_env=env)
+    for name in ("AMASTAN_STACK_LIB_VERIFY", "AMASTAN_STACK_ZSTD", "AMASTAN_STACK_DOCKER"):
+        assert f"{name} from the environment ignored" in proc.stderr, proc.stderr[-2000:]
+    for tool in ("verify-sourced", "zstd-ran", "docker-ran"):
+        assert not (state / f"env-{tool}").exists(), f"env-{tool}: a test tool was used without the marker"
+        assert (state / f"fixed-{tool}").exists(), f"fixed-{tool}: the fixed tool was not used"
+
+
+def test_stack_up_honours_test_tools_and_verify_library_with_the_marker(tmp_path: Path) -> None:
+    env, _ = _image_load(tmp_path)
+    proc, state = _stack_up(tmp_path, baked=None, verify_rc=0, extra_env=env)
+    assert proc.returncode == 0, proc.stderr[-2000:]
+    for tool in ("verify-sourced", "zstd-ran", "docker-ran"):
+        assert (state / f"env-{tool}").exists(), f"env-{tool}: under the marker the test tool is used"
+        assert not (state / f"fixed-{tool}").exists()
 
 
 def _up_argv(state: Path) -> list[str]:

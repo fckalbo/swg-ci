@@ -87,20 +87,23 @@ EOF
 
 sed \
   -e "s|^_STACK_FIXED_ROOT=/opt/amastan\$|_STACK_FIXED_ROOT=$STUB_DIR/opt/amastan|" \
-  -e "s|^RUNTIME=\${AMASTAN_STACK_RUNTIME:-/etc/amastan/runtime.env}|RUNTIME=\${AMASTAN_STACK_RUNTIME:-$STUB_DIR/etc/amastan/runtime.env}|" \
+  -e "s|^_STACK_FIXED_RUNTIME=/etc/amastan/runtime.env\$|_STACK_FIXED_RUNTIME=$STUB_DIR/etc/amastan/runtime.env|" \
   -e "s|^MANIFEST=\${AMASTAN_STACK_MANIFEST:-/var/lib/amastan/preloaded-images-manifest.json}|MANIFEST=\${AMASTAN_STACK_MANIFEST:-$STUB_DIR/var/lib/amastan/preloaded-images-manifest.json}|" \
   -e "s|^LOADED_STAMP=\${AMASTAN_STACK_LOADED_STAMP:-/var/lib/amastan/images/.preload-done}|LOADED_STAMP=\${AMASTAN_STACK_LOADED_STAMP:-$STUB_DIR/var/lib/amastan/images/.preload-done}|" \
   -e "s|^IMAGES_DIR=\${AMASTAN_STACK_IMAGES_DIR:-/var/lib/amastan/images}|IMAGES_DIR=\${AMASTAN_STACK_IMAGES_DIR:-$STUB_DIR/var/lib/amastan/images}|" \
-  -e "s|^LIB_VERIFY=\${AMASTAN_STACK_LIB_VERIFY:-/opt/amastan/scripts/release/lib-verify-preloaded-images.sh}|LIB_VERIFY=\${AMASTAN_STACK_LIB_VERIFY:-$STUB_DIR/opt/amastan/scripts/release/lib-verify-preloaded-images.sh}|" \
-  -e "s|^DOCKER=\${AMASTAN_STACK_DOCKER:-docker}|DOCKER=\${AMASTAN_STACK_DOCKER:-$STUB_DIR/bin/docker}|" \
+  -e "s|^_STACK_FIXED_DOCKER=docker\$|_STACK_FIXED_DOCKER=$STUB_DIR/bin/docker|" \
   "$STACK_SRC" >"$STUB_DIR/stack-up"
 chmod +x "$STUB_DIR/stack-up"
 # Ruling W9-1 GATE-ROOT: the fixed root is a constant now; a rewrite that matched nothing would
-# leave the copy on /opt/amastan.
-grep -qxF "_STACK_FIXED_ROOT=$STUB_DIR/opt/amastan" "$STUB_DIR/stack-up" || {
-  echo "FAIL: the fixed root of the stack-up copy was not rewritten" >&2
-  exit 1
-}
+# leave the copy on /opt/amastan. Ruling W9-1 GATE-BEFORE-SOURCE: the runtime and docker too (the
+# verify library is the fixed root's, $STUB_DIR/opt/amastan/scripts/release, as before).
+for want in "_STACK_FIXED_ROOT=$STUB_DIR/opt/amastan" "_STACK_FIXED_RUNTIME=$STUB_DIR/etc/amastan/runtime.env" \
+  "_STACK_FIXED_DOCKER=$STUB_DIR/bin/docker" "MANIFEST=\${AMASTAN_STACK_MANIFEST:-$STUB_DIR/var/lib/amastan/preloaded-images-manifest.json}"; do
+  grep -qxF "$want" "$STUB_DIR/stack-up" || {
+    echo "FAIL: the stack-up copy was not rewritten to $want" >&2
+    exit 1
+  }
+done
 # W9-1e: every start makes the egress directory and runs the host firewall's verify (design
 # w9-1-siem-tls item 5); keep both inside the test tree (no /run, no real firewall: egress off).
 export AMASTAN_MGMT_EGRESS_DIR="$STUB_DIR/run/amastan/egress"

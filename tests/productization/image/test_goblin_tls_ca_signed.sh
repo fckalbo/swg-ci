@@ -7,6 +7,7 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 die() { printf 'test_goblin_tls_ca_signed: %s\n' "$*" >&2; exit 1; }
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/goblintls.XXXXXX"); trap 'rm -rf "$tmp"' EXIT
 root="$tmp/opt"; gdir="$tmp/etc-goblin"; mkdir -p "$root/certs" "$root/config/goblin" "$gdir"
+mkdir -p "$root/scripts/appliance"; ln -s "$REPO_ROOT/scripts/appliance/stack-prepare" "$root/scripts/appliance/stack-prepare"
 openssl req -x509 -newkey rsa:2048 -nodes -keyout "$root/certs/ca.key" -out "$root/certs/ca.crt" -days 30 \
   -subj "/CN=Test Appliance CA" -addext basicConstraints=critical,CA:TRUE -addext keyUsage=critical,keyCertSign,cRLSign 2>/dev/null
 san="DNS:goblin-control,DNS:localhost,IP:127.0.0.1,IP:10.0.3.15,DNS:admin.amastan.lab"
@@ -17,8 +18,8 @@ key_before=$(openssl pkey -in "$gdir/tls.key" -pubout | sha256sum)
 run() {
   bash -c "set -euo pipefail; log() { :; }; die() { echo \"\$*\" >&2; exit 1; }
     ROOT='$root' GOBLIN_PROD_DIR='$gdir'
-    # The prepare step's helpers ship beside the library (an image has them under ROOT).
-    export AMASTAN_STACK_PREPARE_DIR='$REPO_ROOT/scripts/appliance/stack-prepare'
+    # The prepare step's helpers ship beside the library, under ROOT (linked below; ruling W9-1
+    # GATE-EXEC: AMASTAN_STACK_PREPARE_DIR is test-gated, the library uses the fixed place).
     source '$REPO_ROOT/scripts/appliance/stack-prepare/lib-stack-prepare.sh'
     log() { :; }
     prep_goblin_tls"

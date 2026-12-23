@@ -195,7 +195,13 @@ prep_public_certs
 
 
 def _prep(certs: Path) -> subprocess.CompletedProcess:
-    env = {**os.environ, "AMASTAN_STACK_PREPARE_DIR": str(ROOT / "scripts/appliance/stack-prepare")}
+    # The helpers where an appliance has them, under the stack root (ruling W9-1 GATE-EXEC:
+    # AMASTAN_STACK_PREPARE_DIR is test-gated; the library uses the fixed place).
+    helpers = certs.parent / "scripts/appliance/stack-prepare"
+    if not helpers.is_symlink():
+        helpers.parent.mkdir(parents=True, exist_ok=True)
+        helpers.symlink_to(ROOT / "scripts/appliance/stack-prepare")
+    env = {k: v for k, v in os.environ.items() if k != "AMASTAN_STACK_PREPARE_DIR"}
     env.pop("CERT_ROTATOR_UID", None)
     return subprocess.run(
         ["bash", "-c", _PREP, "bash", str(certs.parent), str(ROOT / "scripts/appliance/stack-prepare")],

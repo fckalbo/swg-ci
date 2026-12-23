@@ -236,12 +236,15 @@ resolve() {
 # --- management egress (W9-1e) -------------------------------------------------------------
 
 # After resolve: sets EGRESS_JSON (what mgmt-egress.json gets), EGRESS_OPEN (1 = ready or
-# degraded: SNAT and the management-NIC-only forward), EGRESS_SRC, EGRESS_IF, EGRESS_GW.
+# degraded: SNAT and the management-NIC-only forward), EGRESS_SRC, EGRESS_IF, EGRESS_GW, and
+# EGRESS_REFUSE: the container ranges the bridge never reaches (ruling W9-1 EGRESS-PIN; a listing
+# that fails is check_failed, like the overlap check).
 # The check: an operator close (no management plane, setup not done) is not_ready at once;
 # a transient failure (NIC, address, route, overlap, check error) after ready is degraded for
 # EGRESS_CLOSE_AFTER seconds (SNAT kept), then not_ready; with no ready before, not_ready.
 egress_resolve() {
   local reason="" closed=0 out rc=0 now lans subnet
+  EGRESS_REFUSE=""
   now=$(fw_test_gated_path AMASTAN_HOST_FIREWALL_NOW "$(date +%s)")
   subnet=$(env_value SWG_MGMT_EGRESS_SUBNET)
   EGRESS_SUBNET=${subnet:-$EGRESS_DEFAULT_SUBNET}
@@ -263,6 +266,14 @@ egress_resolve() {
         1) reason="subnet_collision:${out}" ;;
         *) reason=check_failed ;;
       esac
+      if [[ -z $reason ]]; then
+        EGRESS_REFUSE=$(python3 "$EGRESS_CHECKER" --container-ranges --subnet "$EGRESS_SUBNET" 2>/dev/null) || reason=check_failed
+        # Every line one IPv4 CIDR, at least one: anything else is not a list the rules can use.
+        if [[ -z $reason ]] && { [[ -z $EGRESS_REFUSE ]] ||
+          grep -vqxE '([0-9]{1,3}\.){3}[0-9]{1,3}/[0-9]{1,2}' <<<"$EGRESS_REFUSE"; }; then
+          reason=check_failed
+        fi
+      fi
     fi
   fi
   local result
@@ -375,6 +386,9 @@ render_v4() {
   printf -- '-A %s -i lo -j ACCEPT\n' "$CHAIN_IN"
   printf -- '-A %s -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT\n' "$CHAIN_IN"
   printf -- '-A %s -m conntrack --ctstate INVALID -j DROP\n' "$CHAIN_IN"
+  # Ruling W9-1 EGRESS-PIN: the egress bridge never reaches the box itself (its management, data
+  # and Docker gateway addresses are delivered locally: INPUT, never FORWARD).
+  printf -- '-A %s -i %s -j DROP\n' "$CHAIN_IN" "$EGRESS_BRIDGE"
   if [[ -n $MGMT_IF && -n $DATA_IF && $LINKED -eq 0 ]]; then
     # Weak-host path: a data-side PC routing to the management address via the data NIC.
     printf -- '-A %s -i %s -d %s/32 -j DROP\n' "$CHAIN_IN" "$DATA_IF" "$MGMT"
@@ -399,6 +413,22 @@ render_v4() {
   # W9-1e: the egress bridge. Open: only by the management NIC (SNAT below). Closed (and in the
   # baseline): dropped, so nothing on it leaves before the SNAT is installed.
   if [[ ${EGRESS_OPEN:-0} -eq 1 ]]; then
+    # Ruling W9-1 EGRESS-PIN: never loopback, link-local (169.254.169.254 included), the box's own
+    # addresses (original destination: a published port is DNATed) or a container range.
+    local cidr own
+    for cidr in 127.0.0.0/8 169.254.0.0/16; do
+      printf -- '-A %s -i %s -d %s -j DROP\n' "$CHAIN_FWD" "$EGRESS_BRIDGE" "$cidr"
+    done
+    for own in "$MGMT" "$DATA"; do
+      if [[ -n $own ]]; then
+        printf -- '-A %s -i %s -m conntrack --ctorigdst %s -j DROP\n' "$CHAIN_FWD" "$EGRESS_BRIDGE" "$own"
+      fi
+    done
+    while read -r cidr; do
+      if [[ -n $cidr ]]; then
+        printf -- '-A %s -i %s -d %s -j DROP\n' "$CHAIN_FWD" "$EGRESS_BRIDGE" "$cidr"
+      fi
+    done <<<"$EGRESS_REFUSE"
     printf -- '-A %s -i %s ! -o %s -j DROP\n' "$CHAIN_FWD" "$EGRESS_BRIDGE" "$EGRESS_IF"
   else
     printf -- '-A %s -i %s -j DROP\n' "$CHAIN_FWD" "$EGRESS_BRIDGE"
@@ -438,6 +468,8 @@ render_v6() {
   printf -- '-A %s -i lo -j ACCEPT\n' "$CHAIN_IN"
   printf -- '-A %s -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT\n' "$CHAIN_IN"
   printf -- '-A %s -m conntrack --ctstate INVALID -j DROP\n' "$CHAIN_IN"
+  # Ruling W9-1 EGRESS-PIN: the bridge's link-local addresses never reach the box either.
+  printf -- '-A %s -i %s -j DROP\n' "$CHAIN_IN" "$EGRESS_BRIDGE"
   local t
   # Errors and neighbour discovery (NDP only with hop limit 255, i.e. on-link).
   for t in 1 2 3 4; do

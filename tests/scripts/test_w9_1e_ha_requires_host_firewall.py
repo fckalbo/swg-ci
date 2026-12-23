@@ -376,11 +376,13 @@ def test_every_stack_start_makes_the_egress_directory_and_gates_the_overlay_befo
     up = first(r'"\$\{COMPOSE\[@\]\}" up -d')
     clear = first(r"^\s*(unset AMASTAN_MGMT_EGRESS|AMASTAN_MGMT_EGRESS=off)\b")
     # Ruling W9-1 TEST-OVERRIDES: the directory is the fixed path unless the marker allows the test one.
+    # Ruling W9-1 GATE-BEFORE-SOURCE: resolved by the start's own gate, before the runtime is sourced.
     mk = first(r'install -d -m 0755 "\$_egress_dir"')
-    gated = first(r"prep_test_gated_path AMASTAN_MGMT_EGRESS_DIR /run/amastan/egress\b")
-    assert gated < mk, "the directory is resolved under the marker rule before it is made"
+    gated = first(r"stack_test_gated_path AMASTAN_MGMT_EGRESS_DIR /run/amastan/egress\b")
+    runtime = first(r'^source "\$RUNTIME"$')
+    assert gated < runtime < mk, "the directory is resolved under the marker rule before the runtime is sourced"
     ver = first(r'"\$_egress_fw" verify --baseline')
-    assert first(r"prep_test_gated_path AMASTAN_HOST_FIREWALL_SCRIPT /opt/amastan/packaging/host/firewall/amastan-host-firewall\.sh\b") < ver
+    assert first(r"stack_test_gated_path AMASTAN_HOST_FIREWALL_SCRIPT /opt/amastan/packaging/host/firewall/amastan-host-firewall\.sh\b") < runtime < ver
     on = first(r"AMASTAN_MGMT_EGRESS=on")
     assert mk < up, "the directory is made before the first up"
     assert ver < on < up, "the overlay is turned on only after the baseline verifies, before up"

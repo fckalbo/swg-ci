@@ -135,15 +135,25 @@ var shippedStartShell = []string{
 const gatedCallRe = `\b(?:prep|stack|fw)_test_gated_path`
 
 // shippedStartGated are the names read only through a gated call, and the files that read them
-// (rulings W9-1 TEST-OVERRIDES, SHIPPED-ENV-OVERRIDES and GATE-ROOT). A name is checked only in the
-// files it is mapped to: the r1.1.0 reads elsewhere are W9-SEC1 (amastan-host-firewall.sh's
-// AMASTAN_LAB_MARKER, for one).
+// (rulings W9-1 TEST-OVERRIDES, SHIPPED-ENV-OVERRIDES, GATE-ROOT, GATE-BEFORE-SOURCE and GATE-EXEC). A name
+// is checked only in the files it is mapped to: the r1.1.0 reads elsewhere are W9-SEC1
+// (amastan-host-firewall.sh's AMASTAN_LAB_MARKER, for one).
 var shippedStartGated = map[string][]string{
 	"AMASTAN_MGMT_EGRESS_DIR":      {"packaging/image/files/amastan-stack-up", "scripts/appliance/stack-prepare/lib-stack-prepare.sh"},
 	"AMASTAN_HOST_FIREWALL_SCRIPT": {"packaging/image/files/amastan-stack-up", "scripts/appliance/stack-prepare/lib-stack-prepare.sh"},
 	"AMASTAN_LAB_MARKER":           {"scripts/appliance/stack-prepare/lib-stack-prepare.sh"},
 	"AMASTAN_STACK_PREPARE_LIB":    {"packaging/image/files/amastan-stack-up"},
 	"AMASTAN_STACK_ROOT":           {"packaging/image/files/amastan-stack-up"},
+	// Ruling W9-1 GATE-BEFORE-SOURCE: every file the start sources or runs before the egress gate.
+	"AMASTAN_STACK_RUNTIME":    {"packaging/image/files/amastan-stack-up"},
+	"AMASTAN_STACK_LIB_VERIFY": {"packaging/image/files/amastan-stack-up"},
+	"AMASTAN_STACK_DOCKER":     {"packaging/image/files/amastan-stack-up"},
+	"AMASTAN_STACK_ZSTD":       {"packaging/image/files/amastan-stack-up"},
+	"AMASTAN_SSO_LIB":          {"packaging/image/files/amastan-stack-up", "scripts/appliance/stack-prepare/lib-stack-prepare.sh"},
+	// Ruling W9-1 GATE-EXEC: a program the environment chooses and the start runs before the gate.
+	"AMASTAN_STACK_PREPARE_DIR": {"scripts/appliance/stack-prepare/lib-stack-prepare.sh"},
+	"AMASTAN_STACK_PYTHON":      {"scripts/appliance/stack-prepare/lib-stack-prepare.sh"},
+	"AMASTAN_PRIV_BIN":          {"scripts/appliance/stack-prepare/lib-stack-prepare.sh"},
 
 	"AMASTAN_MGMT_EGRESS_STATE":        {"packaging/host/firewall/amastan-host-firewall.sh"},
 	"AMASTAN_MGMT_EGRESS_STATE_WRITER": {"packaging/host/firewall/amastan-host-firewall.sh"},

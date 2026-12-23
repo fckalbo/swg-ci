@@ -103,7 +103,11 @@ def _stack_harness(tmp_path: Path) -> Path:
     bin_dir = box / "bin"
     certs.mkdir(parents=True)
     bin_dir.mkdir(parents=True)
-    # Scripts are resolved via AMASTAN_STACK_PREPARE_DIR → repo checkout (not copied).
+    # Scripts are the repo checkout's (not copied), linked where an appliance has them, under the stack
+    # root (ruling W9-1 GATE-EXEC: AMASTAN_STACK_PREPARE_DIR is test-gated; the library uses the fixed place).
+    (opt / "scripts/appliance").mkdir(parents=True)
+    (opt / "scripts/appliance/stack-prepare").symlink_to(ROOT / "scripts/appliance/stack-prepare")
+    (opt / "scripts/runtime").symlink_to(ROOT / "scripts/runtime")
     compose = bin_dir / "compose-stub"
     compose.write_text(
         textwrap.dedent(
@@ -213,7 +217,7 @@ def _run_tls_prep(box: Path) -> subprocess.CompletedProcess[str]:
         f"""\
         set -euo pipefail
         ROOT={opt!s}
-        export AMASTAN_STACK_PREPARE_DIR={ROOT!s}/scripts/appliance/stack-prepare
+        export AMASTAN_STACK_PREPARE_DIR=$ROOT/scripts/appliance/stack-prepare
         export AMASTAN_STACK_PYTHON=python3
         export SWG_DATA_IP=10.0.3.15
         export SWG_MGMT_IP=10.0.2.15
