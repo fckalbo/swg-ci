@@ -102,7 +102,71 @@ func TestEveryAMASTANReadIsInTestEnvList(t *testing.T) {
 		})
 	}
 
+	// Ruling W9-1 TEST-OVERRIDES: the shipped start paths (amastan-stack-up and the stack-prepare
+	// library) read test-gated paths through prep_test_gated_path only; every name read that way
+	// must be on the list.
+	gatedRe := regexp.MustCompile(`prep_test_gated_path\s+(AMASTAN_[A-Z0-9_]+)`)
+	for _, rel := range shippedStartShell {
+		data, err := os.ReadFile(filepath.Join(root, rel))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range gatedRe.FindAllStringSubmatch(string(data), -1) {
+			checkKey(rel, m[1])
+		}
+	}
+
 	if len(missing) > 0 {
 		t.Fatalf("AMASTAN_* reads not in amastan-test-env-vars.list:\n%s", strings.Join(missing, "\n"))
+	}
+}
+
+// shippedStartShell are the image start paths that honour test-gated paths (W9-1e).
+var shippedStartShell = []string{
+	"packaging/image/files/amastan-stack-up",
+	"scripts/appliance/stack-prepare/lib-stack-prepare.sh",
+}
+
+// Ruling W9-1 TEST-OVERRIDES: the management egress test paths are on the list, and the shipped
+// start paths read them only through prep_test_gated_path (honoured under the disposable-VM
+// marker, the fixed path otherwise): no other line of code names them.
+func TestShippedStartPathsReadTheEgressTestPathsOnlyUnderTheMarker(t *testing.T) {
+	gated := map[string]struct{}{}
+	for _, v := range TestGatedEnvVars() {
+		gated[v] = struct{}{}
+	}
+	names := []string{"AMASTAN_MGMT_EGRESS_DIR", "AMASTAN_HOST_FIREWALL_SCRIPT"}
+	for _, n := range names {
+		if _, ok := gated[n]; !ok {
+			t.Errorf("%s is not on amastan-test-env-vars.list", n)
+		}
+	}
+	root := filepath.Clean(filepath.Join("..", "..", ".."))
+	for _, rel := range shippedStartShell {
+		data, err := os.ReadFile(filepath.Join(root, rel))
+		if err != nil {
+			t.Fatal(err)
+		}
+		seen := map[string]bool{}
+		for i, line := range strings.Split(string(data), "\n") {
+			code := strings.TrimSpace(line)
+			if strings.HasPrefix(code, "#") {
+				continue
+			}
+			for _, n := range names {
+				if !strings.Contains(code, n) {
+					continue
+				}
+				seen[n] = true
+				if !regexp.MustCompile(`prep_test_gated_path\s+` + n + `\s`).MatchString(code) {
+					t.Errorf("%s:%d reads %s outside prep_test_gated_path: %s", rel, i+1, n, code)
+				}
+			}
+		}
+		for _, n := range names {
+			if !seen[n] {
+				t.Errorf("%s no longer reads %s: update this test with the code", rel, n)
+			}
+		}
 	}
 }

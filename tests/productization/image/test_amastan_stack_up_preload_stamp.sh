@@ -3,6 +3,11 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+# W9-1 TEST-OVERRIDES: AMASTAN_MGMT_EGRESS_DIR / AMASTAN_HOST_FIREWALL_SCRIPT are test-gated
+# (amastan-test-env-vars.list), honoured only under the disposable-VM marker: the test runs under it.
+if [[ ${SWG_TEST_MARKER_INNER:-0} != 1 ]]; then
+  exec env SWG_TEST_MARKER_INNER=1 "$REPO_ROOT/tests/productization/with_disposable_marker.sh" bash "${BASH_SOURCE[0]}" "$@"
+fi
 STACK_SRC="$REPO_ROOT/packaging/image/files/amastan-stack-up"
 LIB_SRC="$REPO_ROOT/scripts/release/lib-verify-preloaded-images.sh"
 STUB_DIR=$(mktemp -d)
@@ -16,6 +21,9 @@ mkdir -p "$STUB_DIR/bin" "$STUB_DIR/opt/amastan" "$STUB_DIR/etc/amastan" \
 # W2-L: stack-up reads the SSO switch with the shared reader the image ships beside it.
 mkdir -p "$STUB_DIR/opt/amastan/scripts/appliance"
 cp "$REPO_ROOT/scripts/appliance/lib-sso-enabled.sh" "$STUB_DIR/opt/amastan/scripts/appliance/"
+# The test-env helper the stack start reads the marker with (W9-1 TEST-OVERRIDES).
+mkdir -p "$STUB_DIR/opt/amastan/scripts/productization"
+cp "$REPO_ROOT/scripts/productization/amastan-test-env.sh" "$STUB_DIR/opt/amastan/scripts/productization/"
 
 # W9-1e R4j: the start refuses to run compose up without the rendered-model gate, which lives in
 # the prepare library a real install tree ships. This test ran with no library: the real one,

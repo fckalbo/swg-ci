@@ -732,6 +732,31 @@ def test_spill_overflow_writes_a_gap_event(env, monkeypatch: pytest.MonkeyPatch)
     assert all(g.get(export_buffer.DEST_EPOCH_KEY) == 0 for g in gaps)
 
 
+def test_spill_overflow_gap_fits_inside_the_spill_cap(env, monkeypatch: pytest.MonkeyPatch) -> None:
+    """R5 gap and the spill cap together: the gap line written at the front counts against
+    SIEM_EXPORT_SPILL_MAX_BYTES (test_export_buffer_streaming::test_truncate_keeps_newest_portion),
+    after every append, while every event is still kept or counted."""
+    cap = 1024
+    monkeypatch.setattr(export_buffer.config, "SIEM_EXPORT_SPILL_MAX_BYTES", cap)
+    spill = Path(export_buffer.config.SIEM_EXPORT_SPILL_PATH)
+    total = 120
+
+    async def _go() -> list[dict[str, Any]]:
+        for i in range(total):
+            assert await export_buffer.spill_export_event(_ev(i)) is True
+            assert spill.stat().st_size <= cap, (i, spill.stat().st_size)
+        drained: list[dict[str, Any]] = []
+        while batch := await export_buffer.drain_spill_batch():
+            drained.extend(batch)
+        return drained
+
+    drained = asyncio.run(_go())
+    gaps = [e for e in drained if e.get("event_type") == "gap"]
+    kept = [e for e in drained if e.get("event_type") != "gap"]
+    assert gaps and len(kept) + sum(int(g["details"]["count"]) for g in gaps) == total
+    assert kept and kept[-1]["url"] == _ev(total - 1)["url"], "the newest event is kept"
+
+
 @pytest.mark.parametrize("how", ["raises", "returns_false"])
 def test_spill_write_failure_is_counted_and_reported_by_a_gap(env, monkeypatch: pytest.MonkeyPatch, how: str) -> None:
     """R3 item 5: a spill that cannot be written (disk full, OSError) loses events honestly: the

@@ -39,6 +39,29 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 LIB = ROOT / "scripts/appliance/stack-prepare/lib-stack-prepare.sh"
+# Ruling W9-1 TEST-OVERRIDES: AMASTAN_HOST_FIREWALL_SCRIPT / AMASTAN_MGMT_EGRESS_DIR are test-gated
+# (amastan-test-env-vars.list), honoured only under the disposable-VM marker that the start reads
+# with scripts/productization/amastan-test-env.sh. The runs that set them stage it with
+# with_disposable_marker.sh; the tree under test carries the helper as the image does.
+WITH_MARKER = ROOT / "tests/productization/with_disposable_marker.sh"
+TEST_ENV_HELPER = ROOT / "scripts/productization/amastan-test-env.sh"
+FIXED_FW = Path("/opt/amastan/packaging/host/firewall/amastan-host-firewall.sh")
+
+
+def _give_helper(root: Path) -> None:
+    (root / "scripts/productization").mkdir(parents=True, exist_ok=True)
+    (root / "scripts/productization/amastan-test-env.sh").write_text(TEST_ENV_HELPER.read_text(encoding="utf-8"), encoding="utf-8")
+
+
+def _host_can_test_without_marker() -> None:
+    """The without-marker cases need a normal user on a host with no marker and no installed tree."""
+    if os.geteuid() == 0:
+        pytest.fail("run as a normal user: as root the fixed /run path is writable, so 'ignored' cannot be told apart")
+    probe = subprocess.run(["bash", "-c", 'source "$1" && amastan_prod_disposable_marker_valid', "bash", str(TEST_ENV_HELPER)])
+    if probe.returncode == 0:
+        pytest.fail("this host has a valid disposable-VM marker: the without-marker case cannot verify here")
+    if FIXED_FW.exists():
+        pytest.fail(f"{FIXED_FW} exists on this host: the fixed path would run a real firewall check")
 UNIT = ROOT / "packaging/image/files/amastan-host-firewall.service"
 DEPLOYS = [ROOT / "scripts/appliance/deploy-lab-appliance-ha.sh", ROOT / "scripts/appliance/deploy-appliance.sh"]
 UNITS = ("amastan-host-firewall.service", "amastan-host-firewall-check.timer")
@@ -79,19 +102,31 @@ def _setup(tmp_path: Path) -> dict[str, str]:
     }
 
 
-def _require(env: dict[str, str], *args: str, inherited: str | None = None) -> subprocess.CompletedProcess[str]:
+def _require(env: dict[str, str], *args: str, inherited: str | None = None, marker: bool = True) -> subprocess.CompletedProcess[str]:
     """Runs the check, then prints the overlay switch it left (AMASTAN_MGMT_EGRESS).
     ``inherited``: an AMASTAN_MGMT_EGRESS value already in the operator's environment."""
     root = Path(env["AMASTAN_MGMT_EGRESS_DIR"]).parents[1] / "stack-root"
     root.mkdir(exist_ok=True)
+    _give_helper(root)
     return subprocess.run(
-        ["bash", "-c", 'set -euo pipefail; ROOT=$1; shift; LIB=$1; shift; log() { echo "log: $*" >&2; }; '
+        ([str(WITH_MARKER)] if marker else []) + ["bash", "-c", 'set -euo pipefail; ROOT=$1; shift; LIB=$1; shift; log() { echo "log: $*" >&2; }; '
          'die() { echo "die: $*" >&2; exit 1; }; source "$LIB"; prep_require_host_firewall "$@"; '
          'echo "AMASTAN_MGMT_EGRESS=${AMASTAN_MGMT_EGRESS:-unset}"', "bash", str(root), str(LIB), *args],
         env={**{k: v for k, v in {**os.environ, **env}.items() if k != "AMASTAN_MGMT_EGRESS"},
              **({"AMASTAN_MGMT_EGRESS": inherited} if inherited is not None else {})},
         capture_output=True, text=True, timeout=60,
     )  # fmt: skip
+
+
+def test_without_the_marker_the_check_uses_the_fixed_firewall_path(tmp_path: Path) -> None:
+    """Ruling W9-1 TEST-OVERRIDES: the test firewall (which would pass) is ignored without the
+    marker; the fixed path is checked, absent here, so the deploy stops."""
+    _host_can_test_without_marker()
+    proc = _require(_setup(tmp_path), marker=False)
+    assert proc.returncode != 0, "a test firewall path must not pass the check without the marker"
+    assert "host_firewall_missing:script" in proc.stderr, proc.stderr[-1500:]
+    assert "AMASTAN_HOST_FIREWALL_SCRIPT from the environment ignored" in proc.stderr, proc.stderr[-1500:]
+    assert "AMASTAN_MGMT_EGRESS=on" not in proc.stdout
 
 
 def test_a_box_with_the_host_firewall_passes(tmp_path: Path) -> None:
@@ -304,8 +339,12 @@ def test_every_stack_start_makes_the_egress_directory_and_gates_the_overlay_befo
 
     up = first(r'"\$\{COMPOSE\[@\]\}" up -d')
     clear = first(r"^\s*(unset AMASTAN_MGMT_EGRESS|AMASTAN_MGMT_EGRESS=off)\b")
-    mk = first(r"install -d -m 0755 .*\$\{AMASTAN_MGMT_EGRESS_DIR:-/run/amastan/egress\}")
-    ver = first(r"amastan-host-firewall\.sh.* verify --baseline")
+    # Ruling W9-1 TEST-OVERRIDES: the directory is the fixed path unless the marker allows the test one.
+    mk = first(r'install -d -m 0755 "\$_egress_dir"')
+    gated = first(r"prep_test_gated_path AMASTAN_MGMT_EGRESS_DIR /run/amastan/egress\b")
+    assert gated < mk, "the directory is resolved under the marker rule before it is made"
+    ver = first(r'"\$_egress_fw" verify --baseline')
+    assert first(r"prep_test_gated_path AMASTAN_HOST_FIREWALL_SCRIPT /opt/amastan/packaging/host/firewall/amastan-host-firewall\.sh\b") < ver
     on = first(r"AMASTAN_MGMT_EGRESS=on")
     assert mk < up, "the directory is made before the first up"
     assert ver < on < up, "the overlay is turned on only after the baseline verifies, before up"

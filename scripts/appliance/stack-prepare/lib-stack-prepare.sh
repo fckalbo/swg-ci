@@ -1671,6 +1671,33 @@ PY
 # baseline (it drops -i amastan-mgmt0 until SNAT is installed) no member may start.
 PREP_MGMT_EGRESS_OVERLAY="compose/overlays/mgmt-egress.yml"
 
+# Ruling W9-1 TEST-OVERRIDES: a test-gated path (appliance-cli/internal/diskencrypt/
+# amastan-test-env-vars.list) is honoured only under a valid disposable-VM marker, the one switch
+# of scripts/productization/amastan-test-env.sh; otherwise (no marker, no helper) the fixed path,
+# and a value that was ignored is logged. Prints the path.  Args: VAR FIXED
+prep_test_gated_path() {
+  local var=$1 fixed=$2 val=${!1:-}
+  if [[ -n $val && $val != "$fixed" ]]; then
+    if _prep_test_env_overrides_active; then
+      printf '%s' "$val"
+      return 0
+    fi
+    # stderr: the caller reads the path from stdout (a deploy script's log() prints to stdout).
+    log "$var from the environment ignored (no disposable-VM marker): using $fixed" >&2
+  fi
+  printf '%s' "$fixed"
+}
+
+_prep_test_env_overrides_active() {
+  if ! declare -F amastan_test_env_overrides_active >/dev/null; then
+    local helper="$ROOT/scripts/productization/amastan-test-env.sh"
+    [[ -f $helper ]] || return 1
+    # shellcheck source=scripts/productization/amastan-test-env.sh
+    source "$helper" || return 1
+  fi
+  amastan_test_env_overrides_active
+}
+
 # Deploy scripts only (amastan-stack-up never calls it): decides AMASTAN_MGMT_EGRESS for this
 # deploy. No option: the lab marker (the one refuse_lab uses) is the only selector. A value
 # already in the environment is ignored and named.
@@ -1686,13 +1713,14 @@ prep_require_host_firewall() {
     log "management egress off: lab_no_host_firewall (lab marker ${marker}; the exporter holds its events)"
     return 0
   fi
-  local fw="${AMASTAN_HOST_FIREWALL_SCRIPT:-/opt/amastan/packaging/host/firewall/amastan-host-firewall.sh}"
-  local unit
+  local fw egress_dir unit
+  fw=$(prep_test_gated_path AMASTAN_HOST_FIREWALL_SCRIPT /opt/amastan/packaging/host/firewall/amastan-host-firewall.sh)
+  egress_dir=$(prep_test_gated_path AMASTAN_MGMT_EGRESS_DIR /run/amastan/egress)
   [[ -f $fw && -x $fw ]] || die "host_firewall_missing:script"
   for unit in amastan-host-firewall.service amastan-host-firewall-check.timer; do
     systemctl is-enabled --quiet "$unit" || die "host_firewall_missing:unit:${unit}"
   done
-  [[ -d ${AMASTAN_MGMT_EGRESS_DIR:-/run/amastan/egress} ]] || die "host_firewall_missing:egress_dir"
+  [[ -d $egress_dir ]] || die "host_firewall_missing:egress_dir"
   "$fw" verify --baseline >&2 || die "host_firewall_missing:baseline"
   AMASTAN_MGMT_EGRESS=on
   log "management egress on: host firewall baseline verified"

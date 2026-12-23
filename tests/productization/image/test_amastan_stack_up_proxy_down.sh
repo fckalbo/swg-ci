@@ -6,6 +6,11 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+# W9-1 TEST-OVERRIDES: AMASTAN_MGMT_EGRESS_DIR / AMASTAN_HOST_FIREWALL_SCRIPT are test-gated
+# (amastan-test-env-vars.list), honoured only under the disposable-VM marker: the test runs under it.
+if [[ ${SWG_TEST_MARKER_INNER:-0} != 1 ]]; then
+  exec env SWG_TEST_MARKER_INNER=1 "$REPO_ROOT/tests/productization/with_disposable_marker.sh" bash "${BASH_SOURCE[0]}" "$@"
+fi
 STACK_SRC="$REPO_ROOT/packaging/image/files/amastan-stack-up"
 LIB_SRC="$REPO_ROOT/scripts/appliance/stack-prepare/lib-stack-prepare.sh"
 T=$(mktemp -d)
@@ -18,6 +23,9 @@ mkdir -p "$T/bin" "$T/opt/amastan" "$T/etc/amastan" "$T/state"
 # W2-L: stack-up reads the SSO switch with the shared reader the image ships beside it.
 mkdir -p "$T/opt/amastan/scripts/appliance"
 cp "$REPO_ROOT/scripts/appliance/lib-sso-enabled.sh" "$T/opt/amastan/scripts/appliance/"
+# The test-env helper the stack start reads the marker with (W9-1 TEST-OVERRIDES).
+mkdir -p "$T/opt/amastan/scripts/productization"
+cp "$REPO_ROOT/scripts/productization/amastan-test-env.sh" "$T/opt/amastan/scripts/productization/"
 
 # The real library, with only the preparation itself stubbed (no TLS, Mongo, sidecar staging):
 # what is under test is the report of the final `compose up -d`.

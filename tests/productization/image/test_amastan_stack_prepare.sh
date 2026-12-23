@@ -62,6 +62,18 @@ new_root() { # fresh /opt/amastan-like tree under $W/$1
   make_docker_stub "$R"
   # The host's IPv4 addresses the renderer denies too (review P3-3): `ip -4 -o addr show` from $R/host-addrs.
   printf '127.0.0.1/8\n' >"$R/host-addrs"
+  # W9-1e: every start makes /run/amastan/egress, a fixed path (AMASTAN_MGMT_EGRESS_DIR is
+  # test-gated: ignored without the disposable-VM marker), and runs the fixed host firewall verify
+  # (absent here: egress off). A non-root test cannot write /run: this stand-in makes that one
+  # directory inside the test tree and records the call; every other install is the real one.
+  cat >"$R/bin/install" <<EOF
+#!/usr/bin/env bash
+if [[ "\$*" == "-d -m 0755 /run/amastan/egress" ]]; then
+  mkdir -p "$R/run/amastan/egress"; echo "\$*" >>"$R/install.log"; exit 0
+fi
+exec /usr/bin/install "\$@"
+EOF
+  chmod +x "$R/bin/install"
   cat >"$R/bin/ip" <<EOF
 #!/usr/bin/env bash
 [[ "\$*" == "-4 -o addr show" ]] || exit 9
@@ -198,12 +210,9 @@ EOF
   chmod +x "$R/bin/docker"
 }
 
-# W9-1e: every start makes the egress directory and runs the host firewall's verify (design
-# w9-1-siem-tls item 5); keep both inside the test tree (no /run, no real firewall: egress off).
 run_stack() { # run_stack NAME [env...]
   local R=$W/$1; shift
   env PATH="$R/bin:$PATH" AMASTAN_STACK_ROOT="$R/opt/amastan" AMASTAN_STACK_RUNTIME="$R/etc/amastan/runtime.env" \
-    AMASTAN_MGMT_EGRESS_DIR="$R/run/amastan/egress" AMASTAN_HOST_FIREWALL_SCRIPT="$R/no-host-firewall" \
     AMASTAN_STACK_MANIFEST="$R/none.json" AMASTAN_STACK_LIB_VERIFY="$R/none.sh" \
     AMASTAN_STACK_DOCKER="$R/bin/docker" "$@" bash "$STACK_SRC"
 }

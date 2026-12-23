@@ -180,10 +180,24 @@ def _scan_dropped(path: Path, end: int) -> tuple[int, str | None, str | None]:
     return count, first, last
 
 
-def _truncate_keep_newest_half_sync(path: Path, payload: bytes) -> tuple[bool, int]:
+# Room kept for the gap line's own growth (count digits, timestamps) when the cut is first placed.
+_GAP_SLACK = 64
+
+
+def _gap_line(path: Path, start: int, epoch: int) -> tuple[bytes, int, int]:
+    """The ``spill_overflow`` gap line for dropping ``path[0:start]``, the events it newly drops,
+    and the events earlier gap lines in that range already counted."""
+    lost, first, last = _scan_dropped(path, start)
+    gap = gap_event(label="spill", reason="spill_overflow", count=lost, ts_from=first, ts_to=last, epoch=epoch)
+    return (json.dumps(gap, separators=(",", ":")) + "\n").encode("utf-8"), lost, _scan_gap_counts(path, start)
+
+
+def _truncate_keep_newest_half_sync(path: Path, payload: bytes, max_bytes: int) -> tuple[bool, int]:
     """Drop oldest ~half of spill via streaming copy (no full-file RAM load). The dropped events are
     replaced by one ``gap`` (reason ``spill_overflow``) at the front of what remains (R5); the
-    number newly dropped is put in ``_overflow_note``. Returns (accepted, new_size)."""
+    number newly dropped is put in ``_overflow_note``. The gap line counts against ``max_bytes``:
+    the cut moves past more of the oldest lines until gap + kept + new line fit (with no line kept,
+    gap + new line is the floor). Returns (accepted, new_size)."""
     size = _read_spill_size(path)
     if not path.is_file() or size == 0:
         return False, size
@@ -191,12 +205,17 @@ def _truncate_keep_newest_half_sync(path: Path, payload: bytes) -> tuple[bool, i
     epoch = int((note or {}).get("epoch") or 0)
     try:
         start = _line_aligned_offset(path, size // 2)
-        lost, first, last = _scan_dropped(path, start)
-        gap_lines = _scan_gap_counts(path, start)
-        gap = gap_event(label="spill", reason="spill_overflow", count=lost, ts_from=first, ts_to=last, epoch=epoch)
+        gap, lost, gap_lines = _gap_line(path, start, epoch)
+        room = max_bytes - len(payload) - len(gap) - _GAP_SLACK
+        if size - start > room:
+            start = _line_aligned_offset(path, size - max(0, room)) if room > 0 else size
+            gap, lost, gap_lines = _gap_line(path, start, epoch)
+        while start < size and len(gap) + (size - start) + len(payload) > max_bytes:
+            start = _line_aligned_offset(path, start)
+            gap, lost, gap_lines = _gap_line(path, start, epoch)
         tmp = path.with_suffix(path.suffix + ".tmp")
         with tmp.open("wb") as out:
-            out.write((json.dumps(gap, separators=(",", ":")) + "\n").encode("utf-8"))
+            out.write(gap)
             _stream_copy_from(path, start, out)
             out.write(payload)
         os.replace(tmp, path)
@@ -243,7 +262,7 @@ def _append_line_sync(path: Path, line: str, max_bytes: int) -> tuple[bool, int]
                 return True, size + len(payload)
             except OSError:
                 return False, size
-        out = _truncate_keep_newest_half_sync(path, payload)
+        out = _truncate_keep_newest_half_sync(path, payload, max_bytes)
         _waiting_cache.pop(str(path), None)
         return out
 

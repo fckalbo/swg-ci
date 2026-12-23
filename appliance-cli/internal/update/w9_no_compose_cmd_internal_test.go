@@ -148,6 +148,30 @@ func TestNoComposeCmdWithTheEgressStateFileInAnyStateIsAnError(t *testing.T) {
 	}
 }
 
+// Review P4 (ruling W9-1 TEST-OVERRIDES): the refusal names the state it read, not "egress on".
+func TestNoComposeCmdRefusalNamesTheEgressStateRead(t *testing.T) {
+	for _, tc := range []struct{ body, want string }{
+		{`{"state": "not_ready"}`, "egress state file present: not_ready"},
+		{`{"state": "degraded"}`, "egress state file present: degraded"},
+		{`{"state": "ready"}`, "egress state file present: ready"},
+		{`{"src": "192.0.2.10"}`, "egress state file present: unknown"},
+		{`not json`, "egress state file present: unknown"},
+	} {
+		t.Run(tc.want, func(t *testing.T) {
+			pointSlot(t)
+			egressStateFileIn(t, liveRoot(t), tc.body)
+			rt, _ := runtimeWithoutComposeCmd(t, "")
+			_, err := RebuildCommunityArgv(rt, t.TempDir())
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("want a refusal naming %q, got %v", tc.want, err)
+			}
+			if strings.Contains(err.Error(), "egress is on") {
+				t.Fatalf("the refusal must not claim the egress is on: %v", err)
+			}
+		})
+	}
+}
+
 // A state path that cannot be stat'ed cannot prove the egress is off.
 func TestNoComposeCmdWithAnUnreadableEgressStatePathIsAnError(t *testing.T) {
 	if os.Geteuid() == 0 {

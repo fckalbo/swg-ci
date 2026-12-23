@@ -7,6 +7,7 @@ package update
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -129,7 +130,8 @@ const MgmtEgressStateLogical = "/run/amastan/egress/mgmt-egress.json"
 func composeCmdRequired(runtimeEnv map[string]string) string {
 	statePath := priv.PathInRoot(MgmtEgressStateLogical)
 	if _, err := os.Stat(statePath); err == nil {
-		return "the management egress is on (" + MgmtEgressStateLogical + " exists)"
+		// Ruling W9-1 EGRESS-FAIL-CLOSED: required in any state; the reason names the one read.
+		return "egress state file present: " + egressStateRead(statePath) + " (" + MgmtEgressStateLogical + ")"
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Sprintf("the management egress state cannot be read (%v)", err)
 	}
@@ -147,6 +149,25 @@ func composeCmdRequired(runtimeEnv map[string]string) string {
 	}
 	return ""
 }
+
+// egressStateRead is the "state" the host firewall wrote, or "unknown" when the file cannot be read
+// or parsed or names none (the caller fails closed either way).
+func egressStateRead(path string) string {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "unknown"
+	}
+	var doc struct {
+		State string `json:"state"`
+	}
+	if json.Unmarshal(data, &doc) != nil || !egressStateWord.MatchString(doc.State) {
+		return "unknown"
+	}
+	return doc.State
+}
+
+// egressStateWord keeps a written state printable in one log line.
+var egressStateWord = regexp.MustCompile(`^[a-z_]{1,32}$`)
 
 // RestoreRuntimeArgv puts a previous line back (a rollback). nil (a point taken before the
 // rollback point carried the argv) restores nothing.

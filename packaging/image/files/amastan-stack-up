@@ -196,8 +196,17 @@ while ((_i < ${#COMPOSE[@]})); do
   _i=$((_i + 1))
 done
 COMPOSE=("${_egress_argv[@]}")
-install -d -m 0755 "${AMASTAN_MGMT_EGRESS_DIR:-/run/amastan/egress}"
-if "${AMASTAN_HOST_FIREWALL_SCRIPT:-/opt/amastan/packaging/host/firewall/amastan-host-firewall.sh}" verify --baseline >&2; then
+# Ruling W9-1 TEST-OVERRIDES: the directory and the firewall are the fixed paths unless the
+# disposable-VM marker allows a test one (prep_test_gated_path, lib-stack-prepare.sh; no library:
+# the fixed paths).
+_egress_dir=/run/amastan/egress
+_egress_fw=/opt/amastan/packaging/host/firewall/amastan-host-firewall.sh
+if declare -F prep_test_gated_path >/dev/null; then
+  _egress_dir=$(prep_test_gated_path AMASTAN_MGMT_EGRESS_DIR /run/amastan/egress)
+  _egress_fw=$(prep_test_gated_path AMASTAN_HOST_FIREWALL_SCRIPT /opt/amastan/packaging/host/firewall/amastan-host-firewall.sh)
+fi
+install -d -m 0755 "$_egress_dir"
+if "$_egress_fw" verify --baseline >&2; then
   AMASTAN_MGMT_EGRESS=on
   COMPOSE+=(-f compose/overlays/mgmt-egress.yml)
   log "management egress on: host firewall baseline verified in this start"

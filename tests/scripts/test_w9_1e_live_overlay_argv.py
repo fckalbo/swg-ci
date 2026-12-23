@@ -42,6 +42,29 @@ HA = ROOT / "scripts/appliance/deploy-lab-appliance-ha.sh"
 DEPLOY = ROOT / "scripts/appliance/deploy-appliance.sh"
 STACK_UP = ROOT / "packaging/image/files/amastan-stack-up"
 LIB = ROOT / "scripts/appliance/stack-prepare/lib-stack-prepare.sh"
+# Ruling W9-1 TEST-OVERRIDES: AMASTAN_HOST_FIREWALL_SCRIPT / AMASTAN_MGMT_EGRESS_DIR are test-gated
+# (amastan-test-env-vars.list), honoured only under the disposable-VM marker that the start reads
+# with scripts/productization/amastan-test-env.sh. The runs that set them stage it with
+# with_disposable_marker.sh; the tree under test carries the helper as the image does.
+WITH_MARKER = ROOT / "tests/productization/with_disposable_marker.sh"
+TEST_ENV_HELPER = ROOT / "scripts/productization/amastan-test-env.sh"
+FIXED_FW = Path("/opt/amastan/packaging/host/firewall/amastan-host-firewall.sh")
+
+
+def _give_helper(root: Path) -> None:
+    (root / "scripts/productization").mkdir(parents=True, exist_ok=True)
+    (root / "scripts/productization/amastan-test-env.sh").write_text(TEST_ENV_HELPER.read_text(encoding="utf-8"), encoding="utf-8")
+
+
+def _host_can_test_without_marker() -> None:
+    """The without-marker cases need a normal user on a host with no marker and no installed tree."""
+    if os.geteuid() == 0:
+        pytest.fail("run as a normal user: as root the fixed /run path is writable, so 'ignored' cannot be told apart")
+    probe = subprocess.run(["bash", "-c", 'source "$1" && amastan_prod_disposable_marker_valid', "bash", str(TEST_ENV_HELPER)])
+    if probe.returncode == 0:
+        pytest.fail("this host has a valid disposable-VM marker: the without-marker case cannot verify here")
+    if FIXED_FW.exists():
+        pytest.fail(f"{FIXED_FW} exists on this host: the fixed path would run a real firewall check")
 RUNTIME_LIB = ROOT / "scripts/appliance/lib-runtime-env.sh"
 SSO_LIB = ROOT / "scripts/appliance/lib-sso-enabled.sh"
 INSTALL = ROOT / "packaging/image/scripts/01-install-amastan-host.sh"
@@ -328,11 +351,13 @@ exit "${FAKE_BASELINE_RC:-0}"
 
 
 def _stack_up(
-    tmp_path: Path, *, baked: str | list[str] | None, verify_rc: int, runtime_switch: bool = False, overlay_body: str | None = None
+    tmp_path: Path, *, baked: str | list[str] | None, verify_rc: int, runtime_switch: bool = False, overlay_body: str | None = None,
+    disposable_marker: bool = True,
 ) -> tuple[subprocess.CompletedProcess[str], Path]:
     """``baked``: a form id of ``_forms`` (resolved against this box's root) or raw tokens.
     ``overlay_body``: replaces the shipped overlay's content (R4j: the gate reads the render)."""
     root = _project(tmp_path / "opt/amastan")
+    _give_helper(root)
     if overlay_body is not None:
         (root / OVERLAY).write_text(overlay_body, encoding="utf-8")
     (root / "scripts/appliance").mkdir(parents=True)
@@ -378,8 +403,23 @@ def _stack_up(
     }
     if runtime_switch:
         env["AMASTAN_MGMT_EGRESS"] = "on"
-    proc = subprocess.run(["bash", str(STACK_UP)], env=env, capture_output=True, text=True, timeout=120)
+    argv = ([str(WITH_MARKER)] if disposable_marker else []) + ["bash", str(STACK_UP)]
+    proc = subprocess.run(argv, env=env, capture_output=True, text=True, timeout=120)
     return proc, state
+
+
+def test_stack_up_ignores_the_egress_test_paths_without_the_marker(tmp_path: Path) -> None:
+    """Ruling W9-1 TEST-OVERRIDES: without the marker a shipped start uses the fixed paths. Here the
+    fixed /run/amastan/egress is not writable (a normal user), so the start fails on it; the test
+    directory is never made and the test firewall never runs."""
+    _host_can_test_without_marker()
+    proc, state = _stack_up(tmp_path, baked=None, verify_rc=0, disposable_marker=False)
+    assert proc.returncode != 0, "a normal user cannot make /run/amastan/egress: the fixed path was not used"
+    assert "AMASTAN_MGMT_EGRESS_DIR from the environment ignored" in proc.stderr, proc.stderr[-2000:]
+    assert "/run/amastan/egress" in proc.stderr, proc.stderr[-2000:]
+    assert not (tmp_path / "run/egress").exists(), "the test directory was used without the marker"
+    assert not (state / "fw.log").exists(), "the test firewall ran without the marker"
+    assert not (state / "calls.log").exists() or " up -d" not in (state / "calls.log").read_text(encoding="utf-8")
 
 
 def _up_argv(state: Path) -> list[str]:
