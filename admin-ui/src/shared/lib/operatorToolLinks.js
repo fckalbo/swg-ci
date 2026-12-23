@@ -103,7 +103,8 @@ export function grafanaLokiExploreUrlForCorrelation(correlationId, opts = {}) {
  * Management hops use the management address the sidecar knows (never the browser host alone).
  * Alertmanager is empty when loopback-only on the pack (P-j).
  * Keycloak is empty unless SSO is on (P-j).
- * Prometheus is published on the management address only on the HA lab layout.
+ * Prometheus is never linked: :9090 is loopback only on every layout (W9-2 ruling R1). A customer
+ * Prometheus reads /federate on :8443 with a metrics token; operators use Grafana.
  * Grafana opens only for admin / superadmin.
  * @param {{
  *   hostname?: string,
@@ -129,7 +130,7 @@ export function buildOperatorToolLinks(opts = {}) {
   return {
     grafana: grafanaAllowed ? grafanaOperatorUrl({ grafanaBase: opts.grafanaBase }) : '',
     keycloak: ssoOn ? keycloakOperatorUrl(mgmtOpts) : '',
-    prometheus: opts.layout === 'ha' ? prometheusOperatorUrl(mgmtOpts) : '',
+    prometheus: '',
     alertmanager: amPublished ? alertmanagerOperatorUrl(mgmtOpts) : '',
     remoteBrowser,
   }

@@ -75,7 +75,8 @@ describe('buildOperatorToolLinks', () => {
     })
     expect(links.grafana).toBe('/grafana/')
     expect(links.keycloak).toBe('http://192.168.122.78:8090')
-    expect(links.prometheus).toBe('http://192.168.122.78:9090')
+    // W9-2 ruling R1: Prometheus :9090 is loopback only on every layout, HA included.
+    expect(links.prometheus).toBe('')
     expect(links.alertmanager).toBe('http://192.168.122.78:9093')
     expect(links.remoteBrowser).toBe('')
     expect(links.keycloak).not.toContain('192.168.122.79')
@@ -147,10 +148,8 @@ describe('Prometheus link is HA lab only (F-060)', () => {
     expect(buildOperatorToolLinks({ hostname: '192.168.122.78', layout: 'other' }).prometheus).toBe('')
   })
 
-  it('is shown on the HA lab layout', () => {
-    expect(buildOperatorToolLinks({ hostname: '192.168.122.78', layout: 'ha' }).prometheus).toBe(
-      'http://192.168.122.78:9090',
-    )
+  it('is hidden on the HA lab layout too (W9-2 ruling R1: :9090 is loopback only)', () => {
+    expect(buildOperatorToolLinks({ hostname: '192.168.122.78', layout: 'ha' }).prometheus).toBe('')
   })
 })
 

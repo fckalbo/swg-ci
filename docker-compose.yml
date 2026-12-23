@@ -72,6 +72,7 @@ volumes:
   # Hunt P2: SIEM held-events queue (bounded 50 MB). Its own volume: not licence or backup data.
   siem_export_queue:
   prometheus_ha_data:
+  metrics_push_wal:
   grafana_ha_data:
   mail_engine_data:
   saas-posture-vault:
@@ -1765,6 +1766,34 @@ services:
           # HA service is prometheus_ha; sidecar probes default host "prometheus" (single profile name).
           - prometheus
       certmgmt: {}
+
+  # W9-2 §4.6: push our metrics to the customer's Prometheus (remote_write). Off unless the
+  # metrics-push profile is on (SWG_METRICS_PUSH_ENABLED, set by the host agent). Prometheus agent
+  # mode: one /federate scrape of the closed set, one remote_write per destination. The host agent
+  # writes /var/lib/amastan/metrics-push (agent.yml and the 0600 secret files, owned 65534 = nobody).
+  # No ports: nothing listens outside the compose network. No new scrape job on the main Prometheus.
+  metrics-push:
+    profiles: ["metrics-push"]
+    image: prom/prometheus:latest@sha256:e4254400b85610324913f0dc4acf92603d9984e7519414c5a12811aa6146acc3
+    labels:
+      ai.swg.logs: "swg-metrics-push"
+    logging: *amastan-logging
+    user: "65534:65534"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    command:
+      - --agent
+      - --config.file=/etc/prometheus/agent.yml
+      - --storage.agent.path=/prometheus-agent
+    volumes:
+      - /var/lib/amastan/metrics-push:/etc/prometheus:ro
+      - metrics_push_wal:/prometheus-agent
+    mem_limit: 256m
+    restart: unless-stopped
+    networks:
+      - swg-network
 
   grafana_ha:
     profiles: ["appliance"]

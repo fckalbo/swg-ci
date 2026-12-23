@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"net/netip"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -67,6 +68,11 @@ func main() {
 		GrowRoot:  growRoot,
 		NodeFacts: facts.Collect,
 		Logf:      log.Printf,
+		// W9-2 metrics push: files under /var/lib/amastan/metrics-push, service via amastan-priv.
+		MetricsPushDir:     agent.DefaultMetricsPushDir,
+		MetricsPushRun:     metricsPushRun,
+		MetricsPushRunning: metricsPushRunning,
+		DataPrefixes:       func() ([]netip.Prefix, error) { return agent.RuntimeDataPrefixes(breakglass.RuntimeMgmtEnvFile) },
 	}
 	updateConfig(&cfg)
 	srv := agent.New(cfg)
@@ -104,6 +110,28 @@ func growRoot() error {
 	defer cancel()
 	out, err := exec.CommandContext(ctx, plan.ResolvePrivBin(), priv.VerbGrowRoot).CombinedOutput() //nolint:gosec // fixed verb, no arguments
 	return privError(out, err)
+}
+
+// metricsPushRun runs amastan-priv metrics-push start|reload|stop (W9-2 §4.6).
+func metricsPushRun(action string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, plan.ResolvePrivBin(), priv.VerbMetricsPush, action).CombinedOutput() //nolint:gosec // fixed verb, start|reload|stop
+	return privError(out, err)
+}
+
+// metricsPushRunning reports whether a metrics-push container runs (read-only docker ps). When docker
+// cannot answer it says "running", so the next step is a stop or a SIGHUP whose failure is reported,
+// never a silent "nothing to do" that would leave the service up.
+func metricsPushRunning() bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "/usr/bin/docker", "ps", "-q", "--filter", "label=com.docker.compose.service=metrics-push").Output() //nolint:gosec // fixed argv
+	if err != nil {
+		log.Printf("amastan-agent: metrics push: docker ps failed: %v", err)
+		return true
+	}
+	return strings.TrimSpace(string(out)) != ""
 }
 
 // privError turns a failed amastan-priv run into its last output line.

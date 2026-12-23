@@ -12,6 +12,10 @@ console account, so its token is not a console token. It has its own audience
 
 There is no setting that relaxes the account check: a console token on ``/metrics`` goes
 through ``get_admin_identity`` like on any admin route.
+
+W9-2: a customer ``metrics_read`` token (``amst_…``) is refused here too; its only route is the
+``/federate`` check (``metrics_export.federate_check``). Test:
+``test_w9_2_metrics_token.py::test_customer_token_refused_on_metrics_scrape``.
 """
 
 from __future__ import annotations

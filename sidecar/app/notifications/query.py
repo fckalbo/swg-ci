@@ -59,7 +59,8 @@ def _operator_links() -> dict[str, str]:
     return {
         "grafana": f"{scheme}://{mgmt}:{port}/grafana/",
         "alertmanager": f"http://{mgmt}:9093",
-        "prometheus": f"http://{mgmt}:9090",
+        # W9-2 (ruling R1): :9090 is loopback only; Prometheus queries go through Grafana Explore.
+        "prometheus": f"{scheme}://{mgmt}:{port}/grafana/explore",
     }
 
 

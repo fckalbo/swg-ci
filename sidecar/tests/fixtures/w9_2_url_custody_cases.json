@@ -1,0 +1,43 @@
+{
+ "_about": "W9-2 ruling R4: remote_write URL custody cases shared by the sidecar (metrics_custody + renderer), the Python host-agent and the Go amastan-agent (design \u00a74.3). Data subnet = RFC 5737 fixture. Code start adds localhost.. and the non-canonical numeric IPv4 hosts proxy_dest_guard refuses. R5: zoned IPv6 literals (the zone is dropped before the range checks, as Go's WithZone(\"\")).",
+ "data_cidrs": [
+  "192.0.2.0/24"
+ ],
+ "refuse": [
+  "http://mimir.example.test/api/v1/push",
+  "https://127.0.0.1/api/v1/push",
+  "https://127.9.9.9:9090/api/v1/push",
+  "https://[::1]/api/v1/push",
+  "https://localhost/api/v1/push",
+  "https://localhost./api/v1/push",
+  "https://LOCALHOST./api/v1/push",
+  "https://169.254.169.254/api/v1/push",
+  "https://[fe80::1]/api/v1/push",
+  "https://0.0.0.0/api/v1/push",
+  "https://[::]/api/v1/push",
+  "https://192.0.2.79/api/v1/push",
+  "https://172.17.0.5/api/v1/push",
+  "https://172.29.1.1/api/v1/push",
+  "https://172.31.2.3/api/v1/push",
+  "https://172.31.4.2/api/v1/push",
+  "https://10.213.80.4/api/v1/push",
+  "https://[::ffff:127.0.0.1]/api/v1/push",
+  "https://[::ffff:169.254.169.254]/api/v1/push",
+  "https://[::ffff:172.17.0.5]/api/v1/push",
+  "https://[::ffff:192.0.2.79]/api/v1/push",
+  "https://[::ffff:7f00:1]/api/v1/push",
+  "https://localhost../api/v1/push",
+  "https://2130706433/api/v1/push",
+  "https://127.1/api/v1/push",
+  "https://0177.0.0.1/api/v1/push",
+  "https://0x7f000001/api/v1/push",
+  "https://[::1%25eth0]/api/v1/push",
+  "https://[::%25eth0]/api/v1/push",
+  "https://[fe80::1%25eth0]/api/v1/push"
+ ],
+ "keep": [
+  "https://mimir.example.test/api/v1/push",
+  "https://172.16.5.10/api/v1/push",
+  "https://[2001:db8::10]/api/v1/push"
+ ]
+}

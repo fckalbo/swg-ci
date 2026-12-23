@@ -1,3 +1,7 @@
+# W9-2: /federate rate limit per address (http context of conf.d/default.conf). The HTTP hatch
+# (docker-entrypoint.sh) drops only the first server block, so this line stays.
+limit_req_zone $binary_remote_addr zone=amastan_federate:1m rate=1r/s;
+
 server {
     listen 8080;
     absolute_redirect off;
@@ -28,6 +32,7 @@ server {
     set $sidecar_upstream http://sidecar-a:8000;
     set $grafana_upstream http://swg-grafana:3000;
     set $keycloak_upstream http://keycloak:8080;
+    set $prometheus_upstream http://swg-prometheus:9090;
 
     gzip on;
     gzip_types text/plain text/css application/json application/javascript text/xml application/xml image/svg+xml;
@@ -118,6 +123,39 @@ server {
         proxy_set_header X-Original-URI $request_uri;
         proxy_connect_timeout 3s;
         proxy_read_timeout 5s;
+    }
+
+    # W9-2: a customer Prometheus reads our metrics with its own metrics_read token. TLS only.
+    location = /_amastan_federate_check {
+        internal;
+        proxy_pass $sidecar_upstream/metrics-export/federate-check;
+        proxy_method GET;
+        proxy_pass_request_body off;
+        proxy_set_header Content-Length "";
+        # The check reads the bearer token: forward it explicitly (W9-2 R5 item 2), never the cookie.
+        proxy_set_header Authorization $http_authorization;
+        proxy_set_header Cookie "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_connect_timeout 3s;
+        proxy_read_timeout 5s;
+    }
+
+    location = /federate {
+        include /etc/nginx/conf.d/security-headers.inc;
+        limit_except GET { deny all; }
+        limit_req zone=amastan_federate burst=5 nodelay;
+        limit_req_status 429;
+        auth_request /_amastan_federate_check;
+        auth_request_set $amastan_federate_query $upstream_http_x_amastan_federate_query;
+        # The client's own match[] is ignored: the series set is the token's profile, set by the check.
+        proxy_pass $prometheus_upstream/federate?$amastan_federate_query;
+        proxy_set_header Authorization "";
+        proxy_set_header Cookie "";
+        proxy_http_version 1.1;
+        proxy_connect_timeout 3s;
+        proxy_read_timeout 30s;
     }
 
     # Browser navigations (Accept: text/html) go to sign-in; API calls, WebSockets and clients

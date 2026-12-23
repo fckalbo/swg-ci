@@ -50,8 +50,8 @@ probe "http://${MGMT}:3001/"
 probe "http://${MGMT}:3001/api/health"
 probe "http://${MGMT}:8090/"
 probe "http://${MGMT}:8090/realms/ai-swg"
+# W9-2 (ruling R1): :9090 is closed on management (loopback only); expect "refused" here.
 probe "http://${MGMT}:9090/-/healthy"
-probe "http://${MGMT}:9090/graph"
 probe "http://${MGMT}:9093/-/healthy"
 probe "http://${MGMT}:8010/health"
 

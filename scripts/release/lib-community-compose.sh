@@ -78,6 +78,18 @@ amastan_community_compose_argv() {
       *) HA_COMPOSE="${HA_COMPOSE} --profile sso" ;;
     esac
   fi
+  # W9-2 §4.6: --profile metrics-push when SWG_METRICS_PUSH_ENABLED is 1 (the environment, else the
+  # last line of the stack .env; amastan-agent keeps it through amastan-priv metrics-push).
+  local push="${SWG_METRICS_PUSH_ENABLED-}" push_env="${AMASTAN_STACK_ROOT:-$REPO_ROOT}/.env"
+  if [[ -z "${push}" && -f "${push_env}" ]]; then
+    push="$(sed -n 's/^[[:space:]]*SWG_METRICS_PUSH_ENABLED[[:space:]]*=[[:space:]]*//p' "${push_env}" | tail -1 | tr -d '"'"'"' \r')"
+  fi
+  if [[ "${push}" == "1" ]]; then
+    case " $HA_COMPOSE " in
+      *" --profile metrics-push "*) ;;
+      *) HA_COMPOSE="${HA_COMPOSE} --profile metrics-push" ;;
+    esac
+  fi
   # W4-HW-a round 8: Lite's SWG_ML_DISABLED=1 must be the last -f writer after
   # compose/modules/sidecar-runtime-env.yml (shared ${SWG_ML_DISABLED:-} passthrough).
   # Use a pin-only overlay — never re-append lite-pack.yml (Compose 2.40.3 rejects

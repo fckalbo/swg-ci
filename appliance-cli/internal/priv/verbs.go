@@ -59,6 +59,9 @@ const (
 	VerbUpdateApply       = "update-apply"
 	VerbUpdateRollback    = "update-rollback"
 	VerbUpdateBootRecover = "update-boot-recover"
+	// VerbMetricsPush starts, reloads (SIGHUP) or stops the W9-2 metrics-push service; amastan-agent
+	// only, after it wrote /var/lib/amastan/metrics-push. Never over SSH.
+	VerbMetricsPush = "metrics-push"
 )
 
 // updatePathRe confines privileged update args under /var/lib/amastan/update/ (no ..).
@@ -301,6 +304,10 @@ func Parse(verb string, args []string) error {
 	case VerbUpdateBootRecover:
 		if len(args) != 0 {
 			return fmt.Errorf("priv: %s takes no arguments", verb)
+		}
+	case VerbMetricsPush:
+		if len(args) != 1 || (args[0] != "start" && args[0] != "reload" && args[0] != "stop") {
+			return fmt.Errorf("priv: metrics-push needs start, reload or stop")
 		}
 	default:
 		return fmt.Errorf("priv: unknown verb %q", verb)

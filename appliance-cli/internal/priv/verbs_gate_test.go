@@ -43,6 +43,8 @@ func TestSSHGateVerbListMatchesPriv(t *testing.T) {
 		// W4-HW-d: grow-root / data-disk-enrol are console or Health→host-agent only.
 		VerbGrowRoot: true, VerbDataDiskEnrol: true,
 		VerbUpdateStage: true, VerbUpdateApply: true, VerbUpdateRollback: true, VerbUpdateBootRecover: true,
+		// W9-2: host agent / Go agent only.
+		VerbMetricsPush: true,
 	}
 	var want []string
 	for _, v := range AllVerbNames() {

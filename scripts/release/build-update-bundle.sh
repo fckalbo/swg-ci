@@ -18,6 +18,16 @@ KEY=""
 GIT_REF=""
 MAKE_TAR=0
 
+# W9 UPDATE-COMPOSE: watched files (image allowlist + compose or stack-start helper) an update must ship
+# in config/ and list in the manifest's config_paths. W9-1 wires the copy, the manifest list and the
+# guard that refuses a forgotten file; each wave adds the files it changes.
+# shellcheck disable=SC2034 # read by the W9-1 bundle guard
+UPDATE_CONFIG_PATHS=(
+  # W9-2: the profiled metrics-push service and its WAL volume; the --profile metrics-push switch.
+  docker-compose.yml
+  scripts/release/lib-community-compose.sh
+)
+
 usage() {
   cat <<'EOF'
 Usage: build-update-bundle.sh --export-dir DIR --out DIR --edition lite|community \

@@ -21,6 +21,7 @@ import { adminRoleLabels, ROLE_OPTIONS } from '../lib/adminRoles.js'
 import { adminsSurface } from '../lib/adminsSurface.js'
 import { adminUserState } from '../lib/adminUserState.js'
 import {
+  getOwnerMetricsTokens,
   resetAdminPassword,
   resetAdminSecondStep,
   setAdminDisabled,
@@ -114,6 +115,15 @@ export default function AdminsPage() {
     },
     onError: (err) => showApiRefusal(err, t('adminUsers.deleteFailed')),
   })
+
+  // W9-2 (one revoke list): the reset also stops this owner's customer metrics feeds; say how many.
+  const resetMetricsQ = useQuery({
+    queryKey: ['admin', 'metrics-export', 'owner-tokens', resetPwTarget],
+    queryFn: () => getOwnerMetricsTokens(resetPwTarget),
+    enabled: Boolean(resetPwTarget),
+    staleTime: 0,
+  })
+  const resetMetricsCount = Number(resetMetricsQ.data?.metrics_tokens) || 0
 
   const resetPwMut = useMutation({
     mutationFn: () => resetAdminPassword(resetPwTarget, { new_password: resetPwValue }),
@@ -468,6 +478,11 @@ export default function AdminsPage() {
             confirmDisabled={resetPwMut.isPending || resetPwValue.length < PASSWORD_MIN_LENGTH}
             inline
           >
+            {resetMetricsCount > 0 ? (
+              <p className="text-sm text-ink" data-testid="reset-metrics-tokens">
+                {t('adminUsers.resetMetricsTokens', { count: resetMetricsCount, username: resetPwTarget ?? '' })}
+              </p>
+            ) : null}
             <PasswordPolicyNotice />
             <Field
               id="rpw"

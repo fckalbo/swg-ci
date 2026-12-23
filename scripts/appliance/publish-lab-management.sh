@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Publish Grafana/Prometheus/Admin UI/Keycloak for WinVM01 and other lab LAN clients.
+# Publish Grafana/Admin UI/Keycloak for WinVM01 and other lab LAN clients. Prometheus :9090 stays
+# loopback only (W9-2 ruling R1): use Grafana /grafana/, or /federate on :8443 with a metrics token.
 # Run on the appliance (swg@192.168.122.78). HTTP only — lab network.
 set -euo pipefail
 
@@ -37,7 +38,7 @@ else
   echo "WARN: grafana_ha not running — start via compose, do not bind :3001" >&2
 fi
 
-section "Observability LAN forward (Prometheus :9090)"
+section "Grafana (no LAN forward for Prometheus :9090: loopback only, W9-2)"
 # Grafana has no HostPort. Operator path is Admin UI /grafana/.
 FORWARD_LOG="${HOME}/lab-port-forward.log"
 start_forward() {
@@ -50,16 +51,10 @@ start_forward() {
     >>"${FORWARD_LOG}" 2>&1 &
   sleep 1
 }
-start_forward 9090
 if curl -sfL --max-time 5 "${GRAFANA_URL}" >/dev/null; then
   ok "Grafana ${GRAFANA_URL}"
 else
   echo "WARN: Grafana not reachable at ${GRAFANA_URL}" >&2
-fi
-if curl -sf --max-time 5 "http://${LAB_IP}:9090/-/healthy" >/dev/null; then
-  ok "Prometheus http://${LAB_IP}:9090"
-else
-  echo "WARN: Prometheus not reachable on LAN — see ${FORWARD_LOG}" >&2
 fi
 
 section "Keycloak hostname (LAN redirects)"
@@ -88,6 +83,6 @@ cat <<EOF
   Admin UI:    http://${LAB_IP}:${ADMIN_UI_PORT}
   Keycloak:    http://${LAB_IP}:8090/admin/   (realm ai-swg, admin / see .env)
   Grafana:     http://${MGMT_IP}:8080/grafana/  (leftover :3001 HostPort removed)
-  Prometheus:  http://${LAB_IP}:9090/query
+  Prometheus:  loopback only; query it in Grafana Explore (/grafana/explore)
   Sidecar API: http://${LAB_IP}:8010  (localhost-only unless published separately)
 EOF

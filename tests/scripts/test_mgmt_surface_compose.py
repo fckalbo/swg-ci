@@ -4,7 +4,7 @@
   only 127.0.0.1:9090, without --web.enable-lifecycle and without the remote-write receiver.
 - HA lab (HA_COMPOSE in scripts/appliance/deploy-lab-appliance-ha.sh) and standard
   (deploy-appliance.sh --print-compose): no --web.enable-lifecycle. Remote write stays on HA
-  (Tempo writes to it); the HA management publish is unchanged in Wave 1 (ruling Q3).
+  (Tempo writes to it). W9-2 (ruling R1, option A): the HA lab publishes 127.0.0.1:9090 only.
 - Grafana keeps anonymous Viewer for the Admin UI embeds, so its host publish must be
   loopback or none on every layout: the only way in from the LAN is the Admin UI /grafana/
   behind the session check.
@@ -131,3 +131,58 @@ def test_grafana_host_publish_is_loopback_or_none(product, lab) -> None:
 
 def test_no_repo_dotenv_left_behind() -> None:
     assert not (ROOT / ".env").exists()
+
+
+# --- W9-2 ruling R1 (option A): Prometheus :9090 loopback only on every HA argv -----------------
+
+
+@pytest.fixture(scope="module")
+def ha_argvs(env):
+    """Every argv that loads docker-compose.lab-appliance.yml (deploy-lab-appliance-ha.sh and
+    deploy-appliance.sh --layout ha|standard|lite): they all inherit its Prometheus publish."""
+    https_env = dict(env, ADMIN_UI_SCHEME="https")
+    return [
+        ("ha lab http", run_compose_config(_lab_ha_argv(), env)),
+        ("ha lab https", run_compose_config([*_lab_ha_argv(), "-f", HTTPS_OVERLAY], https_env)),
+        ("deploy ha", run_compose_config(deploy_print_compose_argv(layout="ha"), env)),
+        ("deploy standard", run_compose_config(deploy_print_compose_argv(layout="standard"), env)),
+        ("deploy lite", run_compose_config(deploy_print_compose_argv(layout="lite"), env)),
+    ]
+
+
+def test_lab_prometheus_is_loopback_only(ha_argvs) -> None:
+    for label, cfg in ha_argvs:
+        pubs = _publishes(cfg["services"]["prometheus_ha"])
+        assert pubs == [(LOOPBACK, "9090")], (label, pubs)
+        for name, svc in cfg["services"].items():
+            for host_ip, port in _publishes(svc):
+                if port == "9090":
+                    assert host_ip == LOOPBACK, (label, name, host_ip)
+
+
+# --- W9-2 ruling R2 item 2: option A holds whatever OBSERVABILITY_BIND says ---------------------
+# docker-compose.yml:1729 (prometheus_ha) publishes "${OBSERVABILITY_BIND:-127.0.0.1}:9090". An operator who sets
+# OBSERVABILITY_BIND (docker-compose.yml:24 documents 0.0.0.0) must still get loopback only on HA.
+# SWG_MGMT_IP is set in the process env: the lab file interpolates it there, not from the env file.
+
+FIXTURE_MGMT_IP = "192.0.2.11"  # scripts/goblin/render-appliance-env.sh --fixture
+
+
+@pytest.mark.parametrize("bind", ["0.0.0.0", FIXTURE_MGMT_IP], ids=["bind-any", "bind-mgmt"])
+def test_lab_prometheus_loopback_whatever_the_bind(env, bind: str) -> None:
+    e = dict(env, SWG_MGMT_IP=FIXTURE_MGMT_IP, OBSERVABILITY_BIND=bind)
+    https_env = dict(e, ADMIN_UI_SCHEME="https")
+    renders = [
+        ("ha lab http", run_compose_config(_lab_ha_argv(), e)),
+        ("ha lab https", run_compose_config([*_lab_ha_argv(), "-f", HTTPS_OVERLAY], https_env)),
+        ("deploy ha", run_compose_config(deploy_print_compose_argv(layout="ha"), e)),
+        ("deploy standard", run_compose_config(deploy_print_compose_argv(layout="standard"), e)),
+        ("deploy lite", run_compose_config(deploy_print_compose_argv(layout="lite"), e)),
+    ]
+    for label, cfg in renders:
+        pubs = _publishes(cfg["services"]["prometheus_ha"])
+        assert pubs == [(LOOPBACK, "9090")], (label, bind, pubs)
+        for name, svc in cfg["services"].items():
+            for host_ip, port in _publishes(svc):
+                if port == "9090":
+                    assert host_ip == LOOPBACK, (label, bind, name, host_ip)

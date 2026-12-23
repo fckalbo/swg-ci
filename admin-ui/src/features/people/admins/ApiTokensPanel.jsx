@@ -15,6 +15,32 @@ import { createApiToken, listApiTokens, revokeApiToken } from '../lib/adminAccou
 
 const DEFAULT_DAYS = 90
 const MAX_DAYS = 365
+/** W9-2: a customer Prometheus reads /federate on the Admin UI TLS listener only. */
+const FEDERATE_PORT = 8443
+const PRIVACY_PROFILES = ['operations', 'blocks_incidents']
+
+/** Federate address on the management host the operator uses (never a data-plane address). */
+export function federateUrl(hostname) {
+  const raw = String(hostname || '').trim()
+  const host = raw.includes(':') && !raw.startsWith('[') ? `[${raw}]` : raw
+  return `https://${host || '<management address>'}:${FEDERATE_PORT}/federate`
+}
+
+/** The scrape job the customer adds (design §2.4). The token stays in a file on their side. */
+export function sampleScrapeJob(name, hostname) {
+  const box = String(name || 'amastan').trim() || 'amastan'
+  const target = federateUrl(hostname).replace(/^https:\/\//, '').replace(/\/federate$/, '')
+  return [
+    `- job_name: amastan-${box}`,
+    '  scheme: https',
+    '  metrics_path: /federate',
+    '  honor_labels: true',
+    '  scrape_interval: 60s',
+    `  authorization: { credentials_file: /etc/prometheus/amastan-${box}.token }`,
+    '  tls_config: { ca_file: /etc/prometheus/amastan-admin-ui-ca.pem }',
+    `  static_configs: [{ targets: ["${target}"], labels: { amastan_box: "${box}" } }]`,
+  ].join('\n')
+}
 
 /** @param {unknown} data */
 function normalizeTokens(data) {
@@ -47,6 +73,9 @@ export function ApiTokensPanel() {
   const [openCreate, setOpenCreate] = useState(false)
   const [name, setName] = useState('')
   const [role, setRole] = useState('auditor')
+  const [purpose, setPurpose] = useState('console')
+  const [profile, setProfile] = useState('operations')
+  const [createdMeta, setCreatedMeta] = useState(null)
   const [days, setDays] = useState(String(DEFAULT_DAYS))
   const [createdToken, setCreatedToken] = useState('')
   const [revokeTarget, setRevokeTarget] = useState(null)
@@ -73,16 +102,19 @@ export function ApiTokensPanel() {
 
   const createMut = useMutation({
     mutationFn: (expiresInDays) =>
-      createApiToken({
-        name: name.trim(),
-        role,
-        expires_in_days: expiresInDays,
-      }),
+      createApiToken(
+        purpose === 'metrics'
+          ? { name: name.trim(), scope: 'metrics_read', privacy_profile: profile, expires_in_days: expiresInDays }
+          : { name: name.trim(), role, expires_in_days: expiresInDays },
+      ),
     onSuccess: (res) => {
       qc.invalidateQueries({ queryKey: ['admin', 'api-tokens'] })
       setCreatedToken(String(res?.token || ''))
+      setCreatedMeta(res?.scope === 'metrics_read' ? { name: name.trim() } : null)
       setName('')
       setRole('auditor')
+      setPurpose('console')
+      setProfile('operations')
       setDays(String(DEFAULT_DAYS))
       setActionError('')
     },
@@ -145,6 +177,7 @@ export function ApiTokensPanel() {
             <TableRow>
               <TableCell header>{t('apiTokens.colName')}</TableCell>
               <TableCell header>{t('apiTokens.colRole')}</TableCell>
+              <TableCell header>{t('apiTokens.metrics.colScope')}</TableCell>
               <TableCell header>{t('apiTokens.colCreated')}</TableCell>
               <TableCell header>{t('apiTokens.colExpires')}</TableCell>
               <TableCell header>{t('apiTokens.colLastUsed')}</TableCell>
@@ -160,8 +193,13 @@ export function ApiTokensPanel() {
                     <span className="ms-2 font-mono text-xs text-ink-faint">{tok.prefix}…</span>
                   ) : null}
                 </TableCell>
+                <TableCell>{tok.role ? <Chip tone="accent">{tok.role}</Chip> : '—'}</TableCell>
                 <TableCell>
-                  <Chip tone="accent">{tok.role}</Chip>
+                  {tok.scope === 'metrics_read'
+                    ? t('apiTokens.metrics.scopeMetrics', {
+                        profile: t(`apiTokens.metrics.profileShort.${tok.privacy_profile || 'operations'}`),
+                      })
+                    : t('apiTokens.metrics.scopeConsole')}
                 </TableCell>
                 <TableCell>{formatWhen(tok.created_at)}</TableCell>
                 <TableCell>{formatWhen(tok.expires_at)}</TableCell>
@@ -198,11 +236,13 @@ export function ApiTokensPanel() {
           if (createMut.isPending) return
           setOpenCreate(false)
           setCreatedToken('')
+          setCreatedMeta(null)
         }}
         onConfirm={() => {
           if (createdToken) {
             setOpenCreate(false)
             setCreatedToken('')
+            setCreatedMeta(null)
             return
           }
           const parsed = parseExpiresDays(days)
@@ -222,7 +262,8 @@ export function ApiTokensPanel() {
         }
         confirmDisabled={
           createMut.isPending ||
-          (!createdToken && (name.trim().length < 1 || !role || parseExpiresDays(days) == null))
+          (!createdToken &&
+            (name.trim().length < 1 || (purpose === 'console' && !role) || parseExpiresDays(days) == null))
         }
         inline
       >
@@ -238,25 +279,85 @@ export function ApiTokensPanel() {
             >
               {t('signIn.copyCodes')}
             </Button>
+            {createdMeta && window.location.protocol !== 'https:' ? (
+              // W9-2 §2.3: /federate is served on the HTTPS console only; the token stays valid for later.
+              <div className="flex flex-col gap-2" data-testid="metrics-token-howto">
+                <p className="text-sm text-ink" data-testid="metrics-pull-needs-https">
+                  {t('apiTokens.metrics.pullNeedsHttps')}
+                </p>
+              </div>
+            ) : null}
+            {createdMeta && window.location.protocol === 'https:' ? (
+              <div className="flex flex-col gap-2" data-testid="metrics-token-howto">
+                <p className="text-sm text-ink">
+                  {t('apiTokens.metrics.onceBody', { url: federateUrl(window.location.hostname) })}
+                </p>
+                <p className="text-sm text-ink">{t('apiTokens.metrics.instanceNote')}</p>
+                <p className="text-sm font-medium text-ink">{t('apiTokens.metrics.sampleJob')}</p>
+                <pre className="overflow-x-auto rounded-md bg-panel p-2 font-mono text-xs" dir="ltr">
+                  {sampleScrapeJob(createdMeta.name, window.location.hostname)}
+                </pre>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() =>
+                    void navigator.clipboard.writeText(sampleScrapeJob(createdMeta.name, window.location.hostname))
+                  }
+                >
+                  {t('apiTokens.metrics.copyJob')}
+                </Button>
+              </div>
+            ) : null}
           </div>
         ) : (
           <div className="flex flex-col gap-3">
             {actionError ? <p className="text-sm text-block">{actionError}</p> : null}
             <Field id="tok-name" label={t('apiTokens.name')} value={name} onChange={(e) => setName(e.target.value)} />
             <label className="flex flex-col gap-1 text-sm">
-              <span className="font-medium text-ink">{t('apiTokens.role')}</span>
+              <span className="font-medium text-ink">{t('apiTokens.metrics.purpose')}</span>
               <select
                 className="rounded-md border border-seam bg-panel px-2 py-1.5"
-                value={role}
-                onChange={(e) => setRole(e.target.value)}
+                value={purpose}
+                onChange={(e) => setPurpose(e.target.value)}
+                data-testid="api-token-purpose"
               >
-                {ROLE_OPTIONS.filter((r) => r !== 'superadmin' || user?.roles?.includes('superadmin')).map((r) => (
-                  <option key={r} value={r}>
-                    {r}
-                  </option>
-                ))}
+                <option value="console">{t('apiTokens.metrics.purposeConsole')}</option>
+                <option value="metrics">{t('apiTokens.metrics.purposeMetrics')}</option>
               </select>
             </label>
+            {purpose === 'console' ? (
+              <label className="flex flex-col gap-1 text-sm">
+                <span className="font-medium text-ink">{t('apiTokens.role')}</span>
+                <select
+                  className="rounded-md border border-seam bg-panel px-2 py-1.5"
+                  value={role}
+                  onChange={(e) => setRole(e.target.value)}
+                >
+                  {ROLE_OPTIONS.filter((r) => r !== 'superadmin' || user?.roles?.includes('superadmin')).map((r) => (
+                    <option key={r} value={r}>
+                      {r}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : (
+              <label className="flex flex-col gap-1 text-sm">
+                <span className="font-medium text-ink">{t('apiTokens.metrics.profile')}</span>
+                <select
+                  className="rounded-md border border-seam bg-panel px-2 py-1.5"
+                  value={profile}
+                  onChange={(e) => setProfile(e.target.value)}
+                  data-testid="api-token-profile"
+                >
+                  {PRIVACY_PROFILES.map((p) => (
+                    <option key={p} value={p}>
+                      {t(`apiTokens.metrics.profileLong.${p}`)}
+                    </option>
+                  ))}
+                </select>
+                <span className="text-xs text-ink-faint">{t('apiTokens.metrics.profileHint')}</span>
+              </label>
+            )}
             <Field
               id="tok-days"
               label={t('apiTokens.expiresDays')}

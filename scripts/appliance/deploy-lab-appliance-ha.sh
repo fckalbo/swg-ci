@@ -132,7 +132,8 @@ deploy_ha_on_appliance() {
   FEATURE_PROFILES_OFF=()
   for _prof in "ztna:FF_ZTNA_ENABLED:pomerium ztna-demo-app" "dns:FF_DNS_BLOCKING_ENABLED:blocky" \
                "opa:FF_OPA_ENABLED:opa" "lab-sinks:SWG_LAB_SINKS:alert-webhook-sink" \
-               "mail:FF_MAIL_ENGINE_ENABLED:mail-engine" "lab-mail:SWG_LAB_MAIL:mailpit"; do
+               "mail:FF_MAIL_ENGINE_ENABLED:mail-engine" "lab-mail:SWG_LAB_MAIL:mailpit" \
+               "metrics-push:SWG_METRICS_PUSH_ENABLED:metrics-push"; do
     IFS=: read -r _p _flag _svcs <<<"${_prof}"
     if _flag_on "${_flag}"; then
       HA_COMPOSE="${HA_COMPOSE} --profile ${_p}"

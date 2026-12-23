@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/netip"
 	"sync"
 	"time"
 
@@ -71,6 +72,14 @@ type Config struct {
 	UpdateRollback   func(startedBy string) error                 // starts amastan-priv update-rollback
 	UpdateStatus     func() (map[string]any, error)
 
+	// W9-2 metrics push (metricspush.go). MetricsPushDir is the host folder (DefaultMetricsPushDir);
+	// empty disables the route (503). MetricsPushRun runs amastan-priv metrics-push start|reload|stop.
+	MetricsPushDir     string
+	MetricsPushRun     func(action string) error
+	MetricsPushRunning func() bool
+	MetricsPushChown   func(path string, uid, gid int) error // nil: os.Lchown
+	DataPrefixes       func() ([]netip.Prefix, error)        // the data-plane address and subnet: refused
+
 	Logf func(format string, args ...any)
 }
 
@@ -121,6 +130,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/update/verify", s.updateVerify)
 	mux.HandleFunc("POST /v1/update/apply", s.updateApply)
 	mux.HandleFunc("POST /v1/update/rollback", s.updateRollback)
+	mux.HandleFunc("PUT /v1/metrics/remote-write", s.metricsPush)
 	return s.guard(mux)
 }
 
@@ -141,6 +151,9 @@ func (s *Server) guard(next http.Handler) http.Handler {
 		if r.Method == http.MethodPost && r.URL.Path == updateUploadPath {
 			// The update file streams through; ExtractUpdateTar checks every member.
 			limit = s.uploadMax()
+		}
+		if r.URL.Path == metricsPushRoute {
+			limit = metricsPushMaxBody
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		next.ServeHTTP(w, r)

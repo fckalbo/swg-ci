@@ -84,7 +84,7 @@ print_port_bindings() {
 echo "==> docker ps (before)"
 docker ps --filter name=swg-project-keycloak --filter name=swg-project-prometheus_ha --filter name=swg-project-alertmanager --filter name=swg-project-sidecar-a --format '{{.Names}}\t{{.Ports}}\t{{.Status}}'
 
-echo "==> compose config ports (must be MGMT :8090/:9090/:9093, DATA :8010; never 0.0.0.0)"
+echo "==> compose config ports (must be MGMT :8090/:9093, DATA :8010, Prometheus :9090 loopback only; never 0.0.0.0)"
 cfg_json="$(mktemp)"
 if ! "${HA_COMPOSE[@]}" config --format json >"${cfg_json}" 2>/tmp/compose-config-w7.err; then
   echo "ERROR: compose config --format json failed" >&2
@@ -101,7 +101,8 @@ mgmt, data = sys.argv[2], sys.argv[3]
 svcs = doc.get("services") or {}
 want = {
     "keycloak": {"8090": {mgmt, "127.0.0.1"}},
-    "prometheus_ha": {"9090": {mgmt, "127.0.0.1"}},
+    # W9-2 (ruling R1): Prometheus is closed on management, open on loopback.
+    "prometheus_ha": {"9090": {"127.0.0.1"}},
     "alertmanager": {"9093": {mgmt, "127.0.0.1"}},
     "sidecar-a": {"8010": {data, "127.0.0.1"}},
 }
@@ -117,6 +118,8 @@ for name, ports_want in want.items():
             raise SystemExit(f"ERROR: {name} still publishes {pub} on {hip or '0.0.0.0'}")
         if name in ("keycloak", "prometheus_ha", "alertmanager") and hip == data:
             raise SystemExit(f"ERROR: {name} published on DATA {data}")
+        if name == "prometheus_ha" and hip != "127.0.0.1":
+            raise SystemExit(f"ERROR: prometheus_ha published on {hip} (loopback only, W9-2)")
         if name == "sidecar-a" and hip == mgmt:
             raise SystemExit(f"ERROR: sidecar-a published on MGMT {mgmt}")
         got.setdefault(pub, set()).add(hip)
@@ -155,11 +158,11 @@ while true; do
   sa="$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' swg-project-sidecar-a-1 2>/dev/null || echo missing)"
   echo "  keycloak=${kc} prometheus=${pr} alertmanager=${am} sidecar-a=${sa}"
   curl -sf --max-time 3 "http://${SWG_MGMT_IP}:8090/realms/ai-swg" >/dev/null 2>&1 && ok_keycloak=1 || true
-  curl -sf --max-time 3 "http://${SWG_MGMT_IP}:9090/-/healthy" >/dev/null 2>&1 && ok_prom=1 || true
+  curl -sf --max-time 3 "http://127.0.0.1:9090/-/healthy" >/dev/null 2>&1 && ok_prom=1 || true
   curl -sf --max-time 3 "http://${SWG_MGMT_IP}:9093/-/healthy" >/dev/null 2>&1 && ok_am=1 || true
   curl -sf --max-time 3 "http://${SWG_DATA_IP}:8010/health" >/dev/null 2>&1 && ok_side=1 || true
   if [[ "${ok_keycloak}" -eq 1 && "${ok_prom}" -eq 1 && "${ok_am}" -eq 1 && "${ok_side}" -eq 1 ]]; then
-    echo "OK: MGMT Keycloak/Prometheus/Alertmanager and DATA sidecar :8010 answered"
+    echo "OK: MGMT Keycloak/Alertmanager, loopback Prometheus and DATA sidecar :8010 answered"
     break
   fi
   if (( SECONDS >= deadline )); then
