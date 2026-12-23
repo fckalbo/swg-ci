@@ -185,6 +185,29 @@ esac
 COMPOSE_CMD="$(compose_for_layout "${LAYOUT}")"
 export SWG_LAYOUT="${LAYOUT}"
 
+# W9-1e: the management egress (docs/design/w9-1-siem-tls.md §14.15-§14.18), one order: the
+# argv from compose_for_layout, the prep (lab marker: off; else the host firewall must verify:
+# on), the egress step (every overlay form stripped, the overlay appended last only when on),
+# then the gate on the rendered model, before the first use of COMPOSE_CMD. In a subshell like
+# the secrets step above; it prints the final argv, and any refusal stops the deploy here.
+echo "==> management egress (host firewall, overlay, rendered-model gate)"
+COMPOSE_CMD="$(
+  set -euo pipefail
+  STACK_PREPARE_LIB="${ROOT}/scripts/appliance/stack-prepare/lib-stack-prepare.sh"
+  ROOT="${REMOTE_DIR}"
+  DOCKER="${DOCKER:-docker}"
+  log() { echo "$*" >&2; }
+  die() { echo "ERROR: $*" >&2; exit 1; }
+  # shellcheck disable=SC1090
+  source "${STACK_PREPARE_LIB}"
+  prep_require_host_firewall
+  _final="$(amastan_mgmt_egress_argv "${COMPOSE_CMD}")"
+  read -r -a _argv <<<"${_final}"
+  amastan_mgmt_egress_gate "${_argv[@]}"
+  prep_mgmt_egress_subnet
+  printf '%s' "${_final}"
+)"
+
 # W2-N: rebuild derived Envoy when the image label does not match inputs (standard/lite layouts).
 # shellcheck source=scripts/appliance/lib-envoy-image-build.sh
 source "${ROOT}/scripts/appliance/lib-envoy-image-build.sh"

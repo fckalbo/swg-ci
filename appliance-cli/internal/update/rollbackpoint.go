@@ -199,6 +199,10 @@ func takeRollbackPoint(m *Manifest, taskID, manifestSHA string) (version string,
 	}
 	pm.TaskID = taskID
 	pm.ForManifest = manifestSHA
+	// W9 UPDATE-ARGV: the stored compose line goes into the point before it is sealed.
+	if pm.RuntimeArgv, err = readRuntimeArgv(stackenv.RuntimeEnvPath()); err != nil {
+		return "", err
+	}
 	if err := writePointManifest(tmpFd, pm); err != nil {
 		return "", err
 	}

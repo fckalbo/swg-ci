@@ -79,6 +79,7 @@ FILES = [
     "mongodb.env",
     "saas-posture-worker.env",
     "sidecar.env",
+    "siem-exporter.env",
 ]
 
 

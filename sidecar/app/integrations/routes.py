@@ -2,34 +2,72 @@
 
 from __future__ import annotations
 
+import asyncio
 import io
 import json
 import os
+import secrets
+import time
+import uuid
 from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import urlsplit
 
+from cryptography import x509
+from cryptography.hazmat.primitives import serialization
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from ..admin_audit_chain import guarded_admin_change, record_admin_change
 from ..auth import Identity
 from ..modules import require_module
 from ..rbac import require_role
 from .log_export import (
+    EXPORTER_STATUS_KEY,
+    SIEM_TEST_REQ_KEY,
+    SIEM_TEST_RES_PREFIX,
     circuit_closed_fields,
     enterprise_sku_ok,
+    export_path_from_heartbeat,
     get_log_export_config,
+    get_stored_log_export_row,
     mask_webhook_url,
     normalize_format,
     sample_export_event,
     save_log_export_config,
+    seal_secret,
+    syslog_transport_of,
+    webhook_url_of,
 )
 from .export_buffer import discard_spill, export_buffer_stats
-from .siem_format import format_event_line
+from .siem_tls import pem_fingerprint, refused_key_reason
 
 router = APIRouter(prefix="/admin/integrations", tags=["integrations"])
+
+
+def _refuse_skip_keys(value: Any) -> None:
+    """R3 / §13.7: a key that asks to skip verification, in any form and at any depth, is a 422."""
+    if isinstance(value, dict):
+        for key, inner in value.items():
+            reason = refused_key_reason(key)
+            if reason:
+                raise ValueError(reason)
+            _refuse_skip_keys(inner)
+    elif isinstance(value, list):
+        for inner in value:
+            _refuse_skip_keys(inner)
+
+
+def _query_key_reason(query: str) -> str | None:
+    """The first refused key of a raw query string, split on & and = before decoding (§13.7)."""
+    for part in (query or "").split("&"):
+        if not part:
+            continue
+        reason = refused_key_reason(part.split("=", 1)[0])
+        if reason:
+            return reason
+    return None
 
 
 class LogExportBody(BaseModel):
@@ -46,6 +84,33 @@ class LogExportBody(BaseModel):
     include_notifications: bool = True
     batch_size: int = Field(default=100, ge=10, le=1000)
     batch_interval_sec: int = Field(default=5, ge=1, le=300)
+    # W9-1 (design §1-§5, §14.1). None means "not sent": the PUT resolves it from the stored row.
+    syslog_transport: str | None = Field(default=None, pattern="^(tls|udp)$")
+    syslog_ca_pem: str | None = Field(default=None, max_length=65536)
+    clear_syslog_ca: bool = False
+    syslog_client_cert_pem: str | None = Field(default=None, max_length=65536)
+    syslog_client_key_pem: str | None = Field(default=None, max_length=65536)
+    clear_syslog_client_cert: bool = False
+    syslog_hostname: str | None = None
+    privacy_user_code: bool | None = None
+    privacy_no_url_path: bool | None = None
+    privacy_blocks_only: bool | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _no_skip_verification(cls, data: Any) -> Any:
+        _refuse_skip_keys(data)
+        return data
+
+    @field_validator("syslog_hostname")
+    @classmethod
+    def _hostname_ascii(cls, value: str | None) -> str | None:
+        """Q12: RFC 5424 HOSTNAME, 1 to 255 printable US-ASCII characters."""
+        if value is None:
+            return None
+        if not 1 <= len(value) <= 255 or any(not (0x21 <= ord(c) <= 0x7E) for c in value):
+            raise ValueError("syslog_hostname must be 1 to 255 printable ASCII characters")
+        return value
 
 
 class ConsentBody(BaseModel):
@@ -61,25 +126,103 @@ def _webhook_host(url: str) -> str:
 
 
 def _destination_key(cfg: dict[str, Any]) -> tuple[Any, ...]:
-    """Where held events go: transport plus URL, or transport plus syslog host and port."""
+    """Where held events go: transport plus URL, or, for syslog, host, port, transport, CA and
+    client certificate (§3): a change of any of them is a new destination."""
     kind = str(cfg.get("destination_type") or "none")
     if kind == "syslog":
         try:
             port = int(cfg.get("syslog_port") or 514)
         except (TypeError, ValueError):
             port = -1
-        return ("syslog", str(cfg.get("syslog_host") or "").strip().lower(), port)
+        return (
+            "syslog",
+            str(cfg.get("syslog_host") or "").strip().lower(),
+            port,
+            syslog_transport_of(cfg),
+            pem_fingerprint(cfg.get("syslog_ca_pem")),
+            pem_fingerprint(cfg.get("syslog_client_cert_pem")),
+        )
     if kind == "webhook":
-        return ("webhook", str(cfg.get("webhook_url") or "").strip())
+        return ("webhook", webhook_url_of(cfg))
     return (kind,)
 
 
+def _certs_of(pem: str) -> list[x509.Certificate]:
+    try:
+        return x509.load_pem_x509_certificates(pem.encode("utf-8"))
+    except ValueError:
+        return []
+
+
+def _cert_view(pem: str | None) -> dict[str, Any]:
+    certs = _certs_of(pem) if pem else []
+    if not certs:
+        return {}
+    return {"subject": certs[0].subject.rfc4514_string(), "not_after": certs[0].not_valid_after_utc.isoformat()}
+
+
+def _check_ca_pem(pem: str) -> None:
+    """§2: one CA or a bundle; every certificate must be a CA. Otherwise 422."""
+    certs = _certs_of(pem)
+    if not certs:
+        raise HTTPException(status_code=422, detail="syslog_ca_pem holds no certificate")
+    for cert in certs:
+        try:
+            ca = cert.extensions.get_extension_for_class(x509.BasicConstraints).value.ca
+        except x509.ExtensionNotFound:
+            ca = False
+        if not ca:
+            raise HTTPException(status_code=422, detail="syslog_ca_pem holds a certificate that is not a CA")
+
+
+def _check_client_pair(cert_pem: str, key_pem: str) -> None:
+    """§2: the key matches the certificate and has no passphrase (not supported in v1)."""
+    certs = _certs_of(cert_pem)
+    if not certs:
+        raise HTTPException(status_code=422, detail="syslog_client_cert_pem holds no certificate")
+    try:
+        key = serialization.load_pem_private_key(key_pem.encode("utf-8"), password=None)
+    except TypeError:
+        raise HTTPException(status_code=422, detail="syslog_client_key_pem is encrypted (passphrase keys are not supported)") from None
+    except ValueError:
+        raise HTTPException(status_code=422, detail="syslog_client_key_pem is not a private key") from None
+    fmt = (serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
+    if key.public_key().public_bytes(*fmt) != certs[0].public_key().public_bytes(*fmt):
+        raise HTTPException(status_code=422, detail="syslog_client_key_pem does not match the certificate")
+
+
+def _had_syslog(stored: dict[str, Any] | None) -> bool:
+    """§14.1: a stored transport, or an r1.1.0 row with a syslog host and no transport."""
+    if not stored:
+        return False
+    return bool(str(stored.get("syslog_transport") or "").strip() or str(stored.get("syslog_host") or "").strip())
+
+
+# §14.1 / Q4: the privacy switches of a destination created now (GET shows them, PUT writes them).
+_NEW_PRIVACY_DEFAULTS = {"privacy_user_code": True, "privacy_no_url_path": True, "privacy_blocks_only": False}
+
+
+def _is_new_destination(stored: dict[str, Any] | None) -> bool:
+    """§14.1 row 1: nothing stored, or ``none`` that never had a syslog destination."""
+    if stored is None:
+        return True
+    return str(stored.get("destination_type") or "none") == "none" and not _had_syslog(stored)
+
+
+def _export_path_view(cfg: dict[str, Any], raw_status: Any) -> dict[str, Any] | None:
+    if not (cfg.get("enabled") and str(cfg.get("destination_type") or "none") in ("syslog", "webhook")):
+        return None
+    return export_path_from_heartbeat(raw_status, time.time())
+
+
 def _public_view(cfg: dict[str, Any]) -> dict[str, Any]:
-    """Config as the page may see it: never the webhook URL itself."""
+    """Config as the page may see it: never the webhook URL, a PEM, a key or a secret."""
     out = dict(cfg)
-    url = str(out.pop("webhook_url", "") or "")
+    url = webhook_url_of(out)
+    out.pop("webhook_url", None)
     out["webhook_url_set"] = bool(url.strip())
     out["webhook_url_masked"] = mask_webhook_url(url)
+    out["not_encrypted"] = url.strip().lower().startswith("http://")
     retry_at = out.pop("circuit_retry_at", None)
     out["circuit_next_retry_at"] = None
     if out.get("circuit_state") == "open" and retry_at:
@@ -88,6 +231,34 @@ def _public_view(cfg: dict[str, Any]) -> dict[str, Any]:
         except (TypeError, ValueError, OverflowError, OSError):
             pass
     out["format"] = normalize_format(str(out.get("format") or "json"))
+    ca_pem = out.pop("syslog_ca_pem", None) or ""
+    client_pem = out.pop("syslog_client_cert_pem", None) or ""
+    key_set = bool(out.pop("syslog_client_key_enc", None))
+    out.pop("privacy_secret_enc", None)
+    chosen = bool(out.pop("privacy_chosen", False))
+    # R3 item 1: what a Save would create, never a synthesised udp + privacy off for a destination
+    # that does not exist yet (§14.1). A stored transport, or an r1.1.0 syslog row (udp), reads as
+    # stored; otherwise TLS is the proposal and the page says so.
+    new_dest = _is_new_destination(out)  # before the view fills syslog_transport in
+    if str(out.get("syslog_transport") or "").strip():
+        transport, proposed = syslog_transport_of(out), False
+    elif _had_syslog(out):
+        transport, proposed = "udp", False
+    else:
+        transport, proposed = "tls", True
+    out["syslog_transport"] = transport
+    out["syslog_transport_proposed"] = proposed
+    out["may_lose_events"] = str(out.get("destination_type") or "") == "syslog" and transport == "udp"
+    out["syslog_trust"] = "custom_ca" if ca_pem else "system_store"
+    out["syslog_ca_fingerprint_sha256"] = pem_fingerprint(ca_pem)
+    out["syslog_ca_subject"] = _cert_view(ca_pem).get("subject", "")
+    out["syslog_client_cert_fingerprint_sha256"] = pem_fingerprint(client_pem)
+    out["syslog_client_cert_not_after"] = _cert_view(client_pem).get("not_after")
+    out["syslog_client_key_set"] = key_set
+    for key in ("privacy_user_code", "privacy_no_url_path", "privacy_blocks_only"):
+        out[key] = _NEW_PRIVACY_DEFAULTS[key] if new_dest else bool(out.get(key))
+    out["privacy_upgrade_notice"] = str(out.get("destination_type") or "none") in ("syslog", "webhook") and not chosen
+    out["syslog_hostname"] = str(out.get("syslog_hostname") or "amastan")
     return out
 
 
@@ -95,12 +266,27 @@ def _public_view(cfg: dict[str, Any]) -> dict[str, Any]:
 async def read_log_export(
     principal: Identity = Depends(require_role("admin")),
 ) -> dict[str, Any]:
-    cfg = _public_view(await get_log_export_config())
+    raw = await get_log_export_config()
+    cfg = _public_view(raw)
     stats = await export_buffer_stats()
     cfg.update(stats)
     cfg["enterprise_sku"] = enterprise_sku_ok()
     cfg["queue_scope"] = _queue_scope()
+    cfg["export_path"] = _export_path_view(raw, await _read_exporter_status())
     return cfg
+
+
+async def _read_exporter_status() -> Any:
+    """The exporter heartbeat as stored, or an Exception (unreadable: never shown as ready)."""
+    try:
+        from .. import database
+
+        r = database.redis_client
+        if r is None:
+            return RuntimeError("redis not available")
+        return await r.get(EXPORTER_STATUS_KEY)
+    except Exception as exc:  # noqa: BLE001 - the view names it, never green
+        return exc
 
 
 def _queue_scope() -> str:
@@ -116,31 +302,109 @@ async def write_log_export(
     request: Request = None,
     principal: Identity = Depends(require_role("admin")),
 ) -> dict[str, Any]:
+    if request is not None:
+        reason = _query_key_reason(request.scope.get("query_string", b"").decode("latin-1"))
+        if reason:
+            raise HTTPException(status_code=422, detail={"error": reason})
     new_url = (body.webhook_url or "").strip()
     if body.clear_webhook_url and new_url:
         raise HTTPException(status_code=400, detail="send either webhook_url or clear_webhook_url, not both")
-    payload = body.model_dump(exclude={"webhook_url", "clear_webhook_url"})
+    if new_url:
+        reason = _query_key_reason(urlsplit(new_url).query)
+        if reason:
+            raise HTTPException(status_code=422, detail={"error": reason, "field": "webhook_url"})
+    ca_pem = (body.syslog_ca_pem or "").strip()
+    if body.clear_syslog_ca and ca_pem:
+        raise HTTPException(status_code=400, detail="send either syslog_ca_pem or clear_syslog_ca, not both")
+    cert_pem = (body.syslog_client_cert_pem or "").strip()
+    key_pem = (body.syslog_client_key_pem or "").strip()
+    if body.clear_syslog_client_cert and (cert_pem or key_pem):
+        raise HTTPException(status_code=400, detail="send either the client certificate or clear_syslog_client_cert, not both")
+    if bool(cert_pem) != bool(key_pem):
+        raise HTTPException(status_code=422, detail="the client certificate and its key are sent together")
+    if ca_pem:
+        _check_ca_pem(ca_pem)
+    if cert_pem:
+        _check_client_pair(cert_pem, key_pem)
+    try:
+        stored = await get_stored_log_export_row()
+    except Exception as exc:  # noqa: BLE001 - an outage must not read as a new destination
+        raise HTTPException(status_code=503, detail="log export config cannot be read") from exc
+    payload = body.model_dump(
+        exclude={
+            "webhook_url", "clear_webhook_url", "syslog_ca_pem", "clear_syslog_ca",
+            "syslog_client_cert_pem", "syslog_client_key_pem", "clear_syslog_client_cert",
+            "syslog_transport", "syslog_hostname",
+            "privacy_user_code", "privacy_no_url_path", "privacy_blocks_only",
+        }
+    )
     payload["format"] = normalize_format(payload.get("format"))
     current = await get_log_export_config()
-    stored_url = str(current.get("webhook_url") or "").strip()
+    stored_url = webhook_url_of(current)
     if body.clear_webhook_url:
-        payload["webhook_url"] = ""
-        url_change = "cleared"
         effective_url = ""
+        url_change = "cleared"
     elif new_url and new_url != stored_url:
-        payload["webhook_url"] = new_url
-        url_change = "replaced" if stored_url else "set"
         effective_url = new_url
+        url_change = "replaced" if stored_url else "set"
     else:
-        url_change = "kept"
         effective_url = stored_url
-    # Events held for the old destination must never reach a new one (round 3): a replace or
-    # clear moves to a new destination generation and discards the held queue after the save.
-    # Any change of where events go (URL set/replaced/cleared, webhook <-> syslog, syslog host or
-    # port) discards what was held for the old destination.
-    discard_held = _destination_key(current) != _destination_key({**payload, "webhook_url": effective_url})
+        url_change = "kept"
+    # Q6: the URL is stored encrypted; a clear legacy value is re-sealed at this save.
+    payload["webhook_url"] = seal_secret(effective_url, "webhook_url")
+    # §14.1: transport. A PUT never removes a stored transport unless its body sets one.
+    new_dest = _is_new_destination(stored)
+    if body.syslog_transport is not None:
+        payload["syslog_transport"] = body.syslog_transport
+    elif str((stored or {}).get("syslog_transport") or "").strip():
+        payload["syslog_transport"] = syslog_transport_of(stored or {})
+    elif _had_syslog(stored):
+        payload["syslog_transport"] = "udp"
+    elif body.destination_type == "syslog":
+        payload["syslog_transport"] = "tls"
+    # §14.1: privacy switches. A new destination gets user code + no path ON, blocks only OFF;
+    # an existing one keeps its stored values (missing ones written OFF).
+    sent = {
+        "privacy_user_code": body.privacy_user_code,
+        "privacy_no_url_path": body.privacy_no_url_path,
+        "privacy_blocks_only": body.privacy_blocks_only,
+    }
+    for key, value in sent.items():
+        if value is not None:
+            payload[key] = bool(value)
+        elif new_dest:
+            payload[key] = _NEW_PRIVACY_DEFAULTS[key]
+        else:
+            payload[key] = bool((stored or {}).get(key))
+    if new_dest or all(v is not None for v in sent.values()):
+        payload["privacy_chosen"] = True
+    if body.syslog_hostname is not None:
+        payload["syslog_hostname"] = body.syslog_hostname
+    # §2: CA (public, stored in clear) and client certificate (key sealed, write-only).
+    if body.clear_syslog_ca:
+        payload["syslog_ca_pem"] = ""
+    elif ca_pem:
+        payload["syslog_ca_pem"] = ca_pem + "\n"
+    stored_cert = str(current.get("syslog_client_cert_pem") or "")
+    if body.clear_syslog_client_cert:
+        payload["syslog_client_cert_pem"] = ""
+        payload["syslog_client_key_enc"] = ""
+        client_cert_change = "cleared"
+    elif cert_pem:
+        payload["syslog_client_cert_pem"] = cert_pem + "\n"
+        payload["syslog_client_key_enc"] = seal_secret(key_pem + "\n", "client_key")
+        client_cert_change = "replaced" if stored_cert else "set"
+    else:
+        client_cert_change = "kept"
+    after = {**current, **payload, "webhook_url": effective_url}
+    # Events held for the old destination must never reach a new one (round 3): any change of
+    # where events go discards what was held and moves to a new destination generation, with a
+    # new privacy secret (codes are unlinkable across destinations, §4).
+    discard_held = _destination_key(current) != _destination_key(after)
     if discard_held:
         payload["destination_epoch"] = int(current.get("destination_epoch") or 0) + 1
+    if discard_held or not str(current.get("privacy_secret_enc") or ""):
+        payload["privacy_secret_enc"] = seal_secret(secrets.token_bytes(32).hex(), "privacy_key")
     # An operator Save resumes paused forwarding now (OPS-01); a still-broken SIEM re-opens it.
     payload.update(circuit_closed_fields())
     started = {
@@ -154,6 +418,13 @@ async def write_log_export(
         "format": payload["format"],
         "include_investigation_cases": body.include_investigation_cases,
         "include_notifications": body.include_notifications,
+        "syslog_transport": payload.get("syslog_transport") or syslog_transport_of(current),
+        "syslog_ca_fingerprint_sha256": pem_fingerprint(after.get("syslog_ca_pem")),
+        "syslog_client_cert_fingerprint_sha256": pem_fingerprint(after.get("syslog_client_cert_pem")),
+        "client_cert_change": client_cert_change,
+        "privacy_user_code": payload["privacy_user_code"],
+        "privacy_no_url_path": payload["privacy_no_url_path"],
+        "privacy_blocks_only": payload["privacy_blocks_only"],
     }
 
     async def perform() -> dict[str, Any]:
@@ -181,100 +452,50 @@ async def write_log_export(
 async def test_log_export(
     principal: Identity = Depends(require_role("admin")),
 ) -> dict[str, Any]:
-    """Best-effort live send when syslog/webhook enabled; never claims SIEM replacement."""
-    event = sample_export_event()
+    """§12.3 / §13.6: the sidecar never sends. It hands ``{id, at}`` to the exporter through Redis
+    and returns the exporter's result (destination from the stored config only, privacy applied)."""
+    _ = principal
     cfg = await get_log_export_config()
     if not cfg.get("enabled"):
         return {
             "status": "skipped",
             "message": "Log export disabled",
-            "sample": event,
+            "sample": sample_export_event(),
             "honesty": cfg.get("honesty"),
         }
-    fmt = normalize_format(str(cfg.get("format") or "json"))
-    line = format_event_line(event, fmt)
-    dest = str(cfg.get("destination_type") or "none")
-    if dest == "syslog":
-        host = str(cfg.get("syslog_host") or "").strip()
-        port = int(cfg.get("syslog_port") or 514)
-        if not host:
-            return {"status": "error", "message": "syslog_host required", "sample": event}
-        from ..workers.siem_forwarder import send_syslog_lines
+    from .. import database
 
-        ok = await send_syslog_lines([line], host=host, port=port)
-        if ok:
-            # Same send as real forwarding: a success resumes paused forwarding (OPS-01).
-            await save_log_export_config(circuit_closed_fields())
-        return {
-            "status": "ok" if ok else "error",
-            "message": (
-                f"Test {fmt} line {'sent' if ok else 'failed'} to syslog {host}:{port} "
-                "(sends to your SIEM — does not replace SIEM)"
-            ),
-            "sample": event,
-            "line_preview": line[:400],
-            "honesty": cfg.get("honesty"),
-        }
-    if dest == "webhook":
-        url = str(cfg.get("webhook_url") or "").strip()
-        if not url:
-            return {
-                "status": "not_sent",
-                "message": "not sent: webhook URL is not configured",
-                "sample": event,
-                "line_preview": line[:400],
-                "honesty": cfg.get("honesty"),
-            }
-        import httpx
-
-        from ..workers.siem_forwarder import send_test_events
-
-        # Webhook always sends JSON (CEF/LEEF is syslog only): preview what really goes out.
-        json_preview = json.dumps(event, separators=(",", ":"))[:400]
-        # Same URL resolution and encoder as real forwarding (one JSON event, then a gzip batch),
-        # but a failure never spills, dead-letters or pauses forwarding (OPS-03 / OPS-04).
-        try:
-            # trust_env=False: no proxy tunnel, which would drop the pinned TLS name (round 4).
-            async with httpx.AsyncClient(trust_env=False) as client:
-                result = await send_test_events(client, event)
-        except Exception as exc:  # noqa: BLE001
-            return {
-                "status": "not_sent",
-                "message": f"not sent: {exc}",
-                "sample": event,
-                "line_preview": json_preview,
-                "honesty": cfg.get("honesty"),
-            }
-        checks = result.get("checks") or []
-        last_code = checks[-1].get("status_code") if checks else None
-        if result.get("ok"):
-            return {
-                "status": "ok",
-                "status_code": last_code,
-                "message": "Test sent · your SIEM answered HTTP 2xx to one JSON event and to a gzip batch",
-                "wire_format": "json",
-                "checks": checks,
-                "sample": event,
-                "line_preview": json_preview,
-                "honesty": cfg.get("honesty"),
-            }
-        return {
-            "status": "not_sent",
-            "status_code": last_code,
-            "message": f"not sent: {result.get('error') or 'delivery failed'}",
-            "wire_format": "json",
-            "checks": checks,
-            "sample": event,
-            "line_preview": json_preview,
-            "honesty": cfg.get("honesty"),
-        }
-    return {
+    r = database.redis_client
+    rid = uuid.uuid4().hex
+    unavailable = {
         "status": "not_sent",
-        "message": "not sent: no destination configured",
-        "sample": event,
-        "line_preview": line[:400],
+        "error": "exporter_unavailable",
+        "message": "not sent: the export path is down (the SIEM exporter did not answer)",
         "honesty": cfg.get("honesty"),
     }
+    if r is None:
+        return unavailable
+    try:
+        await r.lpush(SIEM_TEST_REQ_KEY, json.dumps({"id": rid, "at": time.time()}))
+    except Exception:  # noqa: BLE001 - Redis down: the exporter cannot be asked
+        return unavailable
+    timeout = float(os.getenv("SIEM_EXPORTER_TEST_TIMEOUT_SEC", "15"))
+    deadline = time.monotonic() + max(0.0, timeout)
+    while True:
+        try:
+            raw = await r.get(f"{SIEM_TEST_RES_PREFIX}{rid}")
+        except Exception:  # noqa: BLE001
+            raw = None
+        if raw:
+            try:
+                result = json.loads(raw)
+            except (TypeError, ValueError):
+                result = None
+            if isinstance(result, dict):
+                return {**result, "honesty": cfg.get("honesty")}
+        if time.monotonic() >= deadline:
+            return unavailable
+        await asyncio.sleep(0.1)
 
 
 @router.get("/log-export/sample-payload")

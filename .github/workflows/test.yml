@@ -476,6 +476,12 @@ jobs:
       - name: Goblin session cap unit tests
         run: python -m pytest tests/scripts/test_goblin_max_sessions.py -q -p no:cacheprovider -o addopts=
 
+      # W9-1 CI-COVER: the stack-prepare secrets order (with the one render-only egress gate) and the
+      # W9-1e management egress / siem-exporter tests ran in no job. Static checks, fake docker/ip and
+      # firewall stubs, and `docker compose config` renders only (the stubs above); pytest + PyYAML.
+      - name: Stack-prepare secrets order and W9-1e egress tests
+        run: python -m pytest tests/scripts/test_stack_prepare_secrets_order.py tests/scripts/test_w9_1e_*.py -q -p no:cacheprovider -o addopts=
+
       # W6R-CERT: no step ran the Prometheus rule unit tests (tests/prometheus/*.test.yml). promtool
       # comes from the image the stack pins (same digest the runner reads from docker-compose.yml);
       # AMASTAN_REQUIRE_LIVE=1 makes a missing Docker or image a failure, never a skip.
@@ -659,6 +665,9 @@ jobs:
       MINIO_ROOT_USER: ci
       MINIO_ROOT_PASSWORD: ci-placeholder
       GF_SECURITY_ADMIN_PASSWORD: ci-placeholder
+      # Documentation-range plane addresses (RFC 5737), as compose-validate: compose requires both.
+      SWG_MGMT_IP: 192.0.2.10
+      SWG_DATA_IP: 192.0.2.11
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
@@ -682,6 +691,8 @@ jobs:
           ADMIN_DEV_PASSWORD=ci-placeholder-not-for-production
           ADMIN_PASSWORD_HASH=$$2b$$12$$ciplaceholderhashnotforproduction00000000000000000000
           MONGODB_URI=mongodb://ci:ci-placeholder@localhost:27017
+          SWG_MGMT_IP=192.0.2.10
+          SWG_DATA_IP=192.0.2.11
           EOF
           sed -i 's/^          //' .env
 

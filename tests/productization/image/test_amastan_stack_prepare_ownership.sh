@@ -56,6 +56,18 @@ new_root() { # fresh /opt/amastan-like tree under $W/$1
   cp -a "$PREP_SRC" "$O/scripts/appliance/stack-prepare"
   cp "$REPO_ROOT/scripts/appliance/lib-sso-enabled.sh" "$O/scripts/appliance/"
   printf '127.0.0.1/8\n' >"$R/host-addrs"
+  # W9-1e: every start makes /run/amastan/egress, a fixed path (AMASTAN_MGMT_EGRESS_DIR is
+  # test-gated: ignored without the disposable-VM marker), and runs the fixed host firewall verify
+  # (absent here: egress off). A non-root test cannot write /run: this stand-in makes that one
+  # directory inside the test tree and records the call; every other install is the real one.
+  cat >"$R/bin/install" <<EOF
+#!/usr/bin/env bash
+if [[ "\$*" == "-d -m 0755 /run/amastan/egress" ]]; then
+  mkdir -p "$R/run/amastan/egress"; echo "\$*" >>"$R/install.log"; exit 0
+fi
+exec /usr/bin/install "\$@"
+EOF
+  chmod +x "$R/bin/install"
   cat >"$R/bin/ip" <<EOF
 #!/usr/bin/env bash
 [[ "\$*" == "-4 -o addr show" ]] || exit 9
@@ -226,10 +238,21 @@ EOF
 
 run_stack() { # run_stack NAME [env...]
   local R=$W/$1; shift
+  # Ruling W9-1 GATE-ROOT: AMASTAN_STACK_ROOT is honoured only under the disposable-VM marker, and
+  # this harness needs a non-root caller (no namespace). So the tree is the fixed root of a copy,
+  # as test_amastan_stack_up_preload_stamp.sh does it. Ruling W9-1 GATE-BEFORE-SOURCE: the same for
+  # the runtime and docker (the verify library is the fixed root's).
+  sed -e "s|^_STACK_FIXED_ROOT=/opt/amastan\$|_STACK_FIXED_ROOT=$R/opt/amastan|" \
+    -e "s|^_STACK_FIXED_RUNTIME=/etc/amastan/runtime.env\$|_STACK_FIXED_RUNTIME=$R/etc/amastan/runtime.env|" \
+    -e "s|^_STACK_FIXED_DOCKER=docker\$|_STACK_FIXED_DOCKER=$R/bin/docker|" "$STACK_SRC" >"$R/stack-up"
+  local want
+  for want in "_STACK_FIXED_ROOT=$R/opt/amastan" "_STACK_FIXED_RUNTIME=$R/etc/amastan/runtime.env" "_STACK_FIXED_DOCKER=$R/bin/docker"; do
+    grep -qxF "$want" "$R/stack-up" || fail "the stack-up copy was not rewritten to $want"
+  done
   env PATH="$R/bin:$PATH" AMASTAN_STACK_ROOT="$R/opt/amastan" AMASTAN_STACK_RUNTIME="$R/etc/amastan/runtime.env" \
     AMASTAN_STACK_MANIFEST="$R/none.json" AMASTAN_STACK_LIB_VERIFY="$R/none.sh" \
     AMASTAN_STACK_DOCKER="$R/bin/docker" GOBLIN_PROD_DIR="$R/etc/amastan/goblin" \
-    AMASTAN_STACK_WASM_TIMEOUT=20 AMASTAN_STACK_POLL_SECONDS=1 "$@" bash "$STACK_SRC"
+    AMASTAN_STACK_WASM_TIMEOUT=20 AMASTAN_STACK_POLL_SECONDS=1 "$@" bash "$R/stack-up"
 }
 
 owner_of() { python3 -I "$OWNER" get "$1"; }        # UID:GID

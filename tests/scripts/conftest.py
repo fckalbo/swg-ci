@@ -30,6 +30,7 @@ COMPOSE_SECRET_STUB_FILES = (
     "dlp-worker.env",
     "saas-posture-worker.env",
     "mail-engine.env",
+    "siem-exporter.env",
 )
 
 

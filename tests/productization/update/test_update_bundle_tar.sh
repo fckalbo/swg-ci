@@ -12,6 +12,9 @@ BUILD="$REPO_ROOT/scripts/release/build-update-bundle.sh"
 die() { printf 'test_update_bundle_tar: %s\n' "$*" >&2; exit 1; }
 
 [[ -x $BUILD ]] || die "missing $BUILD"
+# Ruling W9-1 BASE-REF-TESTS: an explicit base this checkout resolves (its HEAD); the default
+# base (scripts/release/update-base-ref) is a private commit a public or shallow copy lacks.
+BASE_REF=$(git -C "$REPO_ROOT" rev-parse --verify HEAD)
 command -v tar >/dev/null 2>&1 || die "tar required"
 
 tmpdir=$(mktemp -d)
@@ -34,7 +37,7 @@ PY
 
 make_export "$tmpdir/export"
 out=$("$BUILD" --export-dir "$tmpdir/export" --out "$tmpdir/out" \
-  --edition lite --release-version 1.1.0 --git-ref abc --tar 2>/dev/null)
+  --edition lite --release-version 1.1.0 --git-ref abc --base-ref "$BASE_REF" --tar 2>/dev/null)
 tarball=$(printf '%s\n' "$out" | tail -n 1)
 [[ $tarball == "$tmpdir/out/amastan-update-lite-1.1.0.tar" ]] || die "unexpected tar path: $tarball"
 [[ -f $tarball ]] || die "tar missing"
@@ -67,7 +70,7 @@ printf 'agent\n' >"$tmpdir/export2/agent/setup.msi"
 ln -s /etc/hostname "$tmpdir/export2/agent/evil"
 set +e
 "$BUILD" --export-dir "$tmpdir/export2" --out "$tmpdir/out2" \
-  --edition lite --release-version 1.1.0 --git-ref abc --tar >/dev/null 2>"$tmpdir/err"
+  --edition lite --release-version 1.1.0 --git-ref abc --base-ref "$BASE_REF" --tar >/dev/null 2>"$tmpdir/err"
 rc=$?
 set -e
 [[ $rc -ne 0 ]] || die "--tar must refuse a bundle that holds a link"

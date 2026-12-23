@@ -48,10 +48,12 @@ SECRET_ROUTES: list[tuple[str, str, tuple[str, ...]]] = [
     ("POST", "/admin/integrations/email/accept", ("token", "rotate_token")),
     # W9-2: the customer Prometheus bearer token (success, refusal, trail and log: test_w9_2_metrics_push).
     ("POST", "/admin/metrics-export/destinations", ("token",)),
+    ("PUT", "/admin/integrations/log-export", ("syslog_client_key_pem",)),
 ]
 NOT_SECRET = {
     ("POST", "/admin/certificates/ca/rotate/start", "key_size"): "a number of bits",
     ("POST", "/pilot/desired-state/ack", "appliance_pin"): "the public CA pin the agent echoes",
+    ("PUT", "/admin/integrations/log-export", "privacy_user_code"): "an on/off switch (user codes in exports)",
 }
 _RX = re.compile(r"(?:^|_)(password|passwd|secret|token|code|credential|pin|passphrase|key|otp)(?:$|_)", re.I)
 

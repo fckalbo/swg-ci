@@ -504,7 +504,8 @@
       "proxy": "Proxy (Envoy)",
       "notInEdition": "{{label}} — not in this edition",
       "audit_signing": "Admin trail signing",
-      "internet": "Internet / upstream"
+      "internet": "Internet / upstream",
+      "siem_export_path": "SIEM export path"
     },
     "ssoUnknownTitle": "SSO switch has an unknown value",
     "ssoUnknownBody": "The SSO switch has an unknown value and is treated as off. Set SWG_SSO_ENABLED to 0 or 1 on the appliance.",

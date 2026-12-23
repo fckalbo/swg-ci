@@ -118,6 +118,7 @@ var ServiceSecretFiles = []ServiceSecretFile{
 			"MONGODB_DLP_WORKER_PASSWORD",
 			"MONGODB_SAAS_POSTURE_WORKER_PASSWORD",
 			"MONGODB_MAIL_ENGINE_PASSWORD",
+			"MONGODB_SIEM_EXPORTER_PASSWORD",
 		},
 		OwnerUID: 0, // the mongo image entrypoint runs as root
 	},
@@ -196,6 +197,16 @@ var ServiceSecretFiles = []ServiceSecretFile{
 		},
 		OwnerUID:     10005,
 		MongoAccount: &MongoAccount{User: "swg_mail_engine", PasswordKey: "MONGODB_MAIL_ENGINE_PASSWORD"},
+	},
+	// W9-1e: the SIEM exporter (export-only process, no listener): Redis and its own Mongo
+	// account (read and watch the exported collections, write the dead letters) only.
+	{
+		Name: "siem-exporter.env",
+		Keys: []string{
+			"REDIS_PASSWORD",
+		},
+		OwnerUID:     10005,
+		MongoAccount: &MongoAccount{User: "swg_siem_exporter", PasswordKey: "MONGODB_SIEM_EXPORTER_PASSWORD"},
 	},
 }
 

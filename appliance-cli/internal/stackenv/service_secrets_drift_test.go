@@ -206,6 +206,7 @@ func TestServiceSecretsTableMatchesStackPrepareBash(t *testing.T) {
 	wantNames := []string{
 		"cert-rotator.env", "sidecar.env", "mongodb.env", "keycloak.env", "keycloak-db.env",
 		"dlp-engine.env", "dlp-worker.env", "saas-posture-worker.env", "mail-engine.env",
+		"siem-exporter.env", // W9-1 (ruling SECRETS-PIN)
 	}
 	var gotNames []string
 	for _, w := range got {

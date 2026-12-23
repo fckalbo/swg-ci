@@ -54,6 +54,7 @@ func TestWriteServiceSecretsFilesKeysAndModes(t *testing.T) {
 		"dlp-worker.env":          "",
 		"saas-posture-worker.env": "",
 		"mail-engine.env":         "",
+		"siem-exporter.env":       "", // W9-1 (ruling SECRETS-PIN)
 	}
 	for name, body := range want {
 		if got := readServiceSecret(t, root, name); got != body {
@@ -362,7 +363,9 @@ func TestServiceSecretsOfGeneratedValuesStayUnquoted(t *testing.T) {
 				"MONGODB_DLP_ENGINE_PASSWORD=" + gen["MONGODB_DLP_ENGINE_PASSWORD"] + "\n" +
 				"MONGODB_DLP_WORKER_PASSWORD=" + gen["MONGODB_DLP_WORKER_PASSWORD"] + "\n" +
 				"MONGODB_SAAS_POSTURE_WORKER_PASSWORD=" + gen["MONGODB_SAAS_POSTURE_WORKER_PASSWORD"] + "\n" +
-				"MONGODB_MAIL_ENGINE_PASSWORD=" + gen["MONGODB_MAIL_ENGINE_PASSWORD"] + "\n",
+				"MONGODB_MAIL_ENGINE_PASSWORD=" + gen["MONGODB_MAIL_ENGINE_PASSWORD"] + "\n" +
+				// W9-1 (ruling SECRETS-PIN): the SIEM exporter's account password.
+				"MONGODB_SIEM_EXPORTER_PASSWORD=" + gen["MONGODB_SIEM_EXPORTER_PASSWORD"] + "\n",
 			// The copied keys, then the names the images read (aliases and the fixed admin name).
 			"keycloak.env": "KEYCLOAK_ADMIN_USER=" + gen["KEYCLOAK_ADMIN_USER"] + "\n" +
 				"KEYCLOAK_ADMIN_PASSWORD=" + gen["KEYCLOAK_ADMIN_PASSWORD"] + "\n" +
@@ -386,6 +389,9 @@ func TestServiceSecretsOfGeneratedValuesStayUnquoted(t *testing.T) {
 				"MONGODB_URI='" + MongoURI("swg_saas_posture_worker", gen["MONGODB_SAAS_POSTURE_WORKER_PASSWORD"]) + "'\n",
 			"mail-engine.env": "MAIL_ENGINE_TOKEN=" + gen["MAIL_ENGINE_TOKEN"] + "\n" +
 				"MONGODB_URI='" + MongoURI("swg_mail_engine", gen["MONGODB_MAIL_ENGINE_PASSWORD"]) + "'\n",
+			// W9-1 (ruling SECRETS-PIN)
+			"siem-exporter.env": "REDIS_PASSWORD=" + gen["REDIS_PASSWORD"] + "\n" +
+				"MONGODB_URI='" + MongoURI("swg_siem_exporter", gen["MONGODB_SIEM_EXPORTER_PASSWORD"]) + "'\n",
 		}
 		// The database user is not a setting (compose fixes it): nothing generates one.
 		if _, ok := gen["KEYCLOAK_DB_USER"]; ok {
@@ -575,6 +581,7 @@ func TestServiceSecretOwnerOnlyAsRoot(t *testing.T) {
 		"keycloak.env": 1000, "keycloak-db.env": 0,
 		"dlp-engine.env": 10005, "dlp-worker.env": 10005,
 		"saas-posture-worker.env": 10005, "mail-engine.env": 10005,
+		"siem-exporter.env": 10005, // W9-1 (ruling SECRETS-PIN)
 	}
 	if len(ServiceSecretFiles) != len(want) {
 		t.Fatalf("%d service files, want %d", len(ServiceSecretFiles), len(want))

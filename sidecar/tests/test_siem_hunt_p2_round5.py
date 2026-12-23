@@ -26,6 +26,7 @@ from sidecar.app import database as database_mod
 from sidecar.app import main as app_main
 from sidecar.app.integrations import export_buffer
 from sidecar.app.workers import siem_forwarder as siem
+from sidecar.tests.siem_test_worker_harness import run_test_worker
 from sidecar.tests.test_admin_routes_coverage import PolicyRedis, _audit_setup
 from sidecar.tests.test_logs_api import _mint_bearer, _patch_lifespan_deps
 
@@ -254,11 +255,18 @@ def test_audit_checkpoint_hook_still_delivers_after_a_destination_change(senders
             return None
 
     client = _Client()
-    monkeypatch.setattr(siem.httpx, "AsyncClient", lambda **_k: client)
-    monkeypatch.setattr(
-        siem, "siem_event_from_audit_checkpoint", lambda doc, box_public_pem: {"event_type": "audit_checkpoint"}
-    )
-    asyncio.run(siem._audit_checkpoint_siem_hook({"seq": 1}, "pem"))
+    # Retargeted (W9-1 design §13.1 table, ruled R3 follow-up 4): the hook is gone; a checkpoint
+    # event enqueued by the change-stream path after the same destination change (epoch 3) and
+    # flushed posts once to the new URL, with no epoch key on the wire.
+
+    async def _go() -> None:
+        q: asyncio.Queue = asyncio.Queue(maxsize=10)
+        await siem._enqueue_siem_event(
+            q, label="admin_audit_checkpoints", resume_token={"_data": "cp1"}, event={"event_type": "audit_checkpoint"}
+        )
+        await siem._flush_siem_batch(client, [q.get_nowait()])
+
+    asyncio.run(_go())
     posted = [u for u, _b in client.posts]
     assert len(posted) == 1 and posted[0].startswith(f"https://{PUBLIC_IP}/hook")
     assert export_buffer.DEST_EPOCH_KEY not in client.posts[0][1]
@@ -401,7 +409,10 @@ async def test_syslog_unresolvable_host_sends_nothing(monkeypatch) -> None:
 
 
 def test_syslog_test_button_to_loopback_sends_nothing(app_env, monkeypatch) -> None:
-    """The admin Test for syslog goes through the same check (real resolver, real send)."""
+    """The admin Test for syslog goes through the same check (real resolver, real send).
+
+    Retargeted (ruling W9-1 TEST-BUTTON-RETARGET, §12.3): the exporter's worker sends the Test;
+    its named status for a refused send is ``not_sent`` (the route used to say ``error``)."""
     _store(app_env, destination_type="syslog", syslog_host="127.0.0.1", syslog_port=514)
     endpoints: list[Any] = []
 
@@ -412,8 +423,7 @@ def test_syslog_test_button_to_loopback_sends_nothing(app_env, monkeypatch) -> N
     import asyncio.base_events as _be
 
     monkeypatch.setattr(_be.BaseEventLoop, "create_datagram_endpoint", _endpoint)
-    with TestClient(app_main.app) as client:
-        r = client.post("/admin/integrations/log-export/test", headers=app_env["auth"])
-    assert r.status_code == 200, r.text
-    assert r.json()["status"] == "error"
+    body = run_test_worker(monkeypatch, app_env["redis"])
+    assert body["status"] == "not_sent", body
+    assert str(body.get("error") or "").startswith("refused_address:"), body
     assert endpoints == []

@@ -122,8 +122,83 @@ def format_event_line(event: dict[str, Any], fmt: str) -> str:
     return json.dumps(event, separators=(",", ":"), default=str)
 
 
-def syslog_frame(message: str, *, facility: int = 16, severity: int = 5) -> bytes:
-    """RFC 3164-style UDP/TCP frame (PRI + timestamp + host + tag + msg)."""
+# W9-1 (design §1): syslog severity from the event. details.severity first, then event_type.
+_SEVERITY_BY_LEVEL = {
+    "critical": 2,
+    "high": 3,
+    "error": 3,
+    "warning": 4,
+    "medium": 4,
+    "info": 6,
+    "low": 6,
+}
+_SEVERITY_BY_TYPE = {"block": 4, "offline_block": 4, "gap": 4, "audit_checkpoint": 6}
+
+
+def event_syslog_severity(event: dict[str, Any]) -> int:
+    """RFC 5424 severity (0-7) of one schema v1 event."""
+    details = event.get("details") if isinstance(event, dict) else None
+    if isinstance(details, dict):
+        level = str(details.get("severity") or "").strip().lower()
+        if level in _SEVERITY_BY_LEVEL:
+            return _SEVERITY_BY_LEVEL[level]
+    return _SEVERITY_BY_TYPE.get(str((event or {}).get("event_type") or ""), 5)
+
+
+class SyslogLine(str):
+    """A formatted event line that carries its syslog severity (and the event's own timestamp
+    and type for the RFC 5424 header). Compares and hashes as the plain string."""
+
+    severity: int = 5
+    timestamp: str = "-"
+    msgid: str = "-"
+
+    def __new__(cls, text: str, *, severity: int = 5, timestamp: str = "-", msgid: str = "-"):
+        obj = super().__new__(cls, text)
+        obj.severity = severity
+        obj.timestamp = timestamp
+        obj.msgid = msgid
+        return obj
+
+
+def _printable_ascii(value: Any, limit: int) -> str:
+    text = str(value or "")
+    if not text or len(text) > limit or any(not (0x21 <= ord(c) <= 0x7E) for c in text):
+        return "-"
+    return text
+
+
+def syslog_line(event: dict[str, Any], fmt: str) -> SyslogLine:
+    """format_event_line plus the severity, timestamp and MSGID the frames need."""
+    return SyslogLine(
+        format_event_line(event, fmt),
+        severity=event_syslog_severity(event),
+        timestamp=_printable_ascii(event.get("timestamp"), 64),
+        msgid=_printable_ascii(event.get("event_type"), 32),
+    )
+
+
+def syslog_frame_5425(
+    message: str,
+    *,
+    severity: int,
+    timestamp: str,
+    hostname: str,
+    msgid: str,
+    facility: int = 16,
+) -> bytes:
+    """RFC 5425 frame: octet count, space, then one RFC 5424 message. No length cut, no BOM."""
+    pri = facility * 8 + int(severity)
+    msg = f"<{pri}>1 {timestamp or '-'} {hostname or '-'} amastan - {msgid or '-'} - {message}"
+    raw = msg.encode("utf-8")
+    return f"{len(raw)} ".encode() + raw
+
+
+def syslog_frame(message: str, *, facility: int = 16, severity: int | None = None) -> bytes:
+    """RFC 3164-style UDP/TCP frame (PRI + timestamp + host + tag + msg). The severity is the
+    line's own (SyslogLine) unless given."""
+    if severity is None:
+        severity = getattr(message, "severity", 5)
     pri = facility * 8 + severity
     ts = datetime.now(timezone.utc).strftime("%b %d %H:%M:%S")
     # Keep under common UDP MTU with headroom

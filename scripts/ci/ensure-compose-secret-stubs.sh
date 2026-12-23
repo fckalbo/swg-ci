@@ -7,7 +7,7 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 mkdir -p "${ROOT}/secrets"
-for f in cert-rotator.env sidecar.env mongodb.env keycloak.env keycloak-db.env dlp-engine.env dlp-worker.env saas-posture-worker.env mail-engine.env; do
+for f in cert-rotator.env sidecar.env mongodb.env keycloak.env keycloak-db.env dlp-engine.env dlp-worker.env saas-posture-worker.env mail-engine.env siem-exporter.env; do
   p="${ROOT}/secrets/$f"
   if [[ -e $p || -L $p ]]; then
     continue

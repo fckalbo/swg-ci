@@ -1,0 +1,225 @@
+{
+  "_meta": {
+    "generated_by": "scripts/integrations/gen_siem_packs.py",
+    "schema_version": 1
+  },
+  "template": {
+    "mappings": {
+      "dynamic": true,
+      "properties": {
+        "amastan": {
+          "properties": {
+            "admin_user": {
+              "type": "keyword"
+            },
+            "audit_seq": {
+              "type": "long"
+            },
+            "decided_by": {
+              "type": "keyword"
+            },
+            "details": {
+              "properties": {
+                "action": {
+                  "type": "keyword"
+                },
+                "assignee": {
+                  "type": "keyword"
+                },
+                "box_public_pem": {
+                  "type": "text"
+                },
+                "box_public_pem_error": {
+                  "type": "keyword"
+                },
+                "box_public_pem_source": {
+                  "type": "keyword"
+                },
+                "case_assignee": {
+                  "type": "keyword"
+                },
+                "case_id": {
+                  "type": "keyword"
+                },
+                "case_status": {
+                  "type": "keyword"
+                },
+                "category": {
+                  "type": "keyword"
+                },
+                "channel": {
+                  "type": "keyword"
+                },
+                "client_ip": {
+                  "type": "keyword"
+                },
+                "correlation_id": {
+                  "type": "keyword"
+                },
+                "count": {
+                  "type": "long"
+                },
+                "count_unknown": {
+                  "type": "boolean"
+                },
+                "decided_by": {
+                  "type": "keyword"
+                },
+                "dest_class": {
+                  "type": "keyword"
+                },
+                "device_id": {
+                  "type": "keyword"
+                },
+                "edge_score": {
+                  "type": "float"
+                },
+                "event_id": {
+                  "type": "keyword"
+                },
+                "evidence_uri": {
+                  "type": "keyword"
+                },
+                "filename_meta": {
+                  "type": "object"
+                },
+                "files": {
+                  "type": "object"
+                },
+                "final_score": {
+                  "type": "float"
+                },
+                "first_signed_seq": {
+                  "type": "long"
+                },
+                "from": {
+                  "type": "keyword"
+                },
+                "head_hash": {
+                  "type": "keyword"
+                },
+                "heavy_score": {
+                  "type": "float"
+                },
+                "hosts": {
+                  "type": "keyword"
+                },
+                "how_to_verify": {
+                  "type": "keyword"
+                },
+                "ja3_hash": {
+                  "type": "keyword"
+                },
+                "key_id": {
+                  "type": "keyword"
+                },
+                "label": {
+                  "type": "keyword"
+                },
+                "made_at": {
+                  "type": "keyword"
+                },
+                "milvus_sim": {
+                  "type": "float"
+                },
+                "name": {
+                  "type": "keyword"
+                },
+                "notes": {
+                  "type": "text"
+                },
+                "occurrence": {
+                  "type": "long"
+                },
+                "page_text_excerpt": {
+                  "type": "text"
+                },
+                "partner_source": {
+                  "type": "keyword"
+                },
+                "person": {
+                  "type": "keyword"
+                },
+                "prev_checkpoint": {
+                  "type": "keyword"
+                },
+                "problem_id": {
+                  "type": "keyword"
+                },
+                "qnames": {
+                  "type": "keyword"
+                },
+                "reason": {
+                  "type": "keyword"
+                },
+                "risk_action": {
+                  "type": "keyword"
+                },
+                "rows": {
+                  "type": "long"
+                },
+                "scan_path": {
+                  "type": "keyword"
+                },
+                "sensitivity_class": {
+                  "type": "keyword"
+                },
+                "seq_from": {
+                  "type": "long"
+                },
+                "seq_to": {
+                  "type": "long"
+                },
+                "signature_b64": {
+                  "type": "keyword"
+                },
+                "site": {
+                  "type": "keyword"
+                },
+                "source": {
+                  "type": "keyword"
+                },
+                "sources": {
+                  "type": "keyword"
+                },
+                "state": {
+                  "type": "keyword"
+                },
+                "status": {
+                  "type": "keyword"
+                },
+                "time_range": {
+                  "type": "object"
+                },
+                "title": {
+                  "type": "keyword"
+                },
+                "to": {
+                  "type": "keyword"
+                },
+                "trace_id": {
+                  "type": "keyword"
+                },
+                "triggered_rule": {
+                  "type": "keyword"
+                },
+                "what_to_do": {
+                  "type": "text"
+                }
+              }
+            },
+            "honesty": {
+              "type": "keyword"
+            },
+            "schema_version": {
+              "type": "long"
+            },
+            "source": {
+              "type": "object"
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -92,7 +92,7 @@ deploy_ha_on_appliance() {
     prep_write_service_secrets
   )
 
-  echo "==> remove legacy eval / test / staging stacks"
+  echo "==> remove legacy evaluation / test / staging stacks"
   ./scripts/appliance/lab-teardown-legacy-stacks.sh
 
   echo "==> Mongo RS keyfile"
@@ -218,10 +218,18 @@ deploy_ha_on_appliance() {
   prep_ensure_mongo_worker_passwords
   prep_require_mongo_worker_passwords
   prep_write_service_secrets
+  # W9-1e: the management egress (docs/design/w9-1-siem-tls.md §14.15-§14.18). The prep decides
+  # the switch (lab marker: off; else the host firewall must verify: on); the step strips every
+  # form of the overlay and appends it last only when on; the gate renders the final argv and
+  # refuses a model that disagrees with the switch. Last argv change, before its first use.
+  prep_require_host_firewall
+  HA_COMPOSE="$(amastan_mgmt_egress_argv "${HA_COMPOSE}")"
   # W2-PF3: named volumes made while the product ran as root (their names carry this deploy's
   # project prefix, read from its own compose command). Needs root on the host: when the deploy
   # runs without it, each volume it cannot take over is named in an ERROR line.
   read -r -a COMPOSE <<<"${HA_COMPOSE}"
+  amastan_mgmt_egress_gate "${COMPOSE[@]}"
+  prep_mgmt_egress_subnet
   prep_nonroot_volume_ownership || true
 
   echo "==> Render Envoy runtime configs (templates → config/generated/)"
@@ -238,8 +246,11 @@ deploy_ha_on_appliance() {
   source "${REMOTE_DIR}/scripts/appliance/lib-envoy-image-build.sh"
   amastan_ensure_envoy_images "${REMOTE_DIR}" swg-project envoy-a envoy-b
 
+  # W9-1e R4k: the gate again, right before the first build/up (the render and image steps
+  # above ran in between).
+  amastan_mgmt_egress_gate "${COMPOSE[@]}"
   # Let docker-compose read mem limits from .env (do not override with old defaults here).
-  ${HA_COMPOSE} build sidecar-a sidecar-b sidecar-c sidecar-d dlp-worker dlp-engine saas-posture-worker admin-ui
+  ${HA_COMPOSE} build sidecar-a sidecar-b sidecar-c sidecar-d dlp-worker dlp-engine saas-posture-worker siem-exporter admin-ui
   # Profile services built from the sidecar image must be rebuilt too, or they keep an old image.
   if _flag_on FF_MAIL_ENGINE_ENABLED; then ${HA_COMPOSE} build mail-engine; fi
   # FA-075: only force-recreate redis stack when SWG_FORCE_RECREATE=1

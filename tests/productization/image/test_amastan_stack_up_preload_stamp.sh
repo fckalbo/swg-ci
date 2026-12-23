@@ -3,6 +3,11 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+# W9-1 TEST-OVERRIDES: AMASTAN_MGMT_EGRESS_DIR / AMASTAN_HOST_FIREWALL_SCRIPT are test-gated
+# (amastan-test-env-vars.list), honoured only under the disposable-VM marker: the test runs under it.
+if [[ ${SWG_TEST_MARKER_INNER:-0} != 1 ]]; then
+  exec env SWG_TEST_MARKER_INNER=1 "$REPO_ROOT/tests/productization/with_disposable_marker.sh" bash "${BASH_SOURCE[0]}" "$@"
+fi
 STACK_SRC="$REPO_ROOT/packaging/image/files/amastan-stack-up"
 LIB_SRC="$REPO_ROOT/scripts/release/lib-verify-preloaded-images.sh"
 STUB_DIR=$(mktemp -d)
@@ -16,6 +21,20 @@ mkdir -p "$STUB_DIR/bin" "$STUB_DIR/opt/amastan" "$STUB_DIR/etc/amastan" \
 # W2-L: stack-up reads the SSO switch with the shared reader the image ships beside it.
 mkdir -p "$STUB_DIR/opt/amastan/scripts/appliance"
 cp "$REPO_ROOT/scripts/appliance/lib-sso-enabled.sh" "$STUB_DIR/opt/amastan/scripts/appliance/"
+# The test-env helper the stack start reads the marker with (W9-1 TEST-OVERRIDES).
+mkdir -p "$STUB_DIR/opt/amastan/scripts/productization"
+cp "$REPO_ROOT/scripts/productization/amastan-test-env.sh" "$STUB_DIR/opt/amastan/scripts/productization/"
+
+# W9-1e R4j: the start refuses to run compose up without the rendered-model gate, which lives in
+# the prepare library a real install tree ships. This test ran with no library: the real one,
+# with every other stack-up hook removed and the preparation reduced to the image check it ran
+# before (no TLS, Mongo, sidecar staging, HAProxy result or CA followers).
+mkdir -p "$STUB_DIR/opt/amastan/scripts/appliance/stack-prepare"
+cat >"$STUB_DIR/opt/amastan/scripts/appliance/stack-prepare/lib-stack-prepare.sh" <<EOF
+source "$REPO_ROOT/scripts/appliance/stack-prepare/lib-stack-prepare.sh"
+unset -f prep_ensure_upgrade_defaults amastan_stack_up_result prep_ca_followers
+amastan_stack_prepare() { amastan_stack_verify_product_images; }
+EOF
 
 # SWG_COMPOSE_CMD is filled after the docker stub exists.
 
@@ -67,15 +86,28 @@ SWG_COMPOSE_CMD="${STUB_DIR}/bin/docker compose -p swg-project -f docker-compose
 EOF
 
 sed \
-  -e "s|^ROOT=\${AMASTAN_STACK_ROOT:-/opt/amastan}|ROOT=\${AMASTAN_STACK_ROOT:-$STUB_DIR/opt/amastan}|" \
-  -e "s|^RUNTIME=\${AMASTAN_STACK_RUNTIME:-/etc/amastan/runtime.env}|RUNTIME=\${AMASTAN_STACK_RUNTIME:-$STUB_DIR/etc/amastan/runtime.env}|" \
+  -e "s|^_STACK_FIXED_ROOT=/opt/amastan\$|_STACK_FIXED_ROOT=$STUB_DIR/opt/amastan|" \
+  -e "s|^_STACK_FIXED_RUNTIME=/etc/amastan/runtime.env\$|_STACK_FIXED_RUNTIME=$STUB_DIR/etc/amastan/runtime.env|" \
   -e "s|^MANIFEST=\${AMASTAN_STACK_MANIFEST:-/var/lib/amastan/preloaded-images-manifest.json}|MANIFEST=\${AMASTAN_STACK_MANIFEST:-$STUB_DIR/var/lib/amastan/preloaded-images-manifest.json}|" \
   -e "s|^LOADED_STAMP=\${AMASTAN_STACK_LOADED_STAMP:-/var/lib/amastan/images/.preload-done}|LOADED_STAMP=\${AMASTAN_STACK_LOADED_STAMP:-$STUB_DIR/var/lib/amastan/images/.preload-done}|" \
   -e "s|^IMAGES_DIR=\${AMASTAN_STACK_IMAGES_DIR:-/var/lib/amastan/images}|IMAGES_DIR=\${AMASTAN_STACK_IMAGES_DIR:-$STUB_DIR/var/lib/amastan/images}|" \
-  -e "s|^LIB_VERIFY=\${AMASTAN_STACK_LIB_VERIFY:-/opt/amastan/scripts/release/lib-verify-preloaded-images.sh}|LIB_VERIFY=\${AMASTAN_STACK_LIB_VERIFY:-$STUB_DIR/opt/amastan/scripts/release/lib-verify-preloaded-images.sh}|" \
-  -e "s|^DOCKER=\${AMASTAN_STACK_DOCKER:-docker}|DOCKER=\${AMASTAN_STACK_DOCKER:-$STUB_DIR/bin/docker}|" \
+  -e "s|^_STACK_FIXED_DOCKER=docker\$|_STACK_FIXED_DOCKER=$STUB_DIR/bin/docker|" \
   "$STACK_SRC" >"$STUB_DIR/stack-up"
 chmod +x "$STUB_DIR/stack-up"
+# Ruling W9-1 GATE-ROOT: the fixed root is a constant now; a rewrite that matched nothing would
+# leave the copy on /opt/amastan. Ruling W9-1 GATE-BEFORE-SOURCE: the runtime and docker too (the
+# verify library is the fixed root's, $STUB_DIR/opt/amastan/scripts/release, as before).
+for want in "_STACK_FIXED_ROOT=$STUB_DIR/opt/amastan" "_STACK_FIXED_RUNTIME=$STUB_DIR/etc/amastan/runtime.env" \
+  "_STACK_FIXED_DOCKER=$STUB_DIR/bin/docker" "MANIFEST=\${AMASTAN_STACK_MANIFEST:-$STUB_DIR/var/lib/amastan/preloaded-images-manifest.json}"; do
+  grep -qxF "$want" "$STUB_DIR/stack-up" || {
+    echo "FAIL: the stack-up copy was not rewritten to $want" >&2
+    exit 1
+  }
+done
+# W9-1e: every start makes the egress directory and runs the host firewall's verify (design
+# w9-1-siem-tls item 5); keep both inside the test tree (no /run, no real firewall: egress off).
+export AMASTAN_MGMT_EGRESS_DIR="$STUB_DIR/run/amastan/egress"
+export AMASTAN_HOST_FIREWALL_SCRIPT="$STUB_DIR/no-host-firewall"
 
 out=$("$STUB_DIR/stack-up" 2>&1)
 [[ $out == *"COMPOSE_UP"* ]] || {

@@ -51,7 +51,7 @@ func TestBundleBuilderOnRealExportFormatVerifies(t *testing.T) {
 	out := t.TempDir()
 	cmd := exec.Command(filepath.Join(repo, "scripts/release/build-update-bundle.sh"),
 		"--export-dir", export, "--out", out, "--edition", "lite", "--release-version", "1.1.0",
-		"--git-ref", "abc123", "--key", keys.key)
+		"--git-ref", "abc123", "--base-ref", testBaseRef(t, repo), "--key", keys.key)
 	cmd.Env = append(os.Environ(), "COSIGN_PASSWORD=w4u-test-only")
 	stdout, err := cmd.Output()
 	if err != nil {
@@ -97,10 +97,22 @@ func TestBundleBuilderOnRealExportFormatVerifies(t *testing.T) {
 	}
 	cmd = exec.Command(filepath.Join(repo, "scripts/release/build-update-bundle.sh"),
 		"--export-dir", export, "--out", t.TempDir(), "--edition", "lite", "--release-version", "1.1.0",
-		"--git-ref", "abc123")
+		"--git-ref", "abc123", "--base-ref", testBaseRef(t, repo))
 	if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), "missing from the export") {
 		t.Fatalf("a missing export file must stop the builder: err=%v out=%s", err, out)
 	}
+}
+
+// testBaseRef is a base release this checkout can resolve (its HEAD), for the builder tests that
+// test something else (ruling W9-1 BASE-REF-TESTS): the default base, scripts/release/update-base-ref,
+// is a private commit that a public or shallow copy does not hold.
+func testBaseRef(t *testing.T, repo string) string {
+	t.Helper()
+	out, err := exec.Command("git", "-C", repo, "rev-parse", "--verify", "HEAD").Output()
+	if err != nil {
+		t.Fatalf("git rev-parse HEAD in %s: %v", repo, err)
+	}
+	return strings.TrimSpace(string(out))
 }
 
 func runBundleBuilder(t *testing.T, export string, extraArgs ...string) (string, []byte, error) {
@@ -108,7 +120,7 @@ func runBundleBuilder(t *testing.T, export string, extraArgs ...string) (string,
 	repo := filepath.Clean(filepath.Join("..", "..", ".."))
 	out := t.TempDir()
 	args := append([]string{"--export-dir", export, "--out", out, "--edition", "lite", "--release-version", "1.1.0",
-		"--git-ref", "abc123"}, extraArgs...)
+		"--git-ref", "abc123", "--base-ref", testBaseRef(t, repo)}, extraArgs...)
 	cmd := exec.Command(filepath.Join(repo, "scripts/release/build-update-bundle.sh"), args...)
 	cmd.Env = append(os.Environ(), "COSIGN_PASSWORD=w4u-test-only")
 	combined, err := cmd.CombinedOutput()
@@ -187,6 +199,34 @@ func TestBundleBuilderRefusesExportManifestWithoutImages(t *testing.T) {
 			}
 			if !strings.Contains(string(out), "lists no images") {
 				t.Fatalf("refusal must say the manifest lists no images: %s", out)
+			}
+		})
+	}
+}
+
+// Ruling W9-1 BASE-REF-TESTS: the builder refuses a base release git cannot resolve, before it
+// builds anything. Every ref here is unresolvable in any checkout, public, shallow or private.
+func TestBundleBuilderRefusesAnUnresolvableBaseRef(t *testing.T) {
+	keys := genKeys(t, t.TempDir())
+	export := t.TempDir()
+	writeFile(t, filepath.Join(export, "amastan_sidecar_abc123.tar.zst"), "image-bytes-sidecar")
+	raw, _ := json.Marshal(map[string]any{"bundle_format": 2, "git_ref": "abc123", "images": []map[string]any{
+		{"image": "amastan/sidecar:abc123", "bundle": "amastan_sidecar_abc123.tar.zst", "digest": "tag:abc123"}}})
+	writeFile(t, filepath.Join(export, "manifest.json"), string(raw))
+	repo := filepath.Clean(filepath.Join("..", "..", ".."))
+	for _, ref := range []string{"0000000000000000000000000000000000000001", "no-such-release-ref", "HEAD~100000"} {
+		t.Run(ref, func(t *testing.T) {
+			out := t.TempDir()
+			cmd := exec.Command(filepath.Join(repo, "scripts/release/build-update-bundle.sh"),
+				"--export-dir", export, "--out", out, "--edition", "lite", "--release-version", "1.1.0",
+				"--git-ref", "abc123", "--base-ref", ref, "--key", keys.key)
+			cmd.Env = append(os.Environ(), "COSIGN_PASSWORD=w4u-test-only")
+			combined, err := cmd.CombinedOutput()
+			if err == nil || !strings.Contains(string(combined), "base_ref_required: git cannot resolve the base release "+ref) {
+				t.Fatalf("an unresolvable base must stop the build: err=%v\n%s", err, combined)
+			}
+			if entries, _ := os.ReadDir(out); len(entries) != 0 {
+				t.Fatalf("the refused build wrote %d entries into --out", len(entries))
 			}
 		})
 	}

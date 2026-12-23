@@ -111,6 +111,8 @@ type pointManifest struct {
 	CreatedAt   string      `json:"created_at"`
 	Files       []pointFile `json:"files"`
 	CreatedDirs []string    `json:"created_dirs"`
+	// W9 UPDATE-ARGV: the stored compose line before the update (nil in a point taken before).
+	RuntimeArgv *RuntimeArgv `json:"runtime_argv,omitempty"`
 }
 
 // snapshotInstallFiles keeps, in the point directory pointFd, every install target as it is now

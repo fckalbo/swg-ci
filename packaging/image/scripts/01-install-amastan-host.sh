@@ -291,6 +291,8 @@ install -m 0644 "$FILES_DIR/amastan-stack.service" /etc/systemd/system/
 FW_SCRIPT=$REPO_OPT/packaging/host/firewall/amastan-host-firewall.sh
 [[ -f $FW_SCRIPT ]] || die "packaging/host/firewall/amastan-host-firewall.sh not shipped"
 chmod 0755 "$FW_SCRIPT"
+# W9-1e: the one writer of the management egress state (/run/amastan/egress/mgmt-egress.json).
+chmod 0755 "$REPO_OPT/packaging/host/firewall/amastan-egress-state-write"
 install -m 0644 "$FILES_DIR/amastan-host-firewall.service" /etc/systemd/system/
 FW_DIR=$REPO_OPT/packaging/host/firewall
 install -m 0644 "$FW_DIR/amastan-host-firewall-check.service" "$FW_DIR/amastan-host-firewall-check.timer" /etc/systemd/system/
@@ -332,6 +334,9 @@ fi
 systemctl daemon-reload
 systemctl enable amastan-stack.service
 systemctl enable amastan-host-firewall.service amastan-host-firewall-check.timer
+# W9-1e: a running firewall picks up its new rules (the mgmt-egress drop) and RuntimeDirectory=
+# before the next verify --baseline. try-restart: a no-op at image build (not running yet).
+systemctl try-restart amastan-host-firewall.service
 systemctl enable amastan-agent.service
 systemctl enable amastan-token-renew.timer
 systemctl enable amastan-ca-activated.path

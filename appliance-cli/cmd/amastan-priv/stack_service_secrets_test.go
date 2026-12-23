@@ -151,7 +151,8 @@ func TestStackDotenvMergeMissingWritesServiceSecrets(t *testing.T) {
 	wantMongo := "MONGODB_ROOT_PASSWORD=fixture-mongo-pw\nMONGODB_ROOT_USER=fixture_admin\n"
 	// W3-K r4: then the content workers' account passwords merge-missing has just minted.
 	for _, k := range []string{"MONGODB_DLP_ENGINE_PASSWORD", "MONGODB_DLP_WORKER_PASSWORD",
-		"MONGODB_SAAS_POSTURE_WORKER_PASSWORD", "MONGODB_MAIL_ENGINE_PASSWORD"} {
+		"MONGODB_SAAS_POSTURE_WORKER_PASSWORD", "MONGODB_MAIL_ENGINE_PASSWORD",
+		"MONGODB_SIEM_EXPORTER_PASSWORD"} { // W9-1 (ruling SECRETS-PIN)
 		if len(env[k]) != 44 {
 			t.Fatalf("merge-missing did not add %s", k)
 		}

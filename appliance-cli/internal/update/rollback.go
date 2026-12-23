@@ -3,6 +3,8 @@ package update
 import (
 	"fmt"
 	"time"
+
+	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/stackenv"
 )
 
 // ErrNothingToRollBack: the kept slot records the version running now.
@@ -121,6 +123,19 @@ func rollbackFrom(opts RollbackOptions, slot string) (task *Task, restored bool,
 
 	if _, err := restoreSlot(slot); err != nil {
 		// Not all is back: the slot stays, and rolling back again is the way out.
+		task.FailOfferRollback(err.Error(), prevVersion)
+		_ = WriteTask(task)
+		st2.Phase = PhaseFailed
+		st2.Error = err.Error()
+		finish(false)
+		return task, false, err
+	}
+	// W9 UPDATE-ARGV: then the stored compose line the slot kept (nothing for an older slot).
+	keptArgv, err := slotRuntimeArgv(slot)
+	if err == nil {
+		err = RestoreRuntimeArgv(stackenv.RuntimeEnvPath(), keptArgv)
+	}
+	if err != nil {
 		task.FailOfferRollback(err.Error(), prevVersion)
 		_ = WriteTask(task)
 		st2.Phase = PhaseFailed

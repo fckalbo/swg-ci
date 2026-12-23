@@ -22,6 +22,8 @@ from fastapi.testclient import TestClient
 from sidecar.app import config as config_mod
 from sidecar.app import database as database_mod
 from sidecar.app import main as app_main
+from sidecar.app.integrations.log_export import ENC_PREFIX, webhook_url_of
+from sidecar.tests.siem_test_worker_harness import answer_with_worker, run_test_worker, without_honesty
 from sidecar.tests.test_admin_routes_coverage import PolicyRedis, _audit_setup
 from sidecar.tests.test_logs_api import _mint_bearer, _patch_lifespan_deps
 
@@ -84,11 +86,23 @@ def app_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     monkeypatch.setattr(database_mod, "siem_dead_letter_collection", dlq)
     _audit_setup(monkeypatch)
     tok = _mint_bearer(monkeypatch, tmp_path, roles=["admin"])
-    return {"redis": redis, "spill": spill, "dlq": dlq, "auth": {"Authorization": f"Bearer {tok}"}}
+    return {
+        "redis": redis,
+        "spill": spill,
+        "dlq": dlq,
+        "auth": {"Authorization": f"Bearer {tok}"},
+        "monkeypatch": monkeypatch,
+    }
 
 
 def _stored(redis) -> dict:
     return json.loads(redis.kv[KEY])
+
+
+def _assert_sealed(stored: dict, clear: str) -> None:
+    """Q6 (ruling W9-1 Q6-PINS): the stored field is never the clear URL."""
+    assert stored["webhook_url"] != clear, "the webhook URL is stored in clear"
+    assert str(stored["webhook_url"]).startswith(ENC_PREFIX), stored["webhook_url"][:12]
 
 
 def _page_save_body(get_json: dict) -> dict:
@@ -112,7 +126,9 @@ def test_resave_without_url_keeps_stored_webhook_url(app_env) -> None:
         body["format"] = "cef"
         r = client.put("/admin/integrations/log-export", json=body, headers=app_env["auth"])
     assert r.status_code == 200
-    assert _stored(redis)["webhook_url"] == SECRET_URL
+    # Retargeted (ruling W9-1 Q6-PINS): read through webhook_url_of(); the stored field is sealed.
+    assert webhook_url_of(_stored(redis)) == SECRET_URL
+    _assert_sealed(_stored(redis), SECRET_URL)
     assert _stored(redis)["format"] == "cef"
     assert "webhook_url" not in r.json() or r.json()["webhook_url"] != ""
     assert SECRET_URL not in r.text, "PUT response must not echo the secret URL"
@@ -128,7 +144,9 @@ def test_put_with_empty_string_url_keeps_stored_url(app_env) -> None:
             headers=app_env["auth"],
         )
     assert r.status_code == 200
-    assert _stored(redis)["webhook_url"] == SECRET_URL
+    # Retargeted (ruling W9-1 Q6-PINS).
+    assert webhook_url_of(_stored(redis)) == SECRET_URL
+    _assert_sealed(_stored(redis), SECRET_URL)
 
 
 def test_put_explicit_clear_removes_url(app_env) -> None:
@@ -157,7 +175,9 @@ def test_put_new_url_replaces(app_env) -> None:
             headers=app_env["auth"],
         )
     assert r.status_code == 200
-    assert _stored(redis)["webhook_url"] == "https://new.example/hook"
+    # Retargeted (ruling W9-1 Q6-PINS).
+    assert webhook_url_of(_stored(redis)) == "https://new.example/hook"
+    _assert_sealed(_stored(redis), "https://new.example/hook")
 
 
 def test_get_masks_url_and_says_it_is_set(app_env) -> None:
@@ -238,10 +258,9 @@ def test_successful_test_closes_open_circuit(app_env, receiver: str) -> None:
             "last_error": "http_status=503",
         }
     )
-    with TestClient(app_main.app) as client:
-        r = client.post("/admin/integrations/log-export/test", headers=app_env["auth"])
-    assert r.status_code == 200
-    assert r.json()["status"] == "ok", r.json()
+    # Retargeted (ruling W9-1 TEST-BUTTON-RETARGET, §12.3): the exporter's worker sends.
+    result = run_test_worker(app_env["monkeypatch"], redis)
+    assert result["status"] == "ok", result
     assert len(_Recorder.received) >= 1, "Test must send even while the circuit is open"
     assert _stored(redis)["circuit_state"] == "closed"
 
@@ -253,9 +272,8 @@ def test_test_sends_both_shapes_the_forwarder_uses(app_env, receiver: str) -> No
     app_env["redis"].kv[KEY] = json.dumps(
         {"enabled": True, "destination_type": "webhook", "webhook_url": receiver, "format": "cef"}
     )
-    with TestClient(app_main.app) as client:
-        r = client.post("/admin/integrations/log-export/test", headers=app_env["auth"])
-    body = r.json()
+    # Retargeted (ruling W9-1 TEST-BUTTON-RETARGET, §12.3): the exporter's worker sends.
+    body = run_test_worker(app_env["monkeypatch"], app_env["redis"])
     assert body["status"] == "ok", body
     shapes = {}
     for headers, raw in _Recorder.received:
@@ -285,15 +303,76 @@ def test_failed_test_does_not_pause_spill_or_dead_letter(app_env) -> None:
             "circuit_state": "closed",
         }
     )
+    # Ruling W9-1 R3 item 5: the worker answers the route; the route passes its failure through.
+    written = answer_with_worker(app_env["monkeypatch"], redis)
     with TestClient(app_main.app) as client:
         r = client.post("/admin/integrations/log-export/test", headers=app_env["auth"])
     body = r.json()
+    assert len(written) == 1 and without_honesty(body) == written[0], (body, written)
     assert body["status"] != "ok"
     assert "not sent" in body["message"].lower()
     stored = _stored(redis)
     assert stored.get("circuit_state", "closed") == "closed"
     assert not app_env["spill"].exists() or app_env["spill"].read_text() == ""
     app_env["dlq"].insert_one.assert_not_called()
+
+
+def test_failed_test_at_the_worker_does_not_pause_spill_or_dead_letter(app_env) -> None:
+    """OPS-04 where the sending happens now (§12.3): the worker's failed Test leaves forwarding alone."""
+    redis = app_env["redis"]
+    redis.kv[KEY] = json.dumps(
+        {"enabled": True, "destination_type": "webhook", "webhook_url": "http://127.0.0.1:9/hook", "circuit_state": "closed"}
+    )
+    body = run_test_worker(app_env["monkeypatch"], redis)
+    assert body["status"] != "ok"
+    assert "not sent" in body["message"].lower()
+    assert _stored(redis).get("circuit_state", "closed") == "closed"
+    assert not app_env["spill"].exists() or app_env["spill"].read_text() == ""
+    app_env["dlq"].insert_one.assert_not_called()
+
+
+# ---------- §12.3: the route hands the Test to the exporter and returns its answer ----------
+
+
+def test_the_route_returns_the_worker_result_unchanged(app_env) -> None:
+    """Ruling W9-1 TEST-BUTTON-RETARGET: status, error and every other field as the worker wrote
+    them (the route adds only ``honesty``)."""
+    _Recorder.received = []
+    redis = app_env["redis"]
+    redis.kv[KEY] = json.dumps({"enabled": True, "destination_type": "webhook", "webhook_url": SECRET_URL})
+    written = {
+        "status": "not_sent",
+        "error": "tls_untrusted_ca",
+        "message": "not sent: tls_untrusted_ca",
+        "transport": "tls",
+        "line_preview": "<14>1 - amastan - - - - {}",
+    }
+    real_lpush = redis.lpush
+
+    async def _lpush_and_answer(key, *values):
+        n = await real_lpush(key, *values)
+        rid = json.loads(values[0])["id"]
+        redis.kv[f"swg:siem:test:res:{rid}"] = json.dumps(written)  # the exporter's answer
+        return n
+
+    redis.lpush = _lpush_and_answer
+    with TestClient(app_main.app) as client:
+        r = client.post("/admin/integrations/log-export/test", headers=app_env["auth"])
+    assert r.status_code == 200
+    body = r.json()
+    assert {k: v for k, v in body.items() if k != "honesty"} == written
+    assert _Recorder.received == []
+
+
+def test_the_route_without_a_worker_is_not_sent_exporter_unavailable(app_env, monkeypatch) -> None:
+    monkeypatch.setenv("SIEM_EXPORTER_TEST_TIMEOUT_SEC", "0.3")
+    app_env["redis"].kv[KEY] = json.dumps({"enabled": True, "destination_type": "webhook", "webhook_url": SECRET_URL})
+    with TestClient(app_main.app) as client:
+        r = client.post("/admin/integrations/log-export/test", headers=app_env["auth"])
+    assert r.status_code == 200
+    body = r.json()
+    assert body["status"] == "not_sent" and body["error"] == "exporter_unavailable", body
+    assert SECRET_URL not in r.text
 
 
 # ---------- Round 2: where the waiting queue lives ----------

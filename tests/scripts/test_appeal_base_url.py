@@ -293,9 +293,14 @@ def _prep(tmp_path, dotenv: str | bytes, *, helper_dir: Path = HELPER.parent, ru
     )
     clean = {k: v for k, v in os.environ.items()
              if k not in ("APPEAL_BASE_URL", "APPEAL_BYPASS_HOST", "SWG_DATA_IP", "SWG_MGMT_IP")}  # fmt: skip
-    # The tree under test holds only a stack .env: the helper is the repository's (on an appliance it is
-    # under the stack root, where the library looks by default).
-    clean["AMASTAN_STACK_PREPARE_DIR"] = str(helper_dir)
+    # The tree under test holds a stack .env and the helper where an appliance has it, under the stack
+    # root (ruling W9-1 GATE-EXEC: AMASTAN_STACK_PREPARE_DIR is test-gated; the library uses the fixed place).
+    helpers = root / "scripts/appliance/stack-prepare"
+    helpers.parent.mkdir(parents=True, exist_ok=True)
+    if helpers.is_symlink():
+        helpers.unlink()
+    helpers.symlink_to(helper_dir)
+    clean.pop("AMASTAN_STACK_PREPARE_DIR", None)
     proc = subprocess.run(["bash", "-c", script, "bash", str(root), str(LIB), str(root / "runtime.env")],
                           env={**clean, **env}, capture_output=True, text=True, timeout=60)  # fmt: skip
     assert proc.returncode == 0, proc.stderr

@@ -379,7 +379,8 @@
       "proxy": "الوكيل (Envoy)",
       "notInEdition": "{{label}} — ليس في هذه النسخة",
       "audit_signing": "توقيع سجل تغييرات المسؤول",
-      "internet": "الإنترنت / الاتصال الخارجي"
+      "internet": "الإنترنت / الاتصال الخارجي",
+      "siem_export_path": "مسار إرسال السجلات إلى SIEM"
     },
     "ssoUnknownTitle": "قيمة مفتاح SSO غير معروفة",
     "ssoUnknownBody": "قيمة مفتاح SSO غير معروفة وتُعامل كمتوقفة. عيّن SWG_SSO_ENABLED إلى 0 أو 1 على الجهاز.",

@@ -53,6 +53,17 @@ services:
       mongo-rs-init:
         condition: service_completed_successfully
 
+  # W9-1e: the SIEM exporter waits for the same stores as sidecar-a (and for its Mongo account).
+  siem-exporter:
+    profiles: ["appliance"]
+    depends_on: !override
+      redis-master:
+        condition: service_healthy
+      mongo-rs-0:
+        condition: service_healthy
+      mongo-rs-init:
+        condition: service_completed_successfully
+
   dlp-engine:
     profiles: ["appliance"]
     depends_on: !override

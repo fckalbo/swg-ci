@@ -41,6 +41,8 @@ export const PLAIN_HEALTH_GROUPS = [
       'alertmanager',
       'grafana',
       'audit_signing',
+      // W9-1e: the SIEM export path (exporter heartbeat), shown with its own status.
+      'siem_export_path',
     ],
   },
   {

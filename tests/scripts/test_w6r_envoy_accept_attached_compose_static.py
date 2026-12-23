@@ -243,7 +243,9 @@ class RuntimeSetReachesEnvoyTests(unittest.TestCase):
 
     def test_amastan_stack_up_runs_compose_in_that_environment(self):
         up = _read("packaging/image/files/amastan-stack-up")
-        for want in (r"(?m)^RUNTIME=\$\{AMASTAN_STACK_RUNTIME:-/etc/amastan/runtime\.env\}$",
+        # Ruling W9-1 GATE-BEFORE-SOURCE: the runtime is test-gated; the fixed one is runtime.env.
+        for want in (r"(?m)^_STACK_FIXED_RUNTIME=/etc/amastan/runtime\.env$",
+                     r'(?m)^RUNTIME=\$\(stack_test_gated_path AMASTAN_STACK_RUNTIME "\$_STACK_FIXED_RUNTIME"\)$',
                      r'(?m)^source "\$RUNTIME"$',
                      r'(?m)^read -r -a COMPOSE <<<"\$SWG_COMPOSE_CMD"$',
                      r'(?m)^"\$\{COMPOSE\[@\]\}" up -d --no-build --pull never'):

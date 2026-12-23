@@ -153,6 +153,7 @@ SERVICE_SECRET_FILES = (
     "dlp-worker.env",
     "saas-posture-worker.env",
     "mail-engine.env",
+    "siem-exporter.env",
 )
 # Top-level entries a temporary project directory never links to: its own copies replace them.
 _PROJECT_PRIVATE = (".env", "secrets")

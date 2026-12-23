@@ -37,7 +37,11 @@ PASSWORD_KEYS = {
     "dlp-worker": "MONGODB_DLP_WORKER_PASSWORD",
     "saas-posture-worker": "MONGODB_SAAS_POSTURE_WORKER_PASSWORD",
     "mail-engine": "MONGODB_MAIL_ENGINE_PASSWORD",
+    # Ruling W9-1 ACCOUNTS (as W9-1 R3): the SIEM exporter's account.
+    "siem-exporter": "MONGODB_SIEM_EXPORTER_PASSWORD",
 }
+FORWARDER = APP / "workers/siem_forwarder.py"
+_WATCH = {"changeStream", "find"}
 FIXTURE_PW = {k: f"fixture-{k.lower()}-pw" for k in PASSWORD_KEYS.values()}
 
 # What each worker's own code does on which collection (file evidence: the needle must be in the
@@ -66,6 +70,20 @@ EVIDENCE: dict[str, dict[str, tuple[set[str], Path, str]]] = {
         "mail_engine_status": ({"createCollection", "find", "insert", "update"},
                                APP / "mail_engine/sync_graph.py",
                                '_STATUS_COLLECTION = "mail_engine_status"'),
+    },
+    # Ruling W9-1 ACCOUNTS: read and watch what it exports. The two writes are W9-1 R3 §13.2:
+    # the dead-letter insert and the gap notice in the inbox (upsert_firing: find_one plus
+    # update_one(upsert=True)). Nothing else: config, resume tokens and the leader lock are Redis.
+    "siem-exporter": {
+        "admin_audit": (_WATCH, FORWARDER, "admin = database.admin_audit_collection"),
+        "admin_audit_checkpoints": (_WATCH, FORWARDER, "checkpoints = _checkpoints_coll()"),
+        "dlp_cases": (_WATCH, FORWARDER, "dlp_cases = database.dlp_cases_collection"),
+        "dlp_events": (_WATCH, FORWARDER, "dlp = database.dlp_events_collection"),
+        "investigation_cases": (_WATCH, FORWARDER, "inv_cases = database.investigation_cases_collection"),
+        "notifications_inbox": (_WATCH | {"insert", "update"}, FORWARDER, "notifications_inbox.upsert_firing("),
+        "offline_heavy_actions": (_WATCH, FORWARDER, "offline = database.offline_heavy_actions_collection"),
+        "requests": (_WATCH, FORWARDER, "reqs = database.mongo_collection"),
+        "siem_dead_letter": ({"insert"}, FORWARDER, "coll = database.siem_dead_letter_collection"),
     },
 }
 
@@ -183,7 +201,13 @@ def test_every_account_holds_exactly_what_its_code_uses(tmp_path: Path) -> None:
     for service, colls in grants.items():
         assert "rbi_sessions" not in colls, f"{service} can read rbi_sessions"
     users = {c["user"] for c in calls if c["op"] == "createUser"}
-    assert users == {"swg_dlp_engine", "swg_dlp_worker", "swg_saas_posture_worker", "swg_mail_engine"}
+    assert users == {"swg_dlp_engine", "swg_dlp_worker", "swg_saas_posture_worker", "swg_mail_engine", "swg_siem_exporter"}
+    # Each user holds its own role only, in admin (no built-in role, no other database).
+    spec = json.loads(_heredoc("JSON"))
+    role_of_user = {a["user"]: a["role"] for a in spec["accounts"]}
+    for c in calls:
+        if c["op"] == "createUser":
+            assert c["roles"] == [{"role": role_of_user[c["user"]], "db": "admin"}], c
 
 
 def test_the_account_check_catches_rbi_sessions_and_unused_collections() -> None:
@@ -375,8 +399,11 @@ def test_lab_deploy_secrets_step_gives_each_worker_its_own_account(tmp_path: Pat
     env_text = envf.read_text(encoding="utf-8")
     for key in PASSWORD_KEYS.values():
         assert re.search(rf"(?m)^{key}=[A-Za-z0-9+/]{{43}}=$", env_text), f"{script.name}: {key} not minted"
-    for service, user in (("dlp-engine", "swg_dlp_engine"), ("dlp-worker", "swg_dlp_worker"),
-                          ("saas-posture-worker", "swg_saas_posture_worker"), ("mail-engine", "swg_mail_engine")):
+    # Ruling W9-1 ACCOUNTS-P3: every account of PASSWORD_KEYS (the exporter's included).
+    user_of = {a["service"]: a["user"] for a in json.loads(_heredoc("JSON"))["accounts"]}
+    assert set(user_of) == set(PASSWORD_KEYS), sorted(user_of)
+    for service in PASSWORD_KEYS:
+        user = user_of[service]
         body = (root / "secrets" / f"{service}.env").read_text(encoding="utf-8")
         assert re.search(rf"(?m)^MONGODB_URI='?mongodb://{user}:", body), f"{script.name}: {service}.env has no own account"
         assert "fixture-root-pw" not in body and "fixture_root" not in body

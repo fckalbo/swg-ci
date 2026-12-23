@@ -43,6 +43,8 @@ services:
       # Data plane enrol lands on 8001 (HTTP :8010). HAProxy :8443 is 8002 (S-2).
       - "${SWG_DATA_IP:-192.168.122.79}:8010:8001"
     environment:
+      # W9-1 (§14.4): publishes the box public key for siem-exporter.
+      - BOX_PUBLIC_PEM_PATH=/var/lib/swg-box-pub/box-public.pem
       - ADMIN_DEV_PASSWORD=${ADMIN_DEV_PASSWORD:?required}
       - PROMETHEUS_MULTIPROC_DIR=/tmp/prom-multiproc
       - SWG_APPLIANCE_MODE=1
@@ -179,6 +181,7 @@ services:
       - FF_REPORTS_ENABLED=${FF_REPORTS_ENABLED:-true}
     command: gunicorn main:app -c gunicorn_conf.py -w ${GUNICORN_WORKERS:-2} -k uvicorn.workers.UvicornWorker --bind 0.0.0.0:8000 --bind 0.0.0.0:8001 --bind 0.0.0.0:8002 --timeout 120 --backlog 4096 --max-requests 10000
     volumes:
+      - box_public_key:/var/lib/swg-box-pub
       - ./sidecar-cache:/var/cache/sidecar
       - ./models:/models
       - ./config/jwt:/config/jwt:ro
@@ -222,6 +225,8 @@ services:
     profiles: ["appliance"]
     mem_limit: ${SWG_SIDECAR_MEM_LIMIT:-8g}
     environment:
+      # W9-1 (§14.4): publishes the box public key for siem-exporter.
+      - BOX_PUBLIC_PEM_PATH=/var/lib/swg-box-pub/box-public.pem
       - ADMIN_DEV_PASSWORD=${ADMIN_DEV_PASSWORD:?required}
       - PROMETHEUS_MULTIPROC_DIR=/tmp/prom-multiproc
       - SWG_APPLIANCE_MODE=1
@@ -347,6 +352,7 @@ services:
       - FF_REPORTS_ENABLED=${FF_REPORTS_ENABLED:-true}
     command: gunicorn main:app -c gunicorn_conf.py -w ${GUNICORN_WORKERS:-2} -k uvicorn.workers.UvicornWorker --bind 0.0.0.0:8000 --bind 0.0.0.0:8001 --bind 0.0.0.0:8002 --timeout 120 --backlog 4096 --max-requests 10000
     volumes:
+      - box_public_key:/var/lib/swg-box-pub
       - ./sidecar-cache:/var/cache/sidecar
       - ./models:/models
       - ./config/jwt:/config/jwt:ro
@@ -384,6 +390,8 @@ services:
     profiles: ["appliance"]
     mem_limit: ${SWG_SIDECAR_MEM_LIMIT:-8g}
     environment:
+      # W9-1 (§14.4): publishes the box public key for siem-exporter.
+      - BOX_PUBLIC_PEM_PATH=/var/lib/swg-box-pub/box-public.pem
       - PROMETHEUS_MULTIPROC_DIR=/tmp/prom-multiproc
       - SWG_SIDECAR_ROLE=classify
       # W3-P: dedicated box_key volume (not backup_data).
@@ -484,6 +492,7 @@ services:
       - FF_REPORTS_ENABLED=${FF_REPORTS_ENABLED:-true}
     command: gunicorn main:app -c gunicorn_conf.py -w ${GUNICORN_WORKERS:-2} -k uvicorn.workers.UvicornWorker --bind 0.0.0.0:8000 --timeout 120 --backlog 4096 --max-requests 10000
     volumes:
+      - box_public_key:/var/lib/swg-box-pub
       - ./sidecar-cache:/var/cache/sidecar
       - ./models:/models
       - ./config/jwt:/config/jwt:ro
@@ -515,6 +524,8 @@ services:
     profiles: ["appliance"]
     mem_limit: ${SWG_SIDECAR_MEM_LIMIT:-8g}
     environment:
+      # W9-1 (§14.4): publishes the box public key for siem-exporter.
+      - BOX_PUBLIC_PEM_PATH=/var/lib/swg-box-pub/box-public.pem
       - PROMETHEUS_MULTIPROC_DIR=/tmp/prom-multiproc
       - SWG_SIDECAR_ROLE=classify
       # W3-P: dedicated box_key volume (not backup_data).
@@ -615,6 +626,7 @@ services:
       - FF_REPORTS_ENABLED=${FF_REPORTS_ENABLED:-true}
     command: gunicorn main:app -c gunicorn_conf.py -w ${GUNICORN_WORKERS:-2} -k uvicorn.workers.UvicornWorker --bind 0.0.0.0:8000 --timeout 120 --backlog 4096 --max-requests 10000
     volumes:
+      - box_public_key:/var/lib/swg-box-pub
       - ./sidecar-cache:/var/cache/sidecar
       - ./models:/models
       - ./config/jwt:/config/jwt:ro
@@ -827,6 +839,17 @@ services:
       - DLP_EVIDENCE_RETENTION_DAYS=${DLP_EVIDENCE_RETENTION_DAYS:-30}
       - DLP_BODY_PREVENT_EXT_PROC=0
       - DLP_ENDPOINT_KERNEL_USB=0
+
+  # W9-1e: the SIEM exporter waits for the same stores as sidecar-a (and for its Mongo account).
+  siem-exporter:
+    profiles: ["appliance"]
+    depends_on: !override
+      redis-master:
+        condition: service_healthy
+      mongo-rs-0:
+        condition: service_healthy
+      mongo-rs-init:
+        condition: service_completed_successfully
 
   saas-posture-worker:
     profiles: ["appliance"]

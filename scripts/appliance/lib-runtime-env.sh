@@ -199,6 +199,24 @@ amastan_ensure_runtime_env_dir() {
 amastan_write_runtime_env() {
   local layout="${1:?layout}"
   local compose_cmd="${2:?compose_cmd}"
+  # W9-1e: the mgmt-egress overlay is decided at every start (deploy prep or stack-up's own
+  # verify --baseline), never stored: every pair naming it is dropped here, and the
+  # AMASTAN_MGMT_EGRESS switch is never written below.
+  local -a _rt_words=() _rt_kept=()
+  local _rt_i=0
+  read -r -a _rt_words <<<"${compose_cmd}"
+  while ((_rt_i < ${#_rt_words[@]})); do
+    if [[ ${_rt_words[_rt_i]} == -f || ${_rt_words[_rt_i]} == --file ]] &&
+      [[ ${_rt_words[_rt_i + 1]:-} == *mgmt-egress* ]]; then
+      _rt_i=$((_rt_i + 2))
+      continue
+    fi
+    if [[ ${_rt_words[_rt_i]} != *mgmt-egress* ]]; then
+      _rt_kept+=("${_rt_words[_rt_i]}")
+    fi
+    _rt_i=$((_rt_i + 1))
+  done
+  compose_cmd="${_rt_kept[*]}"
   amastan_resolve_runtime_env_path
   local dest="${AMASTAN_RUNTIME_ENV}"
   if ! amastan_ensure_runtime_env_dir "${dest}"; then

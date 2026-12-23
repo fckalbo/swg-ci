@@ -27,6 +27,7 @@ compose/layout/
 compose/modules/
 compose/packs/
 compose/community/
+compose/overlays/
 compose/archive/docker-compose.ha-data.yml
 compose/admin-ui-https.yml
 third_party/goblin/LICENSE
@@ -262,6 +263,7 @@ scripts/appliance/lib-runtime-env.sh
 scripts/appliance/lib-sso-enabled.sh
 scripts/appliance/resolve_modules.py
 scripts/appliance/stack-prepare/
+scripts/integrations/check_mgmt_egress_subnet.py
 scripts/release/lib-community-compose.sh
 scripts/release/lib-verify-preloaded-images.sh
 scripts/release/lib-docker-image-bundle.sh

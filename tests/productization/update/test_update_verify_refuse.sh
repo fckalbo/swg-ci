@@ -11,6 +11,9 @@ VERIFY="$REPO_ROOT/scripts/release/verify-release-signature.sh"
 die() { printf 'test_update_verify_refuse: %s\n' "$*" >&2; exit 1; }
 
 [[ -x $BUILD ]] || die "missing $BUILD"
+# Ruling W9-1 BASE-REF-TESTS: an explicit base this checkout resolves (its HEAD); the default
+# base (scripts/release/update-base-ref) is a private commit a public or shallow copy lacks.
+BASE_REF=$(git -C "$REPO_ROOT" rev-parse --verify HEAD)
 [[ -x $SIGN ]] || die "missing $SIGN"
 command -v cosign >/dev/null 2>&1 || die "cosign required"
 command -v go >/dev/null 2>&1 || die "go required"
@@ -40,7 +43,7 @@ json.dump({
 PY
 
 bundle=$("$BUILD" --export-dir "$tmpdir/export" --out "$tmpdir/out" \
-  --edition lite --release-version 1.1.0 --git-ref abc --key "$tmpdir/box.key")
+  --edition lite --release-version 1.1.0 --git-ref abc --base-ref "$BASE_REF" --key "$tmpdir/box.key")
 [[ -d $bundle ]] || die "bundle missing"
 [[ -f $bundle/manifest.json && -f $bundle/manifest.json.sig ]] || die "manifest/sig missing"
 [[ -f $bundle/RELEASE.pub ]] || die "RELEASE.pub missing (informational)"

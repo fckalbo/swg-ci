@@ -16,25 +16,74 @@ EDITION=""
 RELEASE_VERSION=""
 KEY=""
 GIT_REF=""
+BASE_REF=""
 MAKE_TAR=0
 
-# W9 UPDATE-COMPOSE: watched files (image allowlist + compose or stack-start helper) an update must ship
-# in config/ and list in the manifest's config_paths. W9-1 wires the copy, the manifest list and the
-# guard that refuses a forgotten file; each wave adds the files it changes.
-# shellcheck disable=SC2034 # read by the W9-1 bundle guard
+# W9 UPDATE-COMPOSE (docs/design/w9-1-siem-tls.md §14.16-§14.18): the files under /opt/amastan an
+# update ships. Each is copied to config/<path>, signed as a member and listed in config_paths, so
+# the install writes it and the rollback point keeps its previous bytes. Every watched file (see
+# update_config_path_watched) that changed since the base release must be here: the build stops
+# otherwise. One path per word, no comment inside the list. W9-2 (ruling W9-2 R5 item 4) needs
+# docker-compose.yml (the profiled metrics-push service and its WAL volume) and
+# scripts/release/lib-community-compose.sh (the --profile metrics-push switch): both are listed.
 UPDATE_CONFIG_PATHS=(
-  # W9-2: the profiled metrics-push service and its WAL volume; the --profile metrics-push switch.
   docker-compose.yml
+  docker-compose.appliance-data.yml
+  compose/admin-ui-https.yml
+  compose/archive/docker-compose.ha-data.yml
+  compose/community/appliance-ai-guard.yml
+  compose/community/appliance-ha-deps.yml
+  compose/community/appliance-mail.yml
+  compose/community/appliance-scan.yml
+  compose/community/appliance-services.yml
+  compose/layout/lite.yml
+  compose/layout/standard.yml
+  compose/modules/goblin.yml
+  compose/modules/sidecar-core-deps-standard.yml
+  compose/modules/sidecar-core-deps.yml
+  compose/modules/sidecar-runtime-env.yml
+  compose/overlays/mgmt-egress.yml
+  compose/packs/community-pack.yml
+  compose/packs/lite-ml-pin.yml
+  compose/packs/lite-pack.yml
+  scripts/appliance/lib-modules.sh
+  scripts/appliance/lib-runtime-env.sh
+  scripts/appliance/lib-sso-enabled.sh
+  scripts/appliance/stack-prepare/appeal-base.py
+  scripts/appliance/stack-prepare/lib-stack-prepare.sh
+  scripts/appliance/stack-prepare/redis-with-maxmemory.sh
+  scripts/appliance/stack-prepare/safe-owner.py
+  scripts/appliance/stack-prepare/sidecar-helper.py
+  scripts/appliance/stack-prepare/tls-bootstrap.py
+  scripts/integrations/check_mgmt_egress_subnet.py
   scripts/release/lib-community-compose.sh
+  scripts/release/lib-verify-preloaded-images.sh
+  packaging/host/firewall/amastan-host-firewall.sh
+  packaging/host/firewall/amastan-egress-state-write
+  packaging/host/firewall/amastan-host-firewall-check.service
+  packaging/host/firewall/amastan-host-firewall-check.timer
+  packaging/host/firewall/docker.service.d-amastan-host-firewall.conf
+  packaging/host/firewall/amastan-stack.service.d-amastan-host-firewall.conf
+  packaging/image/files/amastan-stack-up
+  packaging/image/files/amastan-stack.service
+  packaging/image/files/amastan-host-firewall.service
+  packaging/image/files/amastan-agent.service
+  packaging/image/files/amastan-ca-activated.service
+  packaging/image/files/amastan-data-disk-boot.service
+  packaging/image/files/amastan-token-renew.service
 )
 
 usage() {
   cat <<'EOF'
 Usage: build-update-bundle.sh --export-dir DIR --out DIR --edition lite|community \
-  --release-version VER [--git-ref REF] [--key PATH] [--tar]
+  --release-version VER [--git-ref REF] [--base-ref REF] [--key PATH] [--tar]
 
 Assembles amastan-update-<edition>-<version>.d/ with manifest.json (+ .sig),
-images/, sbom/, wasm/, migrations/, optional agent/, and informational RELEASE.pub.
+images/, sbom/, wasm/, migrations/, config/, optional agent/, and informational RELEASE.pub.
+
+--base-ref names the oldest release this update applies on (default: the one line of
+scripts/release/update-base-ref). The build stops when a watched file the image ships changed
+since that release and is not in UPDATE_CONFIG_PATHS.
 
 --tar also writes amastan-update-<edition>-<version>.tar: the same directory as one
 POSIX pax tar (members relative to the bundle root, plain files and directories
@@ -50,6 +99,7 @@ while [[ $# -gt 0 ]]; do
     --edition) shift; EDITION=${1:?}; shift ;;
     --release-version) shift; RELEASE_VERSION=${1:?}; shift ;;
     --git-ref) shift; GIT_REF=${1:?}; shift ;;
+    --base-ref) shift; BASE_REF=${1:?}; shift ;;
     --key) shift; KEY=${1:?}; shift ;;
     --tar) MAKE_TAR=1; shift ;;
     -h|--help) usage; exit 0 ;;
@@ -62,6 +112,82 @@ done
 [[ $EDITION == lite || $EDITION == community ]] || die "edition must be lite or community"
 [[ -d $EXPORT_DIR ]] || die "export dir not found: $EXPORT_DIR"
 
+# W9 UPDATE-COMPOSE condition 3: nothing forgotten. Runs before anything is copied.
+# Watched: what starts the stack (compose files, the prepare library and its helpers, the compose
+# builders) and the host units the update refreshes. A case pattern's * also matches "/".
+update_config_path_watched() {
+  case $1 in
+    docker-compose*.yml | compose/* | scripts/appliance/stack-prepare/* | scripts/appliance/lib-*.sh \
+      | scripts/appliance/resolve_modules.py | scripts/release/lib-community-compose.sh \
+      | scripts/release/lib-verify-preloaded-images.sh | packaging/image/files/amastan-stack-up \
+      | packaging/host/firewall/* | packaging/image/files/amastan-*.service)
+      return 0 ;;
+  esac
+  return 1
+}
+update_config_paths_guard() {
+  local base commit allow_base allow f st rel entry shipped listed problems=0
+  local -a allow_paths=()
+  base=$BASE_REF
+  if [[ -z $base && -f $REPO_ROOT/scripts/release/update-base-ref ]]; then
+    base="$(sed -n '1{s/[[:space:]]//g;p;}' "$REPO_ROOT/scripts/release/update-base-ref")"
+  fi
+  [[ -n $base ]] || die "base_ref_required: no --base-ref and no scripts/release/update-base-ref"
+  commit="$(git -C "$REPO_ROOT" rev-parse --verify --quiet "${base}^{commit}")" \
+    || die "base_ref_required: git cannot resolve the base release $base"
+  # The image ships the paths of the base's allowlist and of this tree's (both through the
+  # archive library's reader).
+  allow_base="$(mktemp)"
+  git -C "$REPO_ROOT" show "${commit}:packaging/image/amastan-source-paths.txt" >"$allow_base" \
+    || { rm -f "$allow_base"; die "base_ref_required: the base release has no packaging/image/amastan-source-paths.txt"; }
+  allow="$(
+    set -euo pipefail
+    # shellcheck source=../productization/image/lib-amastan-source-archive.sh
+    source "$REPO_ROOT/scripts/productization/image/lib-amastan-source-archive.sh"
+    AMASTAN_SOURCE_PATHS_FILE="$allow_base" amastan_source_archive_paths
+    AMASTAN_SOURCE_PATHS_FILE="$REPO_ROOT/packaging/image/amastan-source-paths.txt" amastan_source_archive_paths
+  )" || { rm -f "$allow_base"; die "update_config_paths: cannot read the image allowlists"; }
+  rm -f "$allow_base"
+  mapfile -t allow_paths <<<"$allow"
+  for rel in "${UPDATE_CONFIG_PATHS[@]}"; do
+    [[ $rel != /* && $rel != ../* && $rel != */../* && $rel != */ ]] || die "update_config_path_bad:$rel"
+    [[ -f $REPO_ROOT/$rel && ! -L $REPO_ROOT/$rel ]] || die "update_config_path_absent:$rel"
+  done
+  # The files copied are this tree's, so the base is compared with the working tree (tracked
+  # changes, plus untracked files as added). --git-ref stays the label written into the manifest.
+  local changes
+  changes="$(
+    set -euo pipefail
+    git -C "$REPO_ROOT" diff --no-renames --name-status "$commit" --
+    git -C "$REPO_ROOT" ls-files --others --exclude-standard | sed 's/^/A\t/'
+  )" || die "update_config_paths: git diff against $commit failed"
+  while IFS=$'\t' read -r st f; do
+    [[ -n ${f:-} ]] || continue
+    update_config_path_watched "$f" || continue
+    shipped=0
+    for entry in "${allow_paths[@]}"; do
+      [[ -n $entry ]] || continue
+      if [[ $f == "${entry%/}" || ($entry == */ && $f == "$entry"*) ]]; then shipped=1; break; fi
+    done
+    ((shipped)) || continue
+    if [[ $st == D ]]; then
+      log "update_config_path_deleted:$f (an install cannot delete a file)"
+      problems=1
+      continue
+    fi
+    listed=0
+    for rel in "${UPDATE_CONFIG_PATHS[@]}"; do
+      [[ $rel == "$f" ]] && { listed=1; break; }
+    done
+    if ((!listed)); then
+      log "update_config_path_missing:$f (changed since $base; add it to UPDATE_CONFIG_PATHS)"
+      problems=1
+    fi
+  done <<<"$changes"
+  ((problems == 0)) || die "update_config_paths: the update would leave the box on a stale compose set (see above)"
+}
+update_config_paths_guard
+
 EMIT="$REPO_ROOT/scripts/release/emit-release-sbom.py"
 SIGN="$REPO_ROOT/scripts/release/sign-release-blob.sh"
 [[ -f $EMIT ]] || die "missing $EMIT"
@@ -70,6 +196,12 @@ SIGN="$REPO_ROOT/scripts/release/sign-release-blob.sh"
 BUNDLE="$OUT_DIR/amastan-update-${EDITION}-${RELEASE_VERSION}.d"
 rm -rf "$BUNDLE"
 mkdir -p "$BUNDLE"/{images,sbom,wasm,migrations,config,agent}
+
+# Copied before the members are hashed below, so each config/<path> is signed.
+for rel in "${UPDATE_CONFIG_PATHS[@]}"; do
+  mkdir -p "$(dirname "$BUNDLE/config/$rel")"
+  cp -p "$REPO_ROOT/$rel" "$BUNDLE/config/$rel" || die "copy failed: $rel"
+done
 
 EXPORT_MANIFEST="$EXPORT_DIR/manifest.json"
 SBOM_INPUT=$(mktemp)
@@ -284,7 +416,8 @@ man = {
     "layout": "standard",
     "created_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
     "images": img_entries,
-    "config_paths": [],
+    # Every file copied under config/ (UPDATE_CONFIG_PATHS), relative to the install root.
+    "config_paths": sorted(r[len("config/"):] for r in members if r.startswith("config/")),
     "wasm": wasm,
     "sbom": [r for r in ("sbom/cyclonedx.json", "sbom/spdx.json") if r in members],
     "migrations": [],  # round 2: zero irreversible; empty list of steps

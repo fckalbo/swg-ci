@@ -79,6 +79,23 @@ read -r -d '' CONTENT_ACCOUNTS_JSON <<'JSON' || true
         "mail_settings": ["createCollection", "find", "insert", "update"],
         "mail_engine_status": ["createCollection", "find", "insert", "update"]
       }
+    },
+    {
+      "service": "siem-exporter",
+      "user": "swg_siem_exporter",
+      "password_env": "MONGODB_SIEM_EXPORTER_PASSWORD",
+      "role": "amastan_siem_exporter",
+      "collections": {
+        "admin_audit": ["changeStream", "find"],
+        "admin_audit_checkpoints": ["changeStream", "find"],
+        "dlp_cases": ["changeStream", "find"],
+        "dlp_events": ["changeStream", "find"],
+        "investigation_cases": ["changeStream", "find"],
+        "notifications_inbox": ["changeStream", "find", "insert", "update"],
+        "offline_heavy_actions": ["changeStream", "find"],
+        "requests": ["changeStream", "find"],
+        "siem_dead_letter": ["insert"]
+      }
     }
   ]
 }

@@ -2,18 +2,67 @@
 # Start product containers from /etc/amastan/runtime.env (written by amastan setup apply).
 set -euo pipefail
 
-ROOT=${AMASTAN_STACK_ROOT:-/opt/amastan}
-RUNTIME=${AMASTAN_STACK_RUNTIME:-/etc/amastan/runtime.env}
+die() { printf 'amastan-stack-up: %s\n' "$*" >&2; exit 1; }
+log() { printf 'amastan-stack-up: %s\n' "$*" >&2; }
+
+# Ruling W9-1 GATE-ROOT: the root picks the prepare library (it holds the management egress gate)
+# and everything else, so a test root is honoured only under the disposable-VM marker. The marker
+# switch (scripts/productization/amastan-test-env.sh) comes from the fixed install root, else the
+# copy beside this script in a source tree (packaging/image/files): never from a path ROOT moves.
+_STACK_FIXED_ROOT=/opt/amastan
+_STACK_FIXED_RUNTIME=/etc/amastan/runtime.env
+_STACK_FIXED_DOCKER=docker
+_STACK_FIXED_ZSTD=zstd
+_STACK_SELF_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+readonly _STACK_FIXED_ROOT _STACK_FIXED_RUNTIME _STACK_FIXED_DOCKER _STACK_FIXED_ZSTD _STACK_SELF_DIR
+stack_test_env_overrides_active() {
+  local helper
+  for helper in "$_STACK_FIXED_ROOT/scripts/productization/amastan-test-env.sh" \
+    "$_STACK_SELF_DIR/../../../scripts/productization/amastan-test-env.sh"; do
+    if [[ -f $helper ]]; then
+      # A subshell: the library sources the helper again (its readonly paths).
+      # shellcheck source=scripts/productization/amastan-test-env.sh
+      (source "$helper" && amastan_test_env_overrides_active)
+      return
+    fi
+  done
+  return 1
+}
+# A test value only under the marker; otherwise the fixed one, and the ignored value is named.
+stack_test_gated_path() {
+  local var=$1 fixed=$2 val=${!1:-}
+  if [[ -n $val && $val != "$fixed" ]]; then
+    if stack_test_env_overrides_active; then
+      printf '%s' "$val"
+      return 0
+    fi
+    log "$var from the environment ignored (no disposable-VM marker): using $fixed"
+  fi
+  printf '%s' "$fixed"
+}
+# Ruling W9-1 GATE-BEFORE-SOURCE: a file sourced later (the runtime, a library) cannot redefine
+# the gate: a redefinition fails, and set -e stops the start.
+readonly -f stack_test_env_overrides_active stack_test_gated_path
+
+# Ruling W9-1 GATE-BEFORE-SOURCE: every file this start sources or runs before the egress gate,
+# and the egress paths, are resolved here, before anything is sourced or run, and are readonly:
+# the runtime and the libraries sourced below can neither move one nor change the switch.
+ROOT=$(stack_test_gated_path AMASTAN_STACK_ROOT "$_STACK_FIXED_ROOT")
+RUNTIME=$(stack_test_gated_path AMASTAN_STACK_RUNTIME "$_STACK_FIXED_RUNTIME")
 MANIFEST=${AMASTAN_STACK_MANIFEST:-/var/lib/amastan/preloaded-images-manifest.json}
 LOADED_STAMP=${AMASTAN_STACK_LOADED_STAMP:-/var/lib/amastan/images/.preload-done}
 IMAGES_DIR=${AMASTAN_STACK_IMAGES_DIR:-/var/lib/amastan/images}
-LIB_VERIFY=${AMASTAN_STACK_LIB_VERIFY:-/opt/amastan/scripts/release/lib-verify-preloaded-images.sh}
-DOCKER=${AMASTAN_STACK_DOCKER:-docker}
-ZSTD=${AMASTAN_STACK_ZSTD:-zstd}
+LIB_VERIFY=$(stack_test_gated_path AMASTAN_STACK_LIB_VERIFY "$_STACK_FIXED_ROOT/scripts/release/lib-verify-preloaded-images.sh")
+DOCKER=$(stack_test_gated_path AMASTAN_STACK_DOCKER "$_STACK_FIXED_DOCKER")
+ZSTD=$(stack_test_gated_path AMASTAN_STACK_ZSTD "$_STACK_FIXED_ZSTD")
 [[ -f $LIB_VERIFY ]] || LIB_VERIFY=""
-
-die() { printf 'amastan-stack-up: %s\n' "$*" >&2; exit 1; }
-log() { printf 'amastan-stack-up: %s\n' "$*" >&2; }
+# The prepare library holds the management egress gate (ruling W9-1 SHIPPED-ENV-OVERRIDES).
+PREPARE_LIB=$(stack_test_gated_path AMASTAN_STACK_PREPARE_LIB "$ROOT/scripts/appliance/stack-prepare/lib-stack-prepare.sh")
+LIB_SSO=$(stack_test_gated_path AMASTAN_SSO_LIB "$ROOT/scripts/appliance/lib-sso-enabled.sh")
+# Ruling W9-1 TEST-OVERRIDES: the egress directory and the host firewall.
+_egress_dir=$(stack_test_gated_path AMASTAN_MGMT_EGRESS_DIR /run/amastan/egress)
+_egress_fw=$(stack_test_gated_path AMASTAN_HOST_FIREWALL_SCRIPT /opt/amastan/packaging/host/firewall/amastan-host-firewall.sh)
+readonly ROOT RUNTIME LIB_VERIFY DOCKER ZSTD PREPARE_LIB LIB_SSO _egress_dir _egress_fw
 
 [[ -f $RUNTIME ]] || die "missing $RUNTIME — complete setup first"
 # shellcheck source=/dev/null
@@ -93,7 +142,8 @@ read -r -a COMPOSE <<<"$SWG_COMPOSE_CMD"
 
 # Runtime files compose up needs (Mongo keyfile, TLS, Envoy render via a staged
 # sidecar-a start, scrape tokens). A real install tree always ships the library.
-PREPARE_LIB=${AMASTAN_STACK_PREPARE_LIB:-$ROOT/scripts/appliance/stack-prepare/lib-stack-prepare.sh}
+# Ruling W9-1 SHIPPED-ENV-OVERRIDES: a test library only under the disposable-VM marker
+# (PREPARE_LIB, resolved above before the runtime was sourced). Without it, the tree's own.
 if [[ -f $PREPARE_LIB ]]; then
   # shellcheck source=/opt/amastan/scripts/appliance/stack-prepare/lib-stack-prepare.sh
   source "$PREPARE_LIB"
@@ -109,8 +159,8 @@ if declare -F prep_ensure_upgrade_defaults >/dev/null; then
   prep_ensure_upgrade_defaults
 fi
 
-# W2-L: SWG_SSO_ENABLED (runtime.env or .env) — on only when exactly 1 after trim.
-LIB_SSO=${AMASTAN_SSO_LIB:-$ROOT/scripts/appliance/lib-sso-enabled.sh}
+# W2-L: SWG_SSO_ENABLED (runtime.env or .env) — on only when exactly 1 after trim. LIB_SSO is
+# resolved above (ruling W9-1 GATE-BEFORE-SOURCE).
 # shellcheck source=/opt/amastan/scripts/appliance/lib-sso-enabled.sh
 [[ -f $LIB_SSO ]] || die "missing $LIB_SSO"
 source "$LIB_SSO"
@@ -144,6 +194,67 @@ if amastan_sso_enabled_is_on "$SWG_SSO_ENABLED"; then
   log "SWG_SSO_ENABLED=1: enabling compose profile sso (Keycloak + Postgres)"
 else
   log "SWG_SSO_ENABLED is off: Keycloak identity services stay off"
+fi
+
+# W9-1e: the management egress (docs/design/w9-1-siem-tls.md §14.15-§14.18). Only this start's
+# own `verify --baseline` turns it on: a value from runtime.env or the environment is cleared,
+# every form of the overlay already in the argv is stripped (the same resolved-path match as the
+# deploy step: here inline, so it does not depend on the prepare library), and the overlay is
+# appended last only after the verify passed. The staged start and the final up use this argv.
+unset AMASTAN_MGMT_EGRESS
+_egress_overlay=compose/overlays/mgmt-egress.yml
+_egress_real=""
+_egress_id=""
+if _egress_real=$(realpath -e -- "$ROOT/$_egress_overlay" 2>/dev/null); then
+  _egress_id=$(stat -L -c %d:%i -- "$_egress_real")
+else
+  _egress_real=""
+fi
+# 0 = the overlay; 1 = another file; dies on a family name (mgmt-egress) it cannot place.
+_egress_is_overlay() {
+  local real id
+  if ! real=$(realpath -e -- "$1" 2>/dev/null); then
+    [[ $1 != *mgmt-egress* ]] || die "mgmt_egress_overlay_unparsed:$1"
+    return 1
+  fi
+  [[ -n $_egress_real && $real == "$_egress_real" ]] && return 0
+  id=$(stat -L -c %d:%i -- "$real" 2>/dev/null) || id=""
+  [[ -n $_egress_id && $id == "$_egress_id" ]] && return 0
+  [[ $1 != *mgmt-egress* && $real != *mgmt-egress* ]] || die "mgmt_egress_overlay_unparsed:$1"
+  return 1
+}
+_egress_argv=()
+_i=0
+while ((_i < ${#COMPOSE[@]})); do
+  _tok=${COMPOSE[_i]}
+  case $_tok in
+    -f | --file)
+      if ((_i + 1 < ${#COMPOSE[@]})) && [[ ${COMPOSE[_i + 1]} != -* ]] && _egress_is_overlay "${COMPOSE[_i + 1]}"; then
+        _i=$((_i + 2))
+        continue
+      fi
+      ;;
+    --file=* | -f=*)
+      if _egress_is_overlay "${_tok#*=}"; then
+        _i=$((_i + 1))
+        continue
+      fi
+      ;;
+    *) [[ $_tok != *mgmt-egress* ]] || die "mgmt_egress_overlay_unparsed:$_tok" ;;
+  esac
+  _egress_argv+=("$_tok")
+  _i=$((_i + 1))
+done
+COMPOSE=("${_egress_argv[@]}")
+# Ruling W9-1 TEST-OVERRIDES: the directory and the firewall are the fixed paths unless the
+# disposable-VM marker allows a test one (_egress_dir / _egress_fw, resolved at the top).
+install -d -m 0755 "$_egress_dir"
+if "$_egress_fw" verify --baseline >&2; then
+  AMASTAN_MGMT_EGRESS=on
+  COMPOSE+=(-f compose/overlays/mgmt-egress.yml)
+  log "management egress on: host firewall baseline verified in this start"
+else
+  log "management egress off: host firewall baseline not verified in this start"
 fi
 
 # The prepare step, with the compose argv as the switch left it (its staged sidecar-a start
@@ -233,6 +344,10 @@ print("on" if "ai-guard" in (d.get("services") or {}) else "off")' <<<"$json" 2>
 
 # F-083: an Envoy that refuses to start is "web proxy down", not a failed start, while HAProxy
 # is verified up on :8443; HAProxy down fails the start (amastan_stack_up_result, lib-stack-prepare.sh).
+# W9-1e R4j: the rendered model must agree with the switch right before the up (no fallback:
+# a render that cannot be read fails the start).
+declare -F amastan_mgmt_egress_gate >/dev/null || die "mgmt_egress_render_failed:no_gate (missing $PREPARE_LIB)"
+amastan_mgmt_egress_gate "${COMPOSE[@]}"
 up_rc=0
 "${COMPOSE[@]}" up -d --no-build --pull never || up_rc=$?
 if declare -F amastan_stack_up_result >/dev/null; then

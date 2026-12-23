@@ -8,13 +8,14 @@ import gzip
 import ipaddress
 import json
 import logging
+import os
 import random
 import socket
 import time
 from dataclasses import dataclass
 from urllib.parse import urlsplit, urlunsplit
 from datetime import datetime, timezone
-from typing import Any, Callable
+from typing import Any, Callable, Sequence
 
 import httpx
 from bson import ObjectId
@@ -22,13 +23,23 @@ from pymongo.errors import OperationFailure, PyMongoError
 
 from .. import config, database
 from ..async_runtime import create_tracked_task
+from ..integrations import siem_tls
 from ..integrations.log_export import (
+    EXPORTER_STATUS_KEY,
+    SIEM_TEST_REQ_KEY,
+    SIEM_TEST_RES_PREFIX,
     circuit_closed_fields,
+    effective_egress,
     get_log_export_config,
     mask_webhook_url,
     normalize_format,
+    open_secret,
+    sample_export_event,
     save_log_export_config,
+    syslog_transport_of,
+    webhook_url_of,
 )
+from ..integrations.siem_privacy import PrivacyPolicy, apply_privacy
 from ..integrations.export_buffer import (
     DEST_EPOCH_KEY,
     drain_spill_batch,
@@ -37,7 +48,7 @@ from ..integrations.export_buffer import (
     spill_export_event,
     spill_waiting_count,
 )
-from ..integrations.siem_format import format_event_line, syslog_frame
+from ..integrations.siem_format import syslog_frame, syslog_frame_5425, syslog_line
 
 logger = logging.getLogger(__name__)
 
@@ -96,8 +107,94 @@ async def _clear_resume_token(label: str) -> None:
 
 
 SIEM_SCHEMA_VERSION = 1
+# W9-1 R6 (design §6): every top-level and details.* key a mapper can emit. The Wazuh and Elastic
+# packs (scripts/integrations/gen_siem_packs.py) map each one; a test fails when a mapper emits a
+# key missing here.
+SIEM_SCHEMA_V1_FIELDS: tuple[str, ...] = (
+    "schema_version",
+    "timestamp",
+    "event_type",
+    "verdict",
+    "url",
+    "tenant_id",
+    "user_id",
+    "score",
+    "client_ip",
+    "decided_by",
+    "device_id",
+    "channel",
+    "admin_user",
+    "audit_seq",
+    "honesty",
+    "source",
+    "details",
+    "details.action",
+    "details.assignee",
+    "details.box_public_pem",
+    "details.box_public_pem_error",
+    "details.made_at",
+    "details.key_id",
+    "details.first_signed_seq",
+    "details.box_public_pem_source",
+    "details.case_assignee",
+    "details.case_id",
+    "details.case_status",
+    "details.category",
+    "details.channel",
+    "details.client_ip",
+    "details.correlation_id",
+    "details.count",
+    "details.count_unknown",
+    "details.decided_by",
+    "details.dest_class",
+    "details.device_id",
+    "details.edge_score",
+    "details.event_id",
+    "details.evidence_uri",
+    "details.file_hash",
+    "details.filename_meta",
+    "details.files",
+    "details.final_score",
+    "details.from",
+    "details.head_hash",
+    "details.heavy_score",
+    "details.hostname",
+    "details.hosts",
+    "details.how_to_verify",
+    "details.ja3_hash",
+    "details.label",
+    "details.milvus_sim",
+    "details.name",
+    "details.notes",
+    "details.occurrence",
+    "details.page_text_excerpt",
+    "details.partner_source",
+    "details.person",
+    "details.prev_checkpoint",
+    "details.problem_id",
+    "details.qnames",
+    "details.reason",
+    "details.risk_action",
+    "details.rows",
+    "details.scan_path",
+    "details.sensitivity_class",
+    "details.seq_from",
+    "details.seq_to",
+    "details.severity",
+    "details.signature_b64",
+    "details.site",
+    "details.source",
+    "details.sources",
+    "details.state",
+    "details.status",
+    "details.time_range",
+    "details.title",
+    "details.to",
+    "details.trace_id",
+    "details.triggered_rule",
+    "details.what_to_do",
+)
 _HISTORY_LOST_CODES = frozenset({286, 280})  # ChangeStreamHistoryLost / InvalidResumeToken
-_audit_checkpoint_hook_installed = False
 
 # URLs/hostnames we never forward to customer SIEM (platform/docker noise).
 _EXPORT_NOISE_SUBSTRINGS = (
@@ -266,14 +363,102 @@ def siem_event_from_request(fd: dict[str, Any]) -> dict[str, Any] | None:
     }
 
 
+_HOW_TO_VERIFY = (
+    "Take the box key not from this event alone. Check that key_id equals the id of a box public "
+    "key you obtained from the box itself (out of band). Then verify signature_b64 over the "
+    "canonical checkpoint fields with that key. A later trail that still chains to head_hash "
+    "matches this SIEM anchor."
+)
+# PEM text -> whether it is a public key (parse cached; the file itself is re-read every time,
+# so a key written by the sealer is seen at once, §14.4).
+_box_pem_ok: dict[str, bool] = {}
+
+
+def _mounted_box_public_pem() -> str | None:
+    """The box public key from the read-only mount (BOX_PUBLIC_PEM_PATH), or None when missing,
+    unreadable or not a public key. Written only by the sealer, which holds the private key."""
+    path = (os.environ.get("BOX_PUBLIC_PEM_PATH") or "").strip()
+    if not path:
+        return None
+    try:
+        with open(path, encoding="utf-8") as fh:
+            text = fh.read(8192)
+    except (OSError, UnicodeDecodeError):
+        return None
+    ok = _box_pem_ok.get(text)
+    if ok is None:
+        ok = False
+        if "PRIVATE" not in text and "BEGIN PUBLIC KEY" in text:
+            try:
+                from ..audit_chain import box_key_id
+
+                box_key_id(text)  # raises unless it is a public key
+                ok = True
+            except Exception:  # noqa: BLE001 - named in the frame as box_key_unavailable
+                ok = False
+        if len(_box_pem_ok) > 16:
+            _box_pem_ok.clear()
+        _box_pem_ok[text] = ok
+    return text if ok else None
+
+
+def _checked_box_key(doc: dict[str, Any], key_id: Any) -> tuple[str | None, str | None]:
+    """(PEM, None) when the mount's key sealed this checkpoint and Mongo agrees, else (None, why)."""
+    from ..audit_chain import box_key_id
+
+    mount = _mounted_box_public_pem()
+    if mount is None:
+        return None, "box_key_unavailable"
+    mount_id = box_key_id(mount)
+    if not key_id or str(key_id) != mount_id:
+        return None, "key_id_not_this_box"
+    mongo_pem = doc.get("public_pem")
+    if mongo_pem:
+        try:
+            if box_key_id(str(mongo_pem)) != mount_id:
+                return None, "key_id_mismatch"
+        except Exception:  # noqa: BLE001 - an unreadable Mongo copy disagrees by definition
+            return None, "key_id_mismatch"
+    return mount, None
+
+
 def siem_event_from_audit_checkpoint(
     doc: dict[str, Any], *, box_public_pem: str = ""
 ) -> dict[str, Any]:
-    """Map a signed admin-trail checkpoint to a SIEM ``audit_checkpoint`` event (F-114)."""
+    """Map a signed admin-trail checkpoint to a SIEM ``audit_checkpoint`` event (F-114).
+
+    Admin checkpoints carry ``seq``/``entry_hash``/``key_id``/``first_signed_seq``; the AI-chain
+    names (``seq_from``/``seq_to``/``head_hash``) are still read. The box key comes from the box key
+    mount, checked against the checkpoint's ``key_id`` and the unsigned Mongo copy (§14.4); the
+    ``box_public_pem=`` argument (legacy callers and tests) is used as given. The signature,
+    ``key_id``, ``seq`` and ``entry_hash`` are always sent."""
     cp = doc.get("checkpoint") if isinstance(doc.get("checkpoint"), dict) else {}
+    key_id = cp.get("key_id") or doc.get("key_id")
+    seq_to = cp.get("seq_to") or cp.get("seq") or doc.get("_id")
+    if box_public_pem:
+        pem, pem_error, pem_source = box_public_pem[:4096], None, "argument"
+    else:
+        pem, pem_error = _checked_box_key(doc, key_id)
+        pem_source = "box_key_mount" if pem else None
+    details: dict[str, Any] = {
+        "seq_from": cp.get("seq_from"),
+        "seq_to": seq_to,
+        "rows": cp.get("rows"),
+        "head_hash": cp.get("head_hash") or cp.get("entry_hash") or cp.get("hash"),
+        "prev_checkpoint": cp.get("prev_checkpoint"),
+        "first_signed_seq": cp.get("first_signed_seq"),
+        "made_at": cp.get("made_at"),
+        "key_id": key_id,
+        "signature_b64": doc.get("signature_b64"),
+        "box_public_pem": pem,
+        "box_public_pem_source": pem_source,
+        "how_to_verify": _HOW_TO_VERIFY,
+    }
+    if pem_error:
+        details["box_public_pem_error"] = pem_error
     return {
         "schema_version": SIEM_SCHEMA_VERSION,
-        "timestamp": _iso_utc(doc.get("timestamp") or datetime.now(timezone.utc)),
+        "timestamp": _iso_utc(doc.get("timestamp") or cp.get("made_at") or datetime.now(timezone.utc)),
         "event_type": "audit_checkpoint",
         "url": None,
         "tenant_id": "global",
@@ -281,30 +466,17 @@ def siem_event_from_audit_checkpoint(
         "score": None,
         "verdict": None,
         "admin_user": None,
-        "details": _json_safe(
-            {
-                "seq_from": cp.get("seq_from"),
-                "seq_to": cp.get("seq_to") or doc.get("_id"),
-                "rows": cp.get("rows"),
-                "head_hash": cp.get("head_hash") or cp.get("hash"),
-                "prev_checkpoint": cp.get("prev_checkpoint"),
-                "signature_b64": doc.get("signature_b64"),
-                "box_public_pem": (box_public_pem or "")[:4096],
-                "how_to_verify": (
-                    "Hold this event's signature_b64 and box_public_pem. Later, re-hash the "
-                    "checkpoint fields (seq_from/seq_to/rows/head_hash/prev_checkpoint) with the "
-                    "same canonical bytes the box signs, and verify the signature with the PEM. "
-                    "A later trail that still chains to this head_hash matches this SIEM anchor."
-                ),
-            }
-        ),
-        "audit_seq": cp.get("seq_to") or doc.get("_id"),
+        "details": _json_safe(details),
+        "audit_seq": seq_to,
         "source": {"collection": "admin_audit_checkpoints", "mongo_id": str(doc.get("_id") or "")},
     }
 
 
-def siem_event_gap(*, label: str, gap_from: str | None = None) -> dict[str, Any]:
-    """Oplog HistoryLost gap marker: time range known, count unknown (F-039)."""
+def siem_event_gap(
+    *, label: str, gap_from: str | None = None, reason: str = "ChangeStreamHistoryLost"
+) -> dict[str, Any]:
+    """Gap marker: time range known (or not), count unknown (F-039). ``reason`` names the loss:
+    ``ChangeStreamHistoryLost`` (default) or ``no_resume_token`` (first start, Redis wiped, §14.3)."""
     now = datetime.now(timezone.utc).isoformat()
     return {
         "schema_version": SIEM_SCHEMA_VERSION,
@@ -323,7 +495,7 @@ def siem_event_gap(*, label: str, gap_from: str | None = None) -> dict[str, Any]
             "to": now,
             "count": "unknown",
             "count_unknown": True,
-            "reason": "ChangeStreamHistoryLost",
+            "reason": reason,
         },
         "audit_seq": None,
         "source": {"collection": "siem_gap", "mongo_id": label},
@@ -511,27 +683,125 @@ def siem_event_from_investigation_case(fd: dict[str, Any]) -> dict[str, Any] | N
     }
 
 
-async def send_syslog_lines(lines: list[str], *, host: str, port: int) -> bool:
-    """UDP syslog send (best-effort). Returns True if all datagrams were queued.
+# ---------- W9-1e: who may send (design §12.2, §12.4, §14.8) ----------
 
-    Same guard as the webhook: the host is resolved once, every address is checked
-    (:func:`_refused_reason`) and the datagrams go to the checked address, never to a second lookup."""
+_DEFAULT_EGRESS_STATE = "/run/amastan/egress/mgmt-egress.json"
+_DEFAULT_EGRESS_SUBNET = "172.31.4.0/28"
+
+
+def _is_exporter() -> bool:
+    return (os.environ.get("SWG_SIEM_EXPORTER") or "").strip() == "1"
+
+
+def _may_run_export() -> bool:
+    """The exporter, or a process opted in with SIEM_EXPORT_IN_PROCESS=1. The code default is 0
+    (CTO ruling W9-1 R2): a launch path that misses the env never sends from a sidecar."""
+    return _is_exporter() or (os.environ.get("SIEM_EXPORT_IN_PROCESS") or "0").strip() == "1"
+
+
+def egress_gate() -> dict[str, Any]:
+    """The effective management egress gate, read from ``os.environ`` and the host's state file at
+    every call (never cached). ``open`` is True for ``ready``, or ``degraded`` inside the 60 s belt;
+    everything else (an operator close, a missing or unreadable file, a state for another source
+    or bridge, a stale or invalid ``degraded``) is closed with a named reason."""
+    if (os.environ.get("SWG_MGMT_EGRESS") or "").strip() != "on":
+        return {"open": False, "state": "not_ready", "reason": "lab_no_host_firewall"}
+    path = (os.environ.get("SIEM_MGMT_EGRESS_STATE") or _DEFAULT_EGRESS_STATE).strip()
+    try:
+        with open(path, "rb") as fh:
+            raw = fh.read(65536)
+        state = json.loads(raw.decode("utf-8"))
+    except FileNotFoundError:
+        return {"open": False, "state": "not_ready", "reason": "egress_state_missing"}
+    except (OSError, UnicodeDecodeError, ValueError):
+        return {"open": False, "state": "not_ready", "reason": "egress_state_unreadable"}
+    if not isinstance(state, dict):
+        return {"open": False, "state": "not_ready", "reason": "egress_state_unreadable"}
+    mgmt = (os.environ.get("SWG_MGMT_IP") or "").strip()
+    subnet = (os.environ.get("SWG_MGMT_EGRESS_SUBNET") or _DEFAULT_EGRESS_SUBNET).strip()
+    if not mgmt or str(state.get("src") or "") != mgmt:
+        return {"open": False, "state": "not_ready", "reason": "egress_src_not_mgmt"}
+    if str(state.get("subnet") or "") != subnet:
+        return {"open": False, "state": "not_ready", "reason": "egress_subnet_mismatch"}
+    view = effective_egress(state.get("state"), state.get("reason"), state.get("not_ready_since"), time.time())
+    return {"open": view["state"] in ("ready", "degraded"), **view}
+
+
+def _export_gate() -> str | None:
+    """None when this process may put SIEM bytes on the wire now, else the named reason."""
+    if not _may_run_export():
+        return "not_export_process"
+    if (os.environ.get("SWG_MGMT_IP") or "").strip():
+        gate = egress_gate()
+        if not gate.get("open"):
+            return f"egress_not_ready:{gate.get('reason') or 'unknown'}"
+    return None
+
+
+def _refused_kind(reason: str) -> str:
+    """'a link-local' -> 'link-local' (design §1: refused_address:<kind>)."""
+    text = reason.strip()
+    for article in ("an ", "a "):
+        if text.startswith(article):
+            text = text[len(article) :]
+            break
+    return text.replace(" ", "_")
+
+
+async def send_syslog_lines(
+    lines: Sequence[str], *, host: str, port: int, tls: siem_tls.SyslogTls | None = None, fresh: bool = False
+) -> bool:
+    """The one syslog sender (forwarding, replay and the exporter's Test).
+
+    ``tls=None`` is UDP (best effort, ``may_lose_events``). With ``tls`` the RFC 5425 transport:
+    a verified TLS connection to the checked address, SNI and name check on ``host``, octet-counted
+    RFC 5424 frames, sent only once write, drain and the settle probe succeed (``fresh``: a new
+    connection, closed after, for the Test). Either way the export gate runs first, the host is
+    resolved once and every address is checked (:func:`_own_address_kind`, :func:`_refused_reason`);
+    nothing is sent to a second lookup. A False names its reason in ``siem_tls.last_error()``."""
+    siem_tls.set_last_error("")
     if not host or not lines:
+        siem_tls.set_last_error("no_destination")
+        return False
+    gate = _export_gate()
+    if gate:
+        siem_tls.set_last_error(gate)
+        logger.warning("syslog not sent: %s", gate)
         return False
     try:
         addrs = await _resolve_all(host, int(port))
     except (OSError, UnicodeError, ValueError) as exc:
+        siem_tls.set_last_error(f"resolve_failed:{type(exc).__name__}")
         logger.warning("syslog not sent: cannot resolve %s (%s)", host, type(exc).__name__)
         return False
     if not addrs:
+        siem_tls.set_last_error("resolve_failed:no_address")
         logger.warning("syslog not sent: %s has no address", host)
         return False
     for addr in addrs:
+        own = _own_address_kind(addr)
+        if own:
+            siem_tls.set_last_error(f"refused_address:{own}")
+            logger.warning("syslog not sent: destination refused: %s", _own_address_phrase(own))
+            return False
         reason = _refused_reason(addr)
         if reason:
+            siem_tls.set_last_error(f"refused_address:{_refused_kind(reason)}")
             logger.warning("syslog not sent: %s resolves to %s address (%s)", host, reason, addr)
             return False
     checked_ip = addrs[0].split("%", 1)[0]
+    if tls is not None:
+        frames = [
+            syslog_frame_5425(
+                str(line),
+                severity=int(getattr(line, "severity", 5)),
+                timestamp=str(getattr(line, "timestamp", "-")),
+                hostname=tls.hostname or "amastan",
+                msgid=str(getattr(line, "msgid", "-")),
+            )
+            for line in lines
+        ]
+        return await siem_tls.send_frames(checked_ip, int(port), host, frames, tls, reuse=not fresh)
     try:
         loop = asyncio.get_running_loop()
         transport, _protocol = await loop.create_datagram_endpoint(
@@ -543,9 +813,66 @@ async def send_syslog_lines(lines: list[str], *, host: str, port: int) -> bool:
             return True
         finally:
             transport.close()
-    except Exception:
+    except Exception as exc:  # noqa: BLE001 - named, never raised to the batch worker
+        siem_tls.set_last_error(f"write_failed:{type(exc).__name__}")
         logger.warning("syslog send failed host=%s port=%s", host, port, exc_info=True)
         return False
+
+
+def _syslog_target(cfg: dict[str, Any]) -> tuple[str, int, siem_tls.SyslogTls | None, str]:
+    """(host, port, TLS settings or None for UDP, format) of the stored syslog destination. The
+    client key is decrypted here, in memory only; one that cannot be decrypted raises ValueError
+    (the caller names it ``client_key_unavailable``)."""
+    host = str(cfg.get("syslog_host") or "").strip()
+    port = int(cfg.get("syslog_port") or 514)
+    fmt = normalize_format(str(cfg.get("format") or "json"))
+    if syslog_transport_of(cfg) != "tls":
+        return host, port, None, fmt
+    key_pem = open_secret(str(cfg.get("syslog_client_key_enc") or ""), "client_key") or None
+    cert_pem = str(cfg.get("syslog_client_cert_pem") or "") or None
+    try:
+        epoch = int(cfg.get("destination_epoch") or 0)
+    except (TypeError, ValueError):
+        epoch = 0
+    tls = siem_tls.SyslogTls(
+        ca_pem=str(cfg.get("syslog_ca_pem") or "") or None,
+        client_cert_pem=cert_pem if key_pem else None,
+        client_key_pem=key_pem if cert_pem else None,
+        hostname=str(cfg.get("syslog_hostname") or "amastan"),
+        epoch=epoch,
+    )
+    return host, port, tls, fmt
+
+
+def _privacy_policy(cfg: dict[str, Any]) -> PrivacyPolicy:
+    """The destination's privacy switches and its HMAC secret (sealed at rest, §4). With user codes
+    on and no secret that can be read (missing or not decryptable) the caller refuses to send
+    (``privacy_secret_unavailable``): a clear name is never the fallback, and no secret is made up
+    here (every save creates one when the row has none)."""
+    secret = b""
+    enc = str(cfg.get("privacy_secret_enc") or "")
+    if enc:
+        try:
+            secret = bytes.fromhex(open_secret(enc, "privacy_key"))
+        except ValueError:
+            logger.error("SIEM privacy secret cannot be decrypted: user codes refused")
+            secret = b""
+    return PrivacyPolicy(
+        user_code=bool(cfg.get("privacy_user_code")),
+        no_url_path=bool(cfg.get("privacy_no_url_path")),
+        blocks_only=bool(cfg.get("privacy_blocks_only")),
+        secret=secret,
+    )
+
+
+def _private(events: list[dict[str, Any]], policy: PrivacyPolicy) -> list[dict[str, Any]]:
+    """Events as this destination may receive them (the epoch stamp kept for a spill)."""
+    out = []
+    for event in events:
+        kept = apply_privacy(event, policy)
+        if kept is not None:
+            out.append(kept)
+    return out
 
 
 async def _destination_ready() -> bool:
@@ -553,7 +880,7 @@ async def _destination_ready() -> bool:
     cfg = await get_log_export_config()
     if cfg.get("enabled"):
         dest = str(cfg.get("destination_type") or "none")
-        if dest == "webhook" and str(cfg.get("webhook_url") or "").strip():
+        if dest == "webhook" and webhook_url_of(cfg):
             return True
         if dest == "syslog" and str(cfg.get("syslog_host") or "").strip():
             return True
@@ -578,10 +905,10 @@ async def _siem_redis_mirror(success: bool, correlation: Any) -> None:
 
 
 async def _resolve_webhook_url() -> str | None:
-    """Customer log-export webhook overrides SIEM_WEBHOOK_URL when enabled."""
+    """Customer log-export webhook overrides SIEM_WEBHOOK_URL when enabled (decrypted, Q6)."""
     cfg = await get_log_export_config()
     if cfg.get("enabled") and cfg.get("destination_type") == "webhook":
-        url = str(cfg.get("webhook_url") or "").strip()
+        url = webhook_url_of(cfg)
         if url:
             return url
     fallback = (config.SIEM_WEBHOOK_URL or "").strip()
@@ -602,10 +929,12 @@ def _for_destination(events: list[dict[str, Any]], epoch: int) -> list[dict[str,
 
 
 async def _deliver_siem_events(client: httpx.AsyncClient, events: list[dict[str, Any]]) -> bool:
-    """Route batch to syslog (CEF/LEEF/JSON) or webhook based on log-export config.
+    """Route batch to syslog (CEF/LEEF/JSON, TLS or UDP) or webhook based on log-export config.
 
     Events queued for an earlier destination generation (the admin changed the destination
-    since) are dropped, never sent to the current one. Dropping counts as handled (True)."""
+    since) are dropped, never sent to the current one. The destination's privacy filter runs
+    before any formatting; events it filters out count as handled. Dropping counts as handled
+    (True). On failure the batch is held (spill) and the circuit trips with the named reason."""
     if not events:
         return True
     cfg = await get_log_export_config()
@@ -616,14 +945,31 @@ async def _deliver_siem_events(client: httpx.AsyncClient, events: list[dict[str,
     events = _for_destination(events, epoch)
     if not events:
         return True
+    policy = _privacy_policy(cfg)
+    if policy.user_code and not policy.secret:
+        for event in events:
+            await spill_export_event(event)
+        await _trip_circuit("privacy_secret_unavailable")
+        return False
+    events = _private(events, policy)
+    if not events:
+        return True
     if cfg.get("enabled") and str(cfg.get("destination_type") or "") == "syslog":
-        host = str(cfg.get("syslog_host") or "").strip()
-        port = int(cfg.get("syslog_port") or 514)
-        fmt = normalize_format(str(cfg.get("format") or "json"))
+        try:
+            host, port, tls, fmt = _syslog_target(cfg)
+        except ValueError:
+            for event in events:
+                await spill_export_event(event)
+            await _trip_circuit("client_key_unavailable")
+            return False
         if not host:
             return False
-        lines = [format_event_line(e, fmt) for e in _wire(events)]
-        ok = await send_syslog_lines(lines, host=host, port=port)
+        lines = [syslog_line(e, fmt) for e in _wire(events)]
+        siem_tls.set_last_error("")
+        if tls is None:
+            ok = await send_syslog_lines(lines, host=host, port=port)
+        else:
+            ok = await send_syslog_lines(lines, host=host, port=port, tls=tls)
         if ok:
             await _siem_redis_mirror(True, len(events))
             await _close_circuit()
@@ -631,7 +977,7 @@ async def _deliver_siem_events(client: httpx.AsyncClient, events: list[dict[str,
             await _siem_redis_mirror(False, len(events))
             for event in events:
                 await spill_export_event(event)
-            await _trip_circuit(f"syslog_send_failed:{host}:{port}")
+            await _trip_circuit(siem_tls.last_error() or f"syslog_send_failed:{host}:{port}")
         return ok
     return await _post_siem_batch(client, events, epoch=epoch)
 
@@ -769,6 +1115,38 @@ def _refused_reason(addr: str) -> str | None:
     return None
 
 
+def _v4(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> ipaddress.IPv4Address | ipaddress.IPv6Address:
+    return ip.ipv4_mapped if ip.version == 6 and ip.ipv4_mapped is not None else ip
+
+
+def _own_address_kind(addr: str) -> str | None:
+    """Ruling W9-1 OWN-ADDR: 'management-plane' or 'data-plane' when a resolved address is the
+    box's own SWG_MGMT_IP or SWG_DATA_IP (read from ``os.environ`` at every call, as the egress
+    gate), 'box_address_unreadable' when a role variable is set but is not an address (the check
+    cannot verify, so it refuses), else None. The kind never carries the address. Other private
+    addresses (an on-site SIEM) are not refused here."""
+    try:
+        ip = _v4(ipaddress.ip_address(addr.split("%", 1)[0]))
+    except ValueError:
+        return None  # _refused_reason refuses it
+    for name, kind in (("SWG_MGMT_IP", "management-plane"), ("SWG_DATA_IP", "data-plane")):
+        raw = (os.environ.get(name) or "").strip()
+        if not raw:
+            continue
+        try:
+            own = _v4(ipaddress.ip_address(raw.split("%", 1)[0]))
+        except ValueError:
+            return "box_address_unreadable"
+        if ip == own:
+            return kind
+    return None
+
+
+def _own_address_phrase(kind: str) -> str:
+    """The fixed refusal phrase (metrics_custody style: "data-plane address")."""
+    return "box address unreadable" if kind == "box_address_unreadable" else f"{kind} address"
+
+
 @dataclass(frozen=True)
 class _Pinned:
     """Where a webhook POST really goes: the checked address, with the name kept for HTTP and TLS."""
@@ -801,6 +1179,9 @@ async def _pin_destination(url: str) -> tuple[str | None, _Pinned | None]:
     if not addrs:
         return f"destination refused: {host} has no address", None
     for addr in addrs:
+        own = _own_address_kind(addr)
+        if own:
+            return f"destination refused: {_own_address_phrase(own)}", None
         reason = _refused_reason(addr)
         if reason:
             return f"destination refused: {host} resolves to {reason} address ({addr})", None
@@ -832,6 +1213,10 @@ async def _webhook_post(
     Retries with exponential backoff. No side effects: callers decide on spill, DLQ and circuit.
     Returns (ok, last_http_status, error).
     """
+    gate = _export_gate()
+    if gate:
+        logger.warning("SIEM webhook not sent: %s", gate)
+        return False, None, gate
     refusal, pinned = await _pin_destination(url)
     if refusal or pinned is None:
         refusal = refusal or "destination refused"
@@ -1123,6 +1508,43 @@ async def _enqueue_siem_event(
         await spill_export_event(event)
 
 
+CHECKPOINT_LABEL = "admin_audit_checkpoints"
+CHECKPOINT_INSERT_PIPELINE: list[dict[str, Any]] = [{"$match": {"operationType": "insert"}}]
+
+
+async def _record_no_token_gap(
+    coll: Any,
+    cs: Any,
+    map_fn: Callable[[dict[str, Any]], dict[str, Any] | None],
+    label: str,
+    queue: asyncio.Queue[_SiemWorkItem | None],
+) -> None:
+    """One ``no_resume_token`` gap (count unknown; no inbox notice: a first enable is normal), and
+    for the checkpoint collection the newest document once, carrying the stream's token so a
+    delivered head is not sent again after a restart. Past rows of other collections are not
+    re-read (not guaranteed, §14.3)."""
+    logger.warning("SIEM change stream %s has no resume token: gap recorded, feed runs from now", label)
+    await _enqueue_siem_event(
+        queue, label=label, resume_token={}, event=siem_event_gap(label=label, reason="no_resume_token")
+    )
+    if label != CHECKPOINT_LABEL:
+        return
+    try:
+        rows = await coll.find({}).sort("_id", -1).limit(1).to_list(1)
+    except Exception:  # noqa: BLE001 - the gap above already says something may be missing
+        logger.exception("SIEM could not read the newest checkpoint after a missing token")
+        return
+    if not rows:
+        return
+    event = map_fn(rows[0])
+    if event is None:
+        return
+    token = getattr(cs, "resume_token", None)
+    await _enqueue_siem_event(
+        queue, label=label, resume_token=token if isinstance(token, dict) else {}, event=event
+    )
+
+
 def _is_history_lost(exc: BaseException) -> bool:
     if isinstance(exc, OperationFailure):
         return int(getattr(exc, "code", 0) or 0) in _HISTORY_LOST_CODES
@@ -1181,6 +1603,7 @@ async def _consume_insert_stream(
     err_idx = -1
     skip_resume = False
     gap_from: str | None = None
+    no_token_gap_sent = False
     while database.background_leader and not (
         database.shutdown_event is not None and database.shutdown_event.is_set()
     ):
@@ -1195,9 +1618,15 @@ async def _consume_insert_stream(
                 watch_kwargs["resume_after"] = resume_after
                 gap_from = datetime.now(timezone.utc).isoformat()
                 logger.info("SIEM change stream %s resuming after stored token", label)
+            just_lost = skip_resume
             cs = coll.watch(**watch_kwargs)
             err_idx = -1
             skip_resume = False
+            if not resume_after and not just_lost and not no_token_gap_sent:
+                # §14.3: no token (first start, Redis wiped): say so, and for checkpoints send the
+                # newest one once (it anchors the earlier seals through prev_checkpoint).
+                no_token_gap_sent = True
+                await _record_no_token_gap(coll, cs, map_fn, label, queue)
             async for change in cs:
                 if _siem_stop_requested():
                     return
@@ -1268,19 +1697,33 @@ async def _send_held(
 ) -> bool | None:
     """Send a replayed batch. A half-open probe is one attempt. Success closes the circuit,
     failure (re-)opens it with a longer wait. No spill and no dead-letter: the caller requeues.
-    Returns None (nothing sent) when the destination changed since the batch was taken."""
-    events = [{k: v for k, v in e.items() if k != DEST_EPOCH_KEY} for e in events]
+    Returns None (nothing sent) when the destination changed since the batch was taken. The
+    privacy filter runs here too; a batch it filters out entirely counts as sent."""
     cfg = await get_log_export_config()
+    policy = _privacy_policy(cfg)
+    if policy.user_code and not policy.secret:
+        await _trip_circuit("privacy_secret_unavailable")
+        return False
+    events = _wire(_private(events, policy))
     if cfg.get("enabled") and str(cfg.get("destination_type") or "") == "syslog":
-        host = str(cfg.get("syslog_host") or "").strip()
-        port = int(cfg.get("syslog_port") or 514)
+        try:
+            host, port, tls, fmt = _syslog_target(cfg)
+        except ValueError:
+            await _trip_circuit("client_key_unavailable")
+            return False
         if not host:
             return False
         if epoch is not None and await _dest_epoch() != epoch:
             return None
-        fmt = normalize_format(str(cfg.get("format") or "json"))
-        ok = await send_syslog_lines([format_event_line(e, fmt) for e in events], host=host, port=port)
-        err = "" if ok else f"syslog_send_failed:{host}:{port}"
+        if not events:
+            return True
+        lines = [syslog_line(e, fmt) for e in events]
+        siem_tls.set_last_error("")
+        if tls is None:
+            ok = await send_syslog_lines(lines, host=host, port=port)
+        else:
+            ok = await send_syslog_lines(lines, host=host, port=port, tls=tls)
+        err = "" if ok else (siem_tls.last_error() or f"syslog_send_failed:{host}:{port}")
     else:
         url = await _resolve_webhook_url()
         if not url:
@@ -1288,6 +1731,8 @@ async def _send_held(
         # Read after the URL: a save writes both at once, so a new URL always comes with a new epoch.
         if epoch is not None and await _dest_epoch() != epoch:
             return None
+        if not events:
+            return True
         attempts = 1 if probe else config.SIEM_WEBHOOK_MAX_ATTEMPTS
         ok, _status, err = await _webhook_post(http_client, url, events, max_attempts=attempts)
     await _siem_redis_mirror(ok, len(events))
@@ -1389,6 +1834,20 @@ async def _parallel_siem_consumers(http_client: httpx.AsyncClient) -> None:
             name="siem_consumer_offline_heavy",
         ),
     ]
+    # F-114 by change stream (§13.1): the exporter reads every sealed checkpoint from Mongo; no
+    # process-local hook, so a sidecar restart loses nothing and nothing is sent twice.
+    from ..admin_audit_chain import _checkpoints_coll
+
+    checkpoints = _checkpoints_coll()
+    if checkpoints is not None:
+        consumer_tasks.append(
+            create_tracked_task(
+                _consume_insert_stream(
+                    checkpoints, CHECKPOINT_INSERT_PIPELINE, siem_event_from_audit_checkpoint, CHECKPOINT_LABEL, queue
+                ),
+                name="siem_consumer_admin_audit_checkpoints",
+            )
+        )
     if dlp is not None:
         consumer_tasks.append(
             create_tracked_task(
@@ -1479,39 +1938,10 @@ async def _parallel_siem_consumers(http_client: httpx.AsyncClient) -> None:
                 await t
 
 
-async def _audit_checkpoint_siem_hook(doc: dict[str, Any], box_public_pem: str) -> None:
-    """Export hook: each signed admin trail checkpoint becomes a SIEM event."""
-    event = siem_event_from_audit_checkpoint(doc, box_public_pem=box_public_pem)
-    event = {**event, DEST_EPOCH_KEY: await _dest_epoch()}
-    # Best-effort off the change-stream path: spill if webhook is down.
-    try:
-        if await _destination_ready():
-            async with httpx.AsyncClient(trust_env=False) as client:
-                await _deliver_or_hold(client, [event])
-        else:
-            await spill_export_event(event)
-    except Exception:
-        logger.exception("SIEM audit_checkpoint export failed; spilling")
-        with contextlib.suppress(Exception):
-            await spill_export_event(event)
-
-
-def ensure_audit_checkpoint_siem_hook() -> None:
-    """Register the F-114 checkpoint → SIEM export hook once."""
-    global _audit_checkpoint_hook_installed
-    if _audit_checkpoint_hook_installed:
-        return
-    from ..admin_audit_chain import register_checkpoint_export_hook
-
-    register_checkpoint_export_hook(_audit_checkpoint_siem_hook)
-    _audit_checkpoint_hook_installed = True
-
-
 async def siem_forwarder_loop() -> None:
     """Wait for leader, then run change streams until leadership or process shutdown ends."""
     shutdown_ev = database.shutdown_event
     logger.info("SIEM forwarder process started (activates when this worker holds the leader lock)")
-    ensure_audit_checkpoint_siem_hook()
     stream_error_backoff = [5.0, 15.0, 45.0]
     err_idx = -1
 
@@ -1561,8 +1991,163 @@ async def siem_forwarder_loop() -> None:
 
 
 async def siem_forwarder_task() -> None:
-    """Entry point started by the background leader; idles until a SIEM destination exists."""
+    """Entry point started by the background leader; idles until a SIEM destination exists.
+
+    In a sidecar (neither SWG_SIEM_EXPORTER=1 nor SIEM_EXPORT_IN_PROCESS=1, §12.2) it returns at
+    once: no change stream, no checkpoint hook, nothing sent. Nothing is lost by that: events are
+    in Mongo first and the exporter reads them by change stream (checkpoints included)."""
+    if not _may_run_export():
+        logger.info("SIEM forwarder idle in this process: exports run in the siem-exporter only")
+        return
     await siem_forwarder_loop()
+
+
+# ---------- W9-1e: the exporter's Test worker and heartbeat (§12.3, §13.6, §13.11) ----------
+
+_TEST_RATE_KEY = "swg:siem:test:rate"
+_TEST_MAX_AGE_SEC = 60.0
+
+
+async def _write_test_result(rid: str, result: dict[str, Any]) -> None:
+    r = database.redis_client
+    if r is None:
+        return
+    try:
+        await r.set(f"{SIEM_TEST_RES_PREFIX}{rid}", json.dumps(result, default=str), ex=60)
+    except Exception:  # noqa: BLE001 - the route then answers exporter_unavailable
+        logger.warning("SIEM Test result not written for %s", rid, exc_info=True)
+
+
+async def _run_test(cfg: dict[str, Any]) -> dict[str, Any]:
+    """Send the box's fixed sample after privacy, through the one sender (syslog) or the webhook
+    path. One attempt; a failure never spills, dead-letters or trips the circuit; a success closes it."""
+    policy = _privacy_policy(cfg)
+    sample = {**sample_export_event(), "test_event": True}
+    if policy.user_code and not policy.secret:
+        return {"status": "not_sent", "error": "privacy_secret_unavailable", "message": "not sent: privacy secret unavailable"}
+    sent = apply_privacy(sample, policy)
+    if sent is None:
+        return {"status": "not_sent", "error": "filtered_by_privacy", "message": "not sent: the privacy filter drops the sample"}
+    dest = str(cfg.get("destination_type") or "none")
+    if dest == "syslog":
+        try:
+            host, port, tls, fmt = _syslog_target(cfg)
+        except ValueError:
+            return {"status": "not_sent", "error": "client_key_unavailable", "message": "not sent: client key unavailable"}
+        if not host:
+            return {"status": "not_sent", "error": "no_destination", "message": "not sent: syslog_host required"}
+        line = syslog_line(sent, fmt)
+        siem_tls.set_last_error("")
+        if tls is None:
+            ok = await send_syslog_lines([line], host=host, port=port)
+        else:
+            ok = await send_syslog_lines([line], host=host, port=port, tls=tls, fresh=True)
+        err = "" if ok else (siem_tls.last_error() or "syslog_send_failed")
+        if ok:
+            await _close_circuit()
+        transport = "tls" if tls is not None else "udp"
+        return {
+            "status": "ok" if ok else "not_sent",
+            "error": err,
+            "message": (
+                f"Test {fmt} line {'sent' if ok else 'not sent'} to syslog {host}:{port} over {transport}"
+                + ("" if ok else f" ({err})")
+                + " (sends to your SIEM — does not replace SIEM)"
+            ),
+            "transport": transport,
+            "sample": sent,
+            "line_preview": str(line)[:400],
+        }
+    if dest == "webhook":
+        if not webhook_url_of(cfg):
+            return {"status": "not_sent", "error": "no_destination", "message": "not sent: webhook URL is not configured"}
+        async with httpx.AsyncClient(trust_env=False) as client:
+            result = await send_test_events(client, sent)
+        checks = result.get("checks") or []
+        last_code = checks[-1].get("status_code") if checks else None
+        preview = json.dumps(sent, separators=(",", ":"), default=str)[:400]
+        if result.get("ok"):
+            return {
+                "status": "ok",
+                "status_code": last_code,
+                "message": "Test sent · your SIEM answered HTTP 2xx to one JSON event and to a gzip batch",
+                "wire_format": "json",
+                "checks": checks,
+                "sample": sent,
+                "line_preview": preview,
+            }
+        return {
+            "status": "not_sent",
+            "status_code": last_code,
+            "error": result.get("error") or "delivery failed",
+            "message": f"not sent: {result.get('error') or 'delivery failed'}",
+            "wire_format": "json",
+            "checks": checks,
+            "sample": sent,
+            "line_preview": preview,
+        }
+    return {"status": "not_sent", "error": "no_destination", "message": "not sent: no destination configured"}
+
+
+async def siem_test_worker_once() -> bool:
+    """Handle one Test request from ``swg:siem:test:req`` (exporter only). Only ``id`` and ``at``
+    are read: the destination comes from the stored config, the sample is the box's fixed one.
+    One test per 10 s per box. Returns True when a request was taken."""
+    r = database.redis_client
+    if r is None or not _is_exporter():
+        return False
+    raw = await r.rpop(SIEM_TEST_REQ_KEY)
+    if not raw:
+        return False
+    try:
+        req = json.loads(raw)
+        rid = str(req["id"])
+        at = float(req["at"])
+    except (TypeError, ValueError, KeyError):
+        logger.warning("SIEM Test request ignored: unreadable")
+        return True
+    if not rid or len(rid) > 64 or not all(c.isalnum() or c in "-_" for c in rid):
+        logger.warning("SIEM Test request ignored: bad id")
+        return True
+    if abs(time.time() - at) > _TEST_MAX_AGE_SEC:
+        logger.warning("SIEM Test request %s dropped: older than %ss", rid, int(_TEST_MAX_AGE_SEC))
+        return True
+    if not await r.set(_TEST_RATE_KEY, "1", nx=True, ex=10):
+        await _write_test_result(rid, {"status": "not_sent", "error": "rate_limited", "message": "not sent: one test per 10 seconds"})
+        return True
+    cfg = await get_log_export_config()
+    if not cfg.get("enabled"):
+        result = {"status": "skipped", "message": "Log export disabled"}
+    else:
+        try:
+            result = await _run_test(cfg)
+        except Exception as exc:  # noqa: BLE001 - the operator gets a named failure, not a hang
+            logger.exception("SIEM Test failed")
+            result = {"status": "not_sent", "error": type(exc).__name__, "message": "not sent: the test failed"}
+    await _write_test_result(rid, result)
+    return True
+
+
+async def write_exporter_heartbeat() -> None:
+    """``swg:siem:exporter:status`` (TTL 60 s): the EFFECTIVE egress gate (R4d), so Health, the page
+    and the inbox never say "still sending" while the exporter refuses."""
+    r = database.redis_client
+    if r is None:
+        return
+    gate = egress_gate()
+    try:
+        cfg = await get_log_export_config()
+        last_error = str(cfg.get("last_error") or "") or None
+    except Exception:  # noqa: BLE001
+        last_error = None
+    beat = {
+        "at": time.time(),
+        "egress_state": gate.get("state"),
+        "reason": gate.get("reason"),
+        "not_ready_since": gate.get("not_ready_since"),
+        "last_error": last_error,
+    }
+    await r.set(EXPORTER_STATUS_KEY, json.dumps(beat), ex=60)
 
 
 # Backwards-compatible names for tests

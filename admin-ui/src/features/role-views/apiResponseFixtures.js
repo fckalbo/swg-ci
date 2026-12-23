@@ -220,7 +220,7 @@ export const API_RESPONSE_FIXTURES = {
     relatedFiles: ['sidecar/app/directory_sync/service.py'],
   },
   'noc.siem': {
-    responseCite: 'sidecar/app/integrations/routes.py:103',
+    responseCite: 'sidecar/app/integrations/routes.py:276',
     relatedFiles: ['sidecar/app/integrations/log_export.py', 'sidecar/app/integrations/export_buffer.py'],
     keys: [
       'enabled',
@@ -347,7 +347,7 @@ export const API_RESPONSE_FIXTURES = {
     },
   },
   'soc.siem': {
-    responseCite: 'sidecar/app/integrations/routes.py:103',
+    responseCite: 'sidecar/app/integrations/routes.py:276',
     relatedFiles: ['sidecar/app/integrations/log_export.py', 'sidecar/app/integrations/export_buffer.py'],
     keys: [
       'enabled',
@@ -523,7 +523,7 @@ export const API_RESPONSE_FIXTURES = {
     relatedFiles: ['sidecar/app/directory_sync/service.py'],
   },
   'systems.siem': {
-    responseCite: 'sidecar/app/integrations/routes.py:103',
+    responseCite: 'sidecar/app/integrations/routes.py:276',
     relatedFiles: ['sidecar/app/integrations/log_export.py', 'sidecar/app/integrations/export_buffer.py'],
     keys: [
       'enabled',

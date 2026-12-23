@@ -22,6 +22,42 @@ function pausedTime(iso, locale) {
   return sameDay ? time : `${time}, ${d.toLocaleDateString(locale || undefined, { dateStyle: 'medium' })}`
 }
 
+// Sent on every save. Everything else the GET returns is a read-only view and is never sent back.
+const BASE_FIELDS = [
+  'enabled',
+  'destination_type',
+  'syslog_host',
+  'syslog_port',
+  'format',
+  'include_investigation_cases',
+  'include_notifications',
+  'batch_size',
+  'batch_interval_sec',
+]
+// W9-1 R3: always sent, as shown. GET already shows what §14.1 gives a destination (a proposal
+// for one that does not exist yet), so the record Save creates is exactly what the page showed.
+const W9_FIELDS = ['syslog_transport', 'syslog_hostname', 'privacy_user_code', 'privacy_no_url_path', 'privacy_blocks_only']
+const PORT_TLS = 6514
+const PORT_UDP = 514
+
+function exportPathNotice(path, t) {
+  const state = path?.state
+  const reason = path?.reason ? String(path.reason) : ''
+  if (state === 'exporter_down') return { title: t('siem.exportPathExporterDown'), reason: '' }
+  if (state === 'degraded') {
+    const closes = Number(path?.closes_in_sec)
+    return { title: t('siem.exportPathDegraded'), reason: Number.isFinite(closes) ? `${reason} · ${closes} s` : reason }
+  }
+  if (state === 'not_ready' || state === 'unknown') {
+    return {
+      title: t('siem.exportPathNotReady'),
+      body: reason === 'lab_no_host_firewall' ? t('siem.exportPathLabNoHostFirewall') : '',
+      reason,
+    }
+  }
+  return null
+}
+
 export default function SiemForwardingPage() {
   const { t, i18n } = useTranslation('reports')
   const qc = useQueryClient()
@@ -42,10 +78,56 @@ export default function SiemForwardingPage() {
     queryFn: async () => (await api.get('/admin/integrations/log-export')).data,
   })
 
+  // W9-1: PEM uploads (never filled from the API: it returns fingerprints only) and changed switches.
+  const [pem, setPem] = useState({ ca: '', cert: '', key: '' })
+  const [clears, setClears] = useState({ ca: false, client: false })
+
   useEffect(() => {
     if (!cfgQ.data) return
     setForm((f) => ({ ...f, ...cfgQ.data, webhook_url: '' }))
+    setPem({ ca: '', cert: '', key: '' })
+    setClears({ ca: false, client: false })
   }, [cfgQ.data])
+
+  function setW9(key, value) {
+    setForm((f) => ({ ...f, [key]: value }))
+  }
+
+  function setDestination(value) {
+    setForm((f) => {
+      const next = { ...f, destination_type: value }
+      // A new syslog destination proposes TLS on 6514 (§14.1); a port the admin typed is kept.
+      const proposedTls = cfgQ.data?.syslog_transport_proposed && f.syslog_transport !== 'udp'
+      if (value === 'syslog' && proposedTls && Number(f.syslog_port || PORT_UDP) === PORT_UDP) next.syslog_port = PORT_TLS
+      return next
+    })
+  }
+
+  function setTransport(value) {
+    setForm((f) => {
+      const next = { ...f, syslog_transport: value }
+      const port = Number(f.syslog_port || PORT_UDP)
+      if (value === 'udp' && port === PORT_TLS) next.syslog_port = PORT_UDP
+      if (value === 'tls' && port === PORT_UDP) next.syslog_port = PORT_TLS
+      return next
+    })
+  }
+
+  function saveBody() {
+    const body = {}
+    for (const k of BASE_FIELDS) if (form[k] !== undefined) body[k] = form[k]
+    for (const k of W9_FIELDS) body[k] = form[k]
+    body.syslog_transport = form.syslog_transport === 'udp' ? 'udp' : 'tls'
+    for (const k of ['privacy_user_code', 'privacy_no_url_path', 'privacy_blocks_only']) body[k] = Boolean(form[k])
+    body.syslog_hostname = form.syslog_hostname || 'amastan'
+    if (pem.ca.trim()) body.syslog_ca_pem = pem.ca
+    else if (clears.ca) body.clear_syslog_ca = true
+    if (pem.cert.trim() || pem.key.trim()) {
+      body.syslog_client_cert_pem = pem.cert
+      body.syslog_client_key_pem = pem.key
+    } else if (clears.client) body.clear_syslog_client_cert = true
+    return body
+  }
 
   // Round 3: a replaced or cleared URL discards events held for the old destination.
   const [heldDiscarded, setHeldDiscarded] = useState(0)
@@ -53,8 +135,8 @@ export default function SiemForwardingPage() {
   const saveMut = useMutation({
     mutationFn: async () => {
       // An empty URL field means "keep the saved URL": the server never sends it back.
-      const body = { ...form }
-      if (!body.webhook_url) delete body.webhook_url
+      const body = saveBody()
+      if (form.webhook_url) body.webhook_url = form.webhook_url
       const { data } = await api.put('/admin/integrations/log-export', body)
       return data
     },
@@ -67,8 +149,7 @@ export default function SiemForwardingPage() {
 
   const clearUrlMut = useMutation({
     mutationFn: async () => {
-      const body = { ...form, clear_webhook_url: true }
-      delete body.webhook_url
+      const body = { ...saveBody(), clear_webhook_url: true }
       const { data } = await api.put('/admin/integrations/log-export', body)
       return data
     },
@@ -118,6 +199,12 @@ export default function SiemForwardingPage() {
     cfg.queue_scope === 'per_gateway' ? t('siem.queuePerGateway') : t('siem.queueOnAppliance'),
     dropped > 0 ? t('siem.droppedFull', { dropped }) : null,
   ].filter(Boolean)
+  const isSyslog = form.destination_type === 'syslog'
+  const transport = form.syslog_transport === 'udp' ? 'udp' : 'tls'
+  const pathNotice = exportPathNotice(cfg.export_path, t)
+  // R3 item 4: "accepted" only from a real Test result of the exporter's worker, over TLS.
+  const testedOverTls = testResult?.status === 'ok' && testResult?.transport === 'tls'
+  const trustCustom = cfg.syslog_trust ? cfg.syslog_trust === 'custom_ca' : Boolean(cfg.syslog_ca_fingerprint_sha256)
 
   return (
     <StandardPage title={t('siem.title')} subtitle={t('siem.subtitle')} honesty={t('siem.honesty')}>
@@ -148,6 +235,18 @@ export default function SiemForwardingPage() {
         </Notice>
       ) : null}
 
+      {cfgQ.isSuccess && pathNotice ? (
+        <Notice tone="warning" title={pathNotice.title}>
+          {pathNotice.body ? <span>{pathNotice.body} </span> : null}
+          {pathNotice.reason ? <span className="font-mono text-xs">{pathNotice.reason}</span> : null}
+        </Notice>
+      ) : null}
+      {cfgQ.isSuccess && cfg.privacy_upgrade_notice ? (
+        <Notice tone="info" title={t('siem.privacyTitle')}>
+          {t('siem.privacyUpgradeBanner')}
+        </Notice>
+      ) : null}
+
       {cfgQ.isSuccess ? (
         <article className="flex flex-col gap-4 rounded-lg border border-seam bg-panel p-4">
           <dl className="grid gap-3 sm:grid-cols-2">
@@ -163,7 +262,11 @@ export default function SiemForwardingPage() {
               </dt>
               <dd className="text-sm font-medium text-ink">
                 {form.destination_type === 'syslog'
-                  ? t('siem.receiptNoneUdp')
+                  ? transport === 'udp'
+                    ? t('siem.receiptNoneUdp')
+                    : testedOverTls
+                      ? t('siem.receiptTls')
+                      : t('siem.receiptTlsNotTested')
                   : cfg.last_delivery_ok == null
                     ? '—'
                     : cfg.last_delivery_ok
@@ -200,7 +303,7 @@ export default function SiemForwardingPage() {
               id="siem-destination"
               className={KSAR_SELECT_CLASS}
               value={form.destination_type}
-              onChange={(e) => setForm((f) => ({ ...f, destination_type: e.target.value }))}
+              onChange={(e) => setDestination(e.target.value)}
             >
               <option value="none">{t('siem.destinationNone')}</option>
               <option value="webhook">{t('siem.destinationWebhook')}</option>
@@ -217,6 +320,9 @@ export default function SiemForwardingPage() {
               onChange={(e) => setForm((f) => ({ ...f, webhook_url: e.target.value }))}
               hint={cfg.webhook_url_masked ? t('siem.webhookMasked', { masked: cfg.webhook_url_masked }) : undefined}
             />
+          ) : null}
+          {form.destination_type === 'webhook' && cfg.not_encrypted ? (
+            <Notice tone="warning" title={t('siem.notEncrypted')} />
           ) : null}
           {form.destination_type === 'webhook' && cfg.webhook_url_set ? (
             <div>
@@ -247,7 +353,142 @@ export default function SiemForwardingPage() {
                 value={String(form.syslog_port || 514)}
                 onChange={(e) => setForm((f) => ({ ...f, syslog_port: Number(e.target.value) || 514 }))}
               />
+              <Field
+                id="siem-syslog-hostname"
+                label={t('siem.syslogHostname')}
+                mono
+                value={form.syslog_hostname || ''}
+                onChange={(e) => setW9('syslog_hostname', e.target.value)}
+              />
             </div>
+          ) : null}
+
+          {isSyslog ? (
+            <div className="flex max-w-xs flex-col gap-1.5">
+              <label className="text-[0.8125rem] font-medium text-ink" htmlFor="siem-transport">
+                {t('siem.transport')}
+              </label>
+              <select
+                id="siem-transport"
+                className={KSAR_SELECT_CLASS}
+                value={transport}
+                onChange={(e) => setTransport(e.target.value)}
+              >
+                <option value="tls">{t('siem.transportTls')}</option>
+                <option value="udp">{t('siem.transportUdp')}</option>
+              </select>
+            </div>
+          ) : null}
+          {isSyslog && transport === 'udp' ? (
+            <Notice tone="warning" title={t('siem.mayLoseEvents')} />
+          ) : null}
+
+          {isSyslog && transport === 'tls' ? (
+            <section className="flex flex-col gap-3" aria-labelledby="siem-tls-title">
+              <dl className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <dt id="siem-tls-title" className="text-xs text-ink-slate">
+                    {trustCustom ? t('siem.trustedByYourCa') : t('siem.trustedBySystemStore')}
+                  </dt>
+                  {trustCustom && cfg.syslog_ca_fingerprint_sha256 ? (
+                    <dd className="text-sm text-ink">
+                      <span className="text-xs text-ink-slate">{t('siem.caFingerprint')} </span>
+                      <span className="break-all font-mono text-xs">{cfg.syslog_ca_fingerprint_sha256}</span>
+                      {cfg.syslog_ca_subject ? (
+                        <span className="block text-xs text-ink-slate">{cfg.syslog_ca_subject}</span>
+                      ) : null}
+                    </dd>
+                  ) : null}
+                </div>
+                {cfg.syslog_client_cert_fingerprint_sha256 ? (
+                  <div>
+                    <dt className="text-xs text-ink-slate">{t('siem.clientCert')}</dt>
+                    <dd className="text-sm text-ink">
+                      <span className="break-all font-mono text-xs">{cfg.syslog_client_cert_fingerprint_sha256}</span>
+                      {cfg.syslog_client_key_set ? (
+                        <span className="block text-xs text-ink-slate">{t('siem.clientKeySet')}</span>
+                      ) : null}
+                    </dd>
+                  </div>
+                ) : null}
+              </dl>
+              <div className="flex flex-col gap-1.5">
+                <label className="text-[0.8125rem] font-medium text-ink" htmlFor="siem-ca-pem">
+                  {t('siem.caUpload')}
+                </label>
+                <textarea
+                  id="siem-ca-pem"
+                  className="min-h-20 rounded-md border border-seam bg-panel p-2 font-mono text-xs text-ink"
+                  value={pem.ca}
+                  onChange={(e) => setPem((p) => ({ ...p, ca: e.target.value }))}
+                />
+                {trustCustom ? (
+                  <div>
+                    <Button type="button" variant="ghost" onClick={() => setClears((c) => ({ ...c, ca: true }))}>
+                      {t('siem.caRemove')}
+                    </Button>
+                  </div>
+                ) : null}
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <label className="text-[0.8125rem] font-medium text-ink" htmlFor="siem-client-cert-pem">
+                  {t('siem.clientCertUpload')}
+                </label>
+                <textarea
+                  id="siem-client-cert-pem"
+                  className="min-h-20 rounded-md border border-seam bg-panel p-2 font-mono text-xs text-ink"
+                  value={pem.cert}
+                  onChange={(e) => setPem((p) => ({ ...p, cert: e.target.value }))}
+                />
+                <label className="text-[0.8125rem] font-medium text-ink" htmlFor="siem-client-key-pem">
+                  {t('siem.clientKeyUpload')}
+                </label>
+                <textarea
+                  id="siem-client-key-pem"
+                  autoComplete="off"
+                  spellCheck={false}
+                  className="min-h-20 rounded-md border border-seam bg-panel p-2 font-mono text-xs text-ink"
+                  value={pem.key}
+                  onChange={(e) => setPem((p) => ({ ...p, key: e.target.value }))}
+                />
+                {cfg.syslog_client_key_set ? (
+                  <div>
+                    <Button type="button" variant="ghost" onClick={() => setClears((c) => ({ ...c, client: true }))}>
+                      {t('siem.clientRemove')}
+                    </Button>
+                  </div>
+                ) : null}
+              </div>
+            </section>
+          ) : null}
+
+          {form.destination_type === 'webhook' || isSyslog ? (
+            <section className="flex flex-col gap-2" aria-labelledby="siem-privacy-title">
+              <h3 id="siem-privacy-title" className="text-sm font-medium text-ink">
+                {t('siem.privacyTitle')}
+              </h3>
+              <Toggle
+                id="siem-privacy-user-code"
+                label={t('siem.privacyUserCode')}
+                checked={Boolean(form.privacy_user_code)}
+                onChange={(checked) => setW9('privacy_user_code', checked)}
+              />
+              <p className="text-xs text-ink-slate">{t('siem.privacyUserCodeHint')}</p>
+              <Toggle
+                id="siem-privacy-no-url-path"
+                label={t('siem.privacyNoUrlPath')}
+                checked={Boolean(form.privacy_no_url_path)}
+                onChange={(checked) => setW9('privacy_no_url_path', checked)}
+              />
+              <p className="text-xs text-ink-slate">{t('siem.privacyNoUrlPathHint')}</p>
+              <Toggle
+                id="siem-privacy-blocks-only"
+                label={t('siem.privacyBlocksOnly')}
+                checked={Boolean(form.privacy_blocks_only)}
+                onChange={(checked) => setW9('privacy_blocks_only', checked)}
+              />
+              <p className="text-xs text-ink-slate">{t('siem.privacyBlocksOnlyHint')}</p>
+            </section>
           ) : null}
 
           {form.destination_type === 'webhook' ? (

@@ -12,8 +12,8 @@
 #
 # Caller provides: ROOT, DOCKER, COMPOSE (array), log(), die().
 
-STACK_PREP_DIR="${AMASTAN_STACK_PREPARE_DIR:-$ROOT/scripts/appliance/stack-prepare}"
-STACK_PREP_PYTHON="${AMASTAN_STACK_PYTHON:-python3}"
+# STACK_PREP_DIR (the helpers), STACK_PREP_PYTHON (their interpreter) and PREP_PRIV_BIN are
+# test-gated: resolved with the other gated paths, after the gate is defined (W9-1 GATE-EXEC).
 STACK_PREP_WASM_TIMEOUT="${AMASTAN_STACK_WASM_TIMEOUT:-600}"
 STACK_PREP_POLL="${AMASTAN_STACK_POLL_SECONDS:-5}"
 STACK_PREP_CLASSIFY_DAYS="${AMASTAN_CLASSIFY_JWT_DAYS:-365}"
@@ -726,10 +726,10 @@ prep_goblin_gateway_reserve() {
   [[ -n $cur ]] || return 0
   cur_sess=$(sed -n 's/^GOBLIN_MAX_SESSIONS=//p' "$envf" | tail -n 1)
   if ! declare -F amastan_sso_enabled_resolve >/dev/null; then
-    local sso_lib=${AMASTAN_SSO_LIB:-$ROOT/scripts/appliance/lib-sso-enabled.sh}
-    [[ -f $sso_lib ]] || die "missing $sso_lib"
+    # PREP_SSO_LIB: test-gated, resolved when the library was sourced (ruling W9-1 GATE-BEFORE-SOURCE).
+    [[ -f $PREP_SSO_LIB ]] || die "missing $PREP_SSO_LIB"
     # shellcheck source=/opt/amastan/scripts/appliance/lib-sso-enabled.sh
-    source "$sso_lib"
+    source "$PREP_SSO_LIB"
   fi
   amastan_sso_enabled_resolve "$ROOT/.env"
   state=$(amastan_sso_enabled_reserve_state)
@@ -742,7 +742,7 @@ prep_goblin_gateway_reserve() {
   done
   pack=${pack:-lite}
   prep_need_python
-  want=$(ROOT=$ROOT "$STACK_PREP_PYTHON" -B - "$pack" "$state" <<'PY'
+  want=$(env ROOT="$ROOT" "$STACK_PREP_PYTHON" -B - "$pack" "$state" <<'PY'
 import os
 import sys
 
@@ -765,7 +765,7 @@ PY
     [[ -n $licence_cap ]] || licence_cap=$(sed -n 's/^GOBLIN_LICENCE_MAX_SESSIONS=//p' "$src" | tail -n 1 | tr -d "\"'[:space:]")
     [[ -n $licence_cap ]] || licence_cap=$(sed -n 's/^SWG_MAX_USERS=//p' "$src" | tail -n 1 | tr -d "\"'[:space:]")
   done
-  want_sess=$(ROOT=$ROOT "$STACK_PREP_PYTHON" -B - "${mem_mib}" "${licence_cap}" "$want" <<'PY'
+  want_sess=$(env ROOT="$ROOT" "$STACK_PREP_PYTHON" -B - "${mem_mib}" "${licence_cap}" "$want" <<'PY'
 import os
 import sys
 
@@ -1124,7 +1124,7 @@ prep_export_compose_env() {
 # other GenerateSecrets key added later). After setup.done, stack-dotenv-install refuses;
 # stack-dotenv-merge-missing adds only empty generated keys and never changes existing ones.
 prep_merge_missing_secrets() {
-  local priv=${AMASTAN_PRIV_BIN:-/usr/local/sbin/amastan-priv}
+  local priv=$PREP_PRIV_BIN
   if [[ -x $priv ]]; then
     "$priv" stack-dotenv-merge-missing || die "stack-dotenv-merge-missing failed — cannot add missing generated secrets to .env"
   else
@@ -1141,10 +1141,10 @@ prep_ensure_upgrade_defaults() {
   local envf=$ROOT/.env
   [[ -s $envf ]] || return 0
   if ! declare -F amastan_sso_enabled_from_dotenv >/dev/null; then
-    local sso_lib=${AMASTAN_SSO_LIB:-$ROOT/scripts/appliance/lib-sso-enabled.sh}
-    [[ -f $sso_lib ]] || die "missing $sso_lib"
+    # PREP_SSO_LIB: test-gated, resolved when the library was sourced (ruling W9-1 GATE-BEFORE-SOURCE).
+    [[ -f $PREP_SSO_LIB ]] || die "missing $PREP_SSO_LIB"
     # shellcheck source=/opt/amastan/scripts/appliance/lib-sso-enabled.sh
-    source "$sso_lib"
+    source "$PREP_SSO_LIB"
   fi
   if amastan_sso_enabled_from_dotenv "$envf" >/dev/null; then
     return 0
@@ -1165,6 +1165,7 @@ PREP_MONGO_ACCOUNT_PASSWORD_KEYS=(
   MONGODB_DLP_WORKER_PASSWORD
   MONGODB_SAAS_POSTURE_WORKER_PASSWORD
   MONGODB_MAIL_ENGINE_PASSWORD
+  MONGODB_SIEM_EXPORTER_PASSWORD
 )
 prep_ensure_mongo_worker_passwords() {
   local envf=$ROOT/.env out
@@ -1503,6 +1504,7 @@ write(
         "MONGODB_DLP_WORKER_PASSWORD",
         "MONGODB_SAAS_POSTURE_WORKER_PASSWORD",
         "MONGODB_MAIL_ENGINE_PASSWORD",
+        "MONGODB_SIEM_EXPORTER_PASSWORD",
     ],
     uid=None,
 )
@@ -1563,6 +1565,13 @@ write(
     ["MAIL_ENGINE_TOKEN"],
     uid=10005,
     mongo_account=("swg_mail_engine", "MONGODB_MAIL_ENGINE_PASSWORD"),
+)
+# W9-1e: the SIEM exporter, Redis and its own Mongo account only.
+write(
+    "siem-exporter.env",
+    ["REDIS_PASSWORD"],
+    uid=10005,
+    mongo_account=("swg_siem_exporter", "MONGODB_SIEM_EXPORTER_PASSWORD"),
 )
 
 # F-139: stage every file under secrets.next, then swap the directory in one step.
@@ -1650,11 +1659,281 @@ print(
     "wrote secrets/cert-rotator.env secrets/sidecar.env secrets/mongodb.env "
     "secrets/keycloak.env secrets/keycloak-db.env "
     "secrets/dlp-engine.env secrets/dlp-worker.env "
-    "secrets/saas-posture-worker.env secrets/mail-engine.env",
+    "secrets/saas-posture-worker.env secrets/mail-engine.env secrets/siem-exporter.env",
     file=sys.stderr,
 )
 PY
 }
+
+# ---------- W9-1e: management egress (design docs/design/w9-1-siem-tls.md §14.12-§14.18) ----------
+# The mgmt-egress overlay puts siem-exporter, keycloak and keycloak-init on the amastan-mgmt0
+# bridge, which the host firewall SNATs to the management address. Without the host firewall
+# baseline (it drops -i amastan-mgmt0 until SNAT is installed) no member may start.
+PREP_MGMT_EGRESS_OVERLAY="compose/overlays/mgmt-egress.yml"
+
+# Ruling W9-1 TEST-OVERRIDES: a test-gated path (appliance-cli/internal/diskencrypt/
+# amastan-test-env-vars.list) is honoured only under a valid disposable-VM marker, the one switch
+# of scripts/productization/amastan-test-env.sh; otherwise (no marker, no helper) the fixed path,
+# and a value that was ignored is logged. Prints the path.  Args: VAR FIXED
+prep_test_gated_path() {
+  local var=$1 fixed=$2 val=${!1:-}
+  if [[ -n $val && $val != "$fixed" ]]; then
+    if _prep_test_env_overrides_active; then
+      printf '%s' "$val"
+      return 0
+    fi
+    # stderr: the caller reads the path from stdout (a deploy script's log() prints to stdout).
+    log "$var from the environment ignored (no disposable-VM marker): using $fixed" >&2
+  fi
+  printf '%s' "$fixed"
+}
+
+# Ruling W9-1 GATE-ROOT: the switch comes from the fixed install root, else the copy in this
+# library's own tree (scripts/appliance/stack-prepare -> scripts/productization); never from $ROOT
+# or a function a caller defined. Sourced in a subshell each time.
+_PREP_LIB_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+_prep_test_env_overrides_active() {
+  local helper
+  for helper in /opt/amastan/scripts/productization/amastan-test-env.sh \
+    "$_PREP_LIB_DIR/../../productization/amastan-test-env.sh"; do
+    if [[ -f $helper ]]; then
+      # shellcheck source=scripts/productization/amastan-test-env.sh
+      (source "$helper" && amastan_test_env_overrides_active)
+      return
+    fi
+  done
+  return 1
+}
+# Ruling W9-1 GATE-BEFORE-SOURCE: a file sourced after this library (the SSO reader, a caller's)
+# cannot redefine the gate: a redefinition fails, and set -e stops the caller.
+readonly -f prep_test_gated_path _prep_test_env_overrides_active
+readonly _PREP_LIB_DIR
+# Ruling W9-1 GATE-BEFORE-SOURCE: the library's gated paths are resolved here, when it is sourced,
+# before any of its steps sources or runs a file, and are readonly.
+PREP_LAB_MARKER=$(prep_test_gated_path AMASTAN_LAB_MARKER /etc/amastan/lab-appliance)
+PREP_HOST_FIREWALL=$(prep_test_gated_path AMASTAN_HOST_FIREWALL_SCRIPT /opt/amastan/packaging/host/firewall/amastan-host-firewall.sh)
+PREP_EGRESS_DIR=$(prep_test_gated_path AMASTAN_MGMT_EGRESS_DIR /run/amastan/egress)
+PREP_SSO_LIB=$(prep_test_gated_path AMASTAN_SSO_LIB "$ROOT/scripts/appliance/lib-sso-enabled.sh")
+# Ruling W9-1 GATE-EXEC: so are the programs the steps run before the gate (the interpreter, the
+# helpers it runs, amastan-priv): the fixed ones unless the disposable-VM marker is valid.
+STACK_PREP_DIR=$(prep_test_gated_path AMASTAN_STACK_PREPARE_DIR "$ROOT/scripts/appliance/stack-prepare")
+STACK_PREP_PYTHON=$(prep_test_gated_path AMASTAN_STACK_PYTHON python3)
+PREP_PRIV_BIN=$(prep_test_gated_path AMASTAN_PRIV_BIN /usr/local/sbin/amastan-priv)
+readonly PREP_LAB_MARKER PREP_HOST_FIREWALL PREP_EGRESS_DIR PREP_SSO_LIB STACK_PREP_DIR STACK_PREP_PYTHON PREP_PRIV_BIN
+
+# Deploy scripts only (amastan-stack-up never calls it): decides AMASTAN_MGMT_EGRESS for this
+# deploy. No option: the lab marker (the one refuse_lab uses) is the only selector. A value
+# already in the environment is ignored and named.
+prep_require_host_firewall() {
+  (($# == 0)) || die "unknown option $1"
+  if [[ -n ${AMASTAN_MGMT_EGRESS+x} ]]; then
+    log "AMASTAN_MGMT_EGRESS from the environment ignored (${AMASTAN_MGMT_EGRESS})"
+  fi
+  unset AMASTAN_MGMT_EGRESS
+  # Ruling W9-1 SHIPPED-ENV-OVERRIDES: a test lab marker only under the disposable-VM marker
+  # (PREP_LAB_MARKER, PREP_HOST_FIREWALL, PREP_EGRESS_DIR: resolved when the library was sourced).
+  if [[ -e $PREP_LAB_MARKER ]]; then
+    AMASTAN_MGMT_EGRESS=off
+    log "management egress off: lab_no_host_firewall (lab marker ${PREP_LAB_MARKER}; the exporter holds its events)"
+    return 0
+  fi
+  local unit
+  [[ -f $PREP_HOST_FIREWALL && -x $PREP_HOST_FIREWALL ]] || die "host_firewall_missing:script"
+  for unit in amastan-host-firewall.service amastan-host-firewall-check.timer; do
+    systemctl is-enabled --quiet "$unit" || die "host_firewall_missing:unit:${unit}"
+  done
+  [[ -d $PREP_EGRESS_DIR ]] || die "host_firewall_missing:egress_dir"
+  "$PREP_HOST_FIREWALL" verify --baseline >&2 || die "host_firewall_missing:baseline"
+  AMASTAN_MGMT_EGRESS=on
+  log "management egress on: host firewall baseline verified"
+}
+
+# §12.5: with the egress on, its /28 (SWG_MGMT_EGRESS_SUBNET) must overlap nothing: the fixed
+# compose subnets, Docker's pools and networks, the host's routes and addresses, the customer
+# LANs. A collision fails the start, naming what overlaps. Off: nothing to check.
+prep_mgmt_egress_subnet() {
+  [[ ${AMASTAN_MGMT_EGRESS:-} == on ]] || return 0
+  local checker="$ROOT/scripts/integrations/check_mgmt_egress_subnet.py"
+  [[ -f $checker ]] || die "mgmt_egress_subnet_check_missing: $checker"
+  "$STACK_PREP_PYTHON" "$checker" --live --root "$ROOT" \
+    --subnet "${SWG_MGMT_EGRESS_SUBNET:-172.31.4.0/28}" --customer-lans "${SWG_CUSTOMER_LANS:-}" \
+    || die "mgmt_egress_subnet_collision (see above): change SWG_MGMT_EGRESS_SUBNET or the overlapping network"
+}
+
+# The egress step: prints <argv> with every form of the overlay removed, then the canonical
+# overlay appended last only when AMASTAN_MGMT_EGRESS is exactly on. File arguments (-f X,
+# --file X, --file=X, -f=X) are resolved from the working directory (the compose project dir);
+# one whose target is the overlay (same path, or same device:inode for a hardlink) is the
+# overlay, whatever its name. Fails closed on anything naming the family it cannot place.
+amastan_mgmt_egress_argv() {
+  local -a words=() out=()
+  read -r -a words <<<"${1-}"
+  local overlay="" overlay_id="" n=${#words[@]} i=0 tok file
+  if overlay="$(realpath -e -- "${PWD}/${PREP_MGMT_EGRESS_OVERLAY}" 2>/dev/null)"; then
+    overlay_id="$(stat -L -c %d:%i -- "$overlay")"
+  else
+    overlay=""
+  fi
+  # Token by token: a pair is dropped only when its file is the overlay. Otherwise the flag is
+  # kept and its value is looked at as a token of its own (a value that is itself a flag, or a
+  # family name, is never passed through unchecked).
+  while ((i < n)); do
+    tok=${words[i]}
+    case "$tok" in
+      -f | --file)
+        if ((i + 1 < n)) && [[ ${words[i + 1]} != -* ]] &&
+          _prep_is_mgmt_egress_overlay "${words[i + 1]}" "$overlay" "$overlay_id"; then
+          i=$((i + 2))
+          continue
+        fi
+        ;;
+      --file=* | -f=*)
+        file=${tok#*=}
+        if _prep_is_mgmt_egress_overlay "$file" "$overlay" "$overlay_id"; then
+          i=$((i + 1))
+          continue
+        fi
+        ;;
+      *)
+        # A value after -f/--file was placed above (stripped, or a family name refused); any
+        # other token naming the family (-fX, --file:X, ...) is refused.
+        [[ $tok != *mgmt-egress* ]] || die "mgmt_egress_overlay_unparsed:${tok}"
+        ;;
+    esac
+    out+=("$tok")
+    i=$((i + 1))
+  done
+  if [[ ${AMASTAN_MGMT_EGRESS:-} == on ]]; then
+    out+=(-f "$PREP_MGMT_EGRESS_OVERLAY")
+  fi
+  printf '%s\n' "${out[*]}"
+}
+
+# 0 = the overlay (strip it); 1 = another file (keep it); dies on a family name it cannot place.
+_prep_is_mgmt_egress_overlay() {
+  local file=$1 overlay=$2 overlay_id=$3 real id
+  if ! real="$(realpath -e -- "$file" 2>/dev/null)"; then
+    [[ $file != *mgmt-egress* ]] || die "mgmt_egress_overlay_unparsed:${file}"
+    return 1
+  fi
+  [[ -n $overlay && $real == "$overlay" ]] && return 0
+  id="$(stat -L -c %d:%i -- "$real" 2>/dev/null)" || id=""
+  [[ -n $overlay_id && $id == "$overlay_id" ]] && return 0
+  [[ $file != *mgmt-egress* && $real != *mgmt-egress* ]] || die "mgmt_egress_overlay_unparsed:${file}"
+  return 1
+}
+
+# The gate (R4j/R4k): renders the final argv as compose will start it and refuses a model that
+# disagrees with the switch. Off: any egress network or member is mgmt_egress_without_baseline.
+# On: no amastan-mgmt0 network, no member, or siem-exporter present but not a member is
+# mgmt_egress_overlay_missing. A render or inspect it cannot read is mgmt_egress_render_failed:
+# no fallback. The environment is the caller's, unchanged (COMPOSE_PROFILES, .env, ...).
+amastan_mgmt_egress_gate() {
+  local -a argv=("$@")
+  local model verdict switch=off rc=0
+  [[ ${AMASTAN_MGMT_EGRESS:-} == on ]] && switch=on
+  ((${#argv[@]} >= 2)) || die "mgmt_egress_render_failed:no_argv"
+  command -v python3 >/dev/null 2>&1 || die "mgmt_egress_render_failed:no_python"
+  model="$("${argv[@]}" config --format json)" || rc=$?
+  if ((rc)); then
+    # The same report as every other model reader (prep_compose_model); compose's message is above.
+    log "docker compose config failed (exit $rc) for the management egress gate (see above)"
+    die "mgmt_egress_render_failed:render"
+  fi
+  [[ -n $model ]] || die "mgmt_egress_render_failed:empty"
+  if ! verdict="$(python3 -I -c "$_PREP_MGMT_EGRESS_GATE_PY" "$switch" "${argv[0]}" <<<"$model")"; then
+    die "${verdict:-mgmt_egress_render_failed:check}"
+  fi
+  log "management egress gate: ${verdict} (switch ${switch})"
+}
+
+_PREP_MGMT_EGRESS_GATE_PY='
+import json, subprocess, sys
+
+switch, docker = sys.argv[1], sys.argv[2]
+BRIDGE_OPT = "com.docker.network.bridge.name"
+
+
+def stop(code):
+    print(code)
+    raise SystemExit(1)
+
+
+def egress_name(value):
+    return isinstance(value, str) and (value == "amastan-mgmt0" or value.endswith("_mgmt-egress"))
+
+
+try:
+    model = json.loads(sys.stdin.read())
+except ValueError:
+    stop("mgmt_egress_render_failed:not_json")
+if not isinstance(model, dict):
+    stop("mgmt_egress_render_failed:model")
+networks = model.get("networks") or {}
+services = model.get("services") or {}
+if not isinstance(networks, dict) or not isinstance(services, dict):
+    stop("mgmt_egress_render_failed:model")
+
+egress, bridged = set(), set()
+for key, spec in networks.items():
+    spec = spec or {}
+    if not isinstance(spec, dict):
+        stop("mgmt_egress_render_failed:model")
+    opts = spec.get("driver_opts") or {}
+    if not isinstance(opts, dict):
+        stop("mgmt_egress_render_failed:model")
+    name = spec.get("name") or key
+    names = [name, opts.get(BRIDGE_OPT)]
+    if spec.get("external"):
+        try:
+            proc = subprocess.run([docker, "network", "inspect", name], capture_output=True, text=True, timeout=30)
+        except (OSError, subprocess.TimeoutExpired):
+            stop(f"mgmt_egress_render_failed:inspect:{name}")
+        if proc.returncode != 0:
+            stop(f"mgmt_egress_render_failed:inspect:{name}")
+        try:
+            found = json.loads(proc.stdout)
+        except ValueError:
+            stop(f"mgmt_egress_render_failed:inspect:{name}")
+        if not (isinstance(found, list) and len(found) == 1 and isinstance(found[0], dict)):
+            stop(f"mgmt_egress_render_failed:inspect:{name}")
+        live_opts = found[0].get("Options") or {}
+        if not isinstance(live_opts, dict):
+            stop(f"mgmt_egress_render_failed:inspect:{name}")
+        names += [found[0].get("Name"), live_opts.get(BRIDGE_OPT)]
+    if any(n == "amastan-mgmt0" for n in names):
+        bridged.add(key)
+    if key == "mgmt-egress" or any(egress_name(n) for n in names):
+        egress.add(key)
+
+members, on_bridge = set(), set()
+for svc, spec in services.items():
+    spec = spec or {}
+    if not isinstance(spec, dict):
+        stop("mgmt_egress_render_failed:model")
+    nets = spec.get("networks") or {}
+    if isinstance(nets, dict):
+        joined = list(nets)
+    elif isinstance(nets, list) and all(isinstance(n, str) for n in nets):
+        joined = nets
+    else:
+        stop("mgmt_egress_render_failed:model")
+    if any(n == "mgmt-egress" or n in egress for n in joined):
+        members.add(svc)
+    if any(n in bridged for n in joined):
+        on_bridge.add(svc)
+
+if switch != "on":
+    if egress or members:
+        stop("mgmt_egress_without_baseline")
+    print("clean")
+else:
+    if not bridged or not on_bridge:
+        stop("mgmt_egress_overlay_missing")
+    if "siem-exporter" in services and "siem-exporter" not in on_bridge:
+        stop("mgmt_egress_overlay_missing")
+    print("on")
+'
 
 # Entry point: everything up to (not including) the final `compose up -d`.
 amastan_stack_prepare() {
@@ -1683,6 +1962,12 @@ amastan_stack_prepare() {
   # volume; the rest of the appliance still starts.
   prep_nonroot_volume_ownership || true
   prep_box_key_volume_mode || true
+  # W9-1e R4j: the secrets files exist, so the model renders. Refuse it here, before prep_tls (the
+  # first step that runs a container), when it disagrees with the management egress switch. The
+  # steps above only render the model and touch host files, so a broken render keeps their
+  # r1.1.0 report (the product-image check, the first model reader), and no container has run.
+  amastan_mgmt_egress_gate "${COMPOSE[@]}"
+  prep_mgmt_egress_subnet
   # W4-CA: tls-bump/ before tls-bootstrap (mint interception CA); again after for owner/mode.
   prep_tls_bump_ca
   prep_tls

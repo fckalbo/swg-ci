@@ -131,7 +131,7 @@ export const ROLE_VIEWS = {
         href: '/reports/siem',
         api: {
           route: 'GET /admin/integrations/log-export',
-          cite: 'sidecar/app/integrations/routes.py:95',
+          cite: 'sidecar/app/integrations/routes.py:265',
           gate: 'admin',
         },
       },
@@ -206,7 +206,7 @@ export const ROLE_VIEWS = {
         href: '/reports/siem',
         api: {
           route: 'GET /admin/integrations/log-export',
-          cite: 'sidecar/app/integrations/routes.py:95',
+          cite: 'sidecar/app/integrations/routes.py:265',
           gate: 'admin',
         },
       },
@@ -315,7 +315,7 @@ export const ROLE_VIEWS = {
         href: '/reports/siem',
         api: {
           route: 'GET /admin/integrations/log-export',
-          cite: 'sidecar/app/integrations/routes.py:95',
+          cite: 'sidecar/app/integrations/routes.py:265',
           gate: 'admin',
         },
       },
