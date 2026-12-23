@@ -655,7 +655,7 @@
       "scopeMetrics": "Métriques ({{profile}})",
       "onceBody": "Remettez ce jeton à votre équipe de supervision. Son Prometheus lit {{url}} avec ce jeton. Il ne lit que des métriques : il ne peut ni se connecter, ni modifier des réglages, ni appeler l’API de la console.",
       "instanceNote": "En pull, le libellé instance est le nom interne du conteneur de l’appliance et son port, pas une adresse joignable.",
-      "pullNeedsHttps": "Le pull exige la console HTTPS. Activez HTTPS dans Système > Accès à la console, ou utilisez le push.",
+      "pullNeedsHttps": "Le pull exige la console HTTPS. Activez HTTPS dans Système > Paramètres > Accès distant, ou utilisez le push.",
       "sampleJob": "Tâche de collecte pour votre Prometheus",
       "copyJob": "Copier la tâche de collecte"
     }

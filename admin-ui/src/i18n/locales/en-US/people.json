@@ -683,7 +683,7 @@
       "scopeMetrics": "Metrics ({{profile}})",
       "onceBody": "Give this token to your monitoring team. Their Prometheus reads {{url}} with it. It reads metrics only: it cannot sign in, change settings or call the console API.",
       "instanceNote": "On pull, the instance label is the appliance's internal container name and port, not an address you can reach.",
-      "pullNeedsHttps": "Pull needs the HTTPS console. Turn on HTTPS in System > Console access, or use push.",
+      "pullNeedsHttps": "Pull needs the HTTPS console. Turn on HTTPS in System > Settings > Remote access, or use push.",
       "sampleJob": "Scrape job for your Prometheus",
       "copyJob": "Copy the scrape job"
     }
