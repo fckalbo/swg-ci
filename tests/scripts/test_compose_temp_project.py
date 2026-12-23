@@ -122,6 +122,7 @@ def test_fixture_dotenv_and_secrets_are_written_in_the_project_only(calls):
         "mongodb.env": ("", 0o600, False),
         "saas-posture-worker.env": ("", 0o600, False),
         "sidecar.env": ("", 0o600, False),
+        "siem-exporter.env": ("", 0o600, False),
     }
     assert _repo_listing() == before, "the checkout's .env or secrets/ changed"
     assert not (ROOT / "secrets" / "extra.env").exists()

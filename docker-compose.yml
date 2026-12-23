@@ -63,6 +63,10 @@ volumes:
   backup_data:
   # W3-P: dedicated 0700 volume for the appliance box private key (not backup_data).
   box_key_data:
+  # W9-1 (§14.4): the box PUBLIC key, published by the services that hold box_key_data (each
+  # mounts it read-write); siem-exporter reads it read-only as the trust source of
+  # audit_checkpoint frames. Never the private key.
+  box_public_key:
   # W2-PF10: Reports and audit evidence (the sidecar, uid 10005; the image owns the mount points).
   report_artifacts:
   audit_bundles:
@@ -402,6 +406,11 @@ services:
       - ./secrets/sidecar.env
       - ./secrets/cert-rotator.env
     environment:
+      # W9-1e: sidecars never export (only siem-exporter sends; §12.2).
+      - SIEM_EXPORT_IN_PROCESS=0
+      - SWG_MGMT_IP=${SWG_MGMT_IP:-}
+      # W9-1 (§14.4): publishes the box public key for siem-exporter.
+      - BOX_PUBLIC_PEM_PATH=/var/lib/swg-box-pub/box-public.pem
       # Hunt P2: SIEM events held while the SIEM is down live on the siem_export_queue volume
       # (shared by this appliance's sidecars, flock-locked), not in /tmp: they survive updates.
       - SIEM_EXPORT_SPILL_PATH=/var/lib/swg-siem-queue/export-spill.jsonl
@@ -461,6 +470,7 @@ services:
         aliases:
           - swg-sidecar
     volumes:
+      - box_public_key:/var/lib/swg-box-pub
       - siem_export_queue:/var/lib/swg-siem-queue
       - ./sidecar-cache:/var/cache/sidecar
       - ./config/dynamic:/etc/envoy/dynamic
@@ -856,6 +866,10 @@ services:
       - ./secrets/sidecar.env
       - ./secrets/cert-rotator.env
     environment:
+      # W9-1e: sidecars never export (only siem-exporter sends; §12.2).
+      - SIEM_EXPORT_IN_PROCESS=0
+      # W9-1 (§14.4): publishes the box public key for siem-exporter.
+      - BOX_PUBLIC_PEM_PATH=/var/lib/swg-box-pub/box-public.pem
       # Hunt P2: SIEM events held while the SIEM is down live on the siem_export_queue volume
       # (shared by this appliance's sidecars, flock-locked), not in /tmp: they survive updates.
       - SIEM_EXPORT_SPILL_PATH=/var/lib/swg-siem-queue/export-spill.jsonl
@@ -935,6 +949,7 @@ services:
       - ALERTMANAGER_URL=http://alertmanager:9093
       - DASHBOARD_PROMETHEUS_URL=http://prometheus:9090
     volumes:
+      - box_public_key:/var/lib/swg-box-pub
       - siem_export_queue:/var/lib/swg-siem-queue
       - ./sidecar-cache:/var/cache/sidecar
       - ./models:/models
@@ -1004,6 +1019,10 @@ services:
       - ./secrets/sidecar.env
       - ./secrets/cert-rotator.env
     environment:
+      # W9-1e: sidecars never export (only siem-exporter sends; §12.2).
+      - SIEM_EXPORT_IN_PROCESS=0
+      # W9-1 (§14.4): publishes the box public key for siem-exporter.
+      - BOX_PUBLIC_PEM_PATH=/var/lib/swg-box-pub/box-public.pem
       # Hunt P2: SIEM events held while the SIEM is down live on the siem_export_queue volume
       # (shared by this appliance's sidecars, flock-locked), not in /tmp: they survive updates.
       - SIEM_EXPORT_SPILL_PATH=/var/lib/swg-siem-queue/export-spill.jsonl
@@ -1074,6 +1093,7 @@ services:
       - XDG_CACHE_HOME=/var/cache/sidecar
       - PROMETHEUS_MULTIPROC_DIR=/tmp/prom-multiproc
     volumes:
+      - box_public_key:/var/lib/swg-box-pub
       - siem_export_queue:/var/lib/swg-siem-queue
       - ./sidecar-cache:/var/cache/sidecar
       - ./models:/models
@@ -1136,6 +1156,9 @@ services:
     env_file:
       - ./secrets/sidecar.env
     environment:
+      # W9-1e: sidecars never export (only siem-exporter sends; §12.2).
+      - SIEM_EXPORT_IN_PROCESS=0
+      - SWG_MGMT_IP=${SWG_MGMT_IP:-}
       # Hunt P2: SIEM events held while the SIEM is down live on the siem_export_queue volume
       # (shared by this appliance's sidecars, flock-locked), not in /tmp: they survive updates.
       - SIEM_EXPORT_SPILL_PATH=/var/lib/swg-siem-queue/export-spill.jsonl
@@ -1211,6 +1234,9 @@ services:
     env_file:
       - ./secrets/sidecar.env
     environment:
+      # W9-1e: sidecars never export (only siem-exporter sends; §12.2).
+      - SIEM_EXPORT_IN_PROCESS=0
+      - SWG_MGMT_IP=${SWG_MGMT_IP:-}
       # Hunt P2: SIEM events held while the SIEM is down live on the siem_export_queue volume
       # (shared by this appliance's sidecars, flock-locked), not in /tmp: they survive updates.
       - SIEM_EXPORT_SPILL_PATH=/var/lib/swg-siem-queue/export-spill.jsonl
@@ -1351,6 +1377,62 @@ services:
         aliases:
           - swg-dlp-worker
           - dlp-worker
+
+  # W9-1e: the SIEM exporter (docs/design/w9-1-siem-tls.md §12.1). The only process that sends
+  # log exports (syslog, webhook): no web server, no port, its own Redis leader lock. Here on
+  # swg-network only and held (SWG_MGMT_EGRESS=off: lab_no_host_firewall); the management egress
+  # bridge, its state mount and SWG_MGMT_EGRESS=on come from compose/overlays/mgmt-egress.yml,
+  # which only the live start paths append after their own host-firewall check (§14.15).
+  siem-exporter:
+    profiles: ["appliance"]
+    user: "10005:10005"
+    build:
+      context: .
+      dockerfile: sidecar/Dockerfile
+    labels:
+      ai.swg.logs: "swg-siem-exporter"
+    logging: *amastan-logging
+    command: ["python", "siem_exporter_main.py"]
+    mem_limit: ${SWG_SIEM_EXPORTER_MEM_LIMIT:-192m}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
+    # Own secrets file only: REDIS_PASSWORD and its own Mongo account (swg_siem_exporter).
+    env_file:
+      - ./secrets/siem-exporter.env
+    environment:
+      - ENVIRONMENT=${ENVIRONMENT:-production}
+      - SWG_SIEM_EXPORTER=1
+      - SIEM_EXPORT_IN_PROCESS=0
+      - SWG_MGMT_IP=${SWG_MGMT_IP:?set SWG_MGMT_IP}
+      - SWG_MGMT_EGRESS_SUBNET=${SWG_MGMT_EGRESS_SUBNET:-172.31.4.0/28}
+      - SWG_MGMT_EGRESS=off
+      - SIEM_EXPORT_SPILL_PATH=/var/lib/swg-siem-queue/export-spill.jsonl
+      - JWT_PUBLIC_KEY_PATH=/config/jwt/public.pem
+      - JWT_PRIVATE_KEY_PATH=/config/jwt/private.pem
+      - BOX_PUBLIC_PEM_PATH=/var/lib/swg-box-pub/box-public.pem
+    volumes:
+      - siem_export_queue:/var/lib/swg-siem-queue
+      - ./config/jwt:/config/jwt:ro
+      - type: volume
+        source: box_public_key
+        target: /var/lib/swg-box-pub
+        read_only: true
+    # Store deps are layout-specific, as for dlp-worker (lab-appliance / appliance-ha-deps !override):
+    # the same stores and conditions as sidecar-a on each layout.
+    # No listener: the loop touches a file; the check reads its age.
+    healthcheck:
+      test: ["CMD", "python", "siem_exporter_main.py", "--healthcheck"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    restart: unless-stopped
+    networks:
+      swg-network: {}
 
   # SaaS Data Posture scan consumer (mgmt-plane Redis only; no LAN publish).
   # Default profile off — enable with FF_SAAS_POSTURE + profile appliance when needed.

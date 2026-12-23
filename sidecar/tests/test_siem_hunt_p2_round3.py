@@ -30,6 +30,7 @@ from sidecar.app import database as database_mod
 from sidecar.app import main as app_main
 from sidecar.app.integrations import export_buffer
 from sidecar.app.workers import siem_forwarder as siem
+from sidecar.tests.siem_test_worker_harness import run_test_worker
 from sidecar.tests.test_admin_routes_coverage import PolicyRedis, _audit_setup
 from sidecar.tests.test_logs_api import _mint_bearer, _patch_lifespan_deps
 
@@ -362,7 +363,9 @@ async def test_unresolvable_host_is_refused(monkeypatch) -> None:
     assert "nowhere.example" in err
 
 
-def test_test_button_to_loopback_is_refused_and_sends_nothing(app_env) -> None:
+def test_test_button_to_loopback_is_refused_and_sends_nothing(app_env, monkeypatch) -> None:
+    """Retargeted (ruling W9-1 TEST-BUTTON-RETARGET, §12.3): the exporter's worker sends the Test;
+    a loopback webhook is refused there and nothing reaches the receiver."""
     received: list[bytes] = []
 
     class _H(BaseHTTPRequestHandler):
@@ -380,8 +383,7 @@ def test_test_button_to_loopback_is_refused_and_sends_nothing(app_env) -> None:
     try:
         url = f"http://127.0.0.1:{server.server_address[1]}/hook"
         app_env["redis"].kv[KEY] = json.dumps({"enabled": True, "destination_type": "webhook", "webhook_url": url})
-        with TestClient(app_main.app) as client:
-            body = client.post("/admin/integrations/log-export/test", headers=app_env["auth"]).json()
+        body = run_test_worker(monkeypatch, app_env["redis"])
     finally:
         server.shutdown()
         t.join(timeout=2)

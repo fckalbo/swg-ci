@@ -48,6 +48,8 @@ _PROGRAMME_HEALTH_IDS = {
     "audit_signing",
     # W6F LABA-05: the sidecar's upstream probe ("Internet / upstream"), independent of SSO.
     "internet",
+    # W9-1e §13.11 (approved R3 follow-up 3): the SIEM export path, independent of SSO.
+    "siem_export_path",
 }
 _PROGRAMME_CATALOG = {
     "cert.leaf_expiring",

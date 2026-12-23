@@ -33,6 +33,7 @@ FILES = (
     "mongodb.env",
     "saas-posture-worker.env",
     "sidecar.env",
+    "siem-exporter.env",
 )
 
 # Runs the program on standard input (the function's embedded Python) with umask 0, chmod and

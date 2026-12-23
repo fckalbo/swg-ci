@@ -48,7 +48,12 @@ def test_log_export_put_persists(monkeypatch: pytest.MonkeyPatch, tmp_path) -> N
     raw = redis.kv.get("swg:integrations:log_export")
     assert raw
     parsed = json.loads(raw)
-    assert parsed["webhook_url"] == "https://siem.example/hook"
+    # Retargeted (ruling W9-1 Q6-PINS): read through webhook_url_of(); the stored field is sealed.
+    from sidecar.app.integrations.log_export import ENC_PREFIX, webhook_url_of
+
+    assert webhook_url_of(parsed) == "https://siem.example/hook"
+    assert parsed["webhook_url"] != "https://siem.example/hook", "the webhook URL is stored in clear"
+    assert str(parsed["webhook_url"]).startswith(ENC_PREFIX)
 
 
 def test_support_bundle_requires_consent(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:

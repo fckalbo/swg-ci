@@ -2646,7 +2646,7 @@ async def dashboard_system_health(principal: Identity = Depends(get_admin_identi
         components.append(mv_row)
         _record_system_health_metrics("milvus", mv_st, mv_ms)
 
-    components.append(_audit_signing_row())
+    components.extend([_audit_signing_row(), await _siem_export_path_health()])
     # W6F LABA-05: "Internet / upstream" from the sidecar's own check (upstream_probe). Never green without
     # a fresh check; never part of edge_ready (a cut line is not a proxy that is down).
     try:
@@ -3402,3 +3402,73 @@ def _ai_models_flag(triton_row: dict[str, Any], models_state: str) -> tuple[bool
     if triton_row.get("status") == "unhealthy":
         return False, "ai_service_unreachable", "not_ready" if models_state == "ready" else models_state
     return None, "ai_checks_not_measured", "not_measured" if models_state == "ready" else models_state
+
+
+# ---------- W9-1e §13.11: SIEM export path on Health ----------
+
+_SIEM_EXPORT_PATH_DETAIL = {
+    "exporter_down": "The SIEM exporter is not running: nothing leaves the box; events wait on it.",
+    "status_unreadable": "The SIEM exporter status cannot be read.",
+}
+
+
+async def _siem_export_path_row() -> dict[str, Any]:
+    """W9-1e §13.11: the SIEM export path, from the exporter heartbeat (the effective gate).
+
+    ``not_configured`` while export is off; never green on missing, stale or malformed data;
+    ``degraded`` (under 60 s of not-ready, still sending) is unhealthy too. Never gates edge_ready."""
+    from .integrations.log_export import EXPORTER_STATUS_KEY, export_path_from_heartbeat
+
+    row: dict[str, Any] = {"name": "SIEM export path", "id": "siem_export_path"}
+    r = database.redis_client
+    try:
+        if r is None:
+            raise RuntimeError("redis not available")
+        raw_cfg = await r.get("swg:integrations:log_export")
+        cfg = json.loads(raw_cfg) if raw_cfg else {}
+        if not isinstance(cfg, dict):
+            raise ValueError("log export config is not an object")
+    except Exception:  # noqa: BLE001 - the config cannot be read: say so, never green
+        logger.warning("SIEM export path: config unreadable", exc_info=True)
+        return {**row, "status": "unknown", "reason": "status_unreadable", "detail": _SIEM_EXPORT_PATH_DETAIL["status_unreadable"]}
+    if not (cfg.get("enabled") and str(cfg.get("destination_type") or "none") in ("syslog", "webhook")):
+        return {**row, "status": "not_configured"}
+    try:
+        raw: Any = await r.get(EXPORTER_STATUS_KEY)
+    except Exception as exc:  # noqa: BLE001
+        raw = exc
+    view = export_path_from_heartbeat(raw, time.time())
+    state, reason = view.get("state"), view.get("reason")
+    if state == "ready":
+        return {**row, "status": "healthy", "detail": "Events leave by the management address."}
+    if state == "exporter_down":
+        return {**row, "status": "unhealthy", "reason": "exporter_down", "detail": _SIEM_EXPORT_PATH_DETAIL["exporter_down"]}
+    if state == "degraded":
+        return {
+            **row,
+            "status": "unhealthy",
+            "reason": f"egress_degraded:{reason or 'unknown'}",
+            "closes_in_sec": int(view.get("closes_in_sec") or 0),
+            "detail": "The management egress is failing; exports still leave and stop if it does not recover.",
+        }
+    if state == "not_ready":
+        return {
+            **row,
+            "status": "unhealthy",
+            "reason": f"egress_not_ready:{reason or 'unknown'}",
+            "detail": "The management egress is closed: exports are held on the box.",
+        }
+    return {**row, "status": "unknown", "reason": "status_unreadable", "detail": _SIEM_EXPORT_PATH_DETAIL["status_unreadable"]}
+
+
+async def _siem_export_path_health() -> dict[str, Any]:
+    """The row for dashboard_system_health: never raises (unknown on error), records the gauge.
+    Defined at the end of the file so the line cites in admin-ui role-views do not move."""
+    try:
+        row = await _siem_export_path_row()
+    except Exception:  # noqa: BLE001
+        logger.warning("SIEM export path health row failed", exc_info=True)
+        row = {"name": "SIEM export path", "id": "siem_export_path", "status": "unknown", "reason": "status_unreadable"}
+    _record_system_health_metrics("siem_export_path", str(row.get("status") or "unknown"), 0.0)
+    return row
+

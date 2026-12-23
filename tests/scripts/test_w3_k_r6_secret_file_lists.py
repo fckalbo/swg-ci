@@ -78,7 +78,7 @@ def _conftest_stub_files() -> set[str]:
 
 def test_one_list_of_secrets_files_everywhere():
     writers = _bash_writer_files()
-    assert len(writers) == 9, sorted(writers)
+    assert len(writers) == 10, sorted(writers)  # W9-1 R3 (CTO ruling, ledgered): + siem-exporter.env
     assert _go_writer_files() == writers
     assert _compose_files() == writers, sorted(_compose_files() ^ writers)
     assert _stub_helper_files() == writers

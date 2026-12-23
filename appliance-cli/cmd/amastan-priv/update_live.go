@@ -12,7 +12,7 @@ func liveUpdateStage(bundlePath string) error {
 		return err
 	}
 	deps := update.DefaultDeps()
-	deps.StackRestart = func() error { return liveStackRestart() }
+	deps.StackRestart = func() error { return liveUpdateStackRestart() }
 	installed, err := update.RequireInstalledVersion(deps)
 	if err != nil {
 		return err
@@ -48,7 +48,7 @@ func liveUpdateApply(bundlePath, startedBy string) error {
 		return err
 	}
 	deps := update.DefaultDeps()
-	deps.StackRestart = func() error { return liveStackRestart() }
+	deps.StackRestart = func() error { return liveUpdateStackRestart() }
 	// Console and CLI share DefaultDeps + SharedPreCheck (fail closed). No probe may be nil.
 	_, err := update.Apply(update.ApplyOptions{
 		BundleDir: bundlePath,
@@ -60,7 +60,7 @@ func liveUpdateApply(bundlePath, startedBy string) error {
 
 func liveUpdateRollback(startedBy string) error {
 	deps := update.DefaultDeps()
-	deps.StackRestart = func() error { return liveStackRestart() }
+	deps.StackRestart = func() error { return liveUpdateStackRestart() }
 	_, err := update.Rollback(update.RollbackOptions{
 		StartedBy: startedBy,
 		Deps:      deps,
@@ -71,7 +71,7 @@ func liveUpdateRollback(startedBy string) error {
 
 func liveUpdateBootRecover() error {
 	deps := update.DefaultDeps()
-	deps.StackRestart = func() error { return liveStackRestart() }
+	deps.StackRestart = func() error { return liveUpdateStackRestart() }
 	task, err := update.BootRecover(deps)
 	if err != nil {
 		return err

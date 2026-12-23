@@ -330,7 +330,8 @@ func TestDotenvFromBeforeTheKeycloakTaskPassesTheRequiredKeyCheckAfterTheUpgrade
 	// Before the upgrade steps, the Keycloak keys added after that baseline are missing.
 	// W3-K r4 adds the content workers' Mongo account passwords to both lists.
 	const addedAfterBaseline = "KEYCLOAK_DB_PASSWORD KEYCLOAK_DIRECTORY_CLIENT_SECRET " +
-		"MONGODB_DLP_ENGINE_PASSWORD MONGODB_DLP_WORKER_PASSWORD MONGODB_SAAS_POSTURE_WORKER_PASSWORD MONGODB_MAIL_ENGINE_PASSWORD"
+		"MONGODB_DLP_ENGINE_PASSWORD MONGODB_DLP_WORKER_PASSWORD MONGODB_SAAS_POSTURE_WORKER_PASSWORD MONGODB_MAIL_ENGINE_PASSWORD" +
+		" MONGODB_SIEM_EXPORTER_PASSWORD" // W9-1 (ruling SECRETS-PIN)
 	if missing := missingRequiredKeys(old); strings.Join(missing, " ") != addedAfterBaseline {
 		t.Fatalf("missing before the upgrade steps: %v", missing)
 	}

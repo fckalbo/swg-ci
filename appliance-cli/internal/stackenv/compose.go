@@ -65,7 +65,7 @@ func CommunityComposeCmdForScheme(installRoot, wizardPack, scheme string) (strin
 // overlay is in the argv exactly when the resolved set holds mod-ai-guard, never because the
 // operator named it; Lite never gets it.
 func CommunityComposeAndModules(installRoot, wizardPack, scheme, modulesCSV string) (composeCmd, modulesEnabled string, err error) {
-	return communityComposeAndModules(installRoot, wizardPack, scheme, modulesCSV, nil)
+	return communityComposeAndModules(installRoot, wizardPack, scheme, modulesCSV, nil, os.Environ())
 }
 
 // CommunityComposeAndModulesForSSO is CommunityComposeAndModules for an explicit value of the
@@ -74,10 +74,20 @@ func CommunityComposeAndModules(installRoot, wizardPack, scheme, modulesCSV stri
 // apply turns SSO on. Without it the helper reads the switch from the environment or from the
 // .env already on disk: the previous apply's value, or none on a first install.
 func CommunityComposeAndModulesForSSO(installRoot, wizardPack, scheme, modulesCSV, ssoEnabled string) (composeCmd, modulesEnabled string, err error) {
-	return communityComposeAndModules(installRoot, wizardPack, scheme, modulesCSV, &ssoEnabled)
+	return communityComposeAndModules(installRoot, wizardPack, scheme, modulesCSV, &ssoEnabled, os.Environ())
 }
 
-func communityComposeAndModules(installRoot, wizardPack, scheme, modulesCSV string, ssoEnabled *string) (composeCmd, modulesEnabled string, err error) {
+// CommunityComposeAndModulesStored is CommunityComposeAndModulesForSSO run with a scrubbed
+// environment (W9-1 R4i item 5): PATH, the install root as the stack root, and the given stored
+// inputs only. Nothing else of the caller's process environment (AMASTAN_MODULES_REGISTRY, a
+// pack or module list, a scheme) can change the argv. The update uses it to rebuild the argv a
+// box stored.
+func CommunityComposeAndModulesStored(installRoot, wizardPack, scheme, modulesCSV, ssoEnabled string) (composeCmd, modulesEnabled string, err error) {
+	base := []string{"PATH=" + os.Getenv("PATH"), "AMASTAN_STACK_ROOT=" + installRoot}
+	return communityComposeAndModules(installRoot, wizardPack, scheme, modulesCSV, &ssoEnabled, base)
+}
+
+func communityComposeAndModules(installRoot, wizardPack, scheme, modulesCSV string, ssoEnabled *string, baseEnv []string) (composeCmd, modulesEnabled string, err error) {
 	script := filepath.Join(installRoot, communityComposeHelper)
 	if _, err := os.Stat(script); err != nil {
 		return "", "", fmt.Errorf("community compose helper missing at %s (image must ship %s)", script, communityComposeHelper)
@@ -95,7 +105,7 @@ func communityComposeAndModules(installRoot, wizardPack, scheme, modulesCSV stri
 		return "", "", fmt.Errorf("community compose argv: ADMIN_UI_SCHEME must be http or https (got %q)", scheme)
 	}
 	var env []string
-	for _, e := range os.Environ() {
+	for _, e := range baseEnv {
 		if strings.HasPrefix(e, "AMASTAN_COMMUNITY_MODULES=") {
 			continue
 		}

@@ -166,6 +166,18 @@ func Apply(opts ApplyOptions) (*Task, error) {
 			_ = WriteTask(task)
 			return t, e
 		}
+		// W9 UPDATE-ARGV: then the stored compose line the point kept.
+		kept, rerr := slotRuntimeArgv(rollbackPointName)
+		if rerr == nil {
+			rerr = RestoreRuntimeArgv(stackenv.RuntimeEnvPath(), kept)
+		}
+		if rerr != nil {
+			err := fmt.Errorf("%w; putting the stored compose argv back failed: %v", cause, rerr)
+			t, e := failApply(task, st, err)
+			task.FailOfferRollback(err.Error(), pointVersion)
+			_ = WriteTask(task)
+			return t, e
+		}
 		return fail(cause)
 	}
 
@@ -216,6 +228,12 @@ func Apply(opts ApplyOptions) (*Task, error) {
 	st.Phase = PhaseWritingRelease
 	_ = SaveState(st)
 	if err := writeReleaseEnvAtomic(vr.Manifest); err != nil {
+		return undo(err)
+	}
+	// W9 UPDATE-ARGV: the stored compose argv, rebuilt with the builder just installed (the old
+	// line is in the rollback point).
+	_, err = RebuildCommunityArgv(stackenv.RuntimeEnvPath(), InstallRoot())
+	if err != nil {
 		return undo(err)
 	}
 

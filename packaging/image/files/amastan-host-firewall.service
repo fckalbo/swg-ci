@@ -21,6 +21,12 @@ ExecReload=/opt/amastan/packaging/host/firewall/amastan-host-firewall.sh apply -
 # 3: a plane is waiting (closed); 2: runtime env invalid, baseline only. Both leave the box
 # closed, not open, so the unit is up and the check timer reports the plane. 1 = not loaded.
 SuccessExitStatus=2 3
+# W9-1e: /run/amastan/egress (the management egress state, read-only to siem-exporter through a
+# directory bind mount) exists from every boot on, before Docker and the stack; root writes it,
+# everyone may read it. Kept after the oneshot ends.
+RuntimeDirectory=amastan/egress
+RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=yes
 # No ExecStop: stopping the unit must never open the firewall.
 
 [Install]

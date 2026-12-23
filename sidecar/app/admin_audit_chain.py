@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
+from pathlib import Path
 from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable, TypeVar
 
@@ -308,12 +310,39 @@ def register_checkpoint_export_hook(hook: CheckpointExportHook) -> None:
     _export_hooks.append(hook)
 
 
+def _publish_box_public_key(public_pem: str) -> None:
+    """W9-1 §14.4: the sealer (it holds the private key) writes the box PUBLIC key, alone, to the
+    box key mount (BOX_PUBLIC_PEM_PATH), the exporter's trust source for checkpoint frames. A temp
+    file in the same directory, mode 0644, then os.replace. A failure is logged at ERROR and
+    sealing goes on; the exporter then names box_key_unavailable."""
+    path = (os.environ.get("BOX_PUBLIC_PEM_PATH") or "").strip()
+    if not path or not public_pem or "PRIVATE" in public_pem:
+        return
+    target = Path(path)
+    try:
+        if target.is_file() and target.read_text(encoding="utf-8") == public_pem:
+            return
+        target.parent.mkdir(parents=True, exist_ok=True)
+        tmp = target.with_name(f".{target.name}.{os.getpid()}.tmp")
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)
+        try:
+            os.fchmod(fd, 0o644)
+            os.write(fd, public_pem.encode("utf-8"))
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        os.replace(tmp, target)
+    except OSError:
+        logger.error("box public key not published to %s (exporter: box_key_unavailable)", path, exc_info=True)
+
+
 async def make_admin_audit_checkpoint(*, now: datetime | None = None) -> dict[str, Any] | None:
     """Seal the trail head when a checkpoint is due. Returns the new checkpoint document or None."""
     cps = _checkpoints_coll()
     if cps is None or database.admin_audit_collection is None:
         return None
     identity = await get_box_identity()
+    _publish_box_public_key(identity.public_pem)
     incomplete: list[dict[str, Any]] | None = None
     meta = database.admin_audit_meta_collection
     find_one = getattr(meta, "find_one", None) if meta is not None else None

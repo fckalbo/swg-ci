@@ -1,0 +1,44 @@
+# W9-1e: the management egress (docs/design/w9-1-siem-tls.md §12.1, §14.13-§14.18).
+# Appended last, once, only by the live start paths after their own host-firewall check
+# (deploy-lab-appliance-ha.sh, deploy-appliance.sh: prep_require_host_firewall; amastan-stack-up:
+# verify --baseline in that start). Never stored in runtime.env, never added by the setup builders.
+# Every start renders the final argv and refuses a model that disagrees with the switch
+# (amastan_mgmt_egress_gate, lib-stack-prepare.sh).
+#
+# The bridge amastan-mgmt0 is not masqueraded by Docker: the host firewall SNATs it to
+# SWG_MGMT_IP on the management NIC while the egress is open, and drops it otherwise.
+# Members: siem-exporter, keycloak, keycloak-init (W9-4). Never a sidecar, Envoy, HAProxy,
+# tls-bump or Triton.
+networks:
+  mgmt-egress:
+    driver: bridge
+    driver_opts:
+      com.docker.network.bridge.name: amastan-mgmt0
+      com.docker.network.bridge.enable_ip_masquerade: "false"
+    ipam:
+      config:
+        - subnet: ${SWG_MGMT_EGRESS_SUBNET:-172.31.4.0/28}
+
+services:
+  siem-exporter:
+    environment:
+      - SWG_MGMT_EGRESS=on
+      - SIEM_MGMT_EGRESS_STATE=/run/amastan/egress/mgmt-egress.json
+    volumes:
+      # The directory, read-only: never the single file (an atomic rename would not be seen) and
+      # never the whole /run/amastan.
+      - type: bind
+        source: /run/amastan/egress
+        target: /run/amastan/egress
+        read_only: true
+    networks:
+      mgmt-egress:
+        gw_priority: 100
+  keycloak:
+    networks:
+      mgmt-egress:
+        gw_priority: 100
+  keycloak-init:
+    networks:
+      mgmt-egress:
+        gw_priority: 100

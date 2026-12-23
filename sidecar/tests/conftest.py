@@ -719,6 +719,39 @@ def _no_live_upstream_probe(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(upstream_probe, "start_background_task", lambda: None)
 
 
+@pytest.fixture(autouse=True)
+def _siem_export_in_process_for_tests(monkeypatch: pytest.MonkeyPatch) -> None:
+    """W9-1 R2: the code default of SIEM_EXPORT_IN_PROCESS is 0 (only the exporter sends).
+    Unit tests that drive the forwarder in this process opt in here; the W9-1e tests override it.
+
+    W9-1 R4 item 5: the egress gate binds whenever SWG_MGMT_IP is set, so an ambient value from the
+    shell that runs pytest (a lab host exports it) must not decide a test. It is cleared here, with
+    the other W9-1e process switches; the W9 fixtures set each one explicitly."""
+    monkeypatch.setenv("SIEM_EXPORT_IN_PROCESS", "1")
+    # W9-1 round 2: SIEM secrets at rest are sealed with a key derived from the JWT private key.
+    # Tests that save a destination without pointing JWT_PRIVATE_KEY_PATH at a file get the repo's
+    # test RSA key for that derivation only (a configured, existing path is used as it is).
+    from sidecar.app.integrations import log_export as _log_export
+
+    _real_key_path = _log_export._jwt_key_path
+
+    def _siem_key_path():
+        path = _real_key_path()
+        return path if path.is_file() else RSA_PRIVATE_KEY_PATH
+
+    _siem_key_path.product = _real_key_path  # test_w9_1_seal_key_missing_fails.py restores it
+    monkeypatch.setattr(_log_export, "_jwt_key_path", _siem_key_path)
+    for name in (
+        "SWG_MGMT_IP",
+        "SWG_SIEM_EXPORTER",
+        "SWG_MGMT_EGRESS",
+        "SWG_MGMT_EGRESS_SUBNET",
+        "SIEM_MGMT_EGRESS_STATE",
+        "BOX_PUBLIC_PEM_PATH",
+    ):
+        monkeypatch.delenv(name, raising=False)
+
+
 @pytest.fixture
 def fake_redis() -> FakeRedis:
     return FakeRedis()

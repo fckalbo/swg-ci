@@ -520,7 +520,8 @@
       "proxy": "Proxy (Envoy)",
       "notInEdition": "{{label}} — pas dans cette édition",
       "audit_signing": "Signature du journal des admins",
-      "internet": "Internet / accès extérieur"
+      "internet": "Internet / accès extérieur",
+      "siem_export_path": "Envoi des journaux au SIEM"
     },
     "ssoUnknownTitle": "Valeur inconnue pour le commutateur SSO",
     "ssoUnknownBody": "Le commutateur SSO a une valeur inconnue et est traité comme désactivé. Définissez SWG_SSO_ENABLED sur 0 ou 1 sur l’appliance.",

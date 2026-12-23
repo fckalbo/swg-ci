@@ -1,0 +1,624 @@
+{
+  "description": "Amastan SIEM export schema v1 (JSON) to ECS. Generated: do not edit.",
+  "processors": [
+    {
+      "json": {
+        "field": "message",
+        "target_field": "amastan_raw"
+      }
+    },
+    {
+      "date": {
+        "field": "amastan_raw.timestamp",
+        "target_field": "@timestamp",
+        "formats": [
+          "ISO8601"
+        ]
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.schema_version",
+        "target_field": "amastan.schema_version",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.event_type",
+        "target_field": "event.action",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.verdict",
+        "target_field": "event.outcome",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.url",
+        "target_field": "url.original",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.tenant_id",
+        "target_field": "organization.id",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.user_id",
+        "target_field": "user.name",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.score",
+        "target_field": "event.risk_score",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.client_ip",
+        "target_field": "source.ip",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.decided_by",
+        "target_field": "amastan.decided_by",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.device_id",
+        "target_field": "host.id",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.channel",
+        "target_field": "network.application",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.admin_user",
+        "target_field": "amastan.admin_user",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.audit_seq",
+        "target_field": "amastan.audit_seq",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.honesty",
+        "target_field": "amastan.honesty",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.source",
+        "target_field": "amastan.source",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.details.action",
+        "target_field": "amastan.details.action",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.details.assignee",
+        "target_field": "amastan.details.assignee",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.details.box_public_pem",
+        "target_field": "amastan.details.box_public_pem",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.details.box_public_pem_error",
+        "target_field": "amastan.details.box_public_pem_error",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.details.box_public_pem_source",
+        "target_field": "amastan.details.box_public_pem_source",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.details.case_assignee",
+        "target_field": "amastan.details.case_assignee",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.details.case_id",
+        "target_field": "amastan.details.case_id",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.details.case_status",
+        "target_field": "amastan.details.case_status",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.details.category",
+        "target_field": "amastan.details.category",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.details.channel",
+        "target_field": "amastan.details.channel",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.details.client_ip",
+        "target_field": "amastan.details.client_ip",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.details.correlation_id",
+        "target_field": "amastan.details.correlation_id",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.details.count",
+        "target_field": "amastan.details.count",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.details.count_unknown",
+        "target_field": "amastan.details.count_unknown",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.details.decided_by",
+        "target_field": "amastan.details.decided_by",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.details.dest_class",
+        "target_field": "amastan.details.dest_class",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.details.device_id",
+        "target_field": "amastan.details.device_id",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.details.edge_score",
+        "target_field": "amastan.details.edge_score",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.details.event_id",
+        "target_field": "amastan.details.event_id",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.details.evidence_uri",
+        "target_field": "amastan.details.evidence_uri",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.details.file_hash",
+        "target_field": "file.hash.sha256",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.details.filename_meta",
+        "target_field": "amastan.details.filename_meta",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.details.files",
+        "target_field": "amastan.details.files",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.details.final_score",
+        "target_field": "amastan.details.final_score",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.details.first_signed_seq",
+        "target_field": "amastan.details.first_signed_seq",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.details.from",
+        "target_field": "amastan.details.from",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.details.head_hash",
+        "target_field": "amastan.details.head_hash",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.details.heavy_score",
+        "target_field": "amastan.details.heavy_score",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.details.hostname",
+        "target_field": "host.name",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.details.hosts",
+        "target_field": "amastan.details.hosts",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.details.how_to_verify",
+        "target_field": "amastan.details.how_to_verify",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.details.ja3_hash",
+        "target_field": "amastan.details.ja3_hash",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.details.key_id",
+        "target_field": "amastan.details.key_id",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.details.label",
+        "target_field": "amastan.details.label",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.details.made_at",
+        "target_field": "amastan.details.made_at",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.details.milvus_sim",
+        "target_field": "amastan.details.milvus_sim",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.details.name",
+        "target_field": "amastan.details.name",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.details.notes",
+        "target_field": "amastan.details.notes",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.details.occurrence",
+        "target_field": "amastan.details.occurrence",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.details.page_text_excerpt",
+        "target_field": "amastan.details.page_text_excerpt",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.details.partner_source",
+        "target_field": "amastan.details.partner_source",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.details.person",
+        "target_field": "amastan.details.person",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.details.prev_checkpoint",
+        "target_field": "amastan.details.prev_checkpoint",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.details.problem_id",
+        "target_field": "amastan.details.problem_id",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.details.qnames",
+        "target_field": "amastan.details.qnames",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.details.reason",
+        "target_field": "amastan.details.reason",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.details.risk_action",
+        "target_field": "amastan.details.risk_action",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.details.rows",
+        "target_field": "amastan.details.rows",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.details.scan_path",
+        "target_field": "amastan.details.scan_path",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.details.sensitivity_class",
+        "target_field": "amastan.details.sensitivity_class",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.details.seq_from",
+        "target_field": "amastan.details.seq_from",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.details.seq_to",
+        "target_field": "amastan.details.seq_to",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.details.severity",
+        "target_field": "event.severity_name",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.details.signature_b64",
+        "target_field": "amastan.details.signature_b64",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.details.site",
+        "target_field": "amastan.details.site",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.details.source",
+        "target_field": "amastan.details.source",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.details.sources",
+        "target_field": "amastan.details.sources",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.details.state",
+        "target_field": "amastan.details.state",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.details.status",
+        "target_field": "amastan.details.status",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.details.time_range",
+        "target_field": "amastan.details.time_range",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.details.title",
+        "target_field": "amastan.details.title",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.details.to",
+        "target_field": "amastan.details.to",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.details.trace_id",
+        "target_field": "amastan.details.trace_id",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.details.triggered_rule",
+        "target_field": "amastan.details.triggered_rule",
+        "ignore_missing": true
+      }
+    },
+    {
+      "rename": {
+        "field": "amastan_raw.details.what_to_do",
+        "target_field": "amastan.details.what_to_do",
+        "ignore_missing": true
+      }
+    },
+    {
+      "set": {
+        "field": "event.type",
+        "copy_from": "event.outcome",
+        "ignore_empty_value": true
+      }
+    },
+    {
+      "uri_parts": {
+        "field": "url.original",
+        "ignore_missing": true,
+        "keep_original": true
+      }
+    },
+    {
+      "foreach": {
+        "field": "amastan.details.files",
+        "ignore_missing": true,
+        "processor": {
+          "append": {
+            "field": "file.hash.sha256",
+            "value": "{{{_ingest._value.sha256}}}",
+            "allow_duplicates": false
+          }
+        }
+      }
+    },
+    {
+      "remove": {
+        "field": "amastan_raw",
+        "ignore_missing": true
+      }
+    },
+    {
+      "fingerprint": {
+        "fields": [
+          "@timestamp",
+          "event.action",
+          "amastan.source"
+        ],
+        "target_field": "event.id",
+        "ignore_missing": true
+      }
+    }
+  ]
+}

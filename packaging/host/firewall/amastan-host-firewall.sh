@@ -27,6 +27,8 @@
 #   amastan-host-firewall.sh verify  [--baseline]         exit 1 on drift or a waiting plane;
 #                                                         --baseline: only the baseline is live
 #   amastan-host-firewall.sh ports   [--scheme http|https] the published-port table (tests)
+#   amastan-host-firewall.sh render-egress-state           the mgmt-egress.json refresh would write
+#   amastan-host-firewall.sh render-egress-routes          the policy routing of the egress bridge
 #
 # --boot: without addresses and before Setup, load the pre-Setup baseline (adds DHCP replies).
 # Exit codes: 0 loaded, every plane open
@@ -52,12 +54,30 @@
 #   systemctl reset-failed docker.service docker.socket
 #   systemctl start docker.service amastan-stack.service
 # Management link down at boot: systemd-networkd-wait-online shows failed after its 30 s timeout: expected and harmless.
+#
+# W9-1e management egress (docs/design/w9-1-siem-tls.md §12.4, §13.10, §14.8): the bridge
+# amastan-mgmt0 (siem-exporter, Keycloak; compose overlay compose/overlays/mgmt-egress.yml) leaves
+# only by the management NIC, SNATed to SWG_MGMT_IP, while the egress is open (ready, or degraded
+# for under 60 s); otherwise it is dropped. The state is written to $EGRESS_STATE_FILE through
+# amastan-egress-state-write (0644 in a 0755 directory, atomic) by apply and refresh.
 set -euo pipefail
 
 RUNTIME_ENV=${AMASTAN_RUNTIME_ENV:-/etc/amastan/runtime.env}
 SETUP_DONE=${AMASTAN_SETUP_DONE:-/etc/amastan/setup.done}
 STATE_DIR=${AMASTAN_HOST_FIREWALL_STATE_DIR:-/run/amastan}
 LAB_MARKER=${AMASTAN_LAB_MARKER:-/etc/amastan/lab-appliance}
+SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+EGRESS_BRIDGE=amastan-mgmt0
+EGRESS_TABLE=amastan-mgmt
+EGRESS_TABLE_ID=201
+EGRESS_DEFAULT_SUBNET=172.31.4.0/28
+EGRESS_CLOSE_AFTER=60
+# Read by a root service from its own unit environment (anyone able to set them already controls
+# the firewall): the state file and the test clock.
+EGRESS_STATE_FILE=${AMASTAN_MGMT_EGRESS_STATE:-/run/amastan/egress/mgmt-egress.json}
+EGRESS_STATE_WRITER=${AMASTAN_MGMT_EGRESS_STATE_WRITER:-$SCRIPT_DIR/amastan-egress-state-write}
+EGRESS_CHECKER=${AMASTAN_MGMT_EGRESS_CHECKER:-$SCRIPT_DIR/../../../scripts/integrations/check_mgmt_egress_subnet.py}
+CHAIN_SNAT=AMASTAN-SNAT
 
 CHAIN_IN=AMASTAN-IN
 CHAIN_FWD=AMASTAN-FWD
@@ -97,7 +117,7 @@ log() { printf 'amastan-host-firewall: %s\n' "$*"; }
 warn() { printf 'amastan-host-firewall: %s\n' "$*" >&2; }
 
 usage() {
-  sed -n '2,37p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,39p' "$0" | sed 's/^# \{0,1\}//'
   exit 2
 }
 
@@ -193,6 +213,105 @@ resolve() {
   fi
 }
 
+# --- management egress (W9-1e) -------------------------------------------------------------
+
+# After resolve: sets EGRESS_JSON (what mgmt-egress.json gets), EGRESS_OPEN (1 = ready or
+# degraded: SNAT and the management-NIC-only forward), EGRESS_SRC, EGRESS_IF, EGRESS_GW.
+# The check: an operator close (no management plane, setup not done) is not_ready at once;
+# a transient failure (NIC, address, route, overlap, check error) after ready is degraded for
+# EGRESS_CLOSE_AFTER seconds (SNAT kept), then not_ready; with no ready before, not_ready.
+egress_resolve() {
+  local reason="" closed=0 out rc=0 now lans subnet
+  now=${AMASTAN_HOST_FIREWALL_NOW:-$(date +%s)}
+  subnet=$(env_value SWG_MGMT_EGRESS_SUBNET)
+  EGRESS_SUBNET=${subnet:-$EGRESS_DEFAULT_SUBNET}
+  EGRESS_GW=""
+  if [[ $MODE != planes || -z $MGMT || ! -e $SETUP_DONE ]]; then
+    reason=management_plane_closed
+    closed=1
+  elif [[ -z $MGMT_IF ]]; then
+    if [[ $WAIT_MGMT == *"no link"* ]]; then reason=mgmt_nic_down; else reason=mgmt_address_missing; fi
+  else
+    EGRESS_GW=$(ip -4 route show default dev "$MGMT_IF" 2>/dev/null | awk '$1 == "default" && $2 == "via" {print $3; exit}' || true)
+    if [[ -z $EGRESS_GW ]]; then
+      reason=mgmt_route_missing
+    else
+      lans=$(env_value SWG_CUSTOMER_LANS)
+      out=$(python3 "$EGRESS_CHECKER" --live --skip-pools --first --subnet "$EGRESS_SUBNET" --customer-lans "$lans" 2>/dev/null) || rc=$?
+      case $rc in
+        0) ;;
+        1) reason="subnet_collision:${out}" ;;
+        *) reason=check_failed ;;
+      esac
+    fi
+  fi
+  local result
+  result=$(python3 -I - "$EGRESS_STATE_FILE" "$now" "${MGMT:-}" "${MGMT_IF:-}" "$EGRESS_SUBNET" "$reason" "$closed" "$EGRESS_CLOSE_AFTER" <<'PY'
+import json, sys
+
+path, now, src, iface, subnet, reason, closed, close_after = sys.argv[1:9]
+now, close_after = int(now), int(close_after)
+try:
+    with open(path, encoding="utf-8") as fh:
+        prior = json.load(fh)
+except (OSError, ValueError, UnicodeDecodeError):
+    prior = None
+if not isinstance(prior, dict):
+    prior = {}
+st = prior.get("state")
+since = prior.get("not_ready_since")
+valid = isinstance(since, int) and not isinstance(since, bool) and 0 <= now - since
+out = {"state": "ready", "src": src or None, "iface": iface or None, "subnet": subnet, "reason": None}
+if reason:
+    out["reason"] = reason
+    if closed != "1" and st == "ready":
+        out.update(state="degraded", not_ready_since=now, src=prior.get("src") or out["src"], iface=prior.get("iface") or out["iface"])
+    elif closed != "1" and st == "degraded" and valid and now - since < close_after:
+        out.update(state="degraded", not_ready_since=since, src=prior.get("src") or out["src"], iface=prior.get("iface") or out["iface"])
+    else:
+        out.update(state="not_ready", not_ready_since=since if (valid and st in ("degraded", "not_ready")) else now)
+print(json.dumps(out, sort_keys=True))
+print("\t".join([out["state"], out["src"] or "-", out["iface"] or "-"]))
+PY
+  ) || fail "egress: could not compute the egress state"
+  EGRESS_JSON=$(sed -n 1p <<<"$result")
+  local state
+  IFS=$'\t' read -r state EGRESS_SRC EGRESS_IF <<<"$(sed -n 2p <<<"$result")"
+  EGRESS_OPEN=0
+  if [[ ($state == ready || $state == degraded) && $EGRESS_SRC != - && $EGRESS_IF != - ]]; then
+    EGRESS_OPEN=1
+  fi
+}
+
+# Publishes EGRESS_JSON through the one writer (atomic, 0644). A failure fails the command.
+egress_publish() {
+  printf '%s\n' "$EGRESS_JSON" | "$EGRESS_STATE_WRITER" "$EGRESS_STATE_FILE" \
+    || fail "egress: could not write $EGRESS_STATE_FILE (amastan-egress-state-write)"
+}
+
+# Policy routing of the egress bridge: by the management NIC's gateway, in its own table.
+render_egress_routes() {
+  [[ $EGRESS_OPEN -eq 1 && -n $EGRESS_GW ]] || return 0
+  printf 'ip rule add iif %s lookup %s\n' "$EGRESS_BRIDGE" "$EGRESS_TABLE"
+  printf 'ip route replace default via %s dev %s table %s\n' "$EGRESS_GW" "$EGRESS_IF" "$EGRESS_TABLE"
+}
+
+load_egress_routes() {
+  local tables=/etc/iproute2/rt_tables.d/amastan-mgmt.conf
+  while ip rule del iif "$EGRESS_BRIDGE" lookup "$EGRESS_TABLE" 2>/dev/null; do :; done
+  [[ $EGRESS_OPEN -eq 1 && -n $EGRESS_GW ]] || return 0
+  if ! grep -qs "^$EGRESS_TABLE_ID $EGRESS_TABLE\$" "$tables"; then
+    mkdir -p "$(dirname "$tables")"
+    printf '%s %s\n' "$EGRESS_TABLE_ID" "$EGRESS_TABLE" >"$tables"
+  fi
+  ip rule add iif "$EGRESS_BRIDGE" lookup "$EGRESS_TABLE" || fail "egress: ip rule add failed"
+  ip route replace default via "$EGRESS_GW" dev "$EGRESS_IF" table "$EGRESS_TABLE" || fail "egress: ip route replace failed"
+}
+
+ensure_snat_jump() {
+  iptables -t nat -C POSTROUTING -j "$CHAIN_SNAT" 2>/dev/null || iptables -t nat -I POSTROUTING 1 -j "$CHAIN_SNAT"
+}
+
 waiting_lines() {
   [[ -z $INVALID ]] || printf 'invalid=%s\n' "$INVALID"
   [[ -z $WAIT_MGMT ]] || printf 'waiting=mgmt %s\n' "$WAIT_MGMT"
@@ -257,6 +376,13 @@ render_v4() {
   # DOCKER-USER: Docker-published ports, matched on the pre-DNAT destination.
   # RETURN hands an allowed packet back to Docker's own chains; we only ever restrict.
   printf -- '-A %s -m conntrack --ctstate RELATED,ESTABLISHED -j RETURN\n' "$CHAIN_FWD"
+  # W9-1e: the egress bridge. Open: only by the management NIC (SNAT below). Closed (and in the
+  # baseline): dropped, so nothing on it leaves before the SNAT is installed.
+  if [[ ${EGRESS_OPEN:-0} -eq 1 ]]; then
+    printf -- '-A %s -i %s ! -o %s -j DROP\n' "$CHAIN_FWD" "$EGRESS_BRIDGE" "$EGRESS_IF"
+  else
+    printf -- '-A %s -i %s -j DROP\n' "$CHAIN_FWD" "$EGRESS_BRIDGE"
+  fi
   if [[ -n $MGMT_IF && -n $DATA_IF && $LINKED -eq 0 ]]; then
     printf -- '-A %s -i %s -m conntrack --ctorigdst %s -j DROP\n' "$CHAIN_FWD" "$DATA_IF" "$MGMT"
   fi
@@ -273,6 +399,15 @@ render_v4() {
   # sits earlier in DOCKER-USER (GOBLIN-SESSIONS-FWD) and is not affected.
   printf -- '-A %s -m conntrack --ctstate DNAT -j DROP\n' "$CHAIN_FWD"
   printf -- '-A %s -j RETURN\n' "$CHAIN_FWD"
+  printf 'COMMIT\n'
+  # W9-1e: SNAT of the egress bridge to the management address, only while open. The match is
+  # the bridge's own subnet leaving by the management NIC: POSTROUTING has no input interface
+  # (an `-i` there never matches), and the subnet is the bridge's alone (overlap check).
+  printf '*nat\n'
+  printf ':%s - [0:0]\n' "$CHAIN_SNAT"
+  if [[ ${EGRESS_OPEN:-0} -eq 1 ]]; then
+    printf -- '-A %s -s %s -o %s -j SNAT --to-source %s\n' "$CHAIN_SNAT" "$EGRESS_SUBNET" "$EGRESS_IF" "$EGRESS_SRC"
+  fi
   printf 'COMMIT\n'
 }
 
@@ -414,7 +549,13 @@ baseline_live() {
   iptables -S INPUT 2>/dev/null | grep -qx -- '-P INPUT DROP' || return 1
   [[ $(input_jump_count iptables 2>/dev/null) -eq 1 ]] || return 1
   iptables -S "$CHAIN_FWD" 2>/dev/null | grep -qx -- "-A $CHAIN_FWD -m conntrack --ctstate DNAT -j DROP" || return 1
+  egress_drop_live || return 1
   [[ $(docker_user_placement) == ok ]]
+}
+
+# The egress bridge is dropped (baseline), or allowed only by one NIC (open): never forwarded freely.
+egress_drop_live() {
+  iptables -S "$CHAIN_FWD" 2>/dev/null | grep -qxE -- "-A $CHAIN_FWD -i $EGRESS_BRIDGE( ! -o [^ ]+)? -j DROP"
 }
 
 # Only on a real systemd host as the real root, or with a test systemctl: never from an
@@ -479,9 +620,24 @@ cmd_render() {
     shift
   done
   resolve "$boot"
+  egress_resolve
   if [[ $v6 -eq 1 ]]; then render_v6; else render_v4; fi
   report_waiting
   result_code
+}
+
+cmd_render_egress_state() {
+  [[ $# -eq 0 ]] || die "render-egress-state takes no options"
+  resolve 1
+  egress_resolve
+  printf '%s\n' "$EGRESS_JSON"
+}
+
+cmd_render_egress_routes() {
+  [[ $# -eq 0 ]] || die "render-egress-routes takes no options"
+  resolve 1
+  egress_resolve
+  render_egress_routes
 }
 
 cmd_ports() {
@@ -531,6 +687,8 @@ load_rules() {
   printf '%s\n' "$v4" | iptables-restore --noflush || fail "iptables-restore failed"
   ensure_input_jump iptables
   ensure_docker_user_jump
+  ensure_snat_jump
+  load_egress_routes
   if [[ -n $v6 ]]; then
     printf '%s\n' "$v6" | ip6tables-restore --noflush || fail "ip6tables-restore failed"
     ensure_input_jump ip6tables
@@ -586,6 +744,7 @@ cmd_apply() {
   done
   if [[ $dry -eq 1 ]]; then
     resolve "$boot"
+    egress_resolve
     printf '# iptables-restore --noflush (mode=%s linked=%s)\n%s\n' "$MODE" "$LINKED" "$(render_v4)"
     printf '# ip6tables-restore --noflush\n%s\n' "$(render_v6)"
     printf '# then: INPUT -j %s, DOCKER-USER -j %s (after Goblin, before RETURN), INPUT policy DROP\n' \
@@ -601,12 +760,14 @@ cmd_apply() {
   else
     resolve "$boot"
   fi
+  egress_resolve
   if [[ $keep -eq 1 ]] && mgmt_was_open && [[ -n $WAIT_MGMT || -n $INVALID ]]; then
     printf 'amastan-host-firewall: REFUSED: management plane would close: %s. Nothing loaded; the previous rules stay. Change the management address from the support menu (change-mgmt-address), or fix the link first.\n' \
       "${WAIT_MGMT:-$INVALID}" >&2
     exit $EXIT_MGMT_GUARD
   fi
   load_rules
+  egress_publish
   recover_units
   result_code
 }
@@ -617,6 +778,7 @@ cmd_refresh() {
   [[ $# -eq 0 ]] || die "refresh takes no options"
   lock_state
   resolve 1
+  egress_resolve
   local state=$STATE_DIR/host-firewall.state have drift
   have=$(grep '^render4=' "$state" 2>/dev/null | cut -d= -f2 || true)
   if [[ -n $have && $have == "$(render_v4 | sha)" ]]; then
@@ -624,7 +786,8 @@ cmd_refresh() {
     # set INPUT ACCEPT, the DOCKER-USER jump went away): W1-D re-review N3.
     if drift=$(live_drift) && [[ -z $drift ]]; then
       # Nothing to reload, the baseline is live: still bring back a unit that failed since the
-      # last check (W1-J review P3-1).
+      # last check (W1-J review P3-1). The egress state is written at every check (debounce).
+      egress_publish
       recover_units
       result_code
       return
@@ -634,6 +797,7 @@ cmd_refresh() {
     log "planes changed since the last apply: loading again"
   fi
   load_rules
+  egress_publish
   recover_units
   result_code
 }
@@ -676,6 +840,7 @@ cmd_verify() {
   [[ $(input_jump_count iptables) -eq 1 ]] || report "INPUT does not jump to $CHAIN_IN exactly once"
   iptables -S "$CHAIN_FWD" 2>/dev/null | grep -qx -- "-A $CHAIN_FWD -m conntrack --ctstate DNAT -j DROP" \
     || report "$CHAIN_FWD does not drop Docker-published ports (ctstate DNAT)"
+  egress_drop_live || report "$CHAIN_FWD does not drop the management egress bridge ($EGRESS_BRIDGE)"
   line=$(docker_user_placement)
   [[ $line == ok ]] || report "$line"
   if [[ $baseline -eq 1 ]]; then
@@ -690,6 +855,7 @@ cmd_verify() {
   local state=$STATE_DIR/host-firewall.state v4 v6="" want4 want6
   [[ -r $state ]] || fail "no apply record at $state (run apply)"
   resolve 1
+  egress_resolve
   v4=$(render_v4)
   if ipv6_present; then v6=$(render_v6); fi
   want4=$(printf '%s\n' "$v4" | sha)
@@ -725,6 +891,8 @@ case "$cmd" in
   refresh) cmd_refresh "$@" ;;
   verify) cmd_verify "$@" ;;
   ports) cmd_ports "$@" ;;
+  render-egress-state) cmd_render_egress_state "$@" ;;
+  render-egress-routes) cmd_render_egress_routes "$@" ;;
   -h|--help) usage ;;
   *) die "unknown command: $cmd" ;;
 esac

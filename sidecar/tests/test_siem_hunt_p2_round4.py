@@ -320,9 +320,47 @@ def test_siem_clients_never_take_the_proxy_path() -> None:
 
     from sidecar.app.integrations import routes as routes_mod
 
-    for mod in (siem, routes_mod):
-        src = Path(mod.__file__).read_text(encoding="utf-8")
-        ctors = re.findall(r"httpx\.AsyncClient\(([^)]*)\)", src)
-        assert ctors, mod.__name__
-        for args in ctors:
-            assert "trust_env=False" in args, f"{mod.__name__}: httpx.AsyncClient({args})"
+    # Retargeted (ruling W9-1 TEST-BUTTON-RETARGET, §12.3): the Test is sent by the exporter's
+    # worker in siem_forwarder, so every SIEM client lives there; the route builds none at all.
+    src = Path(siem.__file__).read_text(encoding="utf-8")
+    ctors = re.findall(r"httpx\.AsyncClient\(([^)]*)\)", src)
+    assert ctors, siem.__name__
+    for args in ctors:
+        assert "trust_env=False" in args, f"{siem.__name__}: httpx.AsyncClient({args})"
+        assert "proxy" not in args, f"{siem.__name__}: httpx.AsyncClient({args})"
+    route_src = Path(routes_mod.__file__).read_text(encoding="utf-8")
+    assert not re.search(r"httpx\.(Async)?Client\(", route_src), "the Test route must not build an HTTP client"
+
+
+def test_the_test_workers_client_never_takes_the_proxy_path(monkeypatch, tmp_path) -> None:
+    """The client the exporter's Test worker actually builds: trust_env off, no proxy, even with
+    proxy variables in the environment."""
+    from sidecar.tests.siem_test_worker_harness import run_test_worker
+
+    monkeypatch.setenv("HTTPS_PROXY", "http://127.0.0.1:9")
+    monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:9")
+    monkeypatch.setattr(config_mod, "SIEM_WEBHOOK_MAX_ATTEMPTS", 1)
+    redis = PolicyRedis()
+    redis.kv["swg:integrations:log_export"] = json.dumps(
+        {"enabled": True, "destination_type": "webhook", "webhook_url": "https://siem.example/hook"}
+    )
+    monkeypatch.setattr(database_mod, "redis_client", redis)
+    built: list[dict[str, Any]] = []
+    real_client = httpx.AsyncClient
+
+    def _spy(*args, **kwargs):
+        built.append(dict(kwargs))
+        # The product's kwargs are recorded above; the transport only keeps the test off the network.
+        return real_client(*args, **kwargs, transport=httpx.MockTransport(lambda _req: httpx.Response(200)))
+
+    async def _resolve(host: str, port: int) -> list[str]:
+        return ["203.0.113.10"]
+
+    monkeypatch.setattr(siem, "_resolve_all", _resolve)
+    monkeypatch.setattr(siem.httpx, "AsyncClient", _spy)
+    result = run_test_worker(monkeypatch, redis)
+    assert built, "the worker built no client"
+    assert result["status"] == "ok", result
+    for kwargs in built:
+        assert kwargs.get("trust_env") is False, kwargs
+        assert "proxy" not in kwargs and "proxies" not in kwargs and "mounts" not in kwargs, kwargs

@@ -761,6 +761,51 @@ async def sync_audit_trail() -> None:
             await resolve(key)
 
 
+SIEM_EXPORT_PATH_KEY = "siem:export_path"
+
+
+async def sync_siem_export_path() -> None:
+    """W9-1e §12.4 / §13.11 (R4b item 3): the sidecar leader raises ``siem.export_path_not_ready``
+    from the exporter heartbeat on ``not_ready`` and on ``exporter_down`` (a stopped exporter
+    cannot raise it itself), never on ``degraded`` (a flap under 60 s, still sending), and
+    resolves it otherwise (ready, degraded, export off). Uses the effective gate (R4d)."""
+    import json as _json
+
+    from ..integrations.log_export import EXPORTER_STATUS_KEY, export_path_from_heartbeat
+
+    r = database.redis_client
+    if r is None:
+        return
+    raw_cfg = await r.get("swg:integrations:log_export")
+    cfg = _json.loads(raw_cfg) if raw_cfg else {}
+    if not isinstance(cfg, dict) or not (
+        cfg.get("enabled") and str(cfg.get("destination_type") or "none") in ("syslog", "webhook")
+    ):
+        await resolve(SIEM_EXPORT_PATH_KEY)
+        return
+    try:
+        raw: Any = await r.get(EXPORTER_STATUS_KEY)
+    except Exception as exc:  # noqa: BLE001
+        raw = exc
+    view = export_path_from_heartbeat(raw, time.time())
+    state = view.get("state")
+    if state in ("not_ready", "exporter_down"):
+        reason = str(view.get("reason") or state)
+        await upsert_firing(
+            SIEM_EXPORT_PATH_KEY,
+            source="siem",
+            name="siem.export_path_not_ready",
+            severity="warning",
+            summary=(
+                "SIEM export path is down: events are held on the box until it is back "
+                f"({'exporter_down' if state == 'exporter_down' else 'egress_not_ready:' + reason})."
+            ),
+            labels={"state": str(state), "reason": reason},
+        )
+        return
+    await resolve(SIEM_EXPORT_PATH_KEY)
+
+
 _ENVOY_CERT_FILES = ("ca.crt", "server.crt", "server.key")
 _envoy_certs_state = ""
 
@@ -935,6 +980,7 @@ CHECK_LABELS: dict[str, str] = {
     "dlp_flags": "Data leak flags",
     "agents": "PC agent check-ins",
     "lookalike": "Look-alike site blocks",
+    "siem_export_path": "SIEM export path",
 }
 # A check older than this (three loop intervals) is reported as not checked lately.
 STALE_AFTER_SECONDS = 3 * SYNC_MIN_SECONDS
@@ -1004,6 +1050,7 @@ async def sync_producers() -> dict[str, bool]:
         ("dlp_flags", producers.sync_dlp_flags, lambda r: r is not None),
         ("agents", producers.sync_agents_not_checked_in, lambda r: r is not None),
         ("lookalike", producers.sync_lookalike_blocks, lambda r: r is not None),
+        ("siem_export_path", sync_siem_export_path, None),
     ]
     results: dict[str, bool] = {}
     for name, fn, judge in steps:

@@ -146,6 +146,65 @@ else
   log "SWG_SSO_ENABLED is off: Keycloak identity services stay off"
 fi
 
+# W9-1e: the management egress (docs/design/w9-1-siem-tls.md §14.15-§14.18). Only this start's
+# own `verify --baseline` turns it on: a value from runtime.env or the environment is cleared,
+# every form of the overlay already in the argv is stripped (the same resolved-path match as the
+# deploy step: here inline, so it does not depend on the prepare library), and the overlay is
+# appended last only after the verify passed. The staged start and the final up use this argv.
+unset AMASTAN_MGMT_EGRESS
+_egress_overlay=compose/overlays/mgmt-egress.yml
+_egress_real=""
+_egress_id=""
+if _egress_real=$(realpath -e -- "$ROOT/$_egress_overlay" 2>/dev/null); then
+  _egress_id=$(stat -L -c %d:%i -- "$_egress_real")
+else
+  _egress_real=""
+fi
+# 0 = the overlay; 1 = another file; dies on a family name (mgmt-egress) it cannot place.
+_egress_is_overlay() {
+  local real id
+  if ! real=$(realpath -e -- "$1" 2>/dev/null); then
+    [[ $1 != *mgmt-egress* ]] || die "mgmt_egress_overlay_unparsed:$1"
+    return 1
+  fi
+  [[ -n $_egress_real && $real == "$_egress_real" ]] && return 0
+  id=$(stat -L -c %d:%i -- "$real" 2>/dev/null) || id=""
+  [[ -n $_egress_id && $id == "$_egress_id" ]] && return 0
+  [[ $1 != *mgmt-egress* && $real != *mgmt-egress* ]] || die "mgmt_egress_overlay_unparsed:$1"
+  return 1
+}
+_egress_argv=()
+_i=0
+while ((_i < ${#COMPOSE[@]})); do
+  _tok=${COMPOSE[_i]}
+  case $_tok in
+    -f | --file)
+      if ((_i + 1 < ${#COMPOSE[@]})) && [[ ${COMPOSE[_i + 1]} != -* ]] && _egress_is_overlay "${COMPOSE[_i + 1]}"; then
+        _i=$((_i + 2))
+        continue
+      fi
+      ;;
+    --file=* | -f=*)
+      if _egress_is_overlay "${_tok#*=}"; then
+        _i=$((_i + 1))
+        continue
+      fi
+      ;;
+    *) [[ $_tok != *mgmt-egress* ]] || die "mgmt_egress_overlay_unparsed:$_tok" ;;
+  esac
+  _egress_argv+=("$_tok")
+  _i=$((_i + 1))
+done
+COMPOSE=("${_egress_argv[@]}")
+install -d -m 0755 "${AMASTAN_MGMT_EGRESS_DIR:-/run/amastan/egress}"
+if "${AMASTAN_HOST_FIREWALL_SCRIPT:-/opt/amastan/packaging/host/firewall/amastan-host-firewall.sh}" verify --baseline >&2; then
+  AMASTAN_MGMT_EGRESS=on
+  COMPOSE+=(-f compose/overlays/mgmt-egress.yml)
+  log "management egress on: host firewall baseline verified in this start"
+else
+  log "management egress off: host firewall baseline not verified in this start"
+fi
+
 # The prepare step, with the compose argv as the switch left it (its staged sidecar-a start
 # and the final `up` must agree on the sso profile).
 if declare -F amastan_stack_prepare >/dev/null; then
@@ -233,6 +292,10 @@ print("on" if "ai-guard" in (d.get("services") or {}) else "off")' <<<"$json" 2>
 
 # F-083: an Envoy that refuses to start is "web proxy down", not a failed start, while HAProxy
 # is verified up on :8443; HAProxy down fails the start (amastan_stack_up_result, lib-stack-prepare.sh).
+# W9-1e R4j: the rendered model must agree with the switch right before the up (no fallback:
+# a render that cannot be read fails the start).
+declare -F amastan_mgmt_egress_gate >/dev/null || die "mgmt_egress_render_failed:no_gate (missing $PREPARE_LIB)"
+amastan_mgmt_egress_gate "${COMPOSE[@]}"
 up_rc=0
 "${COMPOSE[@]}" up -d --no-build --pull never || up_rc=$?
 if declare -F amastan_stack_up_result >/dev/null; then

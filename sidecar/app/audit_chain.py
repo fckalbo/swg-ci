@@ -571,6 +571,9 @@ async def make_checkpoint(
         "checkpoint": cp,
         "signature_b64": base64.b64encode(identity.sign(checkpoint_bytes(cp))).decode(),
         "key_id": key_id,
+        # W9-1 §13.1/§14.4: unsigned copy of the box public key, a cross-check for the SIEM
+        # exporter only (its trust source is the box key mount); verify never reads it.
+        "public_pem": identity.public_pem,
     }
     try:
         await checkpoints_coll.insert_one(doc)

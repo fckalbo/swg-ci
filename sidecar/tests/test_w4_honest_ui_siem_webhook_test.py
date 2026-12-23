@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 
 from sidecar.app import database as database_mod
 from sidecar.app import main as app_main
+from sidecar.tests.siem_test_worker_harness import answer_with_worker, run_test_worker, without_honesty
 from sidecar.tests.test_admin_routes_coverage import PolicyRedis, _audit_setup
 from sidecar.tests.test_logs_api import _mint_bearer, _patch_lifespan_deps
 
@@ -78,14 +79,8 @@ def test_log_export_webhook_test_sends_one_request(
     redis.kv["swg:integrations:log_export"] = json.dumps(cfg)
     monkeypatch.setattr(database_mod, "redis_client", redis)
     _audit_setup(monkeypatch)
-    tok = _mint_bearer(monkeypatch, tmp_path, roles=["admin"])
-    with TestClient(app_main.app) as client:
-        r = client.post(
-            "/admin/integrations/log-export/test",
-            headers={"Authorization": f"Bearer {tok}"},
-        )
-    assert r.status_code == 200
-    body = r.json()
+    # Retargeted (ruling W9-1 TEST-BUTTON-RETARGET, §12.3): the exporter's worker sends.
+    body = run_test_worker(monkeypatch, redis)
     assert body.get("status") in {"ok", "sent", "error"}
     assert "status_code" in body or body.get("status") == "error"
     # Hunt P2 (OPS-03): one plain JSON event + one gzip batch, the two shapes real forwarding sends.
@@ -113,6 +108,8 @@ def test_log_export_webhook_test_closed_port_is_honest_failure(
     monkeypatch.setattr(database_mod, "redis_client", redis)
     _audit_setup(monkeypatch)
     tok = _mint_bearer(monkeypatch, tmp_path, roles=["admin"])
+    # Ruling W9-1 R3 item 5: the worker answers the route; the route passes its failure through.
+    written = answer_with_worker(monkeypatch, redis)
     with TestClient(app_main.app) as client:
         r = client.post(
             "/admin/integrations/log-export/test",
@@ -120,6 +117,7 @@ def test_log_export_webhook_test_closed_port_is_honest_failure(
         )
     assert r.status_code == 200
     body = r.json()
+    assert len(written) == 1 and without_honesty(body) == written[0], (body, written)
     assert body.get("status") in {"error", "not_sent", "failed"}
     assert body.get("status") != "ok"
     msg = str(body.get("message") or body.get("detail") or "").lower()
@@ -174,14 +172,8 @@ def test_log_export_webhook_test_uses_forwarder_encoders_not_failure_path(
     redis.kv["swg:integrations:log_export"] = json.dumps(cfg)
     monkeypatch.setattr(database_mod, "redis_client", redis)
     _audit_setup(monkeypatch)
-    tok = _mint_bearer(monkeypatch, tmp_path, roles=["admin"])
-    with TestClient(app_main.app) as client:
-        r = client.post(
-            "/admin/integrations/log-export/test",
-            headers={"Authorization": f"Bearer {tok}"},
-        )
-    assert r.status_code == 200
-    assert r.json().get("status") == "ok"
+    # Retargeted (ruling W9-1 TEST-BUTTON-RETARGET, §12.3): the exporter's worker sends.
+    assert run_test_worker(monkeypatch, redis).get("status") == "ok"
     assert called["post_event"] == 0, "Test must not use the forwarder's spill/DLQ/circuit failure path"
     assert called["encode"] == 1
     assert called["resolve"] >= 1
@@ -216,6 +208,8 @@ def test_log_export_webhook_test_forwarder_validation_failure_fails_endpoint(
     monkeypatch.setattr(database_mod, "redis_client", redis)
     _audit_setup(monkeypatch)
     tok = _mint_bearer(monkeypatch, tmp_path, roles=["admin"])
+    # Ruling W9-1 R3 item 5: the worker answers the route; the route passes its failure through.
+    written = answer_with_worker(monkeypatch, redis)
     with TestClient(app_main.app) as client:
         r = client.post(
             "/admin/integrations/log-export/test",
@@ -223,11 +217,44 @@ def test_log_export_webhook_test_forwarder_validation_failure_fails_endpoint(
         )
     assert r.status_code == 200
     body = r.json()
+    assert len(written) == 1 and without_honesty(body) == written[0], (body, written)
     assert body.get("status") in {"error", "not_sent", "failed"}
     assert body.get("status") != "ok"
     assert len(_OneShotHandler.received) == 0
     msg = str(body.get("message") or "").lower()
     assert "not sent" in msg
+
+
+def _worker_cfg(monkeypatch: pytest.MonkeyPatch, url: str) -> PolicyRedis:
+    from sidecar.app import config as config_mod
+
+    monkeypatch.setattr(config_mod, "SIEM_WEBHOOK_MAX_ATTEMPTS", 1)
+    monkeypatch.setattr(config_mod, "SIEM_WEBHOOK_BACKOFF_BASE_SEC", 0.01)
+    redis = PolicyRedis()
+    redis.kv["swg:integrations:log_export"] = json.dumps(
+        {"enabled": True, "destination_type": "webhook", "webhook_url": url, "format": "json", "circuit_state": "closed"}
+    )
+    monkeypatch.setattr(database_mod, "redis_client", redis)
+    return redis
+
+
+def test_worker_test_to_a_closed_port_is_an_honest_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+    """§12.3: the closed-port check above, where the sending happens now (the exporter's worker)."""
+    body = run_test_worker(monkeypatch, _worker_cfg(monkeypatch, "http://127.0.0.1:9/hook"))
+    assert body.get("status") in {"error", "not_sent", "failed"}
+    msg = str(body.get("message") or "").lower()
+    assert "not sent" in msg
+
+
+def test_worker_test_with_a_url_the_sender_refuses_sends_nothing(
+    monkeypatch: pytest.MonkeyPatch, loopback_receiver: str
+) -> None:
+    """§12.3: the validation-failure check above, at the exporter's worker."""
+    redis = _worker_cfg(monkeypatch, loopback_receiver.replace("http://", "ftp://", 1))
+    body = run_test_worker(monkeypatch, redis)
+    assert body.get("status") in {"error", "not_sent", "failed"}
+    assert len(_OneShotHandler.received) == 0
+    assert "not sent" in str(body.get("message") or "").lower()
 
 
 def test_watermark_docstring_does_not_claim_visible_footer() -> None:

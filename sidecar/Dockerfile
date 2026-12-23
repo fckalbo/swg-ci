@@ -14,6 +14,7 @@ COPY sidecar/dlp_worker_main.py .
 COPY sidecar/dlp_engine_main.py .
 COPY sidecar/mail_engine_main.py .
 COPY sidecar/posture_worker_main.py .
+COPY sidecar/siem_exporter_main.py .
 COPY sidecar/gunicorn_conf.py .
 COPY sidecar/pii_redactor.py .
 COPY sidecar/circuit_breaker.py .
