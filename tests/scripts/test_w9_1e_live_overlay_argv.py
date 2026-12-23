@@ -47,6 +47,9 @@ LIB = ROOT / "scripts/appliance/stack-prepare/lib-stack-prepare.sh"
 # with scripts/productization/amastan-test-env.sh. The runs that set them stage it with
 # with_disposable_marker.sh; the tree under test carries the helper as the image does.
 WITH_MARKER = ROOT / "tests/productization/with_disposable_marker.sh"
+# Ruling W9-1 GATE-ROOT: AMASTAN_STACK_ROOT is test-gated too. A without-marker start runs with the
+# tree at the fixed /opt/amastan (with_fixed_install_root.sh), so the fixed root is that tree.
+WITH_FIXED_ROOT = ROOT / "tests/productization/with_fixed_install_root.sh"
 TEST_ENV_HELPER = ROOT / "scripts/productization/amastan-test-env.sh"
 FIXED_FW = Path("/opt/amastan/packaging/host/firewall/amastan-host-firewall.sh")
 
@@ -221,7 +224,10 @@ def test_an_override_carrying_the_overlay_is_stripped_on_a_lab_box(tmp_path: Pat
         f"HA_COMPOSE='{BASE_ARGV}'; {override_line}; prep_require_host_firewall; {step_line}; "
         'printf "%s\\n" "$HA_COMPOSE"'
     )
-    proc = subprocess.run(["bash", "-c", script, "bash", str(root), str(LIB)], cwd=root, env=env, capture_output=True, text=True, timeout=60)
+    # Ruling W9-1 SHIPPED-ENV-OVERRIDES: AMASTAN_LAB_MARKER is test-gated (honoured under the marker).
+    _give_helper(root)
+    argv = [str(WITH_MARKER), "bash", "-c", script, "bash", str(root), str(LIB)]
+    proc = subprocess.run(argv, cwd=root, env=env, capture_output=True, text=True, timeout=60)
     assert proc.returncode == 0, proc.stderr[-1500:]
     assert proc.stdout.split() == BASE_ARGV.split(), f"overlay kept on a lab box: {proc.stdout}"
 
@@ -352,15 +358,18 @@ exit "${FAKE_BASELINE_RC:-0}"
 
 def _stack_up(
     tmp_path: Path, *, baked: str | list[str] | None, verify_rc: int, runtime_switch: bool = False, overlay_body: str | None = None,
-    disposable_marker: bool = True,
+    disposable_marker: bool = True, decoy_root: bool = False,
 ) -> tuple[subprocess.CompletedProcess[str], Path]:
     """``baked``: a form id of ``_forms`` (resolved against this box's root) or raw tokens.
-    ``overlay_body``: replaces the shipped overlay's content (R4j: the gate reads the render)."""
+    ``overlay_body``: replaces the shipped overlay's content (R4j: the gate reads the render).
+    ``disposable_marker=False``: no marker, and this tree is the fixed root /opt/amastan.
+    ``decoy_root``: AMASTAN_STACK_ROOT names another tree whose library and test-env helper (it
+    says "overrides on") each leave a sentinel when used."""
     root = _project(tmp_path / "opt/amastan")
     _give_helper(root)
     if overlay_body is not None:
         (root / OVERLAY).write_text(overlay_body, encoding="utf-8")
-    (root / "scripts/appliance").mkdir(parents=True)
+    (root / "scripts/appliance").mkdir(parents=True, exist_ok=True)
     (root / "scripts/appliance/lib-sso-enabled.sh").write_text(SSO_LIB.read_text(encoding="utf-8"), encoding="utf-8")
     state = tmp_path / "state"
     state.mkdir()
@@ -369,14 +378,21 @@ def _stack_up(
     for name, body in (("docker", FAKE_DOCKER), ("amastan-host-firewall.sh", FAKE_FW)):
         (bin_ / name).write_text(body, encoding="utf-8")
         (bin_ / name).chmod(0o755)
+    # Ruling W9-1 SHIPPED-ENV-OVERRIDES: AMASTAN_STACK_PREPARE_LIB is test-gated. The test library
+    # (honoured under the marker) and the tree's own one (the fixed path) are the same stub; each
+    # names itself in the state directory when sourced.
     prep = tmp_path / "prepare-lib.sh"
-    prep.write_text(
-        f'source "{LIB}"\n'
-        'amastan_stack_prepare() { printf "%s\\n" "${COMPOSE[*]}" >"$FAKE_STATE/prepare-argv"; }\n'
-        "amastan_stack_up_result() { :; }\n"
-        "prep_ca_followers() { PREP_FOLLOWERS_SAID=stub; }\n",
-        encoding="utf-8",
-    )
+    fixed_prep = root / "scripts/appliance/stack-prepare/lib-stack-prepare.sh"
+    fixed_prep.parent.mkdir(parents=True)
+    for lib, which in ((prep, "env"), (fixed_prep, "fixed")):
+        lib.write_text(
+            f': >"$FAKE_STATE/{which}-prepare-lib-sourced"\n'
+            f'source "{LIB}"\n'
+            'amastan_stack_prepare() { printf "%s\\n" "${COMPOSE[*]}" >"$FAKE_STATE/prepare-argv"; }\n'
+            "amastan_stack_up_result() { :; }\n"
+            "prep_ca_followers() { PREP_FOLLOWERS_SAID=stub; }\n",
+            encoding="utf-8",
+        )
     if isinstance(baked, str):
         baked = _forms(root)[baked]
     extra = (" " + " ".join(baked)) if baked else ""
@@ -403,7 +419,24 @@ def _stack_up(
     }
     if runtime_switch:
         env["AMASTAN_MGMT_EGRESS"] = "on"
-    argv = ([str(WITH_MARKER)] if disposable_marker else []) + ["bash", str(STACK_UP)]
+    if decoy_root:
+        decoy = _project(tmp_path / "decoy")
+        (decoy / "scripts/productization").mkdir(parents=True)
+        (decoy / "scripts/productization/amastan-test-env.sh").write_text(
+            'amastan_test_env_overrides_active() { : >"$FAKE_STATE/decoy-helper-used"; return 0; }\n'
+            "amastan_prod_disposable_marker_valid() { amastan_test_env_overrides_active; }\n",
+            encoding="utf-8",
+        )
+        (decoy / "scripts/appliance/stack-prepare").mkdir(parents=True)
+        (decoy / "scripts/appliance/stack-prepare/lib-stack-prepare.sh").write_text(
+            ': >"$FAKE_STATE/decoy-prepare-lib-sourced"\n', encoding="utf-8"
+        )
+        env["AMASTAN_STACK_ROOT"] = str(decoy)
+        env.pop("AMASTAN_STACK_PREPARE_LIB")
+    if disposable_marker:
+        argv = [str(WITH_MARKER), "bash", str(STACK_UP)]
+    else:
+        argv = [str(WITH_FIXED_ROOT), str(root), "bash", str(STACK_UP)]
     proc = subprocess.run(argv, env=env, capture_output=True, text=True, timeout=120)
     return proc, state
 
@@ -420,6 +453,43 @@ def test_stack_up_ignores_the_egress_test_paths_without_the_marker(tmp_path: Pat
     assert not (tmp_path / "run/egress").exists(), "the test directory was used without the marker"
     assert not (state / "fw.log").exists(), "the test firewall ran without the marker"
     assert not (state / "calls.log").exists() or " up -d" not in (state / "calls.log").read_text(encoding="utf-8")
+
+
+def test_stack_up_ignores_a_test_prepare_library_without_the_marker(tmp_path: Path) -> None:
+    """Ruling W9-1 SHIPPED-ENV-OVERRIDES: the prepare library holds the egress gate, so a library
+    from the environment is not sourced without the marker: the tree's own library is, named."""
+    _host_can_test_without_marker()
+    proc, state = _stack_up(tmp_path, baked=None, verify_rc=0, disposable_marker=False)
+    assert "AMASTAN_STACK_PREPARE_LIB from the environment ignored" in proc.stderr, proc.stderr[-2000:]
+    assert not (state / "env-prepare-lib-sourced").exists(), "the test library was sourced without the marker"
+    assert (state / "fixed-prepare-lib-sourced").exists(), "the tree's own library (the fixed path) was not sourced"
+
+
+def test_stack_up_honours_a_test_prepare_library_with_the_marker(tmp_path: Path) -> None:
+    proc, state = _stack_up(tmp_path, baked=None, verify_rc=0)
+    assert proc.returncode == 0, proc.stderr[-2000:]
+    assert (state / "env-prepare-lib-sourced").exists(), "under the marker the test library is the one sourced"
+    assert not (state / "fixed-prepare-lib-sourced").exists()
+    assert "AMASTAN_STACK_PREPARE_LIB from the environment ignored" not in proc.stderr
+
+
+def test_stack_up_ignores_a_test_root_without_the_marker(tmp_path: Path) -> None:
+    """Ruling W9-1 GATE-ROOT: AMASTAN_STACK_ROOT picks the library (it holds the egress gate) and the
+    test-env helper, so without the marker a test root is ignored: the fixed root, its library and
+    its helper are used. The decoy's helper would say "overrides on"; it is never asked."""
+    _host_can_test_without_marker()
+    proc, state = _stack_up(tmp_path, baked=None, verify_rc=0, disposable_marker=False, decoy_root=True)
+    assert "AMASTAN_STACK_ROOT from the environment ignored" in proc.stderr, proc.stderr[-2000:]
+    assert not (state / "decoy-helper-used").exists(), "the test root's helper decided the marker"
+    assert not (state / "decoy-prepare-lib-sourced").exists(), "the test root's library was sourced"
+    assert (state / "fixed-prepare-lib-sourced").exists(), "the fixed root's library was not sourced"
+
+
+def test_stack_up_honours_a_test_root_with_the_marker(tmp_path: Path) -> None:
+    proc, state = _stack_up(tmp_path, baked=None, verify_rc=0, decoy_root=True)
+    assert "AMASTAN_STACK_ROOT from the environment ignored" not in proc.stderr, proc.stderr[-2000:]
+    assert (state / "decoy-prepare-lib-sourced").exists(), "under the marker the test root's library is sourced"
+    assert not (state / "decoy-helper-used").exists(), "the marker check never uses a helper from ROOT"
 
 
 def _up_argv(state: Path) -> list[str]:

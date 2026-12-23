@@ -102,12 +102,19 @@ def _setup(tmp_path: Path) -> dict[str, str]:
     }
 
 
-def _require(env: dict[str, str], *args: str, inherited: str | None = None, marker: bool = True) -> subprocess.CompletedProcess[str]:
+def _require(
+    env: dict[str, str], *args: str, inherited: str | None = None, marker: bool = True, rogue_helper: Path | None = None
+) -> subprocess.CompletedProcess[str]:
     """Runs the check, then prints the overlay switch it left (AMASTAN_MGMT_EGRESS).
-    ``inherited``: an AMASTAN_MGMT_EGRESS value already in the operator's environment."""
+    ``inherited``: an AMASTAN_MGMT_EGRESS value already in the operator's environment.
+    ``rogue_helper``: $ROOT's test-env helper says "overrides on" and touches this file when used."""
     root = Path(env["AMASTAN_MGMT_EGRESS_DIR"]).parents[1] / "stack-root"
     root.mkdir(exist_ok=True)
     _give_helper(root)
+    if rogue_helper is not None:
+        (root / "scripts/productization/amastan-test-env.sh").write_text(
+            f'amastan_test_env_overrides_active() {{ : >"{rogue_helper}"; return 0; }}\n', encoding="utf-8"
+        )
     return subprocess.run(
         ([str(WITH_MARKER)] if marker else []) + ["bash", "-c", 'set -euo pipefail; ROOT=$1; shift; LIB=$1; shift; log() { echo "log: $*" >&2; }; '
          'die() { echo "die: $*" >&2; exit 1; }; source "$LIB"; prep_require_host_firewall "$@"; '
@@ -127,6 +134,21 @@ def test_without_the_marker_the_check_uses_the_fixed_firewall_path(tmp_path: Pat
     assert "host_firewall_missing:script" in proc.stderr, proc.stderr[-1500:]
     assert "AMASTAN_HOST_FIREWALL_SCRIPT from the environment ignored" in proc.stderr, proc.stderr[-1500:]
     assert "AMASTAN_MGMT_EGRESS=on" not in proc.stdout
+
+
+def test_the_marker_check_never_uses_a_helper_from_root(tmp_path: Path) -> None:
+    """Ruling W9-1 GATE-ROOT: the marker switch comes from the fixed install path, else the copy in
+    the library's own tree; never from $ROOT. A ROOT whose helper says "overrides on" changes
+    nothing without the marker: the test firewall is still ignored."""
+    _host_can_test_without_marker()
+    env = _setup(tmp_path)
+    root = Path(env["AMASTAN_MGMT_EGRESS_DIR"]).parents[1] / "stack-root"
+    sentinel = tmp_path / "rogue-helper-used"
+    proc = _require(env, marker=False, rogue_helper=sentinel)
+    assert not sentinel.exists(), "the marker check used the helper under $ROOT"
+    assert proc.returncode != 0, "a helper under $ROOT must not turn the test overrides on"
+    assert "AMASTAN_HOST_FIREWALL_SCRIPT from the environment ignored" in proc.stderr, proc.stderr[-1500:]
+    assert root.is_dir()
 
 
 def test_a_box_with_the_host_firewall_passes(tmp_path: Path) -> None:
@@ -181,6 +203,20 @@ def test_on_the_lab_the_deploy_runs_without_the_overlay(tmp_path: Path, firewall
     assert proc.returncode == 0, proc.stderr[-1500:]
     assert "AMASTAN_MGMT_EGRESS=off" in proc.stdout, proc.stdout
     assert "lab_no_host_firewall" in proc.stderr, "the deploy log names why the egress is off"
+
+
+def test_without_the_marker_a_test_lab_marker_is_ignored(tmp_path: Path) -> None:
+    """Ruling W9-1 SHIPPED-ENV-OVERRIDES: AMASTAN_LAB_MARKER is test-gated. Without the disposable-VM
+    marker a lab marker named in the environment does not select the lab path: the fixed one is
+    read (absent here), so the firewall is required, and the deploy stops without it."""
+    _host_can_test_without_marker()
+    if Path("/etc/amastan/lab-appliance").exists():
+        pytest.fail("this host has the lab marker: the without-marker case cannot verify here")
+    proc = _require(_lab(_setup(tmp_path), tmp_path), marker=False)
+    assert proc.returncode != 0, "a lab marker from the environment must not skip the firewall requirement"
+    assert "AMASTAN_LAB_MARKER from the environment ignored" in proc.stderr, proc.stderr[-1500:]
+    assert "lab_no_host_firewall" not in proc.stderr, proc.stderr[-1500:]
+    assert "AMASTAN_MGMT_EGRESS=off" not in proc.stdout
 
 
 @pytest.mark.parametrize("option", ["--allow-lab", "--skip-host-firewall", "--force"])

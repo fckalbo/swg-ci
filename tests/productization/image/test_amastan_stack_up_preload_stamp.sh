@@ -86,7 +86,7 @@ SWG_COMPOSE_CMD="${STUB_DIR}/bin/docker compose -p swg-project -f docker-compose
 EOF
 
 sed \
-  -e "s|^ROOT=\${AMASTAN_STACK_ROOT:-/opt/amastan}|ROOT=\${AMASTAN_STACK_ROOT:-$STUB_DIR/opt/amastan}|" \
+  -e "s|^_STACK_FIXED_ROOT=/opt/amastan\$|_STACK_FIXED_ROOT=$STUB_DIR/opt/amastan|" \
   -e "s|^RUNTIME=\${AMASTAN_STACK_RUNTIME:-/etc/amastan/runtime.env}|RUNTIME=\${AMASTAN_STACK_RUNTIME:-$STUB_DIR/etc/amastan/runtime.env}|" \
   -e "s|^MANIFEST=\${AMASTAN_STACK_MANIFEST:-/var/lib/amastan/preloaded-images-manifest.json}|MANIFEST=\${AMASTAN_STACK_MANIFEST:-$STUB_DIR/var/lib/amastan/preloaded-images-manifest.json}|" \
   -e "s|^LOADED_STAMP=\${AMASTAN_STACK_LOADED_STAMP:-/var/lib/amastan/images/.preload-done}|LOADED_STAMP=\${AMASTAN_STACK_LOADED_STAMP:-$STUB_DIR/var/lib/amastan/images/.preload-done}|" \
@@ -95,6 +95,12 @@ sed \
   -e "s|^DOCKER=\${AMASTAN_STACK_DOCKER:-docker}|DOCKER=\${AMASTAN_STACK_DOCKER:-$STUB_DIR/bin/docker}|" \
   "$STACK_SRC" >"$STUB_DIR/stack-up"
 chmod +x "$STUB_DIR/stack-up"
+# Ruling W9-1 GATE-ROOT: the fixed root is a constant now; a rewrite that matched nothing would
+# leave the copy on /opt/amastan.
+grep -qxF "_STACK_FIXED_ROOT=$STUB_DIR/opt/amastan" "$STUB_DIR/stack-up" || {
+  echo "FAIL: the fixed root of the stack-up copy was not rewritten" >&2
+  exit 1
+}
 # W9-1e: every start makes the egress directory and runs the host firewall's verify (design
 # w9-1-siem-tls item 5); keep both inside the test tree (no /run, no real firewall: egress off).
 export AMASTAN_MGMT_EGRESS_DIR="$STUB_DIR/run/amastan/egress"

@@ -665,6 +665,9 @@ jobs:
       MINIO_ROOT_USER: ci
       MINIO_ROOT_PASSWORD: ci-placeholder
       GF_SECURITY_ADMIN_PASSWORD: ci-placeholder
+      # Documentation-range plane addresses (RFC 5737), as compose-validate: compose requires both.
+      SWG_MGMT_IP: 192.0.2.10
+      SWG_DATA_IP: 192.0.2.11
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
@@ -688,6 +691,8 @@ jobs:
           ADMIN_DEV_PASSWORD=ci-placeholder-not-for-production
           ADMIN_PASSWORD_HASH=$$2b$$12$$ciplaceholderhashnotforproduction00000000000000000000
           MONGODB_URI=mongodb://ci:ci-placeholder@localhost:27017
+          SWG_MGMT_IP=192.0.2.10
+          SWG_DATA_IP=192.0.2.11
           EOF
           sed -i 's/^          //' .env
 

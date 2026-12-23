@@ -168,6 +168,36 @@ def live_docker_networks() -> list[tuple[str, str]]:
     return out
 
 
+_FIXED_TEST_ENV_HELPER = Path("/opt/amastan/scripts/productization/amastan-test-env.sh")
+
+
+def _test_gated_path(var: str, fixed: str) -> str:
+    """Ruling W9-1 GATE-ROOT: a test path from the environment only under a valid disposable-VM
+    marker, decided by the one switch every test-gated name uses (amastan-test-env.sh
+    ``amastan_test_env_overrides_active``), taken from the fixed install root, else from this
+    tree. Otherwise the fixed path; an ignored value is named on stderr."""
+    val = os.environ.get(var, "")
+    if not val or val == fixed:
+        return fixed
+    for helper in (_FIXED_TEST_ENV_HELPER, Path(__file__).resolve().parents[1] / "productization" / "amastan-test-env.sh"):
+        if not helper.is_file():
+            continue
+        try:
+            rc = subprocess.run(
+                ["/bin/bash", "-c", 'source "$1" && amastan_test_env_overrides_active', "bash", str(helper)],
+                env={"PATH": "/usr/bin:/bin"}, capture_output=True, timeout=10, check=False,
+            ).returncode
+        except (OSError, subprocess.SubprocessError) as exc:
+            print(f"check_mgmt_egress_subnet: marker check failed ({exc}): test paths off", file=sys.stderr)
+            rc = 1
+        if rc == 0:
+            return val
+        break
+    print(f"check_mgmt_egress_subnet: {var} from the environment ignored (no disposable-VM marker): using {fixed}",
+          file=sys.stderr)
+    return fixed
+
+
 def live_docker_pools(path: str) -> list[str] | None:
     try:
         data = json.loads(Path(path).read_text(encoding="utf-8") or "{}")
@@ -197,7 +227,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.skip_pools:
             pools: list[str] | None = []
         elif args.live:
-            pools = live_docker_pools(os.environ.get("AMASTAN_DOCKER_DAEMON_JSON", "/etc/docker/daemon.json"))
+            pools = live_docker_pools(_test_gated_path("AMASTAN_DOCKER_DAEMON_JSON", "/etc/docker/daemon.json"))
         else:
             pools = pinned_docker_pools(root)
         routes: list[str] = []

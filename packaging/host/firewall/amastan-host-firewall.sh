@@ -72,11 +72,31 @@ EGRESS_TABLE=amastan-mgmt
 EGRESS_TABLE_ID=201
 EGRESS_DEFAULT_SUBNET=172.31.4.0/28
 EGRESS_CLOSE_AFTER=60
-# Read by a root service from its own unit environment (anyone able to set them already controls
-# the firewall): the state file and the test clock.
-EGRESS_STATE_FILE=${AMASTAN_MGMT_EGRESS_STATE:-/run/amastan/egress/mgmt-egress.json}
-EGRESS_STATE_WRITER=${AMASTAN_MGMT_EGRESS_STATE_WRITER:-$SCRIPT_DIR/amastan-egress-state-write}
-EGRESS_CHECKER=${AMASTAN_MGMT_EGRESS_CHECKER:-$SCRIPT_DIR/../../../scripts/integrations/check_mgmt_egress_subnet.py}
+# Ruling W9-1 GATE-ROOT: the W9-1e test paths (state file, writer, checker, clock) are test-gated
+# (appliance-cli/internal/diskencrypt/amastan-test-env-vars.list): honoured only under a valid
+# disposable-VM marker, the switch of scripts/productization/amastan-test-env.sh, taken from the
+# fixed install root, else from this script's own tree; otherwise the fixed value, and an ignored
+# value is named on stderr. Prints the value.  Args: VAR FIXED
+fw_test_gated_path() {
+  local var=$1 fixed=$2 val=${!1:-} helper
+  if [[ -n $val && $val != "$fixed" ]]; then
+    for helper in /opt/amastan/scripts/productization/amastan-test-env.sh \
+      "$SCRIPT_DIR/../../../scripts/productization/amastan-test-env.sh"; do
+      [[ -f $helper ]] || continue
+      # shellcheck source=scripts/productization/amastan-test-env.sh
+      if (source "$helper" && amastan_test_env_overrides_active); then
+        printf '%s' "$val"
+        return 0
+      fi
+      break
+    done
+    printf 'amastan-host-firewall: %s from the environment ignored (no disposable-VM marker): using %s\n' "$var" "$fixed" >&2
+  fi
+  printf '%s' "$fixed"
+}
+EGRESS_STATE_FILE=$(fw_test_gated_path AMASTAN_MGMT_EGRESS_STATE /run/amastan/egress/mgmt-egress.json)
+EGRESS_STATE_WRITER=$(fw_test_gated_path AMASTAN_MGMT_EGRESS_STATE_WRITER "$SCRIPT_DIR/amastan-egress-state-write")
+EGRESS_CHECKER=$(fw_test_gated_path AMASTAN_MGMT_EGRESS_CHECKER "$SCRIPT_DIR/../../../scripts/integrations/check_mgmt_egress_subnet.py")
 CHAIN_SNAT=AMASTAN-SNAT
 
 CHAIN_IN=AMASTAN-IN
@@ -222,7 +242,7 @@ resolve() {
 # EGRESS_CLOSE_AFTER seconds (SNAT kept), then not_ready; with no ready before, not_ready.
 egress_resolve() {
   local reason="" closed=0 out rc=0 now lans subnet
-  now=${AMASTAN_HOST_FIREWALL_NOW:-$(date +%s)}
+  now=$(fw_test_gated_path AMASTAN_HOST_FIREWALL_NOW "$(date +%s)")
   subnet=$(env_value SWG_MGMT_EGRESS_SUBNET)
   EGRESS_SUBNET=${subnet:-$EGRESS_DEFAULT_SUBNET}
   EGRESS_GW=""

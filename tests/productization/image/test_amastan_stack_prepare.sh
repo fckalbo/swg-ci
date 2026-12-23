@@ -212,9 +212,14 @@ EOF
 
 run_stack() { # run_stack NAME [env...]
   local R=$W/$1; shift
+  # Ruling W9-1 GATE-ROOT: AMASTAN_STACK_ROOT is honoured only under the disposable-VM marker, and
+  # this harness needs a non-root caller (no namespace). So the tree is the fixed root of a copy,
+  # as test_amastan_stack_up_preload_stamp.sh does it.
+  sed "s|^_STACK_FIXED_ROOT=/opt/amastan\$|_STACK_FIXED_ROOT=$R/opt/amastan|" "$STACK_SRC" >"$R/stack-up"
+  grep -qxF "_STACK_FIXED_ROOT=$R/opt/amastan" "$R/stack-up" || fail "the fixed root of the stack-up copy was not rewritten"
   env PATH="$R/bin:$PATH" AMASTAN_STACK_ROOT="$R/opt/amastan" AMASTAN_STACK_RUNTIME="$R/etc/amastan/runtime.env" \
     AMASTAN_STACK_MANIFEST="$R/none.json" AMASTAN_STACK_LIB_VERIFY="$R/none.sh" \
-    AMASTAN_STACK_DOCKER="$R/bin/docker" "$@" bash "$STACK_SRC"
+    AMASTAN_STACK_DOCKER="$R/bin/docker" "$@" bash "$R/stack-up"
 }
 
 # 1. Fresh tree, snapshot available: everything produced, staged order respected.

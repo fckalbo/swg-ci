@@ -2,7 +2,42 @@
 # Start product containers from /etc/amastan/runtime.env (written by amastan setup apply).
 set -euo pipefail
 
-ROOT=${AMASTAN_STACK_ROOT:-/opt/amastan}
+die() { printf 'amastan-stack-up: %s\n' "$*" >&2; exit 1; }
+log() { printf 'amastan-stack-up: %s\n' "$*" >&2; }
+
+# Ruling W9-1 GATE-ROOT: the root picks the prepare library (it holds the management egress gate)
+# and everything else, so a test root is honoured only under the disposable-VM marker. The marker
+# switch (scripts/productization/amastan-test-env.sh) comes from the fixed install root, else the
+# copy beside this script in a source tree (packaging/image/files): never from a path ROOT moves.
+_STACK_FIXED_ROOT=/opt/amastan
+_STACK_SELF_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+stack_test_env_overrides_active() {
+  local helper
+  for helper in "$_STACK_FIXED_ROOT/scripts/productization/amastan-test-env.sh" \
+    "$_STACK_SELF_DIR/../../../scripts/productization/amastan-test-env.sh"; do
+    if [[ -f $helper ]]; then
+      # A subshell: the library sources the helper again (its readonly paths).
+      # shellcheck source=scripts/productization/amastan-test-env.sh
+      (source "$helper" && amastan_test_env_overrides_active)
+      return
+    fi
+  done
+  return 1
+}
+# A test value only under the marker; otherwise the fixed one, and the ignored value is named.
+stack_test_gated_path() {
+  local var=$1 fixed=$2 val=${!1:-}
+  if [[ -n $val && $val != "$fixed" ]]; then
+    if stack_test_env_overrides_active; then
+      printf '%s' "$val"
+      return 0
+    fi
+    log "$var from the environment ignored (no disposable-VM marker): using $fixed"
+  fi
+  printf '%s' "$fixed"
+}
+
+ROOT=$(stack_test_gated_path AMASTAN_STACK_ROOT "$_STACK_FIXED_ROOT")
 RUNTIME=${AMASTAN_STACK_RUNTIME:-/etc/amastan/runtime.env}
 MANIFEST=${AMASTAN_STACK_MANIFEST:-/var/lib/amastan/preloaded-images-manifest.json}
 LOADED_STAMP=${AMASTAN_STACK_LOADED_STAMP:-/var/lib/amastan/images/.preload-done}
@@ -11,9 +46,6 @@ LIB_VERIFY=${AMASTAN_STACK_LIB_VERIFY:-/opt/amastan/scripts/release/lib-verify-p
 DOCKER=${AMASTAN_STACK_DOCKER:-docker}
 ZSTD=${AMASTAN_STACK_ZSTD:-zstd}
 [[ -f $LIB_VERIFY ]] || LIB_VERIFY=""
-
-die() { printf 'amastan-stack-up: %s\n' "$*" >&2; exit 1; }
-log() { printf 'amastan-stack-up: %s\n' "$*" >&2; }
 
 [[ -f $RUNTIME ]] || die "missing $RUNTIME — complete setup first"
 # shellcheck source=/dev/null
@@ -93,7 +125,10 @@ read -r -a COMPOSE <<<"$SWG_COMPOSE_CMD"
 
 # Runtime files compose up needs (Mongo keyfile, TLS, Envoy render via a staged
 # sidecar-a start, scrape tokens). A real install tree always ships the library.
-PREPARE_LIB=${AMASTAN_STACK_PREPARE_LIB:-$ROOT/scripts/appliance/stack-prepare/lib-stack-prepare.sh}
+# Ruling W9-1 SHIPPED-ENV-OVERRIDES: the library holds the management egress gate, so a test
+# library is honoured only under the disposable-VM marker (stack_test_gated_path, above; read
+# before the library loads). Without the marker, the tree's own library.
+PREPARE_LIB=$(stack_test_gated_path AMASTAN_STACK_PREPARE_LIB "$ROOT/scripts/appliance/stack-prepare/lib-stack-prepare.sh")
 if [[ -f $PREPARE_LIB ]]; then
   # shellcheck source=/opt/amastan/scripts/appliance/stack-prepare/lib-stack-prepare.sh
   source "$PREPARE_LIB"

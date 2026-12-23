@@ -42,6 +42,10 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts/goblin"))
 
 FW = ROOT / "packaging/host/firewall/amastan-host-firewall.sh"
+# Ruling W9-1 GATE-ROOT: the firewall's W9-1e test paths (state file, writer, checker, clock) are
+# honoured only under the disposable-VM marker; the render runs under it unless a test says not.
+WITH_MARKER = ROOT / "tests/productization/with_disposable_marker.sh"
+TEST_ENV_HELPER = ROOT / "scripts/productization/amastan-test-env.sh"
 BRIDGE = "amastan-mgmt0"
 EGRESS_NET = "mgmt-egress"
 EGRESS_SUBNET = "172.31.4.0/28"
@@ -131,6 +135,8 @@ def fw(tmp_path_factory) -> Any:
         docker_nets: Any = None,
         prior: Any = None,
         now: int | None = None,
+        marker: bool = True,
+        extra_env: dict[str, str] | None = None,
     ) -> subprocess.CompletedProcess[str]:
         done = work / f"setup.done.{name}"
         done.unlink(missing_ok=True)
@@ -164,7 +170,9 @@ def fw(tmp_path_factory) -> Any:
                 env[key] = str(f)
         for k in ("SWG_MGMT_IP", "SWG_DATA_IP", "ADMIN_UI_SCHEME", "SWG_ADMIN_FQDN"):
             env.pop(k, None)
-        return subprocess.run(["bash", str(FW), *args], env=env, capture_output=True, text=True, timeout=60)
+        env.update(extra_env or {})
+        argv = ([str(WITH_MARKER)] if marker else []) + ["bash", str(FW), *args]
+        return subprocess.run(argv, env=env, capture_output=True, text=True, timeout=60)
 
     return run
 
@@ -562,6 +570,45 @@ def test_a_first_check_with_no_ready_before_is_not_ready_at_once(fw) -> None:
     """Nothing was open, so nothing is held open: boot and first apply never start degraded."""
     st = _state(fw, "linked", prior=None, now=T0, **OVERLAP)
     assert (st.get("state"), st.get("reason")) == ("not_ready", OVERLAP_REASON), st
+
+
+def test_without_the_marker_the_firewall_ignores_its_egress_test_paths(fw, tmp_path: Path) -> None:
+    """Ruling W9-1 GATE-ROOT: without the marker the state file, the writer, the checker and the
+    clock from the environment are ignored (named), and the fixed ones are used. Here the test
+    checker would say "no overlap" and the test prior says "degraded since T0"; the fixed checker
+    sees the overlap and the fixed state file holds no such prior."""
+    if os.geteuid() == 0:
+        pytest.fail("run as a normal user")
+    if subprocess.run(["bash", "-c", 'source "$1" && amastan_prod_disposable_marker_valid', "bash", str(TEST_ENV_HELPER)]).returncode == 0:
+        pytest.fail("this host has a valid disposable-VM marker: the without-marker case cannot verify here")
+    used = tmp_path / "test-checker-used"
+    checker = tmp_path / "checker.py"
+    checker.write_text(f"open({str(used)!r}, 'w').close()\n", encoding="utf-8")
+    writer = tmp_path / "writer"
+    writer.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    writer.chmod(0o755)
+    extra = {"AMASTAN_MGMT_EGRESS_CHECKER": str(checker), "AMASTAN_MGMT_EGRESS_STATE_WRITER": str(writer)}
+    r = fw("linked", "render-egress-state", prior=_degraded_since(T0), now=T0 + 30, marker=False, extra_env=extra, **OVERLAP)
+    assert r.returncode == 0, r.stderr
+    for name in ("AMASTAN_MGMT_EGRESS_STATE", "AMASTAN_MGMT_EGRESS_STATE_WRITER", "AMASTAN_MGMT_EGRESS_CHECKER",
+                 "AMASTAN_HOST_FIREWALL_NOW"):
+        assert f"{name} from the environment ignored" in r.stderr, (name, r.stderr[-1500:])
+    assert not used.exists(), "the test checker ran without the marker"
+    st = json.loads(r.stdout)
+    assert st.get("reason") == OVERLAP_REASON, f"the fixed checker did not run: {st}"
+    assert st.get("not_ready_since") != T0, f"the test prior or the test clock was used: {st}"
+
+
+def test_with_the_marker_the_firewall_honours_its_egress_test_paths(fw, tmp_path: Path) -> None:
+    used = tmp_path / "test-checker-used"
+    checker = tmp_path / "checker.py"
+    checker.write_text(f"open({str(used)!r}, 'w').close()\n", encoding="utf-8")
+    r = fw("linked", "render-egress-state", prior=_degraded_since(T0), now=T0 + 30,
+           extra_env={"AMASTAN_MGMT_EGRESS_CHECKER": str(checker)}, **OVERLAP)
+    assert r.returncode == 0, r.stderr
+    assert used.exists(), "under the marker the test checker is the one run"
+    assert "from the environment ignored" not in r.stderr, r.stderr[-1500:]
+    assert json.loads(r.stdout) == READY
 
 
 # ---------- R4 item 9: the release notes name the sign-in coupling ----------

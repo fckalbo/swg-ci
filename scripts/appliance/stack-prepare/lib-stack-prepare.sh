@@ -1688,14 +1688,21 @@ prep_test_gated_path() {
   printf '%s' "$fixed"
 }
 
+# Ruling W9-1 GATE-ROOT: the switch comes from the fixed install root, else the copy in this
+# library's own tree (scripts/appliance/stack-prepare -> scripts/productization); never from $ROOT
+# or a function a caller defined. Sourced in a subshell each time.
+_PREP_LIB_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 _prep_test_env_overrides_active() {
-  if ! declare -F amastan_test_env_overrides_active >/dev/null; then
-    local helper="$ROOT/scripts/productization/amastan-test-env.sh"
-    [[ -f $helper ]] || return 1
-    # shellcheck source=scripts/productization/amastan-test-env.sh
-    source "$helper" || return 1
-  fi
-  amastan_test_env_overrides_active
+  local helper
+  for helper in /opt/amastan/scripts/productization/amastan-test-env.sh \
+    "$_PREP_LIB_DIR/../../productization/amastan-test-env.sh"; do
+    if [[ -f $helper ]]; then
+      # shellcheck source=scripts/productization/amastan-test-env.sh
+      (source "$helper" && amastan_test_env_overrides_active)
+      return
+    fi
+  done
+  return 1
 }
 
 # Deploy scripts only (amastan-stack-up never calls it): decides AMASTAN_MGMT_EGRESS for this
@@ -1707,7 +1714,9 @@ prep_require_host_firewall() {
     log "AMASTAN_MGMT_EGRESS from the environment ignored (${AMASTAN_MGMT_EGRESS})"
   fi
   unset AMASTAN_MGMT_EGRESS
-  local marker="${AMASTAN_LAB_MARKER:-/etc/amastan/lab-appliance}"
+  local marker
+  # Ruling W9-1 SHIPPED-ENV-OVERRIDES: a test lab marker only under the disposable-VM marker.
+  marker=$(prep_test_gated_path AMASTAN_LAB_MARKER /etc/amastan/lab-appliance)
   if [[ -e $marker ]]; then
     AMASTAN_MGMT_EGRESS=off
     log "management egress off: lab_no_host_firewall (lab marker ${marker}; the exporter holds its events)"
