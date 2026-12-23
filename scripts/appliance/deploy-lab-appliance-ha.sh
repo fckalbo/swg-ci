@@ -250,7 +250,7 @@ deploy_ha_on_appliance() {
   # above ran in between).
   amastan_mgmt_egress_gate "${COMPOSE[@]}"
   # Let docker-compose read mem limits from .env (do not override with old defaults here).
-  ${HA_COMPOSE} build sidecar-a sidecar-b sidecar-c sidecar-d dlp-worker dlp-engine saas-posture-worker admin-ui
+  ${HA_COMPOSE} build sidecar-a sidecar-b sidecar-c sidecar-d dlp-worker dlp-engine saas-posture-worker siem-exporter admin-ui
   # Profile services built from the sidecar image must be rebuilt too, or they keep an old image.
   if _flag_on FF_MAIL_ENGINE_ENABLED; then ${HA_COMPOSE} build mail-engine; fi
   # FA-075: only force-recreate redis stack when SWG_FORCE_RECREATE=1

@@ -193,6 +193,11 @@ services:
   mail-engine:
     image: amastan/sidecar:${AMASTAN_PRODUCT_IMAGE_TAG}
 
+  # W9-1: built from sidecar/Dockerfile like the workers above; the product start never builds
+  # (up -d --no-build --pull never), so it runs the preloaded sidecar image.
+  siem-exporter:
+    image: amastan/sidecar:${AMASTAN_PRODUCT_IMAGE_TAG}
+
   prometheus_ha:
     profiles: ["appliance"]
     mem_limit: ${SWG_PROMETHEUS_MEM_LIMIT:-512m}

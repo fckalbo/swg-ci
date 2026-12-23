@@ -299,6 +299,22 @@ def test_exports_leave_from_the_management_address(layout: str, compose_env, fw)
     )
 
 
+@pytest.mark.parametrize("egress", [True, False], ids=["egress", "no-egress"])
+@pytest.mark.parametrize("layout", ["community-lite", "community"])
+def test_every_community_service_runs_a_preloaded_image(layout: str, egress: bool, compose_env) -> None:
+    """amastan-stack-up starts the product with ``up -d --no-build --pull never``: a service with no
+    ``image`` (only ``build``) cannot start there, and the preloaded-image check skips it without a
+    word (lib-verify-preloaded-images.sh). The exporter is built from sidecar/Dockerfile, so it runs
+    the product's amastan/sidecar image, as sidecar-a does."""
+    services: dict[str, Any] = _render(layout, compose_env, egress=egress)["services"]
+    assert "siem-exporter" in services, f"{layout}: no exporter in {sorted(services)}"
+    no_image = sorted(n for n, s in services.items() if not str(s.get("image") or "").strip())
+    assert no_image == [], f"{layout}: services with no image (built on the box, or not at all): {no_image}"
+    assert services["siem-exporter"]["image"] == services["sidecar-a"]["image"], (
+        f"{layout}: exporter image {services['siem-exporter']['image']!r} is not sidecar-a's"
+    )
+
+
 @pytest.mark.parametrize("layout", LAYOUTS)
 def test_the_exporter_knows_both_box_addresses(layout: str, compose_env) -> None:
     """Ruling W9-1 OWN-ADDR: the exporter refuses a destination that resolves to the box's own
