@@ -877,8 +877,15 @@ export async function getChatChannels() {
   return data
 }
 
-export async function addChatChannel(url) {
-  const { data } = await api.post('/admin/mail/chat', { url })
+/**
+ * W9-5: add one channel from its form ({type: "webhook", url}); the server builds and checks the link.
+ * A new channel has names off (no include_names in the body, design §3.3).
+ */
+export async function addChatChannel(form) {
+  if (!form || typeof form !== 'object' || Array.isArray(form)) {
+    throw new TypeError('addChatChannel takes the channel form object ({type, url})')
+  }
+  const { data } = await api.post('/admin/mail/chat', form)
   return data
 }
 
@@ -887,8 +894,38 @@ export async function removeChatChannel(index) {
   return data
 }
 
-export async function testChatChannels() {
-  const { data } = await api.post('/admin/mail/chat/test', {}, { timeout: 45000 })
+/** W9-5 §4: the test message to that channel only. */
+export async function testChatChannel(index) {
+  const { data } = await api.post(`/admin/mail/chat/${Number(index)}/test`, {}, { timeout: 45000 })
+  return data
+}
+
+/** W9-5 §3.3: names of people on or off for one channel (superadmin, audited). */
+export async function setChatChannelNames(index, includeNames) {
+  const { data } = await api.put(`/admin/mail/chat/${Number(index)}/privacy`, { include_names: includeNames === true })
+  return data
+}
+
+/** W9-5 §3.5: the exact posts a channel of this type would receive (no secret, nothing saved). */
+export async function previewChatChannel(type, includeNames = false) {
+  const { data } = await api.post('/admin/mail/chat/preview', { type, include_names: includeNames === true })
+  return data
+}
+
+/** W9-5 §6.3: PagerDuty through the alert service (state only, never the key). */
+export async function getPagerDuty() {
+  const { data } = await api.get('/admin/mail/pagerduty')
+  return data
+}
+
+/** W9-5 §6.3: save the routing key (write-only) and the region, us or eu (superadmin). */
+export async function savePagerDuty(routingKey, region) {
+  const { data } = await api.put('/admin/mail/pagerduty', { routing_key: routingKey, region })
+  return data
+}
+
+export async function removePagerDuty() {
+  const { data } = await api.delete('/admin/mail/pagerduty')
   return data
 }
 

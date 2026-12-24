@@ -17,6 +17,7 @@ import M365Sync from './M365Sync.jsx'
 import { useToast } from '@/components/ksar/ToastProvider.jsx'
 import { SettingsLeaveGuard } from '../lib/SettingsLeaveGuard.jsx'
 import { mailFieldsToCorrect } from './emailFormValidation.js'
+import { chatReasonPhrase } from './chatChannelText.js'
 
 const selectClass = 'border-input bg-background h-9 w-full rounded-md border px-2 text-sm'
 const DEFAULT_PORT = { starttls: 587, ssl: 465, none: 25 }
@@ -26,7 +27,7 @@ const DEFAULT_PORT = { starttls: 587, ssl: 465, none: 25 }
  * and reports, a test button and the delivery log. Password is write-only (never sent back).
  */
 export default function EmailSettingsPanel() {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const { isSuperadmin } = useAuth()
   const { isModuleOn, moduleState } = useEdition()
   const qc = useQueryClient()
@@ -43,6 +44,8 @@ export default function EmailSettingsPanel() {
   })
   const [form, setForm] = useState(null)
   const [password, setPassword] = useState('')
+  // W9-5 §5.1: the password is write-only. keep = send nothing; replace = send the typed one; remove = send ''.
+  const [pwMode, setPwMode] = useState('keep')
   const [testTo, setTestTo] = useState('')
 
   useEffect(() => {
@@ -55,9 +58,15 @@ export default function EmailSettingsPanel() {
   const toast = useToast()
 
   const save = useMutation({
-    mutationFn: () => saveMailSettings({ ...form, ...(password ? { password } : {}) }),
+    mutationFn: () =>
+      saveMailSettings({
+        ...form,
+        ...(pwMode === 'replace' && password ? { password } : {}),
+        ...(pwMode === 'remove' ? { password: '' } : {}),
+      }),
     onSuccess: () => {
       setPassword('')
+      setPwMode('keep')
       qc.invalidateQueries({ queryKey: ['mail-status'] })
       toast(t('settingsEmail.saved'))
     },
@@ -83,17 +92,19 @@ export default function EmailSettingsPanel() {
     [serverSettings],
   )
 
+  const passwordChange = (pwMode === 'replace' && password.length > 0) || pwMode === 'remove'
+
   const dirty = useMemo(() => {
-    if (!baseline || !form) return Boolean(password)
+    if (!baseline || !form) return passwordChange
     return (
-      password.length > 0 ||
+      passwordChange ||
       form.host !== baseline.host ||
       form.port !== baseline.port ||
       form.security !== baseline.security ||
       form.username !== baseline.username ||
       form.from_addr !== baseline.from_addr
     )
-  }, [baseline, form, password])
+  }, [baseline, form, passwordChange])
 
   const leaveChanges = useMemo(() => {
     if (!dirty || !baseline || !form) return []
@@ -103,14 +114,19 @@ export default function EmailSettingsPanel() {
     if (form.security !== baseline.security) out.push(t('mailSettings.security'))
     if (form.username !== baseline.username) out.push(t('mailSettings.user'))
     if (form.from_addr !== baseline.from_addr) out.push(t('mailSettings.from'))
-    if (password) out.push(t('mailSettings.password'))
+    if (passwordChange) out.push(t('mailSettings.password'))
     return out
-  }, [dirty, baseline, form, password, t])
+  }, [dirty, baseline, form, passwordChange, t])
 
   const invalidFields = useMemo(() => mailFieldsToCorrect(form), [form])
+  // W9-5 §5.1: with Security "None" a user name or a new password would cross the network in clear;
+  // the server refuses the save (422) and the send (clear_login_refused). Say it here, send nothing.
+  const clearLogin = Boolean(
+    form?.security === 'none' && (String(form?.username || '').trim() || (pwMode === 'replace' && password)),
+  )
 
   async function saveAndLeave() {
-    if (invalidFields.length) return
+    if (invalidFields.length || clearLogin) return
     await save.mutateAsync()
   }
 
@@ -189,27 +205,66 @@ export default function EmailSettingsPanel() {
             <Input id="ms-user" value={form.username} disabled={ro} autoComplete="off" onChange={set('username')} />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="ms-pass">{t('mailSettings.password', 'Password')}</Label>
-            <Input
-              id="ms-pass"
-              type="password"
-              value={password}
-              disabled={ro}
-              autoComplete="new-password"
-              placeholder={s.password_set ? t('mailSettings.passwordKeep', 'Saved — leave empty to keep') : ''}
-              onChange={(e) => setPassword(e.target.value)}
-            />
+            <Label htmlFor={pwMode === 'replace' ? 'ms-pass' : undefined}>{t('mailSettings.password', 'Password')}</Label>
+            <p data-password-state={s.password_set ? 'set' : 'not-set'} className="text-sm">
+              {s.password_set ? t('mailSettings.passwordSet') : t('mailSettings.passwordNotSet')}
+              <span className="text-muted-foreground block text-xs">{t('mailSettings.passwordNeverShown')}</span>
+            </p>
+            {pwMode === 'replace' ? (
+              <div className="flex gap-2">
+                <Input
+                  id="ms-pass"
+                  type="password"
+                  value={password}
+                  autoComplete="new-password"
+                  onChange={(e) => setPassword(e.target.value)}
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    setPassword('')
+                    setPwMode('keep')
+                  }}
+                >
+                  {t('mailSettings.passwordCancel')}
+                </Button>
+              </div>
+            ) : pwMode === 'remove' ? (
+              <div className="flex flex-wrap items-center gap-2 text-sm">
+                <span>{t('mailSettings.passwordWillRemove')}</span>
+                <Button type="button" variant="outline" size="sm" onClick={() => setPwMode('keep')}>
+                  {t('mailSettings.passwordCancel')}
+                </Button>
+              </div>
+            ) : !ro ? (
+              <div className="flex flex-wrap gap-2">
+                <Button type="button" variant="outline" size="sm" onClick={() => setPwMode('replace')}>
+                  {t('mailSettings.passwordReplace')}
+                </Button>
+                {s.password_set ? (
+                  <Button type="button" variant="ghost" size="sm" onClick={() => setPwMode('remove')}>
+                    {t('mailSettings.passwordRemove')}
+                  </Button>
+                ) : null}
+              </div>
+            ) : null}
           </div>
           <div className="space-y-1.5 sm:col-span-2">
             <Label htmlFor="ms-from">{t('mailSettings.from', 'Send from')}</Label>
             <Input id="ms-from" type="email" value={form.from_addr} disabled={ro} placeholder="swg-alerts@company.com" onChange={set('from_addr')} />
           </div>
+          {clearLogin ? (
+            <p role="alert" className="text-destructive text-sm sm:col-span-2">
+              {t('mailSettings.clearLogin')}
+            </p>
+          ) : null}
           {invalidFields.length > 0 ? (
             <p className="text-destructive text-sm sm:col-span-2">{t('settingsEmail.fieldsToCorrect', { count: invalidFields.length })}</p>
           ) : null}
           {isSuperadmin ? (
             <div className="flex items-center gap-3 sm:col-span-2">
-              <Button onClick={() => save.mutate()} disabled={save.isPending || invalidFields.length > 0}>
+              <Button onClick={() => save.mutate()} disabled={save.isPending || invalidFields.length > 0 || clearLogin}>
                 {save.isPending ? t('notifPrefs.saving', 'Saving…') : t('notifPrefs.save', 'Save')}
               </Button>
               {save.isSuccess ? <span className="text-muted-foreground text-sm">{t('notifPrefs.saved', 'Saved')}</span> : null}
@@ -276,8 +331,13 @@ export default function EmailSettingsPanel() {
                     <TableCell className="text-xs">
                       {d.status === 'sent' ? (
                         <Badge variant="secondary">{t('mailSettings.stSent', 'Sent')}</Badge>
-                      ) : d.status === 'failed' ? (
-                        <span className="text-destructive">{t(`mailSettings.reason.${d.reason}`, d.reason || 'failed')}</span>
+                      ) : d.status === 'failed' || d.status === 'refused' ? (
+                        <span className="text-destructive">
+                          {/* W9-5: chat posts (kind chat / chat_test) share this log; their reasons are chat codes. */}
+                          {String(d.kind || '').startsWith('chat')
+                            ? chatReasonPhrase(t, i18n, d.reason)
+                            : t(`mailSettings.reason.${d.reason}`, d.reason || 'failed')}
+                        </span>
                       ) : (
                         d.status
                       )}

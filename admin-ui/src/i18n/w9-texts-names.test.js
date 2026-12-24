@@ -218,7 +218,12 @@ describe('W9 texts round 2: no untested provider is named as supported (B-173)',
 })
 
 describe('W9 texts round 2: the cards themselves (fallbacks and placeholders)', () => {
-  const FILES = ['features/system/settings/ChatChannels.jsx', 'features/system/settings/EmailPanel.jsx']
+  const FILES = [
+    'features/system/settings/ChatChannels.jsx',
+    'features/system/settings/EmailPanel.jsx',
+    // W9-5 phase 2: the PagerDuty card (alert service) is a notification card too.
+    'features/system/settings/PagerDutyCard.jsx',
+  ]
 
   /** Source text without comments, so a code comment is not a user-facing text. */
   function code(rel) {
