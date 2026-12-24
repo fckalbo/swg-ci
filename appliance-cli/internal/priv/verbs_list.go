@@ -40,5 +40,7 @@ func AllVerbNames() []string {
 		VerbUpdateBootRecover,
 		// W9-2: amastan-agent only (metrics push); never over SSH.
 		VerbMetricsPush,
+		// W9-6: amastan-agent only ("Use my monitoring"); never over SSH.
+		VerbOwnMonitoring,
 	}
 }

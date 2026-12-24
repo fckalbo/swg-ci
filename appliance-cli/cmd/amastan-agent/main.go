@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"flag"
 	"fmt"
@@ -73,6 +74,8 @@ func main() {
 		MetricsPushRun:     metricsPushRun,
 		MetricsPushRunning: metricsPushRunning,
 		DataPrefixes:       func() ([]netip.Prefix, error) { return agent.RuntimeDataPrefixes(breakglass.RuntimeMgmtEnvFile) },
+		// W9-6 "Use my monitoring": amastan-priv own-monitoring on|off.
+		OwnMonitoringRun: ownMonitoringRun,
 	}
 	updateConfig(&cfg)
 	srv := agent.New(cfg)
@@ -118,6 +121,27 @@ func metricsPushRun(action string) error {
 	defer cancel()
 	out, err := exec.CommandContext(ctx, plan.ResolvePrivBin(), priv.VerbMetricsPush, action).CombinedOutput() //nolint:gosec // fixed verb, start|reload|stop
 	return privError(out, err)
+}
+
+// ownMonitoringRun runs amastan-priv own-monitoring on|off (W9-6 §5.2) and reads its one-line JSON
+// reply. Its priv.OwnMonitoringRefused error is ruling Q3 (the operator's module list names obs_full).
+func ownMonitoringRun(on bool) (agent.OwnMonitoringResult, error) {
+	action := "off"
+	if on {
+		action = "on"
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 110*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, plan.ResolvePrivBin(), priv.VerbOwnMonitoring, action) //nolint:gosec // fixed verb, on|off
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); err != nil {
+		if strings.Contains(stderr.String(), priv.OwnMonitoringRefused) {
+			return agent.OwnMonitoringResult{}, agent.ErrOwnMonitoringConflict
+		}
+		return agent.OwnMonitoringResult{}, privError(stderr.Bytes(), err)
+	}
+	return agent.ParseOwnMonitoringReply(on, stdout.Bytes())
 }
 
 // metricsPushRunning reports whether a metrics-push container runs (read-only docker ps). When docker

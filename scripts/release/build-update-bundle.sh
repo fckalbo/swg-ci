@@ -29,6 +29,9 @@ MAKE_TAR=0
 # W9-5 needs compose/modules/alertmanager-pagerduty.yml (lib-modules.sh appends it) and the two
 # files it mounts into Alertmanager: monitoring/alertmanager/alertmanager.pagerduty.yml.tpl and
 # scripts/render-alertmanager-config.sh (not watched; a missing mount source becomes a directory).
+# W9-6 (ruling W9-6 R3 Q5) needs scripts/appliance/resolve_modules.py (amastan-priv own-monitoring
+# runs it from the install root), compose/modules/own-monitoring-env.yml (lib-modules.sh appends
+# it), lib-modules.sh and lib-community-compose.sh: the last two are already listed.
 UPDATE_CONFIG_PATHS=(
   docker-compose.yml
   docker-compose.appliance-data.yml
@@ -43,6 +46,7 @@ UPDATE_CONFIG_PATHS=(
   compose/layout/standard.yml
   compose/modules/alertmanager-pagerduty.yml
   compose/modules/goblin.yml
+  compose/modules/own-monitoring-env.yml
   compose/modules/sidecar-core-deps-standard.yml
   compose/modules/sidecar-core-deps.yml
   compose/modules/sidecar-runtime-env.yml
@@ -54,6 +58,7 @@ UPDATE_CONFIG_PATHS=(
   scripts/appliance/lib-modules.sh
   scripts/appliance/lib-runtime-env.sh
   scripts/appliance/lib-sso-enabled.sh
+  scripts/appliance/resolve_modules.py
   scripts/appliance/stack-prepare/appeal-base.py
   scripts/appliance/stack-prepare/lib-stack-prepare.sh
   scripts/appliance/stack-prepare/redis-with-maxmemory.sh

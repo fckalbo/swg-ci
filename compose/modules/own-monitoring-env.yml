@@ -1,0 +1,20 @@
+# W9-6 "Use my monitoring": the switch as the last deploy rendered it, for the sidecar Health rows;
+# the audited switch in Mongo wins (docs/design/w9-6-use-my-monitoring.md §5.3). lib-modules.sh
+# appends this file on the standard and HA layouts and on the Community pack, never on the Lite
+# pack or lab layout lite (Lite is frozen, ruling W9-6-LITE).
+services:
+  sidecar-a:
+    environment:
+      - SWG_OWN_MONITORING=${SWG_OWN_MONITORING:-0}
+
+  sidecar-b:
+    environment:
+      - SWG_OWN_MONITORING=${SWG_OWN_MONITORING:-0}
+
+  sidecar-c:
+    environment:
+      - SWG_OWN_MONITORING=${SWG_OWN_MONITORING:-0}
+
+  sidecar-d:
+    environment:
+      - SWG_OWN_MONITORING=${SWG_OWN_MONITORING:-0}

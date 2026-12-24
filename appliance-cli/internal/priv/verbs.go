@@ -62,7 +62,14 @@ const (
 	// VerbMetricsPush starts, reloads (SIGHUP) or stops the W9-2 metrics-push service; amastan-agent
 	// only, after it wrote /var/lib/amastan/metrics-push. Never over SSH.
 	VerbMetricsPush = "metrics-push"
+	// VerbOwnMonitoring turns W9-6 "Use my monitoring" on or off: the module resolver decides what
+	// stops or starts (never Prometheus or Alertmanager). amastan-agent only. Never over SSH.
+	VerbOwnMonitoring = "own-monitoring"
 )
+
+// OwnMonitoringRefused starts the error amastan-priv own-monitoring returns for ruling W9-6 Q3 (the
+// operator's module list names obs_full while the switch would be on); amastan-agent maps it to 409.
+const OwnMonitoringRefused = "own-monitoring refused:"
 
 // updatePathRe confines privileged update args under /var/lib/amastan/update/ (no ..).
 var updatePathRe = regexp.MustCompile(`^/var/lib/amastan/update/[a-zA-Z0-9._+/-]+$`)
@@ -308,6 +315,10 @@ func Parse(verb string, args []string) error {
 	case VerbMetricsPush:
 		if len(args) != 1 || (args[0] != "start" && args[0] != "reload" && args[0] != "stop") {
 			return fmt.Errorf("priv: metrics-push needs start, reload or stop")
+		}
+	case VerbOwnMonitoring:
+		if len(args) != 1 || (args[0] != "on" && args[0] != "off") {
+			return fmt.Errorf("priv: own-monitoring needs on or off")
 		}
 	default:
 		return fmt.Errorf("priv: unknown verb %q", verb)

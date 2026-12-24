@@ -82,6 +82,96 @@ def prune_services(
     return sorted(set(stop))
 
 
+# W9-6 "Use my monitoring" (docs/design/w9-6-use-my-monitoring.md): one switch turns this module
+# off on every layout. It must never hold these services (founder D9: Prometheus stays on; the
+# W8 Trends, the alert rules and Health read it).
+OWN_MONITORING_MODULE = "obs_full"
+OWN_MONITORING_KEY = "SWG_OWN_MONITORING"
+NEVER_SWITCHABLE = frozenset({"prometheus_ha", "alertmanager"})
+OWN_MONITORING_NOTHING = (
+    "use my monitoring: Nothing to switch off on this edition: Grafana, Loki, Promtail, Tempo, "
+    "otel-collector and cAdvisor do not run here. Prometheus and alerts stay on."
+)
+
+
+def _trim_value(raw: str) -> str:
+    v = raw.strip()
+    if len(v) >= 2 and v[0] == v[-1] and v[0] in ("'", '"'):
+        v = v[1:-1]
+    return v
+
+
+def _dotenv_value(path: Path, key: str) -> str | None:
+    """The stack .env read like lib-sso-enabled.sh: last line wins, comments skipped, blanks
+    around key and value ignored, one pair of surrounding quotes removed. None when absent."""
+    if not path.is_file():
+        return None
+    found: str | None = None
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        if k.strip() == key:
+            found = _trim_value(v)
+    return found
+
+
+def read_own_monitoring(stack_env: Path) -> tuple[bool, str]:
+    """(on, source). The process environment wins over the stack .env; only exactly "1" is on."""
+    if OWN_MONITORING_KEY in os.environ:
+        return _trim_value(os.environ.get(OWN_MONITORING_KEY) or "") == "1", "env"
+    value = _dotenv_value(stack_env, OWN_MONITORING_KEY)
+    if value is None:
+        return False, "default"
+    return value == "1", "stack_env"
+
+
+# Ruling W9-6 Q3: exit 3 (not 2) so the agents can tell this refusal from any other resolver error.
+OWN_MONITORING_CONFLICT_EXIT = 3
+
+
+def own_monitoring_conflict(
+    explicit: set[str] | None, operator: set[str] | None, operator_path: Path
+) -> str | None:
+    """The refusal when the switch is on and the operator's own list names obs_full, else None.
+
+    ``--modules`` wins over the operator file (as in ``resolve``), so only the list in force is read.
+    """
+    if explicit is not None:
+        if OWN_MONITORING_MODULE not in explicit:
+            return None
+        where = "--modules names obs_full"
+        fix = (
+            "remove obs_full from --modules (SWG_DEPLOY_MODULES, AMASTAN_COMMUNITY_MODULES "
+            "or the saved SWG_MODULES_ENABLED)"
+        )
+    elif operator is not None and OWN_MONITORING_MODULE in operator:
+        where, fix = f"{operator_path} enables obs_full", f"remove obs_full from {operator_path}"
+    else:
+        return None
+    return (
+        f"ERROR: use my monitoring: {OWN_MONITORING_KEY}=1 is on and {where}; both cannot be on. "
+        f"To use your own monitoring, {fix}; to keep the appliance's, set {OWN_MONITORING_KEY}=0. "
+        "Nothing was changed."
+    )
+
+
+def own_monitoring_guard(registry: dict) -> list[str]:
+    """The switch's set; refuses (exit 2) a registry that would let it stop Prometheus."""
+    spec = registry.get(OWN_MONITORING_MODULE) or {}
+    services = [str(s) for s in (spec.get("services") or [])]
+    bad = sorted(NEVER_SWITCHABLE & set(services))
+    if bad:
+        print(
+            f"ERROR: module {OWN_MONITORING_MODULE!r} lists {', '.join(bad)}: the 'use my monitoring' "
+            "switch must never stop Prometheus or Alertmanager",
+            file=sys.stderr,
+        )
+        raise SystemExit(2)
+    return sorted(services)
+
+
 # Modules that exist only on the Community pack (layout lite). On the Lite pack they are forced
 # off whatever the operator names: the Lite image does not ship their images, so adding their
 # overlay or compose profile would make `up --pull never` fail the whole stack. Mirrors
@@ -191,6 +281,11 @@ def main() -> int:
         default="",
         help="Free pack id (lite|community) when --layout lite; defaults to lite",
     )
+    ap.add_argument(
+        "--stack-env",
+        default="",
+        help="Stack .env holding SWG_OWN_MONITORING (default: the repository .env)",
+    )
     ap.add_argument("--format", choices=("shell", "json"), default="shell")
     args = ap.parse_args()
 
@@ -227,6 +322,32 @@ def main() -> int:
         operator_choice=operator,
     )
 
+    # W9-6: the switch wins over the layout default. It stops the set only where this layout would
+    # run it; elsewhere it says so (founder D9: same behaviour, honest words). It never overrides the
+    # operator (ruling Q3): a module list naming obs_full with the switch on is refused.
+    stack_env = Path(args.stack_env) if args.stack_env else _repo_root() / ".env"
+    own_on, own_source = read_own_monitoring(stack_env)
+    own_set = own_monitoring_guard(registry) if own_on else sorted(
+        str(s) for s in ((registry.get(OWN_MONITORING_MODULE) or {}).get("services") or [])
+    )
+    would_run = bool(enabled.get(OWN_MONITORING_MODULE))
+    own_stops = own_set if would_run else []
+    if own_on and OWN_MONITORING_MODULE in enabled:
+        named = explicit_set if operator_named_modules else None
+        conflict = own_monitoring_conflict(named, operator, op_path)
+        if conflict:
+            print(conflict, file=sys.stderr)
+            return OWN_MONITORING_CONFLICT_EXIT
+        enabled[OWN_MONITORING_MODULE] = False
+        meta[OWN_MONITORING_MODULE]["reason"] = "own_monitoring"
+        if own_stops:
+            print(
+                f"==> use my monitoring is on: kept off {' '.join(own_stops)}; Prometheus and alerts stay on",
+                file=sys.stderr,
+            )
+        else:
+            print(OWN_MONITORING_NOTHING, file=sys.stderr)
+
     profiles: list[str] = []
     enabled_ids: list[str] = []
     for mod_id, on in enabled.items():
@@ -239,6 +360,11 @@ def main() -> int:
 
     # S8 feature loop still owns mail/dns/ztna/soar on default deploy — do not prune those.
     to_prune = prune_services(enabled, meta, registry) if operator_named_modules else []
+    if own_on and own_stops:
+        to_prune = sorted(set(to_prune) | set(own_stops))
+    if NEVER_SWITCHABLE & set(to_prune):
+        print(f"ERROR: refusing to prune {sorted(NEVER_SWITCHABLE & set(to_prune))}", file=sys.stderr)
+        return 2
 
     payload = {
         "layout": args.layout,
@@ -249,6 +375,7 @@ def main() -> int:
         "prune_services": to_prune,
         "enabled_ids": enabled_ids,
         "operator_named_modules": operator_named_modules,
+        "own_monitoring": {"on": own_on, "source": own_source, "stops": own_stops},
     }
 
     if operator_named_modules:
@@ -265,6 +392,8 @@ def main() -> int:
     if pack:
         print(f"AMASTAN_MODULES_PACK={shlex.quote(pack)}")
     print(f"AMASTAN_MODULES_OPERATOR_NAMED={1 if operator_named_modules else 0}")
+    # Always printed (0 or 1), so lib-modules.sh never reads an inherited value.
+    print(f"AMASTAN_MODULES_OWN_MONITORING={1 if own_on else 0}")
     if operator_named_modules:
         print(f"AMASTAN_MODULES_ENABLED={shlex.quote(','.join(env_enabled_ids))}")
     for prof in sorted(set(profiles)):

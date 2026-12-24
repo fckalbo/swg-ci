@@ -45,6 +45,8 @@ func TestSSHGateVerbListMatchesPriv(t *testing.T) {
 		VerbUpdateStage: true, VerbUpdateApply: true, VerbUpdateRollback: true, VerbUpdateBootRecover: true,
 		// W9-2: host agent / Go agent only.
 		VerbMetricsPush: true,
+		// W9-6: Go agent only ("Use my monitoring").
+		VerbOwnMonitoring: true,
 	}
 	var want []string
 	for _, v := range AllVerbNames() {

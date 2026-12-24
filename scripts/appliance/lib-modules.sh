@@ -47,13 +47,24 @@ amastan_apply_modules_to_compose() {
   }
   AMASTAN_MODULE_PROFILES=()
   AMASTAN_MODULES_PRUNE_SERVICES=""
+  # W9-6: always reset; the resolver below always prints it (0 or 1), never an inherited value.
+  # shellcheck disable=SC2034
+  AMASTAN_MODULES_OWN_MONITORING=0
   # shellcheck disable=SC1090
   local pack="${SWG_PACK:-}"
   local resolve_args=(--layout "${layout}" --modules "${modules_csv}")
   [[ -n "${pack}" ]] && resolve_args+=(--pack "${pack}")
   # CI points this at a registry copy (e.g. ai_guard on for Community) to test the resolved set.
   [[ -n "${AMASTAN_MODULES_REGISTRY:-}" ]] && resolve_args+=(--registry "${AMASTAN_MODULES_REGISTRY}")
-  eval "$(python3 "${resolve}" "${resolve_args[@]}")"
+  # Captured first: `eval "$(...)"` ignores the resolver's exit status, so a refusal (exit 3, the
+  # W9-6 Q3 switch/--modules conflict) or an unknown module id would deploy anyway.
+  local resolved rc=0
+  resolved="$(python3 "${resolve}" "${resolve_args[@]}")" || rc=$?
+  if ((rc != 0)); then
+    echo "ERROR: module resolver refused (exit ${rc}); nothing deployed" >&2
+    return "${rc}"
+  fi
+  eval "${resolved}"
   if [[ -n "${AMASTAN_MODULES_PACK:-}" ]]; then
     export SWG_PACK="${AMASTAN_MODULES_PACK}"
   fi
@@ -71,8 +82,10 @@ amastan_apply_modules_to_compose() {
   # W9-5 (CTO Q7): the PagerDuty key volume (Alertmanager read-only, sidecar-a writes) on the
   # standard and HA layouts and on the Community pack, which runs on layout lite with
   # SWG_PACK=community; the Lite pack and lab layout lite never get it (design §6.2).
+  # W9-6: the sidecar seed of "Use my monitoring" follows the same rule (Lite frozen, W9-6-LITE).
   if [[ "${layout}" != "lite" || "${SWG_PACK:-}" == "community" ]]; then
     HA_COMPOSE="${HA_COMPOSE} -f compose/modules/alertmanager-pagerduty.yml"
+    HA_COMPOSE="${HA_COMPOSE} -f compose/modules/own-monitoring-env.yml"
   fi
 
   if ((${#AMASTAN_MODULE_PROFILES[@]} > 0)); then
@@ -158,15 +171,31 @@ for mod_id, spec in sorted(registry.items()):
 PY
 }
 
+# Stops the containers of switched-off modules (compose `up -d` leaves them running). The resolver
+# decides the list: modules an operator --modules list left out, and the W9-6 "Use my monitoring"
+# set (SWG_OWN_MONITORING=1) where this layout runs it. Empty list: nothing is called.
+# Ruling W9-6 P3-FOLD: never silent. A resolver or compose failure prints compose's own error and
+# "not applied", and returns non-zero for the caller to keep (Health also shows a set service that
+# still answers as "not applied", never "off by your choice"). Each step checks its own exit: callers
+# keep the exit with `|| rc=$?`, where errexit is off.
 amastan_stop_module_services_off() {
   local layout="${1:?}"
   local modules_csv="${2:-}"
-  [[ -n "${modules_csv// }" ]] || return 0
   local resolve="${ROOT}/scripts/appliance/resolve_modules.py"
-  local json prune
-  json="$(python3 "${resolve}" --layout "${layout}" --modules "${modules_csv}" --format json)"
-  prune="$(printf '%s' "${json}" | python3 -c 'import json,sys; print(" ".join(json.load(sys.stdin).get("prune_services") or []))')"
+  local json prune rc=0
+  json="$(python3 "${resolve}" --layout "${layout}" --modules "${modules_csv}" --format json)" || rc=$?
+  if ((rc == 0)); then
+    prune="$(printf '%s' "${json}" | python3 -c 'import json,sys; print(" ".join(json.load(sys.stdin).get("prune_services") or []))')" || rc=$?
+  fi
+  if ((rc != 0)); then
+    echo "ERROR: module resolver failed (exit ${rc}) choosing what to stop; switched-off modules and Use my monitoring are not applied" >&2
+    return "${rc}"
+  fi
   [[ -n "${prune}" ]] || return 0
   # shellcheck disable=SC2086
-  ${HA_COMPOSE:-} rm -s -f ${prune} >/dev/null 2>&1 || true
+  ${HA_COMPOSE:-} rm -s -f ${prune} >/dev/null || rc=$?
+  if ((rc != 0)); then
+    echo "ERROR: could not stop ${prune} (docker compose rm exit ${rc}); switched-off modules and Use my monitoring are not applied" >&2
+    return "${rc}"
+  fi
 }

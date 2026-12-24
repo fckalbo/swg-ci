@@ -2749,6 +2749,51 @@ def cmd_swg_shell(_args: argparse.Namespace) -> int:
         return 1
 
 
+_OWN_MONITORING_ROUTE = "/admin/monitoring/own"
+
+
+def _print_own_monitoring(payload: dict[str, Any]) -> None:
+    """W9-6: the switch state in plain words (the sidecar's answer, nothing invented here)."""
+    on = bool(payload.get("on"))
+    print(f"Use my monitoring: {'on' if on else 'off'}")
+    if payload.get("updated_by") or payload.get("updated_at"):
+        print(f"  changed by {payload.get('updated_by') or 'unknown'} at {payload.get('updated_at') or 'unknown'}")
+    stops = [str(s) for s in payload.get("stops") or []]
+    if payload.get("nothing_to_stop") or not stops:
+        print("  Nothing to switch off on this edition.")
+    elif not on:
+        print("  When on, it stops: " + ", ".join(stops))
+    for key, label in (("stopped", "Stopped"), ("started", "Started")):
+        names = [str(s) for s in payload.get(key) or []]
+        if names:
+            print(f"  {label}: " + ", ".join(names))
+    note = str(payload.get("note") or "")
+    if note:
+        print(f"  {note}")
+
+
+def cmd_monitoring_own(args: argparse.Namespace) -> int:
+    """``monitoring own on|off|status``: the sidecar audits the change and the host agent applies it.
+    Sends ``{"on": bool}`` only; never names a service and runs nothing on this host."""
+    try:
+        token = _require_token("superadmin")
+    except RuntimeError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    if args.own_cmd == "status":
+        status, payload = _http_json("GET", _OWN_MONITORING_ROUTE, token=token)
+    else:
+        status, payload = _http_json(
+            "PUT", _OWN_MONITORING_ROUTE, {"on": args.own_cmd == "on"}, token=token, timeout=180.0
+        )
+    if not (200 <= status < 300) or not isinstance(payload, dict):
+        detail = payload.get("detail") if isinstance(payload, dict) else payload
+        print(f"error: {detail or 'no answer from the sidecar'} (HTTP {status})", file=sys.stderr)
+        return 1 if status else 2
+    _print_own_monitoring(payload)
+    return 0
+
+
 def _add_show_logs_parsers(parent: argparse.ArgumentParser) -> None:
     sub = parent.add_subparsers(dest="show_logs_cmd", required=True)
     q = sub.add_parser("query", help="GET /api/logs/query")
@@ -3127,6 +3172,13 @@ def build_parser(interactive: bool = False) -> argparse.ArgumentParser:
 
     p_logs = sub.add_parser("logs", help="Logs operations")
     _add_top_logs_parsers(p_logs)
+
+    # W9-6: "Use my monitoring" (Grafana, Loki, Promtail, Tempo, otel-collector, cAdvisor off;
+    # Prometheus and alerts stay on).
+    p_mon = sub.add_parser("monitoring", help="Use my monitoring switch")
+    mon_sub = p_mon.add_subparsers(dest="monitoring_cmd", required=True)
+    p_own = mon_sub.add_parser("own", help="GET|PUT /admin/monitoring/own (superadmin)")
+    p_own.add_argument("own_cmd", choices=("on", "off", "status"))
 
     p_backup = sub.add_parser("backup", help="Backup operations")
     backup_sub = p_backup.add_subparsers(dest="backup_cmd", required=True)
@@ -4096,6 +4148,8 @@ def execute(args: argparse.Namespace) -> int:
                 return cmd_logs_query(args)
             if args.show_logs_cmd == "services":
                 return cmd_logs_services(args)
+    if args.command == "monitoring" and args.monitoring_cmd == "own":
+        return cmd_monitoring_own(args)
     if args.command == "logs":
         if args.logs_cmd == "query":
             return cmd_logs_query(args)
