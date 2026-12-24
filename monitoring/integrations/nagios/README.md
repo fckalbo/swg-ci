@@ -8,11 +8,12 @@ Status: unit-tested on fixtures. A live run against an appliance is proved in La
 
 ## Before you start
 
-- **Management HTTPS is required**: `https://<management address>:8443`. That needs
-  `ADMIN_UI_SCHEME=https` in the appliance's settings, which adds `compose/admin-ui-https.yml` at
-  start. A Community box defaults to plain HTTP on `:8080`: switch it to management HTTPS first
-  (`--insecure-http-lab` is for a lab only). The check prints this hint in two cases only: on a refused
-  connection and on HTTP 404 (the answer of the data `:8443`), both CRITICAL.
+- **Management HTTPS is required**: `https://<management address>:8443`. Setup writes
+  `ADMIN_UI_SCHEME=https` on every install, which adds `compose/admin-ui-https.yml` at start. If the
+  console still answers on plain HTTP `:8080` (an older or lab install), turn on HTTPS first: System >
+  Settings > Remote access, card "Admin UI HTTPS", button "Use HTTPS" (`--insecure-http-lab` is for a
+  lab only). The check prints this hint in two cases only: on a refused connection and on HTTP 404
+  (the answer of the data `:8443`), both CRITICAL.
 - **Never the data `:8443`**: it is another address (the Windows PCs' control plane) and its
   `DataPlaneGuard` answers 404 to these routes.
 - **Certificate**: the check verifies the certificate and the host name, always. Give the appliance

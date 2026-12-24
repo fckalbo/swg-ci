@@ -48,8 +48,9 @@ OPTIONAL_GROUPS = ("ops", "sensor")
 
 # Printed when the console refuses the connection or answers 404 (W9-3 review ruling R1).
 MGMT_HTTPS_HINT = (
-    "use the management HTTPS console https://<management address>:8443: it needs ADMIN_UI_SCHEME=https "
-    "(compose/admin-ui-https.yml; Community defaults to plain HTTP :8080). Never the data :8443 (it answers 404 here)"
+    "use the management HTTPS console https://<management address>:8443 (Setup writes ADMIN_UI_SCHEME=https, "
+    "which adds compose/admin-ui-https.yml; if the console is still on plain HTTP :8080, turn on HTTPS in "
+    "System > Settings > Remote access). Never the data :8443 (it answers 404 here)"
 )
 
 

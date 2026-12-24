@@ -1,7 +1,8 @@
 """W9-3 review ruling R1 (grok @5115b2ca, CTO 2026-12-22).
 
-1. Management HTTPS is required (ADMIN_UI_SCHEME=https, compose/admin-ui-https.yml; Community
-   defaults to HTTP :8080). Never the data :8443 (DataPlaneGuard answers 404). No HTTP in the
+1. Management HTTPS is required (ADMIN_UI_SCHEME=https, compose/admin-ui-https.yml; an older or lab
+   install may still serve HTTP :8080; Setup writes https, see test_w9_texts_names_readmes.py).
+   Never the data :8443 (DataPlaneGuard answers 404). No HTTP in the
    Zabbix template. A refused connection makes check_amastan print that hint.
 2. Wording: "active alerts through the appliance's Alertmanager view (GET /admin/notifications)",
    never "bell" (the bell is another route).
@@ -58,7 +59,8 @@ def _text(path: Path) -> str:
 @pytest.mark.parametrize("path", DOCS, ids=lambda p: p.name if p.name != "README.md" else p.parent.name)
 def test_docs_require_management_https_and_refuse_data_8443(path: Path) -> None:
     text = _text(path)
-    for needle in ("ADMIN_UI_SCHEME=https", "compose/admin-ui-https.yml", "Community", ":8080", "DataPlaneGuard"):
+    # W9 texts round 2: "Community" dropped (the docs said a Community box defaults to HTTP; Setup writes https).
+    for needle in ("ADMIN_UI_SCHEME=https", "compose/admin-ui-https.yml", ":8080", "DataPlaneGuard"):
         assert needle in text, f"{path.name}: {needle!r} missing"
     assert "data `:8443`" in text or "data :8443" in text, f"{path.name}: no warning against the data :8443"
 

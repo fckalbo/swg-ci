@@ -40,8 +40,24 @@ incidents); the `match[]` you send is ignored.
 
 ## Push: the appliance sends to your remote_write endpoint
 
-Add a destination in the console (HTTPS URL, your CA, a bearer token). The appliance sends the
-closed set of its profile, with the `instance` label removed.
+There is no console page for push yet. A superadmin sets it up through the appliance's admin API
+while signed in to the console. It needs a console session: API tokens, the metrics token
+included, are refused (403).
+
+1. `POST /admin/metrics-export/destinations` with `name` (lower-case letters, digits and `-`, at
+   most 63), `url` (your endpoint, `https://` only), `profile` (`operations`, the default, or
+   `blocks_incidents`), `ca_pem` (your endpoint's CA, PEM) and `token` (the bearer token your
+   endpoint expects).
+2. `PUT /admin/metrics-export/push` with `{"enabled": true}` to start sending (`false` stops it).
+
+`GET /admin/metrics-export/push` shows the switch and each destination's delivery, never a secret.
+`DELETE /admin/metrics-export/destinations/{name}` removes one; to change a token or a CA, remove
+the destination and add it again. A URL is refused when it is not `https://`, holds a user name
+or password, or points at a loopback, link-local, data-plane or appliance-container address.
+Every change goes to the audit trail. There is no step-by-step guide yet for calling these routes
+from a console session: ask Amastan support to set push up with you.
+
+The appliance sends the closed set of its profile, with the `instance` label removed.
 
 ## Three limits to know
 

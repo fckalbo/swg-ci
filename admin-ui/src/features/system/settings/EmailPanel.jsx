@@ -155,14 +155,14 @@ export default function EmailSettingsPanel() {
           <CardDescription>
             {t(
               'mailSettings.subtitle',
-              'The appliance sends notifications and reports through your own mail server (Microsoft 365, Exchange, Google or any SMTP relay). It is not a mail server itself.',
+              'The appliance sends notifications and reports through your own mail service (an SMTP relay). It is not a mail server itself.',
             )}
           </CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-1.5">
             <Label htmlFor="ms-host">{t('mailSettings.host', 'Server')}</Label>
-            <Input id="ms-host" value={form.host} disabled={ro} placeholder="smtp.office365.com" onChange={set('host')} />
+            <Input id="ms-host" value={form.host} disabled={ro} placeholder="smtp.example.com" onChange={set('host')} />
           </div>
           <div className="grid grid-cols-2 gap-2">
             <div className="space-y-1.5">
