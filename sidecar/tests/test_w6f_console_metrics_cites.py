@@ -55,6 +55,9 @@ CHECKED: dict[str, tuple[str, ...]] = {
     "features/system/alerts/NotificationBell.jsx": TARGETS,
     "features/system/alerts/alertsConsoleGate.test.jsx": TARGETS,
     "features/system/settings/SettingsHubPage.jsx": TARGETS,
+    # W9 item 9: the self-test card reader and its test cite GET /admin/selftest/last.
+    "features/system/lib/selfTestView.js": ("selftest/routes.py",),
+    "features/system/health/w9HealthSelfTest.test.jsx": ("selftest/routes.py",),
 }
 # A role-view tile's `gate:` is the UI TileGate vocabulary (access.js), not a server name: its rows are checked for
 # position only. A server gate named in text (require_role("x"), e.g. a notMeasured reason) is still checked.

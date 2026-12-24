@@ -9,7 +9,7 @@ import { api } from '@/shared/lib/api.js'
 /**
  * W9 item 9 (finding W10 F1 HEALTH-SELFTEST-ALWAYS-PASSED). GET /admin/selftest/last answers
  * {available: false, report: null, reason} or {available: true, report: {started_at, checks: [{id,
- * title, status, detail, fix}], ...}} (sidecar/app/selftest/routes.py:21-32, the report is
+ * title, status, detail, fix}], ...}} (sidecar/app/selftest/routes.py:22, the gate of the /last handler; the report is
  * appliance-cli/internal/selftest/selftest.go Report). Status is pass | warn | fail | skip
  * (sidecar/app/selftest/probe.py:27). "All checks passed" is said only when a result exists, it has at
  * least one check and every check is "pass". Anything that cannot be read never says "passed".

@@ -1,6 +1,6 @@
 /**
  * W9 item 9 (finding W10 F1): read GET /admin/selftest/last the way the sidecar answers it
- * (sidecar/app/selftest/routes.py:21-32):
+ * (sidecar/app/selftest/routes.py:22, the gate of the /last handler):
  *   {available: false, report: null, reason}  or  {available: true, report}
  * The report is `amastan selftest --json` (appliance-cli/internal/selftest/selftest.go Report):
  *   {version, started_at, duration_ms, layout, summary, checks: [{id, title, status, detail, fix}]}
