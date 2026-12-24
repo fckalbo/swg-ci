@@ -370,6 +370,25 @@ def refresh_oidc_tokens(refresh_token: str) -> dict[str, Any]:
     return payload
 
 
+def end_oidc_session(refresh_token: str) -> None:
+    """End our Keycloak SSO session (W9-4 brokered cap): POST ``client_id`` + refresh token to the
+    logout endpoint next to ``OIDC_TOKEN_URL`` (blocking, 5 s timeout).
+
+    Raises:
+        HTTPError, URLError, OSError, RuntimeError: the logout did not happen (the caller has
+        already ended the console session and only logs this).
+    """
+    if not _is_oidc_enabled() or not config.OIDC_TOKEN_URL.endswith("/token"):
+        raise RuntimeError("OIDC not configured")
+    url = config.OIDC_TOKEN_URL[: -len("/token")] + "/logout"
+    body = urlencode({"client_id": config.OIDC_CLIENT_ID, "refresh_token": refresh_token}).encode()
+    req = urlrequest.Request(
+        url, data=body, method="POST", headers={"Content-Type": "application/x-www-form-urlencoded"}
+    )
+    with urlrequest.urlopen(req, timeout=5.0) as resp:
+        resp.read(4096)
+
+
 def _claim_audience_matches(claims: dict[str, Any], expected_audience: str) -> bool:
     """Return True when ``expected_audience`` appears in the JWT ``aud`` claim."""
     aud = claims.get("aud")

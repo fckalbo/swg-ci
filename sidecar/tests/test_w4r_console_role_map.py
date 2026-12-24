@@ -66,7 +66,13 @@ class _FakeRedis:
     async def aclose(self):
         return None
 
-    async def eval(self, *_a, **_k):
+    async def eval(self, script, numkeys=0, *args, **_k):
+        # Compare-and-delete lock release (W9-4 R3d role-map write lock): delete only our token.
+        if numkeys >= 1 and len(args) >= 2 and "del" in str(script):
+            if self.kv.get(args[0]) == args[1]:
+                self.kv.pop(args[0], None)
+                return 1
+            return 0
         return 1
 
     async def incr(self, key: str) -> int:

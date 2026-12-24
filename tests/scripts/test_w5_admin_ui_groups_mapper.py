@@ -11,6 +11,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import sys
+import urllib.parse
 from pathlib import Path
 
 import pytest
@@ -43,7 +44,12 @@ def _load():
 
 
 class FakeKeycloak:
-    """The admin REST calls main() makes for realm, role and admin-ui client (master admin token)."""
+    """The admin REST calls main() makes for realm, role and admin-ui client (master admin token).
+
+    W9-4 (setup only): main() also ensures the broker static objects on every run (design w9-4 §3.1):
+    the first-broker-login flow with its one execution, and the user-profile attribute. The fake
+    keeps them in memory like the mappers; none of them is a 'groups' mapper.
+    """
 
     def __init__(self, *, client_exists: bool, mappers: list[dict] | None = None, refuse_groups: bool = False):
         self.client_exists = client_exists
@@ -51,6 +57,9 @@ class FakeKeycloak:
         self.refuse_groups = refuse_groups
         self.calls: list[tuple[str, str, object]] = []
         self._n = 0
+        self.flows: list[dict] = []
+        self.executions: dict[str, list[dict]] = {}
+        self.profile: dict = {"attributes": []}
 
     def _new_id(self) -> str:
         self._n += 1
@@ -95,6 +104,31 @@ class FakeKeycloak:
             if method == "DELETE":
                 self.mappers.pop(mid, None)
                 return 204, ""
+        flows = f"{API}/authentication/flows"
+        if path == flows and method == "GET":
+            return 200, json.dumps(self.flows)
+        if path == flows and method == "POST":
+            self.flows.append({"id": self._new_id(), **data})
+            self.executions.setdefault(data["alias"], [])
+            return 201, ""
+        if path.startswith(flows + "/") and "/executions" in path:
+            alias = urllib.parse.unquote(path[len(flows) + 1:].split("/", 1)[0])
+            execs = self.executions.setdefault(alias, [])
+            if path.endswith("/executions") and method == "GET":
+                return 200, json.dumps(execs)
+            if path.endswith("/executions/execution") and method == "POST":
+                execs.append({"id": self._new_id(), "providerId": data["provider"], "requirement": "DISABLED"})
+                return 201, ""
+            if path.endswith("/executions") and method == "PUT":
+                for e in execs:
+                    if e["id"] == data.get("id"):
+                        e.update(data)
+                return 204, ""
+        if path == f"{API}/users/profile" and method == "GET":
+            return 200, json.dumps(self.profile)
+        if path == f"{API}/users/profile" and method == "PUT":
+            self.profile = dict(data)
+            return 200, ""
         return 404, f"unexpected {method} {path}"
 
     def groups_mappers(self) -> list[dict]:

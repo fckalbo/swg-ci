@@ -614,6 +614,869 @@ def _apply_realm(base: str, token: str, realm: str) -> dict:
     return merged
 
 
+# --- W9-4: company identity provider (Keycloak OIDC brokering) ---------------------------------
+#
+# Design: docs/design/w9-4-idp-broker.md §3. The sidecar never holds an identity-provider role
+# (path (a)): it stages the requested provider, and this script applies it as the realm admin
+# (--apply-broker-request FILE) or Tests it from the management egress (--test-broker-request FILE).
+# Every request is re-validated here (parse_broker_request). The address checks are shared with the
+# sidecar: sidecar/app/identity/broker_host.py, mounted read-only at /scripts/broker_host.py.
+
+
+def _load_broker_host():
+    """The shared numeric-host refusal: next to this script in keycloak-init, else the checkout."""
+    import importlib.util
+    from pathlib import Path
+
+    here = Path(__file__).resolve()
+    candidates = [here.parent / "broker_host.py"]
+    if len(here.parents) > 2:
+        candidates.append(here.parents[2] / "sidecar" / "app" / "identity" / "broker_host.py")
+    for path in candidates:
+        if path.is_file():
+            spec = importlib.util.spec_from_file_location("amastan_broker_host", path)
+            if spec and spec.loader:
+                mod = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(mod)
+                return mod
+    return None
+
+
+_broker_host = _load_broker_host()
+if _broker_host is not None:
+    refused_host_reason = _broker_host.refused_host_reason
+    numeric_host_address = _broker_host.numeric_host_address
+    address_refused_reason = _broker_host.address_refused_reason
+    embedded_ipv4 = _broker_host.embedded_ipv4
+else:  # fail closed: without the shared check no provider address is accepted
+
+    def refused_host_reason(host: str) -> str | None:  # type: ignore[misc]
+        return "the shared address check (broker_host.py) is missing"
+
+    def numeric_host_address(host: str):  # type: ignore[misc]
+        return None
+
+    def address_refused_reason(ip) -> str | None:  # type: ignore[misc]
+        return "the shared address check (broker_host.py) is missing"
+
+    def embedded_ipv4(addr):  # type: ignore[misc]
+        return []
+
+
+BROKER_FIRST_LOGIN_FLOW_ALIAS = "amastan-first-broker-login"
+BROKER_GROUPS_ATTRIBUTE = "amastan_idp_groups"
+BROKER_ALIAS_CLAIM = "identity_provider"
+BROKER_GROUPS_CLAIM = "idp_groups"
+BROKER_TRUSTSTORE_DIR = "/opt/amastan/truststore"
+BROKER_TEST_TIMEOUT_SECONDS = 10.0
+BROKER_TEST_MAX_BYTES = 1024 * 1024
+_BROKER_CREATE_IF_UNIQUE = "idp-create-user-if-unique"
+_BROKER_LINKING_AUTHENTICATORS = frozenset(
+    {
+        "idp-auto-link",
+        "idp-confirm-link",
+        "idp-email-verification",
+        "idp-username-password-form",
+        "idp-detect-existing-broker-user",
+        "idp-confirm-override-link",
+        "idp-review-profile",
+    }
+)
+_BROKER_URL_FIELDS = ("issuer", "authorization_url", "token_url", "jwks_url")
+_BROKER_SETTINGS_KEYS = frozenset({"alias", "display_name", *_BROKER_URL_FIELDS, "client_id", "client_secret"})
+_BROKER_TOP_KEYS = frozenset({"revision", "alias", "present", "enabled", "settings"})
+_BROKER_MAX_REVISION = 10**12 - 1
+
+
+def validate_broker_alias(alias) -> str:
+    """``^[a-z][a-z0-9-]{1,30}[a-z0-9]$``: no '/', so '<alias>/<group>' is unambiguous; never
+    containing 'ldap' (the Directory list labels such users LDAP); never 'master'."""
+    import re
+
+    a = alias if isinstance(alias, str) else ""
+    if not re.match(r"^[a-z][a-z0-9-]{1,30}[a-z0-9]$", a) or "ldap" in a or a == "master":
+        raise ValueError("alias: 3 to 32 lower-case letters, digits or '-'; not 'master', not containing 'ldap'")
+    return a
+
+
+def _broker_url(field: str, value) -> str:
+    """https, a host, no credentials, no fragment, no refused address literal, no dotless name."""
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{field}: required")
+    raw = value.strip()
+    try:
+        parts = urllib.parse.urlsplit(raw)
+        host = parts.hostname or ""
+        _ = parts.port
+    except ValueError as exc:
+        raise ValueError(f"{field}: not a readable URL") from exc
+    if parts.scheme.lower() != "https":
+        raise ValueError(f"{field}: must use https")
+    if not host:
+        raise ValueError(f"{field}: has no host")
+    if parts.username is not None or parts.password is not None or "@" in parts.netloc:
+        raise ValueError(f"{field}: must not carry a user name or password")
+    if parts.fragment or "#" in raw:
+        raise ValueError(f"{field}: must not carry a fragment")
+    reason = refused_host_reason(host)
+    if reason:
+        raise ValueError(f"{field}: refused host {host} ({reason})")
+    if numeric_host_address(host) is None and "." not in host.rstrip("."):
+        raise ValueError(f"{field}: refused host {host} (a name without a dot: an internal service name)")
+    return raw
+
+
+def broker_identity_provider_representation(
+    *,
+    alias: str,
+    display_name: str,
+    issuer: str,
+    authorization_url: str,
+    token_url: str,
+    jwks_url: str,
+    client_id: str,
+    client_secret: str,
+    enabled: bool = False,
+) -> dict:
+    """The Keycloak OIDC identity provider (§3.2). No mapper, no token store, no email trust."""
+    urls = {f: _broker_url(f, v) for f, v in zip(_BROKER_URL_FIELDS, (issuer, authorization_url, token_url, jwks_url))}
+    return {
+        "alias": validate_broker_alias(alias),
+        "displayName": str(display_name or alias),
+        "providerId": "oidc",
+        "enabled": bool(enabled),
+        "trustEmail": False,
+        "storeToken": False,
+        "addReadTokenRoleOnCreate": False,
+        "linkOnly": False,
+        "authenticateByDefault": False,
+        "hideOnLogin": False,
+        "firstBrokerLoginFlowAlias": BROKER_FIRST_LOGIN_FLOW_ALIAS,
+        "config": {
+            "issuer": urls["issuer"],
+            "authorizationUrl": urls["authorization_url"],
+            "tokenUrl": urls["token_url"],
+            "jwksUrl": urls["jwks_url"],
+            "useJwksUrl": "true",
+            "validateSignature": "true",
+            "pkceEnabled": "true",
+            "pkceMethod": "S256",
+            "clientId": str(client_id),
+            "clientSecret": str(client_secret),
+            "clientAuthMethod": "client_secret_basic",
+            "defaultScope": "openid profile email",
+            "syncMode": "FORCE",
+            "hideOnLoginPage": "false",
+        },
+    }
+
+
+def broker_first_login_flow_representation() -> dict:
+    """Our own first-broker-login flow: create a new user or refuse; never link (T4, T6)."""
+    return {
+        "alias": BROKER_FIRST_LOGIN_FLOW_ALIAS,
+        "description": "Amastan: create a new user for a company sign-in, never link to an existing one",
+        "providerId": "basic-flow",
+        "topLevel": True,
+        "builtIn": False,
+        "executions": [{"authenticator": _BROKER_CREATE_IF_UNIQUE, "requirement": "REQUIRED"}],
+    }
+
+
+def broker_flow_offences(executions: list[dict]) -> list[str]:
+    """What is wrong with the live executions of our flow (empty when it is exactly ours)."""
+    out: list[str] = []
+    for e in executions or []:
+        provider = str(e.get("providerId") or e.get("authenticator") or "")
+        if e.get("authenticationFlow") or e.get("subFlow"):
+            out.append(f"sub-flow {e.get('displayName') or '?'}")
+        elif provider in _BROKER_LINKING_AUTHENTICATORS:
+            out.append(f"linking step {provider}")
+        elif provider != _BROKER_CREATE_IF_UNIQUE:
+            out.append(f"extra step {provider or '?'}")
+        elif str(e.get("requirement")) != "REQUIRED":
+            out.append(f"{provider} is {e.get('requirement')}, not REQUIRED")
+    if not out and len(executions or []) != 1:
+        out.append(f"{len(executions or [])} steps, expected exactly one")
+    return out
+
+
+def broker_mapper_representations(alias: str) -> list[dict]:
+    """Exactly two IdP mappers (Q6): upstream groups into an admin-only attribute, and the username
+    template ``<alias>.<sub>`` (never equal to a local or LDAP username). No role or group mapper."""
+    return [
+        {
+            "name": "amastan-idp-groups",
+            "identityProviderAlias": alias,
+            "identityProviderMapper": "oidc-user-attribute-idp-mapper",
+            "config": {"claim": "groups", "user.attribute": BROKER_GROUPS_ATTRIBUTE, "syncMode": "FORCE"},
+        },
+        {
+            "name": "amastan-username",
+            "identityProviderAlias": alias,
+            "identityProviderMapper": "oidc-username-idp-mapper",
+            "config": {"template": "${ALIAS}.${CLAIM.sub}", "target": "LOCAL", "syncMode": "IMPORT"},
+        },
+    ]
+
+
+def admin_ui_auth_time_mapper_representation() -> dict:
+    """``auth_time`` in the admin-ui access token, explicitly (the brokered exchange needs it, §6)."""
+    return {
+        "name": "auth-time",
+        "protocol": "openid-connect",
+        "protocolMapper": "oidc-usersessionmodel-note-mapper",
+        "consentRequired": False,
+        "config": {
+            "user.session.note": "AUTH_TIME",
+            "claim.name": "auth_time",
+            "jsonType.label": "long",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "userinfo.token.claim": "false",
+        },
+    }
+
+
+def admin_ui_broker_claim_mapper_representations() -> list[dict]:
+    """The admin-ui broker claim set, exactly {identity_provider, idp_groups, auth_time} (R2e)."""
+    return [
+        {
+            "name": "identity-provider",
+            "protocol": "openid-connect",
+            "protocolMapper": "oidc-usersessionmodel-note-mapper",
+            "consentRequired": False,
+            "config": {
+                "user.session.note": "identity_provider",
+                "claim.name": BROKER_ALIAS_CLAIM,
+                "jsonType.label": "String",
+                "access.token.claim": "true",
+                "id.token.claim": "false",
+                "userinfo.token.claim": "false",
+            },
+        },
+        {
+            "name": "idp-groups",
+            "protocol": "openid-connect",
+            "protocolMapper": "oidc-usermodel-attribute-mapper",
+            "consentRequired": False,
+            "config": {
+                "user.attribute": BROKER_GROUPS_ATTRIBUTE,
+                "claim.name": BROKER_GROUPS_CLAIM,
+                "jsonType.label": "String",
+                "multivalued": "true",
+                "aggregate.attrs": "false",
+                "access.token.claim": "true",
+                "id.token.claim": "false",
+                "userinfo.token.claim": "false",
+            },
+        },
+        admin_ui_auth_time_mapper_representation(),
+    ]
+
+
+def broker_user_profile_attribute() -> dict:
+    """The imported upstream groups: admin-only, so a user can neither see nor edit them (T7)."""
+    return {
+        "name": BROKER_GROUPS_ATTRIBUTE,
+        "displayName": "Company provider groups",
+        "multivalued": True,
+        "permissions": {"view": ["admin"], "edit": ["admin"]},
+        "validations": {},
+        "annotations": {},
+    }
+
+
+def _broker_int(value, what: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= _BROKER_MAX_REVISION:
+        raise ValueError(f"{what} must be a positive integer")
+    return value
+
+
+def _parse_broker_doc(doc, *, test: bool) -> dict:
+    if not isinstance(doc, dict) or set(doc) - _BROKER_TOP_KEYS:
+        raise ValueError("broker request has unexpected fields")
+    revision = _broker_int(doc.get("revision"), "revision")
+    alias = validate_broker_alias(doc.get("alias"))
+    present, enabled = doc.get("present"), doc.get("enabled")
+    if not isinstance(present, bool) or not isinstance(enabled, bool):
+        raise ValueError("present and enabled must be true or false")
+    out = {"revision": revision, "alias": alias, "present": present, "enabled": enabled}
+    if not present:
+        if enabled or doc.get("settings") is not None:
+            raise ValueError("a removal carries no settings and is never enabled")
+        return out
+    settings = doc.get("settings")
+    if not isinstance(settings, dict) or set(settings) - _BROKER_SETTINGS_KEYS:
+        raise ValueError("settings have unexpected fields")
+    if settings.get("alias", alias) != alias:
+        raise ValueError("settings alias does not match the request alias")
+    if test and "client_secret" in settings:
+        raise ValueError("a Test request never carries the client secret")
+    clean = {"alias": alias}
+    for field in _BROKER_URL_FIELDS:
+        clean[field] = _broker_url(field, settings.get(field))
+    for field in ("display_name", "client_id"):
+        value = settings.get(field)
+        if not isinstance(value, str) or not value.strip() or len(value) > 255:
+            raise ValueError(f"{field}: required text")
+        clean[field] = value.strip()
+    if not test:
+        secret = settings.get("client_secret")
+        if not isinstance(secret, str) or not secret or len(secret) > 512:
+            raise ValueError("client_secret: required")
+        clean["client_secret"] = secret
+    out["settings"] = clean
+    return out
+
+
+def parse_broker_request(doc) -> dict:
+    """Re-validate the staged apply request (the console could be compromised): same rules as the
+    sidecar save, extra keys refused, no TLS switch, no role or mapper field."""
+    return _parse_broker_doc(doc, test=False)
+
+
+def parse_broker_test_request(doc) -> dict:
+    """The Test request: the same settings, never the client secret."""
+    return _parse_broker_doc(doc, test=True)
+
+
+def broker_apply_summary(request, *, state: str, detail: str = "") -> dict:
+    """The one line printed for the host agent. Never the secret, even if ``detail`` has it."""
+    doc = request if isinstance(request, dict) else {}
+    settings = doc.get("settings") if isinstance(doc.get("settings"), dict) else {}
+    secret = settings.get("client_secret") if isinstance(settings.get("client_secret"), str) else ""
+    text = str(detail or "")
+    if secret:
+        text = text.replace(secret, "[redacted]")
+    return {
+        "alias": doc.get("alias"),
+        "revision": doc.get("revision"),
+        "state": state,
+        "detail": text[:300],
+    }
+
+
+def broker_tls_context(truststore_dir: str | None = None):
+    """CERT_REQUIRED and host name checked, system CAs plus the PEM files of the Keycloak
+    truststore directory (Q4), so the Test trusts exactly what sign-in trusts. No switch."""
+    import ssl
+    from pathlib import Path
+
+    ctx = ssl.create_default_context(ssl.Purpose.SERVER_AUTH)
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+    ctx.check_hostname = True
+    ctx.verify_mode = ssl.CERT_REQUIRED
+    if truststore_dir:
+        folder = Path(truststore_dir)
+        if folder.is_dir():
+            for path in sorted(folder.iterdir()):
+                if path.suffix.lower() in (".pem", ".crt", ".cer") and path.is_file():
+                    try:
+                        ctx.load_verify_locations(cafile=str(path))
+                    except (OSError, ValueError) as exc:  # ssl.SSLError is an OSError
+                        print(f"truststore: {path.name} not loaded ({type(exc).__name__})", file=sys.stderr)
+    return ctx
+
+
+def _hex_le_ipv4(text: str):
+    import ipaddress
+
+    raw = bytes.fromhex(text)
+    if len(raw) != 4:
+        raise ValueError("not an IPv4 field")
+    return ipaddress.IPv4Address(raw[::-1])
+
+
+def local_networks_from_routes(text: str) -> list[str]:
+    """Connected IPv4 networks of this container (``/proc/net/route``): no default route, no route
+    through a gateway, no loopback. Unreadable lines give nothing."""
+    import ipaddress
+
+    out: list[str] = []
+    for line in (text or "").splitlines()[1:]:
+        fields = line.split()
+        if len(fields) < 8 or fields[0] == "lo":
+            continue
+        try:
+            dest, flags, mask = _hex_le_ipv4(fields[1]), int(fields[3], 16), _hex_le_ipv4(fields[7])
+            net = ipaddress.IPv4Network(f"{dest}/{mask}", strict=False)
+        except ValueError:
+            continue
+        if net.prefixlen == 0 or flags & 0x2:
+            continue
+        if str(net) not in out:
+            out.append(str(net))
+    return out
+
+
+def local_networks_from_ipv6_routes(text: str) -> list[str]:
+    """Connected IPv6 networks (``/proc/net/ipv6_route``): no default, gateway, host (/128),
+    multicast or loopback route. Unreadable lines give nothing."""
+    import ipaddress
+
+    out: list[str] = []
+    for line in (text or "").splitlines():
+        fields = line.split()
+        if len(fields) != 10 or fields[9] == "lo" or len(fields[0]) != 32:
+            continue
+        try:
+            dest = ipaddress.IPv6Address(bytes.fromhex(fields[0]))
+            plen, flags = int(fields[1], 16), int(fields[8], 16)
+            net = ipaddress.IPv6Network(f"{dest}/{plen}", strict=False)
+        except ValueError:
+            continue
+        if not 0 < plen < 128 or flags & 0x2 or net.is_multicast:
+            continue
+        if str(net) not in out:
+            out.append(str(net))
+    return out
+
+
+def _broker_failed(revision, detail: str) -> dict:
+    return {"state": "failed", "ok": False, "revision": revision, "detail": detail}
+
+
+def _answer_refusal(host: str, answer: str, nets) -> str | None:
+    import ipaddress
+
+    try:
+        addr = ipaddress.ip_address(str(answer).split("%", 1)[0])
+    except ValueError:
+        return f"refused: {host} answered something that is not an address"
+    reason = address_refused_reason(addr)
+    if reason:
+        return f"refused: {host} resolves to {addr}, {reason}"
+    inner = embedded_ipv4(addr) if addr.version == 6 else []
+    for candidate in [addr, *inner]:
+        if any(candidate in net for net in nets):
+            return f"refused: {host} resolves to {addr}, on an appliance network"
+    return None
+
+
+def broker_discovery_test(request: dict, *, resolve, fetch, local_networks) -> dict:
+    """The Test (§7), in keycloak-init on the management egress. Every host of the four URLs is
+    resolved once and every answer checked (the SIEM set, embedded IPv4, the appliance's own
+    networks) before any fetch; the discovery fetch is pinned to the checked address, TLS
+    verified, no redirect, <= 10 s and <= 1 MiB; issuer and the three URLs must match."""
+    import ipaddress
+
+    revision = request.get("revision")
+    try:
+        nets = [ipaddress.ip_network(n, strict=False) for n in (local_networks or ())]
+    except ValueError:
+        nets = []
+    if not nets:
+        return _broker_failed(revision, "the appliance networks could not be read, so addresses cannot be checked")
+    settings = request["settings"]
+    pinned: dict[str, str] = {}
+    for field in _BROKER_URL_FIELDS:
+        parts = urllib.parse.urlsplit(settings[field])
+        host = parts.hostname or ""
+        if host in pinned:
+            continue
+        literal = numeric_host_address(host)
+        if literal is not None:
+            answers = [str(literal)]
+        else:
+            try:
+                answers = list(resolve(host, parts.port or 443))
+            except (OSError, UnicodeError):
+                return _broker_failed(revision, f"could not resolve {host}")
+        if not answers:
+            return _broker_failed(revision, f"could not resolve {host}")
+        for answer in answers:
+            refusal = _answer_refusal(host, answer, nets)
+            if refusal:
+                return _broker_failed(revision, refusal)
+        pinned[host] = str(answers[0]).split("%", 1)[0]
+    issuer = settings["issuer"]
+    parts = urllib.parse.urlsplit(issuer)
+    url = issuer.rstrip("/") + "/.well-known/openid-configuration"
+    try:
+        status, headers, body = fetch(
+            url,
+            address=pinned[parts.hostname or ""],
+            server_hostname=parts.hostname or "",
+            timeout=BROKER_TEST_TIMEOUT_SECONDS,
+            max_bytes=BROKER_TEST_MAX_BYTES,
+            ssl_context=broker_tls_context(truststore_dir=BROKER_TRUSTSTORE_DIR),
+        )
+    except OSError as exc:
+        import ssl
+
+        if isinstance(exc, ssl.SSLCertVerificationError):
+            return _broker_failed(revision, "the provider's certificate is not trusted (add its CA to the truststore)")
+        return _broker_failed(revision, "could not reach the provider")
+    except ValueError:
+        return _broker_failed(revision, "the provider's answer was too large or unreadable")
+    if 300 <= int(status) < 400:
+        return _broker_failed(revision, f"the provider answered with a redirect (HTTP {status}); redirects are not followed")
+    if int(status) != 200:
+        return _broker_failed(revision, f"the provider answered HTTP {status}")
+    try:
+        doc = json.loads(body.decode("utf-8") if isinstance(body, (bytes, bytearray)) else str(body))
+    except (ValueError, UnicodeDecodeError):
+        return _broker_failed(revision, "the discovery document is not valid JSON")
+    if not isinstance(doc, dict):
+        return _broker_failed(revision, "the discovery document is not a JSON object")
+    if doc.get("issuer") != issuer:
+        return _broker_failed(revision, "the issuer does not match the provider's discovery document")
+    for key, field, label in (
+        ("authorization_endpoint", "authorization_url", "authorization"),
+        ("token_endpoint", "token_url", "token"),
+        ("jwks_uri", "jwks_url", "jwks (keys)"),
+    ):
+        if doc.get(key) != settings[field]:
+            return _broker_failed(revision, f"the {label} endpoint does not match the provider's discovery document")
+    return {"state": "tested", "ok": True, "revision": revision, "detail": ""}
+
+
+def _broker_resolve(host: str, port: int) -> list[str]:
+    import socket
+
+    seen: list[str] = []
+    for info in socket.getaddrinfo(host, port, type=socket.SOCK_STREAM):
+        addr = str(info[4][0])
+        if addr not in seen:
+            seen.append(addr)
+    return seen
+
+
+def _broker_fetch(url, *, address, server_hostname, timeout, max_bytes, ssl_context):
+    """GET over TLS to ``address`` only (the checked one); SNI and certificate name are the host
+    name. http.client never follows a redirect."""
+    import http.client
+    import socket
+    import time
+
+    parts = urllib.parse.urlsplit(url)
+    port = parts.port or 443
+    deadline = time.monotonic() + float(timeout)
+    raw = socket.create_connection((address, port), timeout=timeout)
+    try:
+        tls = ssl_context.wrap_socket(raw, server_hostname=server_hostname)
+    except BaseException:
+        raw.close()
+        raise
+    conn = http.client.HTTPSConnection(server_hostname, port, timeout=timeout, context=ssl_context)
+    conn.sock = tls
+    try:
+        path = (parts.path or "/") + (f"?{parts.query}" if parts.query else "")
+        conn.request("GET", path, headers={"Host": parts.netloc, "Accept": "application/json"})
+        tls.settimeout(max(0.1, deadline - time.monotonic()))
+        resp = conn.getresponse()
+        body = resp.read(max_bytes + 1)
+        if len(body) > max_bytes:
+            raise ValueError("discovery document larger than the limit")
+        return resp.status, dict(resp.getheaders()), body
+    except http.client.HTTPException as exc:
+        raise OSError("bad HTTP answer") from exc
+    finally:
+        conn.close()
+
+
+def _ldap_targets(component) -> list[tuple[str, int]]:
+    """Every (host, port) of the LDAP connection URL. Reads ``connectionUrl`` only, never the bind
+    credential."""
+    if not isinstance(component, dict) or component.get("providerId") != "ldap":
+        return []
+    raw = (component.get("config") or {}).get("connectionUrl")
+    url_text = raw[0] if isinstance(raw, list) and raw else raw if isinstance(raw, str) else ""
+    targets: list[tuple[str, int]] = []
+    for part in str(url_text or "").split():
+        try:
+            u = urllib.parse.urlsplit(part)
+            scheme = (u.scheme or "").lower()
+            if scheme not in ("ldap", "ldaps") or not u.hostname:
+                continue
+            target = (u.hostname, int(u.port or (636 if scheme == "ldaps" else 389)))
+        except ValueError:
+            continue
+        if target not in targets:
+            targets.append(target)
+    return targets
+
+
+def _host_port(host: str, port: int) -> str:
+    return f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
+
+
+def directory_targets(component) -> dict:
+    """Upgrade pre-check (§7.1, ruling R3b): the directory addresses only. The host dials them with
+    the source bound to SWG_MGMT_IP (appliance-cli/internal/update/directory_probe.go); nothing
+    connects from this container, whose source address is not the one the upgrade changes."""
+    targets = _ldap_targets(component)
+    return {"applicable": bool(targets), "targets": [_host_port(h, p) for h, p in targets]}
+
+
+def directory_probe(component, *, connect, mgmt_ip: str) -> dict:
+    """The probe body with its health-row sentence: can any address of the LDAP connection URL be
+    reached? Any one answering is enough. Reads ``connectionUrl`` only, never the bind credential.
+    The upgrade pre-check does not run it here (R3b): the host dials from SWG_MGMT_IP."""
+    targets = _ldap_targets(component)
+    if not targets:
+        return {"applicable": False, "reachable": False, "unreached": [], "detail": ""}
+    unreached: list[str] = []
+    for host, port in targets:
+        try:
+            connect(host, port, 5.0)
+        except OSError:
+            unreached.append(f"{host}:{port}")
+    reachable = len(unreached) < len(targets)
+    detail = ""
+    if not reachable:
+        detail = (
+            f"directory not reachable from the management address {mgmt_ip or '(not set)'}: "
+            f"allow it in the firewall ({', '.join(unreached)})"
+        )
+    return {"applicable": True, "reachable": reachable, "unreached": unreached, "detail": detail}
+
+
+# --- Live broker steps (realm admin; Lab G) ---
+
+
+def _ensure_client_mapper(models: str, token: str, mappers: list[dict], want: dict) -> str:
+    """Create, correct or replace one admin-ui protocol mapper by name."""
+    current = next((m for m in mappers if m.get("name") == want["name"]), None)
+    if current is not None:
+        cur_cfg = current.get("config") or {}
+        same_kind = current.get("protocolMapper") == want["protocolMapper"]
+        if same_kind and all(str(cur_cfg.get(k, "")) == v for k, v in want["config"].items()):
+            return "unchanged"
+        mid = current.get("id")
+        if same_kind and mid:
+            body = {**current, **want, "id": mid, "config": {**cur_cfg, **want["config"]}}
+            code, raw = _req(f"{models}/{mid}", "PUT", token=token, data=body)
+            if code not in (200, 204):
+                raise SystemExit(f"Update admin-ui mapper {want['name']} failed: HTTP {code} {raw}")
+            return "updated"
+        if mid:
+            code, raw = _req(f"{models}/{mid}", "DELETE", token=token)
+            if code not in (200, 204):
+                raise SystemExit(f"Remove admin-ui mapper {want['name']} (wrong kind) failed: HTTP {code} {raw}")
+    code, raw = _req(models, "POST", token=token, data=want)
+    if code not in (201, 204):
+        raise SystemExit(f"Add admin-ui mapper {want['name']} failed: HTTP {code} {raw}")
+    return "created" if current is None else "replaced"
+
+
+def _ensure_broker_flow(admin_api: str, token: str) -> None:
+    alias = BROKER_FIRST_LOGIN_FLOW_ALIAS
+    code, raw = _req(f"{admin_api}/authentication/flows", "GET", token=token)
+    if code != 200:
+        raise SystemExit(f"List authentication flows failed: HTTP {code} {raw}")
+    flows = json.loads(raw) if raw.strip() else []
+    if not any(f.get("alias") == alias for f in flows):
+        rep = {k: v for k, v in broker_first_login_flow_representation().items() if k != "executions"}
+        code, raw = _req(f"{admin_api}/authentication/flows", "POST", token=token, data=rep)
+        if code not in (201, 204):
+            raise SystemExit(f"Create flow {alias} failed: HTTP {code} {raw}")
+    execs_url = f"{admin_api}/authentication/flows/{urllib.parse.quote(alias)}/executions"
+    code, raw = _req(execs_url, "GET", token=token)
+    if code != 200:
+        raise SystemExit(f"Read flow {alias} failed: HTTP {code} {raw}")
+    execs = json.loads(raw) if raw.strip() else []
+    if not execs:
+        code, raw = _req(f"{execs_url}/execution", "POST", token=token, data={"provider": _BROKER_CREATE_IF_UNIQUE})
+        if code not in (201, 204):
+            raise SystemExit(f"Add {_BROKER_CREATE_IF_UNIQUE} to {alias} failed: HTTP {code} {raw}")
+        code, raw = _req(execs_url, "GET", token=token)
+        execs = json.loads(raw) if code == 200 and raw.strip() else []
+    for e in execs:
+        if e.get("providerId") == _BROKER_CREATE_IF_UNIQUE and e.get("requirement") != "REQUIRED":
+            code, raw = _req(execs_url, "PUT", token=token, data={**e, "requirement": "REQUIRED"})
+            if code not in (200, 202, 204):
+                raise SystemExit(f"Set {alias} step REQUIRED failed: HTTP {code} {raw}")
+    code, raw = _req(execs_url, "GET", token=token)
+    execs = json.loads(raw) if code == 200 and raw.strip() else []
+    offences = broker_flow_offences(execs)
+    if offences:
+        raise SystemExit(f"first broker login flow {alias} was changed: {'; '.join(offences)}")
+
+
+def _ensure_broker_profile_attribute(admin_api: str, token: str) -> None:
+    code, raw = _req(f"{admin_api}/users/profile", "GET", token=token)
+    if code != 200:
+        raise SystemExit(f"Read user profile failed: HTTP {code} {raw}")
+    profile = json.loads(raw) if raw.strip() else {}
+    attrs = [a for a in profile.get("attributes") or [] if a.get("name") != BROKER_GROUPS_ATTRIBUTE]
+    current = next((a for a in profile.get("attributes") or [] if a.get("name") == BROKER_GROUPS_ATTRIBUTE), None)
+    want = broker_user_profile_attribute()
+    if current is not None and all(current.get(k) == v for k, v in want.items() if k in ("multivalued", "permissions")):
+        return
+    profile["attributes"] = attrs + [want]
+    code, raw = _req(f"{admin_api}/users/profile", "PUT", token=token, data=profile)
+    if code not in (200, 204):
+        raise SystemExit(f"Update user profile failed: HTTP {code} {raw}")
+
+
+def ensure_broker_static_objects(admin_api: str, token: str, internal_id: str, mappers: list[dict]) -> None:
+    """§3.1, on every run: our first-broker-login flow (drift fails the run), the admin-only
+    attribute, and the admin-ui broker claim set."""
+    _ensure_broker_flow(admin_api, token)
+    _ensure_broker_profile_attribute(admin_api, token)
+    models = f"{admin_api}/clients/{internal_id}/protocol-mappers/models"
+    for want in admin_ui_broker_claim_mapper_representations():
+        _ensure_client_mapper(models, token, mappers, want)
+
+
+def apply_broker_request(admin_api: str, token: str, req: dict) -> None:
+    """Write the full requested revision: the provider and exactly its two mappers, or remove it."""
+    alias = req["alias"]
+    inst = f"{admin_api}/identity-provider/instances/{urllib.parse.quote(alias)}"
+    if not req["present"]:
+        code, raw = _req(inst, "DELETE", token=token)
+        if code not in (200, 204, 404):
+            raise SystemExit(f"Remove identity provider failed: HTTP {code} {raw}")
+        return
+    s = req["settings"]
+    rep = broker_identity_provider_representation(
+        alias=alias,
+        display_name=s["display_name"],
+        issuer=s["issuer"],
+        authorization_url=s["authorization_url"],
+        token_url=s["token_url"],
+        jwks_url=s["jwks_url"],
+        client_id=s["client_id"],
+        client_secret=s["client_secret"],
+        enabled=req["enabled"],
+    )
+    code, raw = _req(inst, "GET", token=token)
+    if code == 404:
+        code, raw = _req(f"{admin_api}/identity-provider/instances", "POST", token=token, data=rep)
+        if code not in (201, 204):
+            raise SystemExit(f"Create identity provider failed: HTTP {code}")
+    elif code == 200:
+        current = json.loads(raw) if raw.strip() else {}
+        body = {**rep, "internalId": current.get("internalId")}
+        code, raw = _req(inst, "PUT", token=token, data=body)
+        if code not in (200, 204):
+            raise SystemExit(f"Update identity provider failed: HTTP {code}")
+    else:
+        raise SystemExit(f"Read identity provider failed: HTTP {code}")
+    code, raw = _req(f"{inst}/mappers", "GET", token=token)
+    if code != 200:
+        raise SystemExit(f"List identity provider mappers failed: HTTP {code} {raw}")
+    live = json.loads(raw) if raw.strip() else []
+    wanted = {m["name"]: m for m in broker_mapper_representations(alias)}
+    for m in live:
+        want = wanted.get(m.get("name"))
+        if want and m.get("identityProviderMapper") == want["identityProviderMapper"] and all(
+            str((m.get("config") or {}).get(k)) == v for k, v in want["config"].items()
+        ):
+            wanted.pop(m["name"])
+            continue
+        code, raw = _req(f"{inst}/mappers/{m.get('id')}", "DELETE", token=token)
+        if code not in (200, 204):
+            raise SystemExit(f"Remove identity provider mapper {m.get('name')} failed: HTTP {code} {raw}")
+    for want in wanted.values():
+        code, raw = _req(f"{inst}/mappers", "POST", token=token, data=want)
+        if code not in (201, 204):
+            raise SystemExit(f"Add identity provider mapper {want['name']} failed: HTTP {code} {raw}")
+
+
+def _read_request_file(path: str):
+    with open(path, encoding="utf-8") as fh:
+        return json.loads(fh.read(64 * 1024))
+
+
+def _run_broker_apply(args) -> int:
+    import contextlib
+
+    try:
+        raw = _read_request_file(args.apply_broker_request)
+    except (OSError, ValueError):
+        print(json.dumps(broker_apply_summary({}, state="failed", detail="the request file cannot be read")))
+        return 1
+    try:
+        req = parse_broker_request(raw)
+    except ValueError as exc:
+        print(json.dumps(broker_apply_summary(raw, state="failed", detail=f"request refused: {exc}")))
+        return 1
+    try:
+        with contextlib.redirect_stdout(sys.stderr):
+            password = _master_password(os.environ, args.master_password_file)
+            if not password:
+                raise SystemExit("the identity service admin password is not available to keycloak-init")
+            base = args.base_url.rstrip("/")
+            token = master_token(base, args.master_user, password)
+            admin_api = f"{base}/admin/realms/{args.realm}"
+            if req["present"]:
+                q = urllib.parse.urlencode({"clientId": args.client_id})
+                code, body = _req(f"{admin_api}/clients?{q}", "GET", token=token)
+                found = json.loads(body) if code == 200 and body.strip() else []
+                if not found:
+                    raise SystemExit("the admin-ui client is missing; run keycloak-init once first")
+                internal_id = found[0]["id"]
+                code, body = _req(f"{admin_api}/clients/{internal_id}/protocol-mappers/models", "GET", token=token)
+                mappers = json.loads(body) if code == 200 and body.strip() else []
+                ensure_broker_static_objects(admin_api, token, internal_id, mappers)
+            apply_broker_request(admin_api, token, req)
+    except (urllib.error.URLError, OSError):
+        print(json.dumps(broker_apply_summary(raw, state="failed", detail="Keycloak is not answering")))
+        return 1
+    except SystemExit as exc:
+        print(json.dumps(broker_apply_summary(raw, state="failed", detail=str(exc.code))))
+        return 1
+    print(json.dumps(broker_apply_summary(raw, state="applied")))
+    return 0
+
+
+def _read_text(path: str) -> str:
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return fh.read(256 * 1024)
+    except OSError:
+        return ""
+
+
+def _run_broker_test(args) -> int:
+    """Never reads the master password: the Test needs no Keycloak call."""
+    try:
+        raw = _read_request_file(args.test_broker_request)
+    except (OSError, ValueError):
+        print(json.dumps(_broker_failed(None, "the request file cannot be read")))
+        return 1
+    try:
+        req = parse_broker_test_request(raw)
+    except ValueError as exc:
+        print(json.dumps(_broker_failed(raw.get("revision") if isinstance(raw, dict) else None, f"refused: {exc}")))
+        return 1
+    nets = local_networks_from_routes(_read_text("/proc/net/route")) + local_networks_from_ipv6_routes(
+        _read_text("/proc/net/ipv6_route")
+    )
+    out = broker_discovery_test(req, resolve=_broker_resolve, fetch=_broker_fetch, local_networks=nets)
+    print(json.dumps(out))
+    return 0 if out.get("ok") else 1
+
+
+def _run_directory_targets(args) -> int:
+    """Upgrade pre-check: read the LDAP component as realm admin and print its addresses only.
+    No connection from here (R3b): the host dials them from SWG_MGMT_IP."""
+    import contextlib
+
+    try:
+        with contextlib.redirect_stdout(sys.stderr):
+            password = _master_password(os.environ, args.master_password_file)
+            if not password:
+                raise SystemExit("the identity service admin password is not available to keycloak-init")
+            base = args.base_url.rstrip("/")
+            token = master_token(base, args.master_user, password)
+            q = urllib.parse.urlencode({"type": "org.keycloak.storage.UserStorageProvider"})
+            code, body = _req(f"{base}/admin/realms/{args.realm}/components?{q}", "GET", token=token)
+            if code != 200:
+                raise SystemExit(f"List user storage failed: HTTP {code}")
+            comps = json.loads(body) if body.strip() else []
+    except (urllib.error.URLError, OSError, SystemExit, ValueError) as exc:
+        print(json.dumps({"error": type(exc).__name__}))
+        return 1
+    component = next((c for c in comps if c.get("providerId") == "ldap"), None)
+    print(json.dumps(directory_targets(component)))
+    return 0
+
+
+
 def _master_user_from_env(env) -> str:
     """The bootstrap admin name: what the keycloak-init container gets from secrets/keycloak.env
     (KEYCLOAK_ADMIN, the name Keycloak itself was started with), unless the caller names one."""
@@ -639,6 +1502,12 @@ def _refuse_password_argument(argv: list[str]) -> None:
     as unrecognized, value included)."""
     for arg in argv:
         name = arg.split("=", 1)[0]
+        if name.startswith("--client-s"):
+            # W9-4: the provider's client secret travels only in the staged request file.
+            raise SystemExit(
+                "refused: a client secret is never a command-line argument; it comes only in the staged "
+                "request file (--apply-broker-request)."
+            )
         if name.startswith("--master-p") and name != "--master-password-file":
             raise SystemExit(
                 "refused: --master-password puts the password on the command line. Pass it through the "
@@ -673,8 +1542,29 @@ def main() -> None:
         default=os.environ.get("LDAP_TEST_PASSWORD", os.environ.get("KEYCLOAK_TEST_USER_PASSWORD", "")),
         help="Realm smoke-test user password (env: LDAP_TEST_PASSWORD)",
     )
+    p.add_argument(
+        "--apply-broker-request",
+        default="",
+        help="W9-4: apply the company identity provider request in this file (staged by the host agent).",
+    )
+    p.add_argument(
+        "--test-broker-request",
+        default="",
+        help="W9-4: Test the provider in this file from here (no Keycloak call, no master password).",
+    )
+    p.add_argument(
+        "--directory-targets",
+        action="store_true",
+        help="W9-4: print the LDAP directory addresses as JSON (upgrade pre-check; the host dials them).",
+    )
     _refuse_password_argument(sys.argv[1:])
     args = p.parse_args()
+    if args.test_broker_request:
+        raise SystemExit(_run_broker_test(args))
+    if args.apply_broker_request:
+        raise SystemExit(_run_broker_apply(args))
+    if args.directory_targets:
+        raise SystemExit(_run_directory_targets(args))
     try:
         args.master_password = _master_password(os.environ, args.master_password_file)
     except OSError as exc:
@@ -785,6 +1675,11 @@ def main() -> None:
 
     groups = ensure_admin_ui_groups_mapper(admin_api, token, internal_id, mappers)
     print(f"admin-ui groups claim mapper: {groups} (claim 'groups', group names, access/ID/userinfo token)")
+    ensure_broker_static_objects(admin_api, token, internal_id, mappers)
+    print(
+        f"Company sign-in objects: flow {BROKER_FIRST_LOGIN_FLOW_ALIAS!r} (create or refuse, never link), "
+        f"admin-only attribute {BROKER_GROUPS_ATTRIBUTE!r}, admin-ui claims identity_provider/idp_groups/auth_time"
+    )
 
     ensure_directory_client(base, token, realm)
 

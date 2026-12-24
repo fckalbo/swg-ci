@@ -47,6 +47,8 @@ func TestSSHGateVerbListMatchesPriv(t *testing.T) {
 		VerbMetricsPush: true,
 		// W9-6: Go agent only ("Use my monitoring").
 		VerbOwnMonitoring: true,
+		// W9-4: the broker apply and Test run only from the host agent (console), never over SSH.
+		VerbKeycloakBrokerApply: true, VerbKeycloakBrokerTest: true,
 	}
 	var want []string
 	for _, v := range AllVerbNames() {

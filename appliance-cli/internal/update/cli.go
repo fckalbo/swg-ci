@@ -69,16 +69,13 @@ func RunCLI(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, err)
 			return 1
 		}
+		// W9-4 R3b: the Admin UI update page reads these from verify, before Install is pressed.
+		warnings := PreCheckWarnings(vr.Manifest, deps)
 		if *jsonOut {
-			_ = json.NewEncoder(stdout).Encode(map[string]any{
-				"ok":              true,
-				"release_version": vr.Manifest.ReleaseVersion,
-				"manifest_sha256": vr.ManifestSHA256,
-				"edition":         vr.Manifest.Edition,
-				"agent_deferred":  vr.Manifest.AgentPackage != nil && vr.Manifest.AgentPackage.Present,
-			})
+			_ = json.NewEncoder(stdout).Encode(verifyJSON(vr, warnings))
 			return 0
 		}
+		printWarnings(stdout, warnings)
 		fmt.Fprintf(stdout, "OK %s edition=%s sha256=%s\n", vr.Manifest.ReleaseVersion, vr.Manifest.Edition, vr.ManifestSHA256)
 		return 0
 	case "precheck":
@@ -98,6 +95,19 @@ func RunCLI(args []string, stdout, stderr io.Writer) int {
 	default:
 		fmt.Fprintf(stderr, "unknown update subcommand %q\n", sub)
 		return 2
+	}
+}
+
+// verifyJSON is `amastan update verify --json`: the verified bundle and the pre-check warnings
+// (always a list; a warning never refuses).
+func verifyJSON(vr *VerifyResult, warnings []Warning) map[string]any {
+	return map[string]any{
+		"ok":              true,
+		"release_version": vr.Manifest.ReleaseVersion,
+		"manifest_sha256": vr.ManifestSHA256,
+		"edition":         vr.Manifest.Edition,
+		"agent_deferred":  vr.Manifest.AgentPackage != nil && vr.Manifest.AgentPackage.Present,
+		"warnings":        warningsJSON(warnings),
 	}
 }
 
@@ -121,9 +131,14 @@ func runPrecheck(bundlePath string, stdout, stderr io.Writer, jsonOut bool) int 
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
+	// W9-4 §7.1: warnings never refuse; they are said before the operator updates.
+	warnings := PreCheckWarnings(vr.Manifest, deps)
 	if jsonOut {
-		_ = json.NewEncoder(stdout).Encode(map[string]any{"ok": true, "release_version": vr.Manifest.ReleaseVersion})
+		_ = json.NewEncoder(stdout).Encode(map[string]any{
+			"ok": true, "release_version": vr.Manifest.ReleaseVersion, "warnings": warningsJSON(warnings),
+		})
 	} else {
+		printWarnings(stdout, warnings)
 		fmt.Fprintln(stdout, "OK precheck")
 	}
 	return 0
@@ -163,6 +178,11 @@ func runApplyViaPriv(bundlePath string, stdout, stderr io.Writer, jsonOut bool) 
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
+	// W9-4 §7.1: said before the switch, never a refusal (the Directory health row repeats it after).
+	warnings := PreCheckWarnings(vr.Manifest, deps)
+	if !jsonOut {
+		printWarnings(stderr, warnings)
+	}
 
 	staged, err := StageBundleAfterVerify(abs, vr.Manifest)
 	if err != nil {
@@ -176,7 +196,9 @@ func runApplyViaPriv(bundlePath string, stdout, stderr io.Writer, jsonOut bool) 
 	}
 	code, out := invokePriv(priv.VerbUpdateApply, logical, priv.UpdateStartedByArg(priv.UpdateStartedByCLI))
 	if jsonOut {
-		_ = json.NewEncoder(stdout).Encode(map[string]any{"exit": code, "output": strings.TrimSpace(out)})
+		_ = json.NewEncoder(stdout).Encode(map[string]any{
+			"exit": code, "output": strings.TrimSpace(out), "warnings": warningsJSON(warnings),
+		})
 	} else if strings.TrimSpace(out) != "" {
 		fmt.Fprintln(stdout, strings.TrimSpace(out))
 	}

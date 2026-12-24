@@ -10,10 +10,8 @@ answered for the grace period, and clears when it answers again.
 
 from __future__ import annotations
 
-import asyncio
 import json
 import logging
-import socket
 from datetime import datetime, timezone
 from unittest.mock import AsyncMock
 
@@ -50,14 +48,6 @@ def published(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, dict]]:
     return sent
 
 
-def _closed_port() -> int:
-    s = socket.socket()
-    s.bind(("127.0.0.1", 0))
-    port = s.getsockname()[1]
-    s.close()
-    return port
-
-
 def test_parse_targets_from_connection_url() -> None:
     assert dr.parse_targets("ldaps://dc01.corp.example:636") == [("dc01.corp.example", 636)]
     assert dr.parse_targets("ldap://10.0.0.5") == [("10.0.0.5", 389)]
@@ -70,29 +60,32 @@ def test_parse_targets_from_connection_url() -> None:
 
 
 @pytest.mark.asyncio
-async def test_probe_is_a_plain_tcp_connect() -> None:
-    server = await asyncio.start_server(lambda r, w: w.close(), "127.0.0.1", 0)
-    port = server.sockets[0].getsockname()[1]
-    try:
-        ok, _detail = await dr.probe_targets([("127.0.0.1", port)])
-        assert ok is True
-    finally:
-        server.close()
-        await server.wait_closed()
-    ok, detail = await dr.probe_targets([("127.0.0.1", _closed_port())])
+async def test_probe_asks_keycloak_to_connect_without_binding(redis, monkeypatch: pytest.MonkeyPatch) -> None:
+    """W9-4 (ruling LDAP SOURCE, approved retarget of ``test_probe_is_a_plain_tcp_connect``): the probe
+    is Keycloak's own ``testConnection`` from Keycloak's path; the sidecar never connects itself."""
+    from sidecar.tests import test_w9_4_directory_probe_path as kcfake
+
+    sidecar_connects = kcfake.install_directory_fakes(monkeypatch)
+    kcfake.FakeKC.answering = {"ldaps://dc01.corp.example:636"}
+    ok, _detail = await dr.probe_targets([("dc01.corp.example", 636)])
+    assert ok is True
+    kcfake.FakeKC.answering = set()
+    ok, detail = await dr.probe_targets([("dc01.corp.example", 636)])
     assert ok is False and detail
+    assert sidecar_connects == []
+    for _m, _u, body in kcfake.FakeKC.calls:
+        assert body.get("action") == "testConnection" and "bindCredential" not in body and "componentId" not in body
 
 
 @pytest.mark.asyncio
-async def test_any_answering_controller_is_enough() -> None:
-    server = await asyncio.start_server(lambda r, w: w.close(), "127.0.0.1", 0)
-    port = server.sockets[0].getsockname()[1]
-    try:
-        ok, _ = await dr.probe_targets([("127.0.0.1", _closed_port()), ("127.0.0.1", port)])
-        assert ok is True
-    finally:
-        server.close()
-        await server.wait_closed()
+async def test_any_answering_controller_is_enough(redis, monkeypatch: pytest.MonkeyPatch) -> None:
+    from sidecar.tests import test_w9_4_directory_probe_path as kcfake
+
+    sidecar_connects = kcfake.install_directory_fakes(monkeypatch)
+    kcfake.FakeKC.answering = {"ldap://dc02.corp.example:389"}
+    ok, _ = await dr.probe_targets([("dc01.corp.example", 636), ("dc02.corp.example", 389)])
+    assert ok is True
+    assert sidecar_connects == []
 
 
 @pytest.mark.asyncio
@@ -143,12 +136,23 @@ async def test_sso_off_means_no_directory(redis, monkeypatch: pytest.MonkeyPatch
     assert published == []
 
 
+def _probe_answers(monkeypatch: pytest.MonkeyPatch, answers: list[bool]) -> None:
+    """W9-4: the probe is Keycloak's testConnection now; these tests pin the grace logic, so the probe
+    result is given directly (one value per check, the last one repeats)."""
+
+    async def probe(_targets):
+        ok = answers.pop(0) if len(answers) > 1 else answers[0]
+        return ok, "" if ok else "directory not reachable"
+
+    monkeypatch.setattr(dr, "probe_targets", probe)
+
+
 @pytest.mark.asyncio
 async def test_alert_after_grace_then_clear(redis, monkeypatch: pytest.MonkeyPatch, published) -> None:
     clock = [1_000_000.0]
     monkeypatch.setattr(dr, "_now", lambda: clock[0])
-    port = _closed_port()
-    monkeypatch.setattr(dr, "load_targets", AsyncMock(return_value=[("127.0.0.1", port)]))
+    monkeypatch.setattr(dr, "load_targets", AsyncMock(return_value=[("dc01.corp.example", 636)]))
+    _probe_answers(monkeypatch, [False])
 
     state = await dr.check_once()
     assert state["state"] == "unreachable"
@@ -164,15 +168,9 @@ async def test_alert_after_grace_then_clear(redis, monkeypatch: pytest.MonkeyPat
     await dr.check_once()
     assert len(published) == 1  # not re-sent every minute
 
-    server = await asyncio.start_server(lambda r, w: w.close(), "127.0.0.1", 0)
-    up = server.sockets[0].getsockname()[1]
-    monkeypatch.setattr(dr, "load_targets", AsyncMock(return_value=[("127.0.0.1", up)]))
-    try:
-        clock[0] += 60
-        state = await dr.check_once()
-    finally:
-        server.close()
-        await server.wait_closed()
+    _probe_answers(monkeypatch, [True])
+    clock[0] += 60
+    state = await dr.check_once()
     assert state["state"] == "reachable"
     assert published[-1][0] == EVENT and published[-1][1].get("active") is False
 
@@ -181,17 +179,12 @@ async def test_alert_after_grace_then_clear(redis, monkeypatch: pytest.MonkeyPat
 async def test_short_blip_raises_nothing(redis, monkeypatch: pytest.MonkeyPatch, published) -> None:
     clock = [2_000_000.0]
     monkeypatch.setattr(dr, "_now", lambda: clock[0])
-    monkeypatch.setattr(dr, "load_targets", AsyncMock(return_value=[("127.0.0.1", _closed_port())]))
+    monkeypatch.setattr(dr, "load_targets", AsyncMock(return_value=[("dc01.corp.example", 636)]))
+    _probe_answers(monkeypatch, [False])
     await dr.check_once()
-    server = await asyncio.start_server(lambda r, w: w.close(), "127.0.0.1", 0)
-    up = server.sockets[0].getsockname()[1]
-    monkeypatch.setattr(dr, "load_targets", AsyncMock(return_value=[("127.0.0.1", up)]))
-    try:
-        clock[0] += 60
-        await dr.check_once()
-    finally:
-        server.close()
-        await server.wait_closed()
+    _probe_answers(monkeypatch, [True])
+    clock[0] += 60
+    await dr.check_once()
     assert published == []
 
 
@@ -232,11 +225,16 @@ def test_alert_is_a_system_item_that_reaches_chat() -> None:
 
 @pytest.mark.asyncio
 async def test_health_row_reports_the_last_check(redis, monkeypatch: pytest.MonkeyPatch, published) -> None:
+    """W9-4 approved retarget: the probe moves from a sidecar socket to the Keycloak test fake; the
+    states checked (unhealthy, not_configured, healthy, stale -> unknown) are unchanged."""
     from sidecar.app import metrics_api
+    from sidecar.tests import test_w9_4_directory_probe_path as kcfake
 
+    kcfake.install_directory_fakes(monkeypatch)
     clock = [3_000_000.0]
     monkeypatch.setattr(dr, "_now", lambda: clock[0])
-    monkeypatch.setattr(dr, "load_targets", AsyncMock(return_value=[("127.0.0.1", _closed_port())]))
+    monkeypatch.setattr(dr, "load_targets", AsyncMock(return_value=[("dc01.corp.example", 636)]))
+    kcfake.FakeKC.answering = set()
     await dr.check_once()
     row = await metrics_api._directory_reachability_row()
     assert row["id"] == "directory"
@@ -249,14 +247,9 @@ async def test_health_row_reports_the_last_check(redis, monkeypatch: pytest.Monk
     assert row["status"] == "not_configured", row
 
     # A check that stopped running cannot vouch for the directory.
-    server = await asyncio.start_server(lambda r, w: w.close(), "127.0.0.1", 0)
-    up = server.sockets[0].getsockname()[1]
-    monkeypatch.setattr(dr, "load_targets", AsyncMock(return_value=[("127.0.0.1", up)]))
-    try:
-        await dr.check_once()
-    finally:
-        server.close()
-        await server.wait_closed()
+    monkeypatch.setattr(dr, "load_targets", AsyncMock(return_value=[("dc01.corp.example", 636)]))
+    kcfake.FakeKC.answering = {"ldaps://dc01.corp.example:636"}
+    await dr.check_once()
     assert (await metrics_api._directory_reachability_row())["status"] == "healthy"
     clock[0] += dr.STALE_AFTER_SECONDS + 1
     assert (await metrics_api._directory_reachability_row())["status"] == "unknown"

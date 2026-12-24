@@ -12,6 +12,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { UserManager } from 'oidc-client-ts'
 import { api, configureApiAuth, configureApiUnauthorized } from '../shared/lib/api.js'
 import { logoutRequest } from '../shared/lib/authApi.js'
+import { brokerRedirectArgs } from '../features/auth/brokerSignIn.js'
 import { decodeJwtPayload, rolesFromToken } from '../shared/lib/jwtDecode.js'
 import {
   buildOidcUserManagerSettings,
@@ -284,8 +285,15 @@ export function AuthProvider({ children }) {
     return () => configureApiUnauthorized(null)
   }, [clearSessionOnUnauthorized])
 
-  const beginOidcLogin = useCallback(async () => {
+  /**
+   * Start the SSO redirect. W9-4: `authorize` (from GET /api/auth/broker-sign-in) makes it a
+   * company sign-in: its kc_idp_hint and max_age go to Keycloak unchanged. A malformed one starts
+   * nothing.
+   */
+  const beginOidcLogin = useCallback(async (authorize) => {
     if (!OIDC_ENABLED) throw new Error('OIDC is not enabled')
+    const broker = authorize === undefined ? null : brokerRedirectArgs(authorize)
+    if (authorize !== undefined && !broker) throw new Error('Company sign-in is not available')
     let authority = resolvedAuthority
     if (!authority) authority = await resolveOidcAuthority()
     if (!authority) throw new Error('OIDC authority not ready yet')
@@ -296,6 +304,7 @@ export function AuthProvider({ children }) {
     setResolvedAuthority((prev) => prev ?? authority)
     await mgr.signinRedirect({
       redirect_uri: `${origin}/callback`,
+      ...(broker || {}),
     })
   }, [resolvedAuthority])
 

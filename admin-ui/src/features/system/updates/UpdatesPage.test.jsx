@@ -223,6 +223,55 @@ describe('UpdatesPage', () => {
     cleanup()
   })
 
+  it('shows the pre-check warnings from the check, and they do not block Install (W9-4 R3b)', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue({
+      data: baseStatus({ upload: { upload_id: UPLOAD_ID, bytes: 10, members: 3 } }),
+    })
+    const msg =
+      'After this update, company sign-in reaches your directory from the management address 192.0.2.10. ' +
+      'These domain controllers did not answer from it: dc01.corp.example:636.'
+    vi.spyOn(api, 'post').mockImplementation((url) => {
+      if (url === '/api/update/verify') {
+        return Promise.resolve({
+          data: {
+            ok: true,
+            upload_id: UPLOAD_ID,
+            release_version: 'r1.1.1',
+            edition: 'lite',
+            warnings: [{ key: 'update.warnDirectoryFromMgmt', msg }, { key: 'x' }, 'junk'],
+          },
+        })
+      }
+      return Promise.reject(new Error(`unexpected post ${url}`))
+    })
+    const { container, cleanup } = renderPage()
+    await settle()
+    expect(container.querySelector('[data-testid="update-warnings"]')).toBeNull()
+    await click(buttonByText('Check signature'))
+    const box = container.querySelector('[data-testid="update-warnings"]')
+    expect(box).toBeTruthy()
+    expect(box.textContent).toContain('192.0.2.10')
+    expect(box.textContent).toContain('dc01.corp.example:636')
+    expect(box.querySelectorAll('[data-testid="update-warning"]')).toHaveLength(1)
+    expect(buttonByText('Install update').disabled).toBe(false)
+    cleanup()
+  })
+
+  it('shows no warning box when the check has none', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue({
+      data: baseStatus({ upload: { upload_id: UPLOAD_ID, bytes: 10, members: 3 } }),
+    })
+    vi.spyOn(api, 'post').mockResolvedValue({
+      data: { ok: true, upload_id: UPLOAD_ID, release_version: 'r1.1.1', edition: 'lite', warnings: [] },
+    })
+    const { container, cleanup } = renderPage()
+    await settle()
+    await click(buttonByText('Check signature'))
+    expect(container.textContent).toContain('Nothing has been changed yet')
+    expect(container.querySelector('[data-testid="update-warnings"]')).toBeNull()
+    cleanup()
+  })
+
   it('rolls back only after typed confirm', async () => {
     vi.spyOn(api, 'get').mockResolvedValue({ data: baseStatus({ previous_version: 'r1.0.9', phase: 'done' }) })
     const post = vi.spyOn(api, 'post').mockResolvedValue({ data: { ok: true } })

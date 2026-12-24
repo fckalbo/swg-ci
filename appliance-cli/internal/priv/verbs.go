@@ -65,11 +65,28 @@ const (
 	// VerbOwnMonitoring turns W9-6 "Use my monitoring" on or off: the module resolver decides what
 	// stops or starts (never Prometheus or Alertmanager). amastan-agent only. Never over SSH.
 	VerbOwnMonitoring = "own-monitoring"
+	// W9-4: keycloak-init applies / Tests the company identity provider the console saved, from one
+	// staged request file (host agent only; never over SSH, never a secret on the command line).
+	VerbKeycloakBrokerApply = "keycloak-broker-apply"
+	VerbKeycloakBrokerTest  = "keycloak-broker-test"
 )
 
 // OwnMonitoringRefused starts the error amastan-priv own-monitoring returns for ruling W9-6 Q3 (the
 // operator's module list names obs_full while the switch would be on); amastan-agent maps it to 409.
 const OwnMonitoringRefused = "own-monitoring refused:"
+
+// Each broker verb takes only its own staged file (apply: req-<n>.json may carry the client
+// secret; test: test-<n>.json never does). Not validStagingPath: no /tmp/amastan-test here.
+var keycloakBrokerPathRe = map[string]*regexp.Regexp{
+	VerbKeycloakBrokerApply: regexp.MustCompile(`^/run/amastan/keycloak-broker/req-[0-9]{1,12}\.json$`),
+	VerbKeycloakBrokerTest:  regexp.MustCompile(`^/run/amastan/keycloak-broker/test-[0-9]{1,12}\.json$`),
+}
+
+// ValidKeycloakBrokerRequest: the single argument of a broker verb.
+func ValidKeycloakBrokerRequest(verb, p string) bool {
+	re, ok := keycloakBrokerPathRe[verb]
+	return ok && re.MatchString(p) && path.Clean(p) == p
+}
 
 // updatePathRe confines privileged update args under /var/lib/amastan/update/ (no ..).
 var updatePathRe = regexp.MustCompile(`^/var/lib/amastan/update/[a-zA-Z0-9._+/-]+$`)
@@ -319,6 +336,10 @@ func Parse(verb string, args []string) error {
 	case VerbOwnMonitoring:
 		if len(args) != 1 || (args[0] != "on" && args[0] != "off") {
 			return fmt.Errorf("priv: own-monitoring needs on or off")
+		}
+	case VerbKeycloakBrokerApply, VerbKeycloakBrokerTest:
+		if len(args) != 1 || !ValidKeycloakBrokerRequest(verb, args[0]) {
+			return fmt.Errorf("priv: %s needs one staged request file under /run/amastan/keycloak-broker/", verb)
 		}
 	default:
 		return fmt.Errorf("priv: unknown verb %q", verb)

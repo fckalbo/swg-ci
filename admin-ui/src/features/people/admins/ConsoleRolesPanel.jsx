@@ -16,6 +16,22 @@ async function fetchConsoleRoleMap() {
   return data
 }
 
+// W9-4: the company provider, if one is configured (its groups map as `<alias>/<group>`).
+async function fetchBrokerProvider() {
+  const { data } = await api.get('/admin/identity/broker')
+  return data?.configured === true && typeof data.alias === 'string' && data.alias
+    ? { alias: data.alias, name: typeof data.display_name === 'string' && data.display_name ? data.display_name : data.alias }
+    : null
+}
+
+// A brokered group never gets superadmin (W9-4 Q3); the list stays ROLE_OPTIONS otherwise.
+const PROVIDER_ROLE_OPTIONS = ROLE_OPTIONS.filter((r) => r !== 'superadmin')
+
+/** DELETE body: the provider travels only for a provider row. */
+function removeBody(m) {
+  return m.provider ? { group: m.group, provider: m.provider } : { group: m.group }
+}
+
 /**
  * Superadmin-only directory group → console role mapping (W4-R / C14).
  */
@@ -29,11 +45,19 @@ export function ConsoleRolesPanel() {
   const [role, setRole] = useState('soc_analyst')
   const [confirmSuper, setConfirmSuper] = useState(false)
   const [pendingSuper, setPendingSuper] = useState(null)
+  const [source, setSource] = useState('')
 
   const { data, isPending, isError, error, refetch } = useQuery({
     queryKey: ['admin', 'console-role-map'],
     queryFn: fetchConsoleRoleMap,
   })
+  // No provider (or its settings unreadable): the form stays directory-only, as before.
+  const { data: provider } = useQuery({
+    queryKey: ['admin', 'console-role-map', 'broker-provider'],
+    queryFn: fetchBrokerProvider,
+  })
+  const providerAlias = provider?.alias && source === provider.alias ? provider.alias : ''
+  const roleOptions = providerAlias ? PROVIDER_ROLE_OPTIONS : ROLE_OPTIONS
 
   const upsertMut = useMutation({
     mutationFn: async (body) => (await api.put('/api/v1/admin/identity/console-role-map', body)).data,
@@ -44,6 +68,7 @@ export function ConsoleRolesPanel() {
       setRole('soc_analyst')
       setConfirmSuper(false)
       setPendingSuper(null)
+      setSource('')
     },
     onError: (err) => {
       const detail = err?.response?.data?.detail
@@ -52,8 +77,7 @@ export function ConsoleRolesPanel() {
   })
 
   const deleteMut = useMutation({
-    mutationFn: async (g) =>
-      (await api.delete('/api/v1/admin/identity/console-role-map', { data: { group: g } })).data,
+    mutationFn: async (m) => (await api.delete('/api/v1/admin/identity/console-role-map', { data: removeBody(m) })).data,
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['admin', 'console-role-map'] })
       toast(t('consoleRoles.removed'))
@@ -67,6 +91,11 @@ export function ConsoleRolesPanel() {
   function submitAdd() {
     const g = group.trim()
     if (!g) return
+    if (providerAlias) {
+      if (role === 'superadmin') return
+      upsertMut.mutate({ group: g, role, confirm_superadmin: false, provider: providerAlias })
+      return
+    }
     if (role === 'superadmin' && !confirmSuper) {
       setPendingSuper({ group: g, role })
       return
@@ -112,8 +141,8 @@ export function ConsoleRolesPanel() {
                 </TableRow>
               ) : (
                 ordinary.map((m) => (
-                  <TableRow key={`${m.group}:${m.role}`}>
-                    <TableCell>{m.group}</TableCell>
+                  <TableRow key={`${m.provider || ''}:${m.group}:${m.role}`}>
+                    <TableCell>{m.provider ? m.label || `${m.provider}/${m.group}` : m.group}</TableCell>
                     <TableCell>
                       <span className="font-medium">{m.role}</span>
                       <span className="block text-xs text-ink-faint">{labels[m.role] || ''}</span>
@@ -122,7 +151,7 @@ export function ConsoleRolesPanel() {
                       <Button
                         type="button"
                         variant="secondary"
-                        onClick={() => deleteMut.mutate(m.group)}
+                        onClick={() => deleteMut.mutate(m)}
                         disabled={deleteMut.isPending}
                       >
                         {t('consoleRoles.remove')}
@@ -154,7 +183,7 @@ export function ConsoleRolesPanel() {
                     <Button
                       type="button"
                       variant="secondary"
-                      onClick={() => deleteMut.mutate(m.group)}
+                      onClick={() => deleteMut.mutate(m)}
                       disabled={deleteMut.isPending}
                     >
                       {t('consoleRoles.remove')}
@@ -166,6 +195,30 @@ export function ConsoleRolesPanel() {
           </div>
 
           <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+            {provider ? (
+              <div className="flex flex-col gap-1.5">
+                {/* W9-4 placeholder copy: people.json strings land with W9-2. */}
+                <label htmlFor="console-role-source" className="text-[0.8125rem] font-medium text-ink">
+                  {t('consoleRoles.colSource', { defaultValue: 'Sign-in' })}
+                </label>
+                <select
+                  id="console-role-source"
+                  className="w-full rounded-md border border-seam-strong bg-panel px-3 py-[9px] text-sm text-ink"
+                  value={source}
+                  onChange={(e) => {
+                    const next = e.target.value
+                    setSource(next)
+                    if (next && role === 'superadmin') setRole('soc_analyst')
+                    setConfirmSuper(false)
+                  }}
+                >
+                  <option value="">{t('consoleRoles.sourceDirectory', { defaultValue: 'Directory' })}</option>
+                  <option value={provider.alias}>
+                    {t('consoleRoles.sourceProvider', { name: provider.name, defaultValue: '{{name}} (company sign-in)' })}
+                  </option>
+                </select>
+              </div>
+            ) : null}
             <Field
               id="console-role-group"
               label={t('consoleRoles.colGroup')}
@@ -187,21 +240,26 @@ export function ConsoleRolesPanel() {
                   setConfirmSuper(false)
                 }}
               >
-                {ROLE_OPTIONS.map((r) => (
+                {roleOptions.map((r) => (
                   <option key={r} value={r}>
                     {r}
                   </option>
                 ))}
               </select>
             </div>
-            <Button type="button" onClick={submitAdd} disabled={upsertMut.isPending || !group.trim()}>
+            <Button
+              type="button"
+              data-testid="console-role-add"
+              onClick={submitAdd}
+              disabled={upsertMut.isPending || !group.trim()}
+            >
               {t('consoleRoles.add')}
             </Button>
           </div>
           <p id="console-role-group-name-hint" className="text-xs text-ink-slate">
             {t('consoleRoles.nameHint')}
           </p>
-          {role === 'superadmin' ? (
+          {role === 'superadmin' && !providerAlias ? (
             <label className="flex items-start gap-2 text-sm">
               <input
                 type="checkbox"

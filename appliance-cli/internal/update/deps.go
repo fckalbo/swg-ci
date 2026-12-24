@@ -31,6 +31,18 @@ type Deps struct {
 	StackRestart     func() error
 	Now              func() time.Time
 	After            func(d time.Duration) <-chan time.Time
+	// DirectoryFromMgmt (W9-4): the directory probe run from the path Keycloak has after the
+	// update (management egress). Warns only (PreCheckWarnings); nil means "could not be checked".
+	DirectoryFromMgmt func() (DirectoryProbe, error)
+}
+
+// DirectoryProbe is the result of the directory probe from the management address (W9-4 §7.1):
+// Applicable is false when no company directory is connected (or single sign-on is off).
+type DirectoryProbe struct {
+	Applicable bool
+	Reachable  bool
+	MgmtIP     string
+	Unreached  []string // host:port that did not answer
 }
 
 // DefaultDeps returns production wiring for every SharedPreCheck probe.
@@ -54,6 +66,8 @@ func DefaultDeps() Deps {
 		StackRestart:     func() error { return fmt.Errorf("update: stack restart requires amastan-priv") },
 		Now:              time.Now,
 		After:            time.After,
+		// W9-4: warns only (PreCheckWarnings); a probe that cannot run is the "could not check" warning.
+		DirectoryFromMgmt: probeDirectoryFromMgmt,
 	}
 }
 

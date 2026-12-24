@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
@@ -24,6 +25,7 @@ from .models import (
     NetworkStatusResponse,
     RollbackResponse,
 )
+from . import broker_ops
 from . import grow_ops
 from . import metrics_push_ops
 from . import own_monitoring_ops
@@ -109,6 +111,57 @@ def priv_grow_root() -> dict:
         return grow_ops.run_grow_root()
     except RuntimeError as exc:
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc)) from exc
+
+
+async def _broker_request_body(request: Request) -> dict:
+    raw = await request.body()
+    try:
+        validate_payload_size(raw)
+        body = json.loads(raw.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError) as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="invalid broker request") from exc
+    return body
+
+
+@app.post("/v1/priv/keycloak-broker-apply")
+async def priv_keycloak_broker_apply(request: Request) -> dict:
+    """W9-4: apply the requested company identity provider (amastan-priv keycloak-broker-apply)."""
+    _mutation_guard()
+    body = await _broker_request_body(request)
+    try:
+        return await asyncio.to_thread(broker_ops.run_broker_apply, body)
+    except OSError as exc:
+        # Staging refused (a linked or unusable folder): plain, as the Go agent answers.
+        logger.warning("broker request not staged: %s", type(exc).__name__)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="cannot stage the broker request"
+        ) from exc
+    except ValueError as exc:
+        # Shape errors only: the message never carries a field value (the request has the secret).
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)[:200]) from exc
+
+
+@app.post("/v1/priv/keycloak-broker-test")
+async def priv_keycloak_broker_test(request: Request) -> dict:
+    """W9-4: Test the provider from keycloak-init on the management egress (keycloak-broker-test)."""
+    _mutation_guard()
+    body = await _broker_request_body(request)
+    try:
+        return await asyncio.to_thread(broker_ops.run_broker_test, body)
+    except OSError as exc:
+        # Staging refused (a linked or unusable folder): plain, as the Go agent answers.
+        logger.warning("broker request not staged: %s", type(exc).__name__)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="cannot stage the broker request"
+        ) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)[:200]) from exc
+
+
+@app.get("/v1/net/mgmt-egress")
+def net_mgmt_egress() -> dict:
+    """W9-4 §7.2: read-only management egress state (W9-1e's /run/amastan/egress/mgmt-egress.json)."""
+    return broker_ops.read_mgmt_egress_state()
 
 
 @app.get("/v1/interface")

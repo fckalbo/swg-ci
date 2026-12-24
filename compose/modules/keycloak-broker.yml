@@ -1,0 +1,19 @@
+# W9-4 (docs/design/w9-4-idp-broker.md §8): company sign-in (identity provider broker) objects.
+# Ruling W9-4 LITE: Lite is frozen, so lib-modules.sh appends this file on every layout but the Lite
+# pack (the same rule as alertmanager-pagerduty.yml) and the Lite render is unchanged
+# (tests/scripts/test_w9_5_pagerduty_compose.py, test_w9_4_keycloak_mgmt_egress.py). On Lite the
+# broker is refused up front: "company sign-in is not available on Lite".
+services:
+  keycloak:
+    environment:
+      # Q4: private CAs for a company identity provider. The same read-only folder is mounted in
+      # keycloak-init, so the Test trusts exactly what sign-in trusts. No skip-verify.
+      - KC_TRUSTSTORE_PATHS=/opt/amastan/truststore
+    volumes:
+      - /var/lib/amastan/keycloak-truststore:/opt/amastan/truststore:ro
+
+  keycloak-init:
+    volumes:
+      # The sidecar's numeric-host refusal, one file shared read-only, and the Keycloak truststore.
+      - ./sidecar/app/identity/broker_host.py:/scripts/broker_host.py:ro
+      - /var/lib/amastan/keycloak-truststore:/opt/amastan/truststore:ro

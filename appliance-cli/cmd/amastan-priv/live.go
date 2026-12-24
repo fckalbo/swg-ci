@@ -3,8 +3,11 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,7 +19,9 @@ import (
 	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/datadisk"
 	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/diskencrypt"
 	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/priv"
+	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/selftest"
 	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/stackenv"
+	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/update"
 )
 
 func runLiveVerb(verb string, args []string) error {
@@ -111,6 +116,11 @@ func runLiveVerb(verb string, args []string) error {
 			return fmt.Errorf("own-monitoring needs on or off")
 		}
 		return liveOwnMonitoring(args[0], os.Stdout)
+	case priv.VerbKeycloakBrokerApply, priv.VerbKeycloakBrokerTest:
+		if len(args) != 1 {
+			return fmt.Errorf("%s needs one staged request file", verb)
+		}
+		return liveKeycloakBroker(verb, args[0])
 	default:
 		return fmt.Errorf("live verb %s not implemented", verb)
 	}
@@ -796,4 +806,272 @@ func runUpdateGrub() error {
 		return fmt.Errorf("%w: %s", err, bytes.TrimSpace(out))
 	}
 	return nil
+}
+
+// --- W9-4: company identity provider (keycloak-init apply / Test) ---
+
+// keycloakBrokerTimeouts stay under the host agent's own limits (120 s apply, 90 s Test).
+var keycloakBrokerTimeouts = map[string]time.Duration{
+	priv.VerbKeycloakBrokerApply: 110 * time.Second,
+	priv.VerbKeycloakBrokerTest:  80 * time.Second,
+}
+
+var keycloakBrokerModes = map[string]string{
+	priv.VerbKeycloakBrokerApply: "--apply-broker-request",
+	priv.VerbKeycloakBrokerTest:  "--test-broker-request",
+}
+
+// testKeycloakBrokerRun replaces the docker run under a test live root.
+var testKeycloakBrokerRun func(argv []string) error
+
+// keycloakBrokerComposeArgv is the full argv (from "docker") of the one keycloak-init run: the
+// staged request mounted read-only, nothing else from the caller. The compose command must be
+// "docker compose" with only -p / -f / --profile, and carry --profile sso (keycloak-init is in it).
+func keycloakBrokerComposeArgv(composeCmd, verb, reqPath string) ([]string, error) {
+	mode, ok := keycloakBrokerModes[verb]
+	if !ok {
+		return nil, fmt.Errorf("%s is not a keycloak broker verb", verb)
+	}
+	if !priv.ValidKeycloakBrokerRequest(verb, reqPath) {
+		return nil, fmt.Errorf("%s: request file must be its own staged file under /run/amastan/keycloak-broker/", verb)
+	}
+	tokens := strings.Fields(composeCmd)
+	if len(tokens) < 3 || tokens[0] != "docker" || tokens[1] != "compose" {
+		return nil, fmt.Errorf("SWG_COMPOSE_CMD must start with \"docker compose\"")
+	}
+	sso := false
+	for i := 2; i < len(tokens); i += 2 {
+		if i+1 >= len(tokens) {
+			return nil, fmt.Errorf("SWG_COMPOSE_CMD: %s needs a value", tokens[i])
+		}
+		switch tokens[i] {
+		case "-p":
+		case "-f":
+			if strings.Contains(tokens[i+1], "mgmt-egress") {
+				// W9-1 R4g: the overlay is never stored; only a start path (or the Test, below) adds it.
+				return nil, fmt.Errorf("SWG_COMPOSE_CMD names the management egress overlay")
+			}
+		case "--profile":
+			sso = sso || tokens[i+1] == "sso"
+		default:
+			return nil, fmt.Errorf("SWG_COMPOSE_CMD: unexpected token %q", tokens[i])
+		}
+	}
+	if !sso {
+		return nil, fmt.Errorf("single sign-on is off (SWG_COMPOSE_CMD has no --profile sso)")
+	}
+	argv := append([]string{}, tokens...)
+	argv = append(argv,
+		"run", "--rm", "--no-deps", "-T",
+		"-v", reqPath+":/run/broker-request.json:ro",
+		"keycloak-init",
+		"python3", "/scripts/keycloak_configure_ai_swg.py", mode, "/run/broker-request.json",
+	)
+	return argv, nil
+}
+
+// liveKeycloakBroker runs keycloak-init once. Its stdout (the one-line JSON summary, never the
+// secret) goes to the host agent; the request file stays the host agent's to delete.
+func liveKeycloakBroker(verb, reqPath string) error {
+	env, _ := selftest.LoadRuntimeEnv([]string{priv.RuntimeEnvPath()})
+	composeCmd := strings.TrimSpace(env["SWG_COMPOSE_CMD"])
+	// Ruling W9-4 LITE: Lite is frozen (no truststore, no shared host check in its render), so both
+	// verbs are refused first, before the egress, the model check or keycloak-init.
+	if stackenv.ComposeIsLite(composeCmd) {
+		return keycloakBrokerRefused(verb, stackenv.KeycloakBrokerLiteDetail)
+	}
+	if verb == priv.VerbKeycloakBrokerTest {
+		return liveKeycloakBrokerTest(composeCmd, reqPath)
+	}
+	argv, err := keycloakBrokerComposeArgv(composeCmd, verb, reqPath)
+	if err != nil {
+		return err
+	}
+	if priv.LiveRoot() != "/" {
+		if testKeycloakBrokerRun != nil {
+			return testKeycloakBrokerRun(argv)
+		}
+		return nil
+	}
+	install, err := keycloakBrokerPreflight(verb, composeCmd, reqPath)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), keycloakBrokerTimeouts[verb])
+	defer cancel()
+	return runKeycloakBrokerCompose(ctx, verb, install, argv)
+}
+
+// keycloakBrokerPreflight: the installed compose command and a private regular request file.
+func keycloakBrokerPreflight(verb, composeCmd, reqPath string) (string, error) {
+	install := stackenv.InstallRoot()
+	if _, err := stackenv.ValidateComposeCmd(install, composeCmd); err != nil {
+		return "", err
+	}
+	if st, err := os.Lstat(reqPath); err != nil || !st.Mode().IsRegular() || st.Mode().Perm()&0o077 != 0 {
+		return "", fmt.Errorf("%s: request file must be a private regular file", verb)
+	}
+	return install, nil
+}
+
+func runKeycloakBrokerCompose(ctx context.Context, verb, install string, argv []string) error {
+	cmd := priv.CommandContext(ctx, "/usr/bin/docker", argv[1:]...)
+	cmd.Dir = install
+	cmd.Stdout = keycloakBrokerStdout
+	cmd.Stderr = os.Stderr
+	if err := cmd.Run(); err != nil {
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return fmt.Errorf("%s: keycloak-init did not finish within %s", verb, keycloakBrokerTimeouts[verb])
+		}
+		return fmt.Errorf("%s: keycloak-init: %w", verb, err)
+	}
+	return nil
+}
+
+// --- W9-4 ruling Q3: the Test reaches the company provider only by the management egress ---
+//
+// The stored SWG_COMPOSE_CMD never carries W9-1e's overlay (R4g): only the start paths append it,
+// after their host-firewall check. The Test is the one keycloak-init run that calls the provider,
+// so it appends the overlay itself, last, when the host firewall's state says the egress is open
+// (ready or degraded: SNAT in place), and runs W9-1's model check (amastan_mgmt_egress_gate,
+// switch on) on that argv first. Otherwise it does not run: no fall back to the default route.
+// The apply only calls Keycloak's admin API on keycloak-internal: unchanged.
+
+const keycloakBrokerEgressOverlay = "compose/overlays/mgmt-egress.yml"
+
+var keycloakBrokerEgressReasons = map[string]string{"management_plane_closed": "the management network is closed"}
+
+// keycloakBrokerStdout carries keycloak-init's summary, or amastan-priv's own when it refuses.
+var keycloakBrokerStdout io.Writer = os.Stdout
+
+// testKeycloakBrokerGate replaces W9-1's model check under a test live root; nil there refuses.
+var testKeycloakBrokerGate func(compose []string) error
+
+// keycloakBrokerEgressOpen: nil when the host firewall's state file says ready or degraded,
+// otherwise the reason, in the words of design §7.2.
+func keycloakBrokerEgressOpen() error {
+	notReady := func(reason string) error { return fmt.Errorf("the management egress is not ready (%s)", reason) }
+	f, err := os.Open(priv.PathInRoot(update.MgmtEgressStateLogical))
+	if errors.Is(err, fs.ErrNotExist) {
+		return notReady("the management egress state is not written")
+	}
+	if err != nil {
+		return notReady("the management egress state cannot be read")
+	}
+	defer f.Close()
+	raw, err := io.ReadAll(io.LimitReader(f, 64<<10))
+	var doc struct {
+		State  string `json:"state"`
+		Reason any    `json:"reason"`
+	}
+	if err != nil || json.Unmarshal(raw, &doc) != nil {
+		return notReady("the management egress state cannot be read")
+	}
+	switch doc.State {
+	case "ready", "degraded":
+		return nil
+	case "not_ready":
+		reason, _ := doc.Reason.(string)
+		if reason = strings.TrimSpace(reason); reason == "" {
+			reason = "no reason given"
+		}
+		if r := []rune(reason); len(r) > 200 {
+			reason = string(r[:200])
+		}
+		if plain, ok := keycloakBrokerEgressReasons[reason]; ok {
+			reason = plain
+		}
+		return notReady(reason)
+	}
+	return notReady("the management egress state cannot be read")
+}
+
+// keycloakBrokerEgressArgv is the Test's argv with the overlay as its last compose file, and the
+// compose part of it (what the model check renders).
+func keycloakBrokerEgressArgv(composeCmd, reqPath string) (argv, compose []string, err error) {
+	base, err := keycloakBrokerComposeArgv(composeCmd, priv.VerbKeycloakBrokerTest, reqPath)
+	if err != nil {
+		return nil, nil, err
+	}
+	n := len(strings.Fields(composeCmd))
+	compose = append(append([]string{}, base[:n]...), "-f", keycloakBrokerEgressOverlay)
+	return append(append([]string{}, compose...), base[n:]...), compose, nil
+}
+
+// keycloakBrokerGateScript sources the shipped stack-prepare library (as its tests do) and runs its
+// management egress gate with the switch on. die prints the gate's code on stdout.
+const keycloakBrokerGateScript = `set -euo pipefail
+ROOT=$1; LIB=$2; shift 2
+log() { printf '%s\n' "$*" >&2; }
+die() { printf '%s\n' "$*"; exit 1; }
+source "$LIB"
+AMASTAN_MGMT_EGRESS=on amastan_mgmt_egress_gate "$@"`
+
+// keycloakBrokerEgressGate runs W9-1's model check on compose (from "docker"; docker is the binary
+// the check renders with). A refusal names the gate's code.
+func keycloakBrokerEgressGate(ctx context.Context, install, docker string, compose []string) error {
+	lib := filepath.Join(install, "scripts/appliance/stack-prepare/lib-stack-prepare.sh")
+	args := append([]string{"-c", keycloakBrokerGateScript, "amastan-priv", install, lib, docker}, compose[1:]...)
+	cmd := priv.CommandContext(ctx, "/bin/bash", args...)
+	cmd.Dir = install
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	cmd.Stderr = os.Stderr
+	if err := cmd.Run(); err != nil {
+		lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+		code := strings.TrimSpace(lines[len(lines)-1])
+		if !regexp.MustCompile(`^[a-z_:.0-9-]{1,120}$`).MatchString(code) {
+			code = "mgmt_egress_render_failed"
+		}
+		return fmt.Errorf("the management egress model check refused the Test (%s)", code)
+	}
+	return nil
+}
+
+// keycloakBrokerRefused prints a failed summary with detail (keycloak-init's shape) and returns it.
+func keycloakBrokerRefused(verb, detail string) error {
+	line, _ := json.Marshal(map[string]any{"state": "failed", "ok": false, "detail": detail})
+	_, _ = fmt.Fprintln(keycloakBrokerStdout, string(line))
+	return fmt.Errorf("%s: %s", verb, detail)
+}
+
+// keycloakBrokerTestRefused prints the summary the host agent shows (keycloak-init's own shape)
+// and returns the refusal.
+func keycloakBrokerTestRefused(err error) error {
+	line, _ := json.Marshal(map[string]any{"state": "failed", "ok": false, "detail": "the Test did not run: " + err.Error()})
+	_, _ = fmt.Fprintln(keycloakBrokerStdout, string(line))
+	return fmt.Errorf("%s: %w", priv.VerbKeycloakBrokerTest, err)
+}
+
+func liveKeycloakBrokerTest(composeCmd, reqPath string) error {
+	verb := priv.VerbKeycloakBrokerTest
+	argv, compose, err := keycloakBrokerEgressArgv(composeCmd, reqPath)
+	if err != nil {
+		return err
+	}
+	if err := keycloakBrokerEgressOpen(); err != nil {
+		return keycloakBrokerTestRefused(err)
+	}
+	if priv.LiveRoot() != "/" {
+		if testKeycloakBrokerGate == nil {
+			return keycloakBrokerTestRefused(errors.New("the management egress model check is not available"))
+		}
+		if err := testKeycloakBrokerGate(compose); err != nil {
+			return keycloakBrokerTestRefused(err)
+		}
+		if testKeycloakBrokerRun != nil {
+			return testKeycloakBrokerRun(argv)
+		}
+		return nil
+	}
+	install, err := keycloakBrokerPreflight(verb, composeCmd, reqPath)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), keycloakBrokerTimeouts[verb])
+	defer cancel()
+	if err := keycloakBrokerEgressGate(ctx, install, "/usr/bin/docker", compose); err != nil {
+		return keycloakBrokerTestRefused(err)
+	}
+	return runKeycloakBrokerCompose(ctx, verb, install, argv)
 }

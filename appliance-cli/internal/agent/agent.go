@@ -9,6 +9,7 @@
 package agent
 
 import (
+	"context"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
@@ -79,6 +80,11 @@ type Config struct {
 	MetricsPushRunning func() bool
 	MetricsPushChown   func(path string, uid, gid int) error // nil: os.Lchown
 	DataPrefixes       func() ([]netip.Prefix, error)        // the data-plane address and subnet: refused
+	// W9-4 company sign-in (broker.go). BrokerStagingDir is DefaultBrokerStagingDir on the
+	// appliance; empty, or no BrokerRun, answers 503. MgmtEgressState is W9-1e's state file.
+	BrokerStagingDir string
+	BrokerRun        func(ctx context.Context, verb, path string) (BrokerResult, error)
+	MgmtEgressState  string
 
 	// W9-6 "Use my monitoring" (ownmonitoring.go): runs amastan-priv own-monitoring on|off. nil: the
 	// route answers 503. ErrOwnMonitoringConflict: the operator's module list names obs_full (409).
@@ -136,6 +142,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/update/rollback", s.updateRollback)
 	mux.HandleFunc("PUT /v1/metrics/remote-write", s.metricsPush)
 	mux.HandleFunc("PUT /v1/monitoring/own", s.ownMonitoring)
+	// W9-4: the lab host agent's routes, same paths and payloads (broker.go).
+	mux.HandleFunc("POST /v1/priv/keycloak-broker-apply", s.keycloakBrokerApply)
+	mux.HandleFunc("POST /v1/priv/keycloak-broker-test", s.keycloakBrokerTest)
+	mux.HandleFunc("GET /v1/net/mgmt-egress", s.mgmtEgress)
 	return s.guard(mux)
 }
 

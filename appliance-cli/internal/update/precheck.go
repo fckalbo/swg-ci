@@ -108,6 +108,56 @@ func PreCheck(m *Manifest, deps Deps) error {
 	return nil
 }
 
+// Warning is a pre-check finding that never refuses the update (Key is an i18n key hint).
+type Warning struct {
+	Key string
+	Msg string
+}
+
+// PreCheckWarnings lists what the operator should know before updating. Unlike PreCheck it never
+// refuses; a probe that is missing or cannot run is reported in plain words, never silently.
+func PreCheckWarnings(m *Manifest, deps Deps) []Warning {
+	_ = m
+	var out []Warning
+	if w, ok := directoryWarning(deps); ok {
+		out = append(out, w)
+	}
+	return out
+}
+
+// directoryWarning (W9-4 §7.1): after the update, company sign-in reaches the directory from the
+// management address. Say so by name when a domain controller does not answer from it.
+func directoryWarning(deps Deps) (Warning, bool) {
+	unchecked := Warning{
+		Key: "update.warnDirectoryUnchecked",
+		Msg: "The update could not check whether your company directory answers from the management address. " +
+			"After the update, look at Health > Company directory; if it is red, allow the management address " +
+			"in the firewall on the LDAP ports (389 or 636).",
+	}
+	if deps.DirectoryFromMgmt == nil {
+		return unchecked, true
+	}
+	p, err := deps.DirectoryFromMgmt()
+	if err != nil {
+		return unchecked, true
+	}
+	if !p.Applicable || p.Reachable {
+		return Warning{}, false
+	}
+	ip := strings.TrimSpace(p.MgmtIP)
+	if ip == "" {
+		ip = "(not set)"
+	}
+	return Warning{
+		Key: "update.warnDirectoryFromMgmt",
+		Msg: fmt.Sprintf(
+			"After this update, company sign-in reaches your directory from the management address %s. "+
+				"These domain controllers did not answer from it: %s. Allow %s in the firewall on the LDAP ports "+
+				"(389 or 636), or company sign-in stops after the update.",
+			ip, strings.Join(p.Unreached, ", "), ip),
+	}, true
+}
+
 // AcquireLock creates the lock file exclusively. It records the holder's pid and this boot's id
 // (BootID), so boot recovery can tell a lock whose holder died with an earlier boot.
 func AcquireLock() error {
