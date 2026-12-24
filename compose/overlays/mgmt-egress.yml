@@ -7,7 +7,8 @@
 #
 # The bridge amastan-mgmt0 is not masqueraded by Docker: the host firewall SNATs it to
 # SWG_MGMT_IP on the management NIC while the egress is open, and drops it otherwise.
-# Members: siem-exporter, keycloak, keycloak-init (W9-4). Never a sidecar, Envoy, HAProxy,
+# Members: siem-exporter, keycloak, keycloak-init (W9-4), mail-engine (W9-5: chat alerts and relay
+# mail; not in the Community lite render, so not a member there). Never a sidecar, Envoy, HAProxy,
 # tls-bump or Triton.
 networks:
   mgmt-egress:
@@ -39,6 +40,13 @@ services:
       mgmt-egress:
         gw_priority: 100
   keycloak-init:
+    networks:
+      mgmt-egress:
+        gw_priority: 100
+  # W9-5: chat alerts and relay mail leave by the bridge, as Keycloak (no state mount: only the
+  # exporter reads the egress state; a closed egress is dropped by the host firewall).
+  # docs/design/w9-5-chat-channels.md §1.5.
+  mail-engine:
     networks:
       mgmt-egress:
         gw_priority: 100

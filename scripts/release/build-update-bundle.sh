@@ -26,6 +26,9 @@ MAKE_TAR=0
 # otherwise. One path per word, no comment inside the list. W9-2 (ruling W9-2 R5 item 4) needs
 # docker-compose.yml (the profiled metrics-push service and its WAL volume) and
 # scripts/release/lib-community-compose.sh (the --profile metrics-push switch): both are listed.
+# W9-5 needs compose/modules/alertmanager-pagerduty.yml (lib-modules.sh appends it) and the two
+# files it mounts into Alertmanager: monitoring/alertmanager/alertmanager.pagerduty.yml.tpl and
+# scripts/render-alertmanager-config.sh (not watched; a missing mount source becomes a directory).
 UPDATE_CONFIG_PATHS=(
   docker-compose.yml
   docker-compose.appliance-data.yml
@@ -38,6 +41,7 @@ UPDATE_CONFIG_PATHS=(
   compose/community/appliance-services.yml
   compose/layout/lite.yml
   compose/layout/standard.yml
+  compose/modules/alertmanager-pagerduty.yml
   compose/modules/goblin.yml
   compose/modules/sidecar-core-deps-standard.yml
   compose/modules/sidecar-core-deps.yml
@@ -46,6 +50,7 @@ UPDATE_CONFIG_PATHS=(
   compose/packs/community-pack.yml
   compose/packs/lite-ml-pin.yml
   compose/packs/lite-pack.yml
+  monitoring/alertmanager/alertmanager.pagerduty.yml.tpl
   scripts/appliance/lib-modules.sh
   scripts/appliance/lib-runtime-env.sh
   scripts/appliance/lib-sso-enabled.sh
@@ -56,6 +61,7 @@ UPDATE_CONFIG_PATHS=(
   scripts/appliance/stack-prepare/sidecar-helper.py
   scripts/appliance/stack-prepare/tls-bootstrap.py
   scripts/integrations/check_mgmt_egress_subnet.py
+  scripts/render-alertmanager-config.sh
   scripts/release/lib-community-compose.sh
   scripts/release/lib-verify-preloaded-images.sh
   packaging/host/firewall/amastan-host-firewall.sh

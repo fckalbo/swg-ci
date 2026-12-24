@@ -10,6 +10,9 @@ module posts them to the chat channels without touching the database:
   starts;
 - no copy (never read since this change, or unreadable) is a failure (503: Alertmanager retries and
   counts it), never a silent success; an empty list is "no channels" (nothing to post).
+- W9-5: the copy holds only links that pass ``chat.check_url``, is checked again when read (a copy
+  written by an older version cannot send a refused link) and each link goes through the same send
+  gate as dispatch; every link refused is a failure (503). The post carries the alert's severity.
 
 Everything else keeps going through the bell and dispatch (it would otherwise post twice).
 """
@@ -35,8 +38,25 @@ def _cache_path() -> Path:
     return mail_settings._key_path().parent / CACHE_NAME
 
 
-def cached_channels() -> list[str] | None:
-    """The last channel list read from MongoDB; None when there is no readable copy."""
+def _checked(urls: list[str]) -> list[str]:
+    from . import chat
+
+    out = []
+    for u in urls:
+        try:
+            chat.check_url(u)
+        except chat.ChannelRefused:
+            continue
+        out.append(u)
+    return out
+
+
+def _read_copy() -> tuple[list[str], int] | None:
+    """(links, refused count) from the copy, links checked again; None when there is no readable copy.
+
+    W9-5 format: ``{"v": 2, "urls": [...], "refused": n}``. A plain list is a copy written before
+    W9-5: its refused links are dropped and counted here, never posted.
+    """
     path = _cache_path()
     try:
         raw = mail_settings.decrypt(path.read_text(encoding="ascii").strip())
@@ -45,22 +65,38 @@ def cached_channels() -> list[str] | None:
     if not raw:
         return None
     try:
-        urls = json.loads(raw)
+        doc = json.loads(raw)
     except ValueError:
         return None
-    return [str(u) for u in urls] if isinstance(urls, list) else None
+    if isinstance(doc, list):
+        urls, refused = [str(u) for u in doc], 0
+    elif isinstance(doc, dict) and isinstance(doc.get("urls"), list):
+        urls, refused = [str(u) for u in doc["urls"]], int(doc.get("refused") or 0)
+    else:
+        return None
+    clean = _checked(urls)
+    return clean, refused + len(urls) - len(clean)
+
+
+def cached_channels() -> list[str] | None:
+    """The last channel list read from MongoDB, checked links only; None when there is no readable copy."""
+    copy = _read_copy()
+    return None if copy is None else copy[0]
 
 
 def remember_channels(urls: list[str]) -> None:
-    """Keep the copy in step with MongoDB (0600, atomic replace). A failure is logged, not raised:
-    the database path that called it still works."""
-    clean = [str(u) for u in urls]
-    if cached_channels() == clean:
+    """Keep the copy in step with MongoDB (0600, atomic replace): checked links only, plus how many
+    were refused (so a list of refused links is a failure, not "no channels"). A failure is logged,
+    not raised: the database path that called it still works."""
+    all_urls = [str(u) for u in urls]
+    clean = _checked(all_urls)
+    state = (clean, len(all_urls) - len(clean))
+    if _read_copy() == state:
         return
     path = _cache_path()
     tmp = path.with_name(f".{CACHE_NAME}.tmp")
     try:
-        token = mail_settings.encrypt(json.dumps(clean))
+        token = mail_settings.encrypt(json.dumps({"v": 2, "urls": clean, "refused": state[1]}))
         path.parent.mkdir(parents=True, exist_ok=True)
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "w", encoding="ascii") as fh:
@@ -92,17 +128,34 @@ async def deliver(payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     ][:MAX_ALERTS]
     if not alerts:
         return 200, {"status": "nothing_to_post", "posted": 0}
-    urls = cached_channels()
-    if urls is None:
+    copy = _read_copy()
+    if copy is None:
         logger.warning("direct alert not posted: no readable copy of the chat channel list")
         return 503, {"status": "no_channel_copy", "posted": 0}
-    if not urls:
+    stored, refused = copy
+    if not stored and not refused:
         return 200, {"status": "no_channels", "posted": 0}
+    urls = []
+    for u in stored:
+        why = await chat._gate(u)
+        if why is None:
+            urls.append(u)
+        else:
+            logger.warning("direct alert: one chat link refused (%s)", why.code)
+    if not urls:
+        return 503, {"status": "channels_refused", "posted": 0}
+    key = chat._pseudonym_key()
     posted = 0
     for alert in alerts:
         subject, body = _post_text(alert)
+        msg = chat.render({
+            "title": subject, "body": body, "severity": (alert.get("labels") or {}).get("severity"),
+            "state": "cleared" if str(alert.get("status") or "") == "resolved" else "open",
+        }, include_names=False, key=key)
         try:
-            ok = await asyncio.wait_for(asyncio.to_thread(chat._notify_sync, urls, subject, body), timeout=30)
+            ok = await asyncio.wait_for(
+                asyncio.to_thread(chat._notify_sync, urls, msg["title"], msg["body"], msg["notify_type"]), timeout=30
+            )
         except Exception as exc:  # noqa: BLE001
             logger.warning("direct alert post failed: %s", type(exc).__name__)
             ok = False

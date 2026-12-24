@@ -68,6 +68,12 @@ amastan_apply_modules_to_compose() {
   while IFS= read -r f; do
     HA_COMPOSE="${HA_COMPOSE:-} -f ${f}"
   done < <(amastan_modules_files "${layout}")
+  # W9-5 (CTO Q7): the PagerDuty key volume (Alertmanager read-only, sidecar-a writes) on the
+  # standard and HA layouts and on the Community pack, which runs on layout lite with
+  # SWG_PACK=community; the Lite pack and lab layout lite never get it (design §6.2).
+  if [[ "${layout}" != "lite" || "${SWG_PACK:-}" == "community" ]]; then
+    HA_COMPOSE="${HA_COMPOSE} -f compose/modules/alertmanager-pagerduty.yml"
+  fi
 
   if ((${#AMASTAN_MODULE_PROFILES[@]} > 0)); then
     local prof

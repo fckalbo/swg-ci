@@ -137,6 +137,13 @@ async def get_settings() -> dict[str, Any]:
 @app.put("/v1/settings", dependencies=[Depends(require_token)])
 async def put_settings(body: dict = Body(...), x_swg_actor: str = Header(default="", alias="X-SWG-Actor")) -> dict[str, Any]:
     try:
+        clean = mail_settings.validate(body)
+        if outbound.login_without_tls(clean["security"], clean["username"], body.get("password")):
+            # W9-5 §5.1: no password in clear. A lab relay keeps "none" without a login.
+            raise ValueError(
+                "security none cannot carry a login (user name or password): choose STARTTLS or SSL, "
+                "or remove the login"
+            )
         return await mail_settings.save(body, actor=x_swg_actor[:120] or "admin")
     except ValueError as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
@@ -193,10 +200,45 @@ async def chat_channels() -> dict[str, Any]:
 
 @app.post("/v1/chat", dependencies=[Depends(require_token)])
 async def chat_add(body: dict = Body(...), x_swg_actor: str = Header(default="", alias="X-SWG-Actor")) -> dict[str, Any]:
+    """W9-5: one channel from its form (``type`` + fields), or an old-style ``{url}``; same check."""
     try:
-        return await chat.add(str(body.get("url") or ""), actor=x_swg_actor[:120] or "admin")
+        return await chat.add_channel(dict(body), actor=x_swg_actor[:120] or "admin")
     except ValueError as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
+
+
+@app.post("/v1/chat/preview", dependencies=[Depends(require_token)])
+async def chat_preview(body: dict = Body(...)) -> dict[str, Any]:
+    """W9-5 §3: what a channel of this type receives, rendered by the function that sends."""
+    try:
+        return chat.preview(str(body.get("type") or ""), body.get("include_names") is True)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
+
+
+@app.put("/v1/chat/{index}/privacy", dependencies=[Depends(require_token)])
+async def chat_privacy(index: int, body: dict = Body(...),
+                       x_swg_actor: str = Header(default="", alias="X-SWG-Actor")) -> dict[str, Any]:
+    include = body.get("include_names")
+    if not isinstance(include, bool):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "include_names must be true or false")
+    try:
+        return await chat.set_privacy(index, include, actor=x_swg_actor[:120] or "admin")
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
+
+
+@app.post("/v1/chat/{index}/test", dependencies=[Depends(require_token)])
+async def chat_test_one(index: int) -> dict[str, Any]:
+    """W9-5 §4: the test message to this channel only; the result is kept as its last-sent / last-error."""
+    try:
+        return await chat.test_channel(index)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
 
 
 @app.delete("/v1/chat/{index}", dependencies=[Depends(require_token)])
@@ -205,6 +247,8 @@ async def chat_remove(index: int, x_swg_actor: str = Header(default="", alias="X
         return await chat.remove(index, actor=x_swg_actor[:120] or "admin")
     except ValueError as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
 
 
 @app.post("/v1/notify", dependencies=[Depends(require_token)])
@@ -218,6 +262,7 @@ async def chat_notify(body: dict = Body(...)) -> dict[str, Any]:
         idempotency_key=body.get("idempotency_key") or None,
         severity=str(body.get("severity") or "") or None,
         state=str(body.get("state") or "") or None,
+        people=body.get("people") if isinstance(body.get("people"), dict) else None,
     )
 
 

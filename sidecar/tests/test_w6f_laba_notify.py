@@ -114,7 +114,7 @@ def fake_apprise(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
     monkeypatch.setattr(apprise, "Apprise", _FakeApprise)
 
     async def _urls() -> list[str]:
-        return ["json://127.0.0.1:9/hook"]
+        return ["slack://T0LABA17/B0LABA17/fixturefixturefixture0000"]
 
     monkeypatch.setattr(chat, "load", _urls)
     monkeypatch.setattr(outbound, "_coll", lambda: None)
