@@ -23,6 +23,7 @@ import { api } from '@/shared/lib/api.js'
 import { gatewayRedundancy, groupHealthComponents } from '../lib/healthPlainGroups.js'
 import { healthComponentLabel, healthRowNote, internetDownNotice } from '../lib/healthComponentLabel.js'
 import { DISK_CATEGORIES, diskUsageView } from '../lib/diskUsageView.js'
+import { selfTestView } from '../lib/selfTestView.js'
 
 /** @param {string | undefined} status */
 function rowChip(status) {
@@ -31,6 +32,80 @@ function rowChip(status) {
   if (status === 'unknown') return 'accent'
   if (status === 'not_configured' || status === 'not_in_edition') return 'neutral'
   return 'neutral'
+}
+
+const SELFTEST_REASON_KEY = {
+  no_report: 'healthPage.selfTestReasonNoReport',
+  state_dir_missing: 'healthPage.selfTestReasonStateDirMissing',
+}
+
+/** @param {{ items: import('../lib/selfTestView.js').SelfTestItem[], title: string, tone: 'block' | 'safe' | 'neutral' }} props */
+function SelfTestGroup({ items, title, tone }) {
+  const { t } = useTranslation()
+  if (!items.length) return null
+  return (
+    <div>
+      <h3 className="text-sm font-medium">
+        <Chip tone={tone}>{title}</Chip>
+      </h3>
+      <ul className="mt-1 list-disc ps-5 text-ink-slate">
+        {items.map((c, i) => (
+          <li key={`${c.id}-${i}`}>
+            <span className="font-medium text-ink">{c.title || t('common.emptyValue')}</span>
+            {c.fix ? <span> — {c.fix}</span> : null}
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+/** @param {{ view: import('../lib/selfTestView.js').SelfTestView, canRun: boolean }} props */
+function SelfTestResult({ view, canRun }) {
+  const { t } = useTranslation()
+  const when = 'when' in view && view.when ? (
+    <p className="text-ink-slate">{t('healthPage.selfTestLastRun', { when: view.when.toLocaleString() })}</p>
+  ) : null
+  const ask = canRun ? null : <p className="text-ink-slate">{t('healthPage.selfTestAskSuperadmin')}</p>
+  return (
+    <div className="mt-3 space-y-2 text-sm" data-selftest-state={view.kind}>
+      {view.kind === 'none' ? (
+        <>
+          <p className="font-medium text-ink">{t('healthPage.selfTestNoResult')}</p>
+          {view.reason ? <p className="text-ink-slate">{t(SELFTEST_REASON_KEY[view.reason])}</p> : null}
+          {ask}
+        </>
+      ) : null}
+      {view.kind === 'unreadable' ? (
+        <>
+          <p className="font-medium text-ink">{t('healthPage.selfTestUnreadable')}</p>
+          {ask}
+        </>
+      ) : null}
+      {view.kind === 'empty' ? (
+        <>
+          {when}
+          <p className="font-medium text-ink">{t('healthPage.selfTestNoChecks')}</p>
+          {ask}
+        </>
+      ) : null}
+      {view.kind === 'passed' ? (
+        <>
+          {when}
+          <p className="text-ink-slate">{t('healthPage.selfTestAllPassed')}</p>
+        </>
+      ) : null}
+      {view.kind === 'issues' ? (
+        <>
+          {when}
+          <SelfTestGroup items={view.failed} title={t('healthPage.selfTestFailedTitle')} tone="block" />
+          <SelfTestGroup items={view.warned} title={t('healthPage.selfTestWarnTitle')} tone="safe" />
+          <SelfTestGroup items={view.skipped} title={t('healthPage.selfTestSkippedTitle')} tone="neutral" />
+          {ask}
+        </>
+      ) : null}
+    </div>
+  )
 }
 
 function SelfTestCard() {
@@ -50,7 +125,6 @@ function SelfTestCard() {
     retry: false,
     enabled: offered,
   })
-  if (!offered) return null
   const runMut = useMutation({
     mutationFn: async () => (await api.post('/admin/selftest/run')).data,
     onSuccess: () => {
@@ -59,6 +133,8 @@ function SelfTestCard() {
     },
     onError: (err) => toast(t('healthPage.saveFailed', { detail: formatApiError(err) })),
   })
+  // Every hook above runs on every render: auth can change after the first one (W9 item 9 review).
+  if (!offered) return null
   const notAvailable = lastQ.isError && (lastQ.error?.response?.status === 404 || lastQ.error?.response?.status === 501)
 
   if (notAvailable) {
@@ -69,8 +145,9 @@ function SelfTestCard() {
     )
   }
 
-  const failed = lastQ.data?.checks?.filter((c) => c.passed === false) ?? []
-  const neverRun = !lastQ.isPending && !lastQ.isError && !lastQ.data
+  // W9 item 9: read the real answer of GET /admin/selftest/last (lib/selfTestView.js). Never "passed"
+  // unless a result exists, it has checks and every one is "pass".
+  const view = lastQ.isSuccess ? selfTestView(lastQ.data) : null
 
   return (
     <section className="rounded-lg border border-seam bg-panel p-4">
@@ -82,33 +159,7 @@ function SelfTestCard() {
           {formatApiError(lastQ.error)}
         </State>
       ) : null}
-      {neverRun ? (
-        <p className="mt-3 text-sm text-ink-slate">
-          {t('healthPage.selfTestNeverRun', { defaultValue: 'Last run — never run' })}
-        </p>
-      ) : null}
-      {lastQ.data ? (
-        <div className="mt-3 space-y-2 text-sm">
-          <p>
-            {t('healthPage.selfTestLast', {
-              when: lastQ.data.finished_at ? new Date(lastQ.data.finished_at).toLocaleString() : t('common.emptyValue'),
-              outcome: lastQ.data.outcome || t('common.emptyValue'),
-            })}
-          </p>
-          {failed.length ? (
-            <ul className="list-disc ps-5 text-ink-slate">
-              {failed.map((c) => (
-                <li key={c.id}>
-                  <span className="font-medium text-ink">{c.label || c.id}</span>
-                  {c.proves ? <span className="text-ink-slate"> — {c.proves}</span> : null}
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="text-ink-slate">{t('healthPage.selfTestAllPassed')}</p>
-          )}
-        </div>
-      ) : null}
+      {view ? <SelfTestResult view={view} canRun={isSuperadmin} /> : null}
       {isSuperadmin ? (
         <div className="mt-3">
           <Button
@@ -266,7 +317,6 @@ function AuditTrailIncompleteCard() {
     retry: false,
     enabled: offered,
   })
-  if (!offered) return null
 
   const ackMut = useMutation({
     mutationFn: async () => (await api.post('/admin/audit/incomplete/acknowledge')).data,
@@ -280,6 +330,8 @@ function AuditTrailIncompleteCard() {
       toast(t('healthPage.auditTrail.ackFailed', { detail: formatApiError(err) }))
     },
   })
+  // Same as SelfTestCard: every hook above runs on every render, auth can change after the first one.
+  if (!offered) return null
 
   const status =
     verifyQ.data?.status ||
