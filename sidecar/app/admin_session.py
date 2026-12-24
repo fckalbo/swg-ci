@@ -30,6 +30,7 @@ from . import config, database, stale_read
 from .auth import (
     Identity,
     OidcRefreshRefused,
+    end_oidc_session,
     enforce_tenant_header_matches_identity,
     refresh_oidc_tokens,
     verify_admin_token_async,
@@ -51,6 +52,10 @@ _session_user_cache: dict[str, tuple[float, dict[str, Any] | None]] = {}
 swg_admin_session_created_total = Counter(
     "swg_admin_session_created_total",
     "Successful BFF admin session creations",
+)
+swg_admin_session_broker_logout_failures_total = Counter(
+    "swg_admin_session_broker_logout_failures_total",
+    "Brokered console sessions ended at the cap whose Keycloak logout failed (W9-4)",
 )
 swg_admin_session_auth_failures_total = Counter(
     "swg_admin_session_auth_failures_total",
@@ -169,8 +174,12 @@ async def create_admin_session(
     method: str = "local",
     created_at: float | None = None,
     sso_refresh_token: str | None = None,
+    broker_alias: str | None = None,
 ) -> tuple[str, int]:
     """Persist the session server-side; return ``(session id, TTL)`` for the HttpOnly cookie.
+
+    ``broker_alias`` (method ``sso``, W9-4): the session came through the company identity
+    provider; it ends at ``ADMIN_SSO_BROKER_MAX_AGE_SECONDS`` after the sign-in (``broker_deadline``).
 
     ``user_id`` is the account key (local username, or the SSO subject); ``username`` is the
     display name. ``created_at`` is the sign-in time (a refresh keeps the original one).
@@ -190,6 +199,12 @@ async def create_admin_session(
     ttl = session_ttl_seconds(created)
     if method == "sso" and not sso_refresh_token:
         ttl = min(ttl, config.ADMIN_SSO_RECHECK_SECONDS)
+    if broker_alias and method != "sso":
+        raise ValueError("Only an SSO session can be brokered")
+    broker_deadline = created + config.ADMIN_SSO_BROKER_MAX_AGE_SECONDS if broker_alias else None
+    if broker_deadline is not None:
+        # The key outlives the deadline a little, so the first request after it ends it with a logout.
+        ttl = min(ttl, int(broker_deadline - _now()) + config.ADMIN_SSO_RECHECK_SECONDS)
     if ttl < 1:
         raise ValueError("Sign-in is older than ADMIN_SESSION_MAX_AGE_SECONDS")
     session_id = secrets.token_urlsafe(32)
@@ -207,6 +222,9 @@ async def create_admin_session(
         payload["sso_checked_at"] = created
         if sso_refresh_token:
             payload["sso_refresh_token"] = sso_refresh_token
+    if broker_deadline is not None:
+        payload["broker_alias"] = str(broker_alias)
+        payload["broker_deadline"] = broker_deadline
     key = _session_redis_key(session_id)
     await database.redis_client.setex(key, ttl, json.dumps(payload, separators=(",", ":")))
     try:
@@ -455,6 +473,8 @@ async def _sso_recheck(session_id: str, session: dict[str, Any]) -> dict[str, An
             return None
         if str(claims.get("sub")) != str(session["user_id"]):
             return None
+        if session.get("broker_alias") and claims.get("identity_provider") != session["broker_alias"]:
+            return None
         from .identity.console_role_map import effective_console_roles
 
         roles = await effective_console_roles(claims)
@@ -473,6 +493,8 @@ async def _sso_recheck(session_id: str, session: dict[str, Any]) -> dict[str, An
         session["sso_checked_at"] = now
         # Same expiry as before: SSO sessions start at the exchange, so the TTL is not extended.
         left = int(min(config.ADMIN_SESSION_TTL_SECONDS, config.ADMIN_SESSION_MAX_AGE_SECONDS) - (now - float(session["created_at"])))
+        if session.get("broker_deadline") is not None:
+            left = min(left, int(float(session["broker_deadline"]) - now) + config.ADMIN_SSO_RECHECK_SECONDS)
         if left < 1:
             return None
         written = await client.set(
@@ -481,6 +503,32 @@ async def _sso_recheck(session_id: str, session: dict[str, Any]) -> dict[str, An
         return session if written else None  # revoked meanwhile
     finally:
         await client.delete(lock_key)
+
+
+def _broker_cap_reached(session: dict[str, Any]) -> bool:
+    """A brokered session at or past its deadline (an unreadable deadline counts as reached)."""
+    if "broker_deadline" not in session:
+        return False
+    try:
+        return _now() >= float(session["broker_deadline"])
+    except (TypeError, ValueError):
+        return True
+
+
+async def _end_brokered_session(session_id: str, user_id: str, session: dict[str, Any]) -> None:
+    """W9-4 cap (design §6): delete the console session first, then try to end our Keycloak SSO
+    session. A slow or failing logout never keeps the console session; it is logged and counted,
+    and the exchange's ``auth_time`` check refuses tokens minted from the surviving SSO session."""
+    await delete_admin_session(session_id, user_id=user_id)
+    _record_session_auth_failure("broker_cap")
+    refresh = session.get("sso_refresh_token")
+    if not refresh:
+        return
+    try:
+        await asyncio.wait_for(asyncio.to_thread(end_oidc_session, str(refresh)), timeout=_SSO_IDP_TIMEOUT_SECONDS)
+    except Exception as exc:  # noqa: BLE001 — the session is already gone; record and go on
+        swg_admin_session_broker_logout_failures_total.inc()
+        logger.warning("brokered session %s: Keycloak logout failed (%s)", session_id[:8], type(exc).__name__)
 
 
 async def resolve_identity_from_session_cookie(request: Request) -> Identity | None:
@@ -508,6 +556,9 @@ async def resolve_identity_from_session_cookie(request: Request) -> Identity | N
     if _now() - float(session["created_at"]) > config.ADMIN_SESSION_MAX_AGE_SECONDS:
         await delete_admin_session(session_id, user_id=user_id)
         _record_session_auth_failure("max_age")
+        return None
+    if _broker_cap_reached(session):
+        await _end_brokered_session(session_id, user_id, session)
         return None
     if session["method"] == "sso":
         try:

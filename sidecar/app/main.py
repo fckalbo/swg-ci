@@ -38,6 +38,7 @@ from .admin_network_dns import router as admin_network_dns_router
 from .admin_network_host import router as admin_network_host_router
 from .admin_email import router as admin_email_router
 from .admin_keycloak_ldap import router as admin_keycloak_ldap_router
+from .admin_keycloak_broker import router as admin_keycloak_broker_router
 from .admin_keycloak_kerberos import router as admin_keycloak_kerberos_router
 from .admin_directory_users import router as admin_directory_users_router
 from .admin_directory_computers import router as admin_directory_computers_router
@@ -747,6 +748,7 @@ ROUTER_GROUPS = [
         ("control", admin_email_router),
         ("control", admin_keycloak_ldap_router),
         ("control", admin_keycloak_kerberos_router),
+        ("control", admin_keycloak_broker_router),
         ("control", admin_directory_users_router),
         ("control", admin_directory_computers_router),
         ("control", directory_sync_router),

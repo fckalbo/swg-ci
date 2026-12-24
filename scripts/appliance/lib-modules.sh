@@ -83,9 +83,12 @@ amastan_apply_modules_to_compose() {
   # standard and HA layouts and on the Community pack, which runs on layout lite with
   # SWG_PACK=community; the Lite pack and lab layout lite never get it (design §6.2).
   # W9-6: the sidecar seed of "Use my monitoring" follows the same rule (Lite frozen, W9-6-LITE).
+  # W9-4 ruling LITE: the company sign-in objects (Keycloak truststore, keycloak-init's shared host
+  # check) follow the same rule: Lite is frozen (docs/design/w9-4-idp-broker.md §8).
   if [[ "${layout}" != "lite" || "${SWG_PACK:-}" == "community" ]]; then
     HA_COMPOSE="${HA_COMPOSE} -f compose/modules/alertmanager-pagerduty.yml"
     HA_COMPOSE="${HA_COMPOSE} -f compose/modules/own-monitoring-env.yml"
+    HA_COMPOSE="${HA_COMPOSE} -f compose/modules/keycloak-broker.yml"
   fi
 
   if ((${#AMASTAN_MODULE_PROFILES[@]} > 0)); then

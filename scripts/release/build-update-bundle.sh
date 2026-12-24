@@ -32,6 +32,7 @@ MAKE_TAR=0
 # W9-6 (ruling W9-6 R3 Q5) needs scripts/appliance/resolve_modules.py (amastan-priv own-monitoring
 # runs it from the install root), compose/modules/own-monitoring-env.yml (lib-modules.sh appends
 # it), lib-modules.sh and lib-community-compose.sh: the last two are already listed.
+# W9-4 (ruling LITE) needs compose/modules/keycloak-broker.yml (lib-modules.sh appends it).
 UPDATE_CONFIG_PATHS=(
   docker-compose.yml
   docker-compose.appliance-data.yml
@@ -46,6 +47,7 @@ UPDATE_CONFIG_PATHS=(
   compose/layout/standard.yml
   compose/modules/alertmanager-pagerduty.yml
   compose/modules/goblin.yml
+  compose/modules/keycloak-broker.yml
   compose/modules/own-monitoring-env.yml
   compose/modules/sidecar-core-deps-standard.yml
   compose/modules/sidecar-core-deps.yml

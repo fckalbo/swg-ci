@@ -53,11 +53,13 @@ SECRET_ROUTES: list[tuple[str, str, tuple[str, ...]]] = [
     ("POST", "/admin/mail/chat", ("webhook_url", "bot_token", "routing_key", "url")),
     # W9-5 (CTO Q2, Q7): the PagerDuty routing key Alertmanager reads (test_w9_5_pagerduty_console).
     ("PUT", "/admin/mail/pagerduty", ("routing_key",)),
+    ("PUT", "/admin/identity/broker", ("client_secret",)),
 ]
 NOT_SECRET = {
     ("POST", "/admin/certificates/ca/rotate/start", "key_size"): "a number of bits",
     ("POST", "/pilot/desired-state/ack", "appliance_pin"): "the public CA pin the agent echoes",
     ("PUT", "/admin/integrations/log-export", "privacy_user_code"): "an on/off switch (user codes in exports)",
+    ("PUT", "/admin/identity/broker", "token_url"): "the provider's public token endpoint URL",
 }
 _RX = re.compile(r"(?:^|_)(password|passwd|secret|token|code|credential|pin|passphrase|key|otp)(?:$|_)", re.I)
 

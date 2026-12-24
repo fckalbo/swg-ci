@@ -1804,6 +1804,10 @@
    ],
    "type": "counter"
   },
+  "swg_admin_session_broker_logout_failures": {
+   "labels": [],
+   "type": "counter"
+  },
   "swg_admin_session_created": {
    "labels": [],
    "type": "counter"

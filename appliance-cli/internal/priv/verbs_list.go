@@ -42,5 +42,8 @@ func AllVerbNames() []string {
 		VerbMetricsPush,
 		// W9-6: amastan-agent only ("Use my monitoring"); never over SSH.
 		VerbOwnMonitoring,
+		// W9-4: host agent only (Sign-in page); never over SSH.
+		VerbKeycloakBrokerApply,
+		VerbKeycloakBrokerTest,
 	}
 }

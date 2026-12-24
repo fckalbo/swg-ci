@@ -76,6 +76,10 @@ func main() {
 		DataPrefixes:       func() ([]netip.Prefix, error) { return agent.RuntimeDataPrefixes(breakglass.RuntimeMgmtEnvFile) },
 		// W9-6 "Use my monitoring": amastan-priv own-monitoring on|off.
 		OwnMonitoringRun: ownMonitoringRun,
+		// W9-4 company sign-in: amastan-priv keycloak-broker-apply|test with a staged file.
+		BrokerStagingDir: agent.DefaultBrokerStagingDir,
+		BrokerRun:        agent.PrivBrokerRunner(plan.ResolvePrivBin()),
+		MgmtEgressState:  agent.DefaultMgmtEgressState,
 	}
 	updateConfig(&cfg)
 	srv := agent.New(cfg)

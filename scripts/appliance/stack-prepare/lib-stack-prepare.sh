@@ -27,6 +27,8 @@ PREP_LISTENERS="config/dynamic/listeners.yaml"
 # F-001: every guarded render carries this marker (sidecar/app/proxy_dest_guard.py GUARD_MARKER).
 PREP_GUARD_MARKER="amastan-proxy-dest-guard v1"
 PREP_SECRETS="monitoring/prometheus/secrets"
+# W9-4 Q4: the Keycloak truststore (bound read-only into keycloak and keycloak-init) is
+# PREP_KEYCLOAK_TRUSTSTORE, resolved with the other test-gated paths (W9-1e block below).
 PREP_METRICS_TOKEN="$PREP_SECRETS/sidecar_metrics_bearer_token"
 # The scrape token's audience (sidecar/app/jwt_tokens.py METRICS_AUDIENCE). One of any other
 # audience is replaced at stack start: before the W2 proof fix it was a console token, which
@@ -144,6 +146,9 @@ prep_dirs() {
   install -d -m 2750 "$kdir" 2>/dev/null || mkdir -p "$kdir" 2>/dev/null || true
   chown "$side_uid:$kgid" "$kdir" 2>/dev/null || true
   chmod 2750 "$kdir" 2>/dev/null || true
+  # W9-4: create only (an operator's CA files stay as they are); Docker would make it root 0755.
+  install -d -m 0755 "$PREP_KEYCLOAK_TRUSTSTORE" 2>/dev/null \
+    || log "WARNING: could not create $PREP_KEYCLOAK_TRUSTSTORE (keycloak-truststore); run: sudo install -d -m 0755 $PREP_KEYCLOAK_TRUSTSTORE"
   prep_fix_nonroot_ownership
 }
 
@@ -1720,6 +1725,10 @@ STACK_PREP_DIR=$(prep_test_gated_path AMASTAN_STACK_PREPARE_DIR "$ROOT/scripts/a
 STACK_PREP_PYTHON=$(prep_test_gated_path AMASTAN_STACK_PYTHON python3)
 PREP_PRIV_BIN=$(prep_test_gated_path AMASTAN_PRIV_BIN /usr/local/sbin/amastan-priv)
 readonly PREP_LAB_MARKER PREP_HOST_FIREWALL PREP_EGRESS_DIR PREP_SSO_LIB STACK_PREP_DIR STACK_PREP_PYTHON PREP_PRIV_BIN
+# W9-4 Q4: the Keycloak truststore folder prep_dirs creates (as root): the fixed one unless the
+# disposable-VM marker is valid.
+PREP_KEYCLOAK_TRUSTSTORE=$(prep_test_gated_path AMASTAN_KEYCLOAK_TRUSTSTORE_DIR /var/lib/amastan/keycloak-truststore)
+readonly PREP_KEYCLOAK_TRUSTSTORE
 
 # Deploy scripts only (amastan-stack-up never calls it): decides AMASTAN_MGMT_EGRESS for this
 # deploy. No option: the lab marker (the one refuse_lab uses) is the only selector. A value

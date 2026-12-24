@@ -576,7 +576,22 @@ async def update_verify(
         "release_version": result.get("release_version"),
         "edition": result.get("edition"),
         "agent_deferred": bool(result.get("agent_deferred")),
+        "warnings": _verify_warnings(result.get("warnings")),
     }
+
+
+def _verify_warnings(raw: Any) -> list[dict[str, str]]:
+    """W9-4 §7.1: the pre-check warnings of ``amastan update verify`` (never a refusal), as text
+    only, so the page shows them before Install. Malformed entries are dropped, never echoed."""
+    if not isinstance(raw, list):
+        return []
+    out: list[dict[str, str]] = []
+    for item in raw:
+        if isinstance(item, dict) and isinstance(item.get("key"), str) and isinstance(item.get("msg"), str):
+            out.append({"key": item["key"][:100], "msg": item["msg"][:1000]})
+        if len(out) >= 10:
+            break
+    return out
 
 
 @router.post("/api/update/start")

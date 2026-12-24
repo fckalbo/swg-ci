@@ -154,6 +154,8 @@ var shippedStartGated = map[string][]string{
 	"AMASTAN_STACK_PREPARE_DIR": {"scripts/appliance/stack-prepare/lib-stack-prepare.sh"},
 	"AMASTAN_STACK_PYTHON":      {"scripts/appliance/stack-prepare/lib-stack-prepare.sh"},
 	"AMASTAN_PRIV_BIN":          {"scripts/appliance/stack-prepare/lib-stack-prepare.sh"},
+	// W9-4 (on the rebase onto W9-1): the Keycloak truststore folder prep_dirs creates as root.
+	"AMASTAN_KEYCLOAK_TRUSTSTORE_DIR": {"scripts/appliance/stack-prepare/lib-stack-prepare.sh"},
 
 	"AMASTAN_MGMT_EGRESS_STATE":        {"packaging/host/firewall/amastan-host-firewall.sh"},
 	"AMASTAN_MGMT_EGRESS_STATE_WRITER": {"packaging/host/firewall/amastan-host-firewall.sh"},

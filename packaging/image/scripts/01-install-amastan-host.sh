@@ -78,6 +78,8 @@ else
 fi
 
 install -d -m 0755 /etc/amastan /etc/amastan/breakglass
+# W9-4 Q4: the Keycloak truststore folder (keycloak and keycloak-init bind it read-only).
+install -d -m 0755 /var/lib/amastan/keycloak-truststore
 install -d -m 0700 /run/amastan
 
 printf 'required\n' > /etc/amastan/disk-encryption-required

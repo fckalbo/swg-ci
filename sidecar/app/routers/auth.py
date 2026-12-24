@@ -275,6 +275,7 @@ async def _issue_session_response(
     created_at: float | None = None,
     token_ttl: int | None = None,
     sso_refresh_token: str | None = None,
+    broker_alias: str | None = None,
 ) -> dict[str, Any]:
     """Store JWT in Redis and attach HttpOnly session cookie; omit token from JSON body.
 
@@ -300,6 +301,7 @@ async def _issue_session_response(
             method=method,
             created_at=created,
             sso_refresh_token=sso_refresh_token,
+            broker_alias=broker_alias,
         )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Sign-in too old; sign in again") from exc
@@ -628,6 +630,17 @@ async def sso_session(body: SsoSessionRequest, request: Request, response: Respo
 
     identity = _extract_identity_from_claims(claims)
     display = str(claims.get("preferred_username") or identity.user_id)
+    broker_alias = claims.get("identity_provider") or None
+    if broker_alias and not _broker_sign_in_is_fresh(claims):
+        # W9-4 §6: a token minted from a Keycloak SSO session that outlived the cap (or whose
+        # logout failed) keeps its old auth_time; only a new sign-in at the provider opens a session.
+        await log_admin_auth_attempt(
+            username=display, success=False, source="api_auth_sso_session", detail="broker_auth_time"
+        )
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Company sign-in is too old; sign in again at your company provider",
+        )
     from ..identity.console_role_map import effective_console_roles
 
     roles = await effective_console_roles(claims)
@@ -655,7 +668,29 @@ async def sso_session(body: SsoSessionRequest, request: Request, response: Respo
         tenant_id=identity.tenant_id,
         method="sso",
         sso_refresh_token=body.refresh_token,
+        broker_alias=str(broker_alias) if broker_alias else None,
     )
+
+
+def _broker_sign_in_is_fresh(claims: dict[str, Any]) -> bool:
+    """Brokered tokens need ``auth_time`` (an integer) younger than the brokered session cap."""
+    raw = claims.get("auth_time")
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+        return False
+    return admin_session._now() - float(raw) < config.ADMIN_SSO_BROKER_MAX_AGE_SECONDS
+
+
+@router.get("/broker-sign-in")
+async def broker_sign_in_state():
+    """Public: the company sign-in button (W9-4 §4.1). From MongoDB only, no network call.
+
+    ``reachable`` is the last Test's result (``reachable_source: last_test``), never a live probe.
+    ``authorize`` carries the authorize parameters the console passes through unchanged. No issuer,
+    client id or secret.
+    """
+    from ..admin_keycloak_broker import public_sign_in_state
+
+    return await public_sign_in_state()
 
 
 async def _claim_token_once(claims: dict[str, Any]) -> None:

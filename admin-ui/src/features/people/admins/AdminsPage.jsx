@@ -28,6 +28,7 @@ import {
   setAdminRoles,
 } from '../lib/adminAccountsApi.js'
 import { ApiTokensPanel } from './ApiTokensPanel.jsx'
+import { CompanySignInPanel } from './CompanySignInPanel.jsx'
 import { ConsoleRolesPanel } from './ConsoleRolesPanel.jsx'
 import { ConsoleSecurityPanel } from './ConsoleSecurityPanel.jsx'
 
@@ -261,12 +262,15 @@ export default function AdminsPage() {
         options={[
           { value: 'accounts', label: t('adminUsers.tabAccounts') },
           { value: 'roles', label: t('adminUsers.tabConsoleRoles') },
+          // W9-4 placeholder copy (people.json lands with W9-2).
+          { value: 'company-sign-in', label: t('adminUsers.tabCompanySignIn', { defaultValue: 'Company sign-in' }) },
           { value: 'security', label: t('adminUsers.tabSecurity') },
           { value: 'tokens', label: t('adminUsers.tabTokens') },
         ]}
       />
 
       {tab === 'roles' ? <ConsoleRolesPanel /> : null}
+      {tab === 'company-sign-in' ? <CompanySignInPanel /> : null}
       {tab === 'security' ? <ConsoleSecurityPanel /> : null}
       {tab === 'tokens' ? <ApiTokensPanel /> : null}
 

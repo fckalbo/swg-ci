@@ -169,6 +169,7 @@ export default function UpdatesPage() {
   const current = uploaded || status.upload || null
   const currentId = current?.upload_id || ''
   const verifiedHere = Boolean(verified && verified.upload_id === currentId)
+  const verifiedWarnings = verifiedHere ? updateWarnings(verified.warnings) : []
   const version = status.installed_release_version || t('update.versionUnknown')
   const phase = status.phase || 'idle'
   // The kept slot rollback restores (host previous/release.env); its version may be unknown.
@@ -348,6 +349,21 @@ export default function UpdatesPage() {
                     {t('update.verified', { version: verified.release_version || '', edition: verified.edition || '' })}
                   </Notice>
                   {verified.agent_deferred ? <Notice tone="info">{t('update.agentDeferred')}</Notice> : null}
+                  {verifiedWarnings.length > 0 ? (
+                    // W9-4 §7.1: the host's pre-check warnings (plain sentences from `amastan update`);
+                    // they never block Install.
+                    <div data-testid="update-warnings">
+                      <Notice tone="warning">
+                        <ul className="space-y-1">
+                          {verifiedWarnings.map((w) => (
+                            <li key={w.key} data-testid="update-warning">
+                              {w.msg}
+                            </li>
+                          ))}
+                        </ul>
+                      </Notice>
+                    </div>
+                  ) : null}
                 </div>
               ) : null}
             </section>
@@ -437,4 +453,14 @@ export default function UpdatesPage() {
       </Dialog>
     </StandardPage>
   )
+}
+
+/**
+ * W9-4: the pre-check warnings of the check (`{key, msg}` text only); anything else is dropped.
+ * @param {unknown} raw
+ * @returns {{ key: string, msg: string }[]}
+ */
+export function updateWarnings(raw) {
+  if (!Array.isArray(raw)) return []
+  return raw.filter((w) => w && typeof w === 'object' && typeof w.key === 'string' && typeof w.msg === 'string' && w.msg)
 }

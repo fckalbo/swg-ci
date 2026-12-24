@@ -770,6 +770,20 @@ except ValueError:
     _admin_sso_recheck_raw = 300
 ADMIN_SSO_RECHECK_SECONDS = max(30, min(300, _admin_sso_recheck_raw))
 
+
+# W9-4 (Q2): a console session opened through the company identity provider (broker) ends at this
+# age, with a Keycloak logout; the exchange refuses brokered tokens whose auth_time is older.
+# Default 1 h, never under 5 min nor over 8 h; an unreadable value is the default.
+def parse_sso_broker_max_age(raw: str | None) -> int:
+    try:
+        value = int(str(raw).strip())
+    except (TypeError, ValueError):
+        return 3600
+    return max(300, min(28800, value))
+
+
+ADMIN_SSO_BROKER_MAX_AGE_SECONDS = parse_sso_broker_max_age(os.getenv("ADMIN_SSO_BROKER_MAX_AGE_SECONDS"))
+
 # W2-L: host switch for the identity stack (Keycloak). On only when exactly "1"
 # after trimming whitespace; everything else is off (true/yes/on included).
 def parse_sso_enabled(raw: str | None) -> tuple[bool, bool]:

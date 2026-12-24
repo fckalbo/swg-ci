@@ -12,6 +12,7 @@ import { OneTimeCodeField } from './OneTimeCodeField.jsx'
 import { classifyAuthError, formatRetryAfter } from './parseAuthError.js'
 import { safeReturnPath } from './safeReturnPath.js'
 import { passwordLoginRequest } from './signInApi.js'
+import { brokerSignInButton, getBrokerSignInState } from './brokerSignIn.js'
 
 /**
  * Sign-in: enterprise SSO first, then local appliance account.
@@ -44,6 +45,8 @@ export default function LoginFeature() {
   const [enrollmentToken, setEnrollmentToken] = useState('')
   const [error, setError] = useState('')
   const [pending, setPending] = useState(false)
+  // W9-4: the company identity provider, when enabled and applied (public state, no secret).
+  const [broker, setBroker] = useState(/** @type {ReturnType<typeof brokerSignInButton>} */ (null))
 
   const fromState = location.state?.from
   const rawNext = searchParams.get('next')
@@ -72,6 +75,24 @@ export default function LoginFeature() {
       navigate('/login', { replace: true, state: {} })
     }
   }, [location.state, navigate])
+
+  useEffect(() => {
+    if (!oidcEnabled) {
+      setBroker(null)
+      return undefined
+    }
+    let live = true
+    getBrokerSignInState()
+      .then((state) => {
+        if (live) setBroker(brokerSignInButton(state))
+      })
+      .catch(() => {
+        if (live) setBroker(null)
+      })
+    return () => {
+      live = false
+    }
+  }, [oidcEnabled])
 
   useEffect(() => {
     if (!hydrated || !isAuthenticated) return
@@ -169,7 +190,7 @@ export default function LoginFeature() {
     }
   }
 
-  async function onOidcSignIn() {
+  async function onOidcSignIn(authorize) {
     setError('')
     try {
       try {
@@ -177,7 +198,7 @@ export default function LoginFeature() {
       } catch {
         /* private window */
       }
-      await beginOidcLogin()
+      await (authorize ? beginOidcLogin(authorize) : beginOidcLogin())
     } catch (err) {
       setError(err?.message || t('signIn.oidcRedirectFailed'))
     }
@@ -286,8 +307,38 @@ export default function LoginFeature() {
                 </div>
               ) : null}
 
+              {step === 'password' && oidcEnabled && broker ? (
+                <>
+                  <Button
+                    type="button"
+                    className="mt-4 w-full"
+                    data-testid="broker-sign-in"
+                    onClick={() => onOidcSignIn(broker.authorize)}
+                    disabled={pending}
+                  >
+                    {/* signIn.broker* strings live in people.json (en-US, fr-FR, ar-SA). */}
+                    {t('signIn.brokerButton', { name: broker.label, defaultValue: 'Sign in with {{name}}' })}
+                  </Button>
+                  {!broker.reachable ? (
+                    <p className="mt-2 text-center text-xs text-ink-faint" data-testid="broker-unreached">
+                      {t('signIn.brokerUnreached', {
+                        name: broker.label,
+                        defaultValue:
+                          'The last check could not reach {{name}}. If it fails, sign in with your appliance account below.',
+                      })}
+                    </p>
+                  ) : null}
+                </>
+              ) : null}
+
               {step === 'password' && oidcEnabled ? (
-                <Button type="button" className="mt-4 w-full" onClick={onOidcSignIn} disabled={pending}>
+                <Button
+                  type="button"
+                  variant={broker ? 'secondary' : 'primary'}
+                  className="mt-4 w-full"
+                  onClick={() => onOidcSignIn()}
+                  disabled={pending}
+                >
                   {t('signIn.ssoFirst')}
                 </Button>
               ) : null}
