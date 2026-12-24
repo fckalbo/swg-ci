@@ -348,8 +348,11 @@ deploy_ha_on_appliance() {
     ${HA_COMPOSE} --profile "${_p}" rm -s -f ${_svcs} >/dev/null 2>&1 || true
   done
 
+  # W9-6 P3-FOLD: a failed prune is never swallowed. Its exit is kept, the rest of the deploy still
+  # runs (the stack stays whole), and the deploy ends non-zero below; Health shows "not applied".
+  module_prune_rc=0
   if declare -F amastan_stop_module_services_off >/dev/null 2>&1; then
-    amastan_stop_module_services_off "${SWG_LAYOUT:-ha}" "${SWG_DEPLOY_MODULES:-}" || true
+    amastan_stop_module_services_off "${SWG_LAYOUT:-ha}" "${SWG_DEPLOY_MODULES:-}" || module_prune_rc=$?
   fi
 
   echo "==> Observability HA (prometheus; grafana only when obs_full module on)"
@@ -427,6 +430,10 @@ deploy_ha_on_appliance() {
     source "${REMOTE_DIR}/scripts/appliance/lib-runtime-env.sh"
     amastan_write_runtime_env "${SWG_LAYOUT:-ha}" "${HA_COMPOSE}" \
       || echo "WARN: runtime.env write failed — reboot recover may miss MAIL_ENGINE_URL" >&2
+  fi
+  if ((module_prune_rc != 0)); then
+    echo "ERROR: deploy finished, but switched-off modules and Use my monitoring are not applied: stopping them failed (exit ${module_prune_rc}, see above). Fix it and re-run the deploy." >&2
+    return 1
   fi
 }
 

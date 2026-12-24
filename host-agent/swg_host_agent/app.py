@@ -26,6 +26,7 @@ from .models import (
 )
 from . import grow_ops
 from . import metrics_push_ops
+from . import own_monitoring_ops
 from .link_status import collect_role_link_status
 from .nics import discover_interfaces
 from .node_facts import collect_node_facts
@@ -310,3 +311,28 @@ async def metrics_push_apply(request: Request) -> dict:
     except (RuntimeError, OSError) as exc:
         logger.warning("metrics push apply failed (%s)", type(exc).__name__)
         raise HTTPException(status_code=503, detail="metrics push unavailable") from None
+
+
+OWN_MONITORING_MAX_BODY = 1024
+
+
+@app.put("/v1/monitoring/own")
+async def own_monitoring_apply(request: Request) -> dict:
+    """W9-6 §5.2: "Use my monitoring" on or off. The body is {own_monitoring: bool} only."""
+    _mutation_guard()
+    raw = await request.body()
+    if len(raw) > OWN_MONITORING_MAX_BODY:
+        raise HTTPException(status_code=413, detail="body too large")
+    try:
+        body = json.loads(raw)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="invalid JSON") from None
+    try:
+        return own_monitoring_ops.apply(body)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    except own_monitoring_ops.Conflict:
+        raise HTTPException(status_code=409, detail=own_monitoring_ops.CONFLICT) from None
+    except (RuntimeError, OSError) as exc:
+        logger.warning("own monitoring apply failed (%s)", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="use my monitoring unavailable") from None

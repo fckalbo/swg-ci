@@ -80,6 +80,10 @@ type Config struct {
 	MetricsPushChown   func(path string, uid, gid int) error // nil: os.Lchown
 	DataPrefixes       func() ([]netip.Prefix, error)        // the data-plane address and subnet: refused
 
+	// W9-6 "Use my monitoring" (ownmonitoring.go): runs amastan-priv own-monitoring on|off. nil: the
+	// route answers 503. ErrOwnMonitoringConflict: the operator's module list names obs_full (409).
+	OwnMonitoringRun func(on bool) (OwnMonitoringResult, error)
+
 	Logf func(format string, args ...any)
 }
 
@@ -131,6 +135,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/update/apply", s.updateApply)
 	mux.HandleFunc("POST /v1/update/rollback", s.updateRollback)
 	mux.HandleFunc("PUT /v1/metrics/remote-write", s.metricsPush)
+	mux.HandleFunc("PUT /v1/monitoring/own", s.ownMonitoring)
 	return s.guard(mux)
 }
 
@@ -154,6 +159,9 @@ func (s *Server) guard(next http.Handler) http.Handler {
 		}
 		if r.URL.Path == metricsPushRoute {
 			limit = metricsPushMaxBody
+		}
+		if r.URL.Path == ownMonitoringRoute {
+			limit = ownMonitoringMaxBody
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		next.ServeHTTP(w, r)

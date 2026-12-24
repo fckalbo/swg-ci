@@ -106,6 +106,11 @@ func runLiveVerb(verb string, args []string) error {
 			return fmt.Errorf("metrics-push needs start, reload or stop")
 		}
 		return liveMetricsPush(args[0])
+	case priv.VerbOwnMonitoring:
+		if len(args) != 1 {
+			return fmt.Errorf("own-monitoring needs on or off")
+		}
+		return liveOwnMonitoring(args[0], os.Stdout)
 	default:
 		return fmt.Errorf("live verb %s not implemented", verb)
 	}

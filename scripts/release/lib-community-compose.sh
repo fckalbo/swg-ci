@@ -48,7 +48,8 @@ amastan_community_compose_argv() {
   local ui_scheme
   ui_scheme="$(amastan_admin_ui_scheme)"
   HA_COMPOSE="$(community_compose_base_for_layout "${pack}")"
-  amastan_apply_modules_to_compose "${layout}" "${AMASTAN_COMMUNITY_MODULES:-}"
+  # Explicit return: callers run this in `$(...)` or an `&&` list, where errexit is off (W9-6 Q3).
+  amastan_apply_modules_to_compose "${layout}" "${AMASTAN_COMMUNITY_MODULES:-}" || return $?
   # After compose/modules/profiles.yml — Community-specific profile clamps (e.g. drop MinIO).
   HA_COMPOSE="${HA_COMPOSE} -f compose/community/appliance-product-profiles.yml"
   # ai-guard overlay only on the Community pack and only when the RESOLVED module set holds

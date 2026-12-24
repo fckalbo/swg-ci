@@ -106,6 +106,7 @@ from .ai_pack.tasks import ai_pack_task
 from .ai_pack.internal_routes import router as ai_guard_internal_router
 from .metrics_export import router as metrics_export_router
 from .metrics_push import router as metrics_push_router
+from .own_monitoring import router as own_monitoring_router
 from .routes.dlp_legacy import router as dlp_legacy_router
 from .routes.dlp_partner import router as dlp_partner_router
 from .routes.dlp_policy_admin import router as dlp_policy_admin_router
@@ -787,6 +788,7 @@ ROUTER_GROUPS = [
         ("control", ai_guard_admin_router),
         ("control", metrics_export_router),  # W9-2
         ("control", metrics_push_router),  # W9-2
+        ("control", own_monitoring_router),  # W9-6
 ]
 include_routers(app, ROUTER_GROUPS)
 

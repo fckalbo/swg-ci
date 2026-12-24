@@ -2470,7 +2470,7 @@ async def dashboard_system_health(principal: Identity = Depends(get_admin_identi
                     continue
             if cid == "loki":
                 # F-096: Loki follows obs_full, not the HA layout. Absent → not_in_edition.
-                gated = _edition_gated_row(name, cid, "obs_full")
+                gated = _edition_gated_row(name, cid, "obs_full") or await _own_monitoring_row(name, cid, client, url)
                 if gated is not None:
                     components.append(gated)
                     _record_system_health_metrics(cid, gated["status"], 0.0)
@@ -2561,11 +2561,11 @@ async def dashboard_system_health(principal: Identity = Depends(get_admin_identi
             if cid == "grafana" and _swg_layout() == "lite":
                 # W6F-LABA-ALERTS (LABA-18): plain words on a Community box ("off on lite" was jargon).
                 row = _not_in_edition_row(name, cid, group="ops")
-                row["honesty"] = (
-                    "The extra charts tool (Grafana) is not part of this edition: not a problem. "
-                    "Health and alerts keep working."
-                )
+                row["honesty"] = _GRAFANA_NOT_IN_EDITION_HONESTY
                 components.append(row)
+                continue
+            if cid == "grafana" and (off := await _own_monitoring_row(name, cid, client, url, group="ops")):
+                components.append(off)  # W9-6: "Use my monitoring" (helpers at the end of this file)
                 continue
             st, ms = await _system_health_probe_http(client, url, ok_if_status_lt=400)
             components.append(
@@ -3471,4 +3471,78 @@ async def _siem_export_path_health() -> dict[str, Any]:
         row = {"name": "SIEM export path", "id": "siem_export_path", "status": "unknown", "reason": "status_unreadable"}
     _record_system_health_metrics("siem_export_path", str(row.get("status") or "unknown"), 0.0)
     return row
+
+
+# --- W9-6: "Use my monitoring" (docs/design/w9-6-use-my-monitoring.md §5.3) -------------------------------
+# Kept at the end of the file so the handler and the routes above keep their line numbers (console cites,
+# sidecar/tests/test_w6f_console_metrics_cites.py).
+
+_GRAFANA_NOT_IN_EDITION_HONESTY = (
+    "The extra charts tool (Grafana) is not part of this edition: not a problem. "
+    "Health and alerts keep working."
+)
+_OFF_BY_CHOICE_HONESTY = (
+    "Off by your choice: you use your own monitoring. Health and alerts on the appliance keep working."
+)
+
+
+def _off_by_choice_row(name: str, cid: str, *, group: str | None = None) -> dict[str, Any]:
+    """Stopped by the switch. ``not_configured``: never red, and OK for the W9-3 Nagios/Zabbix checks
+    (they read any other new status as "not verified"); ``detail`` says why."""
+    row: dict[str, Any] = {
+        "name": name,
+        "id": cid,
+        "status": "not_configured",
+        "latency_ms": 0.0,
+        "detail": "off_by_choice",
+        "reason": "own_monitoring",
+        "honesty": _OFF_BY_CHOICE_HONESTY,
+    }
+    if group:
+        row["group"] = group
+    return row
+
+
+_NOT_APPLIED_HONESTY = (
+    "Use my monitoring is on, but this service still runs: it is not applied. The last deploy or "
+    "switch change could not stop it; re-run the deploy or switch it off and on, and read the error."
+)
+
+
+def _not_applied_row(name: str, cid: str, ms: float, *, group: str | None = None) -> dict[str, Any]:
+    """W9-6 P3-FOLD: the switch is on but the service still answers. Red: something failed to stop it."""
+    row: dict[str, Any] = {
+        "name": name,
+        "id": cid,
+        "status": "unhealthy",
+        "latency_ms": round(ms, 2),
+        "detail": "own_monitoring_not_applied",
+        "reason": "own_monitoring",
+        "honesty": _NOT_APPLIED_HONESTY,
+    }
+    if group:
+        row["group"] = group
+    return row
+
+
+async def _own_monitoring_row(
+    name: str, cid: str, client: httpx.AsyncClient, url: str, *, group: str | None = None
+) -> dict[str, Any] | None:
+    """The Grafana or Loki row when the switch is on and this edition runs them; else None (probe it).
+
+    Where the edition does not run them, the edition row stays (founder D9: never pretend to stop).
+    The switch read never raises (``own_monitoring.health_state``: Mongo with a 1 s limit, then the seed).
+    P3-FOLD: "off by your choice" only once the service is gone (``url``, the URL Health probes, gives
+    no answer); while it still answers, the row is red "not applied" (a failed prune or switch change).
+    """
+    if _module_edition_probe("obs_full")[0] != "in":
+        return None
+    from .own_monitoring import answers, health_state
+
+    if not (await health_state()).get("on"):
+        return None
+    t0 = time.perf_counter()
+    if await answers(client, url):
+        return _not_applied_row(name, cid, (time.perf_counter() - t0) * 1000.0, group=group)
+    return _off_by_choice_row(name, cid, group=group)
 
