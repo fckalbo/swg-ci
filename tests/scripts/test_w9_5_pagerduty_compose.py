@@ -8,10 +8,12 @@
   the PagerDuty template; a one-shot init owns the volume (no network, capabilities dropped but
   CHOWN/FOWNER); no published port is added; no other sidecar or service gets the volume.
 * Lite (the Lite pack argv and lab ``lite``) renders none of it.
-* Lite identity (ruling W9-5 P3-FOLD): the rendered Lite compose (the Lite pack argv and lab
-  ``lite``), in the canonical form of ``_canonical``, has the sha256 measured on the base
-  ``7439f2e0`` and on this branch (``LITE_SHA256``). A change that moves it fails here and names what
-  to re-measure.
+* Lite identity (rulings W9-5 P3-FOLD, LITE-PIN): the rendered Lite compose (the Lite pack argv and
+  lab ``lite``) is byte for byte the base's, both rendered in this run with the same compose binary
+  (``w9_5_lite_render.py``: each tree's own builder, one normalisation). The base is the merge-base
+  of HEAD with ``origin/<BASE_BRANCH>`` (``GITHUB_BASE_REF`` in a pull request), exported with
+  ``git archive``; no base fails, it never skips. A difference names the changed lines; a mutation
+  that adds a service and an environment line to Lite is shown to fail that way.
 * After W9-1 (CTO ruling): with W9-1's overlay ``compose/overlays/mgmt-egress.yml`` (appended last by
   the live start paths after their host-firewall check) the mail engine's default route is the
   management egress bridge, with no egress state mount (W9-1: only the exporter reads it); without
@@ -22,13 +24,14 @@
 
 from __future__ import annotations
 
-import hashlib
+import difflib
 import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+import tarfile
 from pathlib import Path
 from typing import Any
 
@@ -163,29 +166,55 @@ def test_lite_runs_no_mail_engine(renders, name: str) -> None:
     assert "mail-engine" not in renders[name]["services"]
 
 
-# sha256 of _canonical(render) for the two Lite argvs. Measured with docker compose LITE_COMPOSE_VERSION
-# on base 72bb714a (this test copied there) and on feat/w9-5-chat-channels: identical (W9-5 changes no
-# Lite render). Re-measured after W9-1 merged: its siem-exporter is on Lite, so the base moved from the
-# 7439f2e0 values (lite 3a93c897..., lab-lite e9efdbe9...). Re-measure only for a change meant to alter
-# Lite (Lite is frozen) or a compose upgrade.
-LITE_SHA256 = {
-    "lite": "5ec49d31599fbfb67f71334ee0cf0a33c69fe74e229c8405c8180e50c6ddfee3",
-    "lab-lite": "680fac9ef5aa0e91cb2a0d506cc73f55ddd81387755f392f07d0cad8753c0c7d",
-}
-LITE_COMPOSE_VERSION = "5.8.1"
-# Values the Goblin fixture draws fresh on every render (tokens, keys, secrets), and the temporary paths.
-_VOLATILE_KEY = re.compile(r"^GOBLIN_[A-Z_]*(TOKEN|KEY|SECRET)$")
-_TEMP_PROJECT = re.compile(r'[^"]*/compose-project-[^/"]+/[^/"]+')
+# ---------- Lite identity: the same-run comparison with the base (ruling W9-5 LITE-PIN) ----------
+
+BASE_BRANCH = (os.environ.get("GITHUB_BASE_REF") or "").strip() or "programme/r1.1.0"
+RENDERER = ROOT / "tests/scripts/w9_5_lite_render.py"
+LITE_NAMES = ("lite", "lab-lite")
 
 
-def _canonical(merged: dict[str, Any], env: dict[str, str]) -> str:
-    text = json.dumps(merged, sort_keys=True, separators=(",", ":"))
-    text = _TEMP_PROJECT.sub("<PROJECT>", text).replace(str(ROOT), "<PROJECT>")
-    text = text.replace(str(Path(env["GOBLIN_ENV_FILE"]).parent), "<FIXTURE>")
-    for key in sorted(env):
-        if _VOLATILE_KEY.match(key) and len(env[key]) >= 8:
-            text = text.replace(json.dumps(env[key])[1:-1], f"<{key}>")
-    return text
+def _git(*args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(["git", "-C", str(ROOT), *args], capture_output=True, text=True, timeout=120, check=False)
+
+
+def _base_commit() -> str:
+    """The merge-base of HEAD with the base branch (remote first), or a failure naming what is missing."""
+    for ref in (f"origin/{BASE_BRANCH}", BASE_BRANCH):
+        if _git("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}").returncode != 0:
+            continue
+        mb = _git("merge-base", "HEAD", ref)
+        if mb.returncode == 0 and mb.stdout.strip():
+            return mb.stdout.strip()
+    pytest.fail(
+        f"no base for the Lite comparison: neither origin/{BASE_BRANCH} nor {BASE_BRANCH} has a merge-base "
+        "with HEAD (a shallow checkout needs the base branch history: actions/checkout fetch-depth: 0)"
+    )
+
+
+def _export(commit: str, dest: Path) -> Path:
+    """``git archive`` of ``commit`` into ``dest/<repository name>`` (the project name stays the same)."""
+    tree = dest / ROOT.name
+    tree.mkdir(parents=True)
+    tar = dest / "tree.tar"
+    out = _git("archive", "--format=tar", "-o", str(tar), commit)
+    assert out.returncode == 0, f"git archive {commit}: {out.stderr[-500:]}"
+    with tarfile.open(tar) as tf:
+        tf.extractall(tree, filter="data")
+    tar.unlink()
+    return tree
+
+
+def _lite_of(tree: Path, out_dir: Path) -> dict[str, str]:
+    out = out_dir / f"lite-{abs(hash(str(tree)))}.json"
+    proc = subprocess.run([sys.executable, "-I", str(RENDERER), str(tree), str(out)], cwd=tree,
+                          capture_output=True, text=True, timeout=600, check=False)  # fmt: skip
+    assert proc.returncode == 0, f"Lite render of {tree}: {(proc.stdout + proc.stderr)[-2000:]}"
+    return json.loads(out.read_text(encoding="utf-8"))
+
+
+def _changed_lines(base: str, head: str) -> list[str]:
+    diff = difflib.unified_diff(base.splitlines(), head.splitlines(), "base", "head", n=0, lineterm="")
+    return [line for line in diff if line[:1] in "+-" and not line.startswith(("+++", "---"))]
 
 
 def _compose_version() -> str:
@@ -193,16 +222,49 @@ def _compose_version() -> str:
     return out.stdout.strip() or "unknown"
 
 
-@pytest.mark.parametrize("name", ["lite", "lab-lite"])
-def test_the_lite_render_is_the_measured_one(renders, base_env, name: str) -> None:
-    got = hashlib.sha256(_canonical(renders[name], base_env).encode()).hexdigest()
-    assert got == LITE_SHA256[name], (
-        f"the rendered Lite compose ({name}) moved: sha256 {got}, pinned {LITE_SHA256[name]} "
-        f"(docker compose {_compose_version()}, pinned with {LITE_COMPOSE_VERSION}). Lite is frozen: find the "
-        "change in the shared base, compose/layout/lite.yml, compose/packs/lite-pack.yml or the Lite argv "
-        "(lib-community-compose.sh, deploy-appliance.sh --layout lite). Only when it is meant (or compose was "
-        "upgraded), re-measure both values on the base and the branch and update LITE_SHA256."
+@pytest.fixture(scope="module")
+def lite_work(base_env, tmp_path_factory):
+    work = tmp_path_factory.mktemp("w9-5-lite")
+    yield work
+    shutil.rmtree(work, ignore_errors=True)
+
+
+@pytest.fixture(scope="module")
+def base_lite(lite_work) -> tuple[str, dict[str, str]]:
+    commit = _base_commit()
+    return commit, _lite_of(_export(commit, lite_work / "base"), lite_work)
+
+
+@pytest.mark.parametrize("name", LITE_NAMES)
+def test_the_lite_render_is_the_bases(base_lite, lite_work, name: str) -> None:
+    commit, base = base_lite
+    head = _lite_of(ROOT, lite_work)
+    changed = _changed_lines(base[name], head[name])
+    assert not changed, (
+        f"the rendered Lite compose ({name}) differs from the base {commit[:12]} (merge-base with {BASE_BRANCH}), "
+        f"both rendered now with docker compose {_compose_version()}. Lite is frozen: find the change in the "
+        "shared base, compose/layout/lite.yml, compose/packs/lite-pack.yml or the Lite argv "
+        "(lib-community-compose.sh, deploy-appliance.sh --layout lite). Changed lines:\n" + "\n".join(changed[:60])
     )
+
+
+def test_a_lite_change_is_caught_and_named(base_lite, lite_work) -> None:
+    """Mutation: HEAD's tree with a new always-on service and one environment line added to a Lite
+    service in compose/layout/lite.yml. Both Lite renders must differ from the base, naming both."""
+    _commit, base = base_lite
+    mutant = _export("HEAD", lite_work / "mutant")
+    layout = mutant / "compose/layout/lite.yml"
+    text = layout.read_text(encoding="utf-8")  # edited as text: the file uses compose tags (!override)
+    env_list = re.search(r"(?m)^    environment:\n(?=      - )", text)
+    assert env_list and "\nservices:\n" in text, "compose/layout/lite.yml changed shape: adapt the mutation"
+    text = text[: env_list.end()] + "      - W9_5_LITE_MUTANT=1\n" + text[env_list.end() :]
+    text = text.replace("\nservices:\n", "\nservices:\n  w9-5-lite-mutant:\n    image: busybox:1.36\n    network_mode: none\n", 1)
+    layout.write_text(text, encoding="utf-8")
+    got = _lite_of(mutant, lite_work)
+    for name in LITE_NAMES:
+        changed = _changed_lines(base[name], got[name])
+        assert any("W9_5_LITE_MUTANT" in line for line in changed), (name, changed[:20])
+        assert any('"w9-5-lite-mutant"' in line for line in changed), (name, changed[:20])
 
 
 @pytest.fixture(scope="module")

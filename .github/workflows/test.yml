@@ -418,6 +418,9 @@ jobs:
       DLP_ENGINE_INTERNAL_TOKEN: ci-placeholder-not-a-real-secret
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        with:
+          # W9-5 LITE-PIN: the Lite render is compared with the merge-base of the base branch.
+          fetch-depth: 0
 
       # Newer compose treats a missing env_file:.env as fatal (ubuntu-latest runners).
       # secrets/*.env are env_file: of several services; compose fails when one is missing. Local CI
