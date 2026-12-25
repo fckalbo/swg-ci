@@ -1,4 +1,4 @@
-# Amastan AI-SWG: Zabbix template (6.0 LTS and 7.0 LTS)
+# Amastan AI-SWG: Zabbix template (7.0 LTS, to be tested)
 
 Shows the appliance's health and alerts in your own Zabbix. It **sends nothing** to Zabbix and
 changes nothing on the appliance: Zabbix polls two read-only routes with a read-only (auditor) API
@@ -6,16 +6,16 @@ token, over TLS, on the appliance's **management** address.
 
 | File | Use |
 |---|---|
-| `amastan-template-7.0.yaml` | Zabbix 7.0 LTS |
-| `amastan-template-6.0.yaml` | Zabbix 6.0 LTS |
+| `amastan-template-7.0.yaml` | Zabbix 7.0 LTS (to be tested) |
+| `amastan-template-6.0.yaml` | not supported: generated only, Zabbix 6.0 is not tested and will not be |
 
-Both files hold two templates:
+The 7.0 file holds two templates:
 
 - **Amastan AI-SWG by HTTP**: the main template (link this one).
 - **Amastan AI-SWG SNMP traps**: optional, for the appliance's SNMP traps (see the end of this page).
 
-Status: generated and unit-tested. Importing into a real Zabbix 7.0 and one live poll are proved
-in Lab G, not yet done.
+Status: not yet tested in Zabbix. Generated and unit-tested; importing into a real Zabbix 7.0 LTS
+and one live poll are to be tested in Lab G.
 
 ## Before you start
 
@@ -38,8 +38,7 @@ in Lab G, not yet done.
 
 ## Import and link
 
-1. Zabbix 7.0: Data collection > Templates > Import. Zabbix 6.0: Configuration > Templates > Import.
-   Choose the file for your version.
+1. Zabbix 7.0: Data collection > Templates > Import. Choose `amastan-template-7.0.yaml`.
 2. Create a host for the appliance (no agent needed; an interface is not needed for the HTTP
    template) and link **Amastan AI-SWG by HTTP**.
 3. On the **host** (not the template), set the macros:

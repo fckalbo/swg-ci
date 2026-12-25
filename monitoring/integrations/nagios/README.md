@@ -1,10 +1,11 @@
-# Amastan AI-SWG: Nagios / Centreon / Icinga check
+# Amastan AI-SWG: Nagios-style check (not yet tested)
 
 `check_amastan.py` reads the appliance's Health page (and, if asked, its active alerts) and answers
 in the standard plugin format. Python 3.8 or later, standard library only. It changes nothing on
 the appliance.
 
-Status: unit-tested on fixtures. A live run against an appliance is proved in Lab G, not yet done.
+Status: not yet tested in a monitoring tool. Unit-tested on fixtures; a live run against an
+appliance is to be tested in Lab G.
 
 ## Before you start
 
@@ -68,7 +69,7 @@ Output: one line, then performance data, e.g.
 AMASTAN CRITICAL - MongoDB down (unhealthy); ClamAV optional, down (unhealthy) | components=24 down=1 warning=1
 ```
 
-## Nagios / Icinga 1
+## Example: Nagios object configuration
 
 ```
 define command {
@@ -87,12 +88,6 @@ define service {
 ```
 
 `$HOSTADDRESS$` must be the management address (or a name the certificate holds).
-
-## Centreon
-
-Configuration > Commands > Checks: add the same command line (with `$USER1$` as your plugin
-directory). Then a service on the appliance host with that command, normal check interval 5
-minutes.
 
 ## Poll interval
 

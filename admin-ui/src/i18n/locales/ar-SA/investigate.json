@@ -261,7 +261,7 @@
     "honestyDetail": "هذا السجل دليل. لا يمكن حذف الصفوف من هنا.",
     "historyUnavailableTitle": "السجل غير متاح",
     "historyUnavailableDetail": "يبقى التصفية يعمل؛ قد تختفي طلبات أثناء انقطاع لاحقاً.",
-    "noSignIn": "{{pc}} · لا أحد مسجّل",
+    "noSignIn": "{{pc}} · لا أحد مسجّل الدخول",
     "personBannerTitle": "قضية مفتوحة",
     "why": {
       "allowList": "قائمة السماح لديك",

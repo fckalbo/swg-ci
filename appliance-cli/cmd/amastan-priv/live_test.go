@@ -138,11 +138,16 @@ func netplanTryFixture(t *testing.T) (root, logPath string) {
 	probeMarker := filepath.Join(root, "probe.done")
 	tryReady := filepath.Join(root, "netplan-try.ready")
 	script := filepath.Join(root, "fake-netplan.sh")
+	// The caller signals as soon as it sees the ready file, so the traps are installed before the
+	// file appears. The pause after the touch holds that window open (as a loaded host does), so a
+	// trap moved after the ready file fails every time.
 	body := "#!/bin/sh\n" +
 		"case \"$1\" in\n" +
-		"try)\n  echo waiting >>\"" + logPath + "\"\n  sleep 1\n  touch \"" + tryReady + "\"\n" +
+		"try)\n  echo waiting >>\"" + logPath + "\"\n  sleep 1\n" +
 		"  trap 'echo confirmed >>\"" + logPath + "\"; exit 0' USR1\n" +
 		"  trap 'echo rejected >>\"" + logPath + "\"; exit 1' INT\n" +
+		"  touch \"" + tryReady + "\"\n" +
+		"  sleep 1\n" +
 		"  while true; do sleep 1; done ;;\n" +
 		"generate|apply) ;;\n" +
 		"*) exit 1;;\n" +
