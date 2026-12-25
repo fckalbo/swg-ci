@@ -190,7 +190,8 @@
       "licence": "Licence et capacité",
       "identity": "Identité et accès",
       "devices": "Appareils",
-      "reports": "Rapports"
+      "reports": "Rapports",
+      "rules": "Règles"
     },
     "catHint": {
       "system": "Protection arrêtée, disque plein, base de données, navigateur distant, certificats, licence expirée, synchro annuaire bloquée",

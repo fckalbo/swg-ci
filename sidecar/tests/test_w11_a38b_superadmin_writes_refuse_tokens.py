@@ -126,6 +126,19 @@ SUPERADMIN_WRITES: frozenset[tuple[str, str]] = frozenset(
     }
 )
 
+# W11 slice 4 (T-R-02): person and group web rules are written at the console only. Their gate is
+# policy_editor, not superadmin, so they are not among the 51; they share the exact-entry list.
+# Round 2b: the D1 acknowledge (gate admin) is a console-only write too.
+IDENTITY_RULE_WRITES: frozenset[tuple[str, str]] = frozenset(
+    {
+        ("POST", "/api/v1/identity/rules"),
+        ("PATCH", "/api/v1/identity/rules/{rule_id}"),
+        ("DELETE", "/api/v1/identity/rules/{rule_id}"),
+        ("POST", "/api/v1/identity/rules/{rule_id}/acknowledge"),
+    }
+)
+EXACT_ENTRIES = SUPERADMIN_WRITES | IDENTITY_RULE_WRITES
+
 # The W4-U and earlier prefixes, as at the parent (ec557bace): A38b adds none.
 PARENT_PREFIXES = (
     "/admin/users",
@@ -250,7 +263,7 @@ def _rows() -> dict[tuple[str, str], dict[str, Any]]:
 
 
 def test_the_exact_entries_are_the_51_superadmin_writes_and_no_prefix_was_added() -> None:
-    assert api_tokens.TOKEN_INTERACTIVE_ONLY_ROUTES == SUPERADMIN_WRITES
+    assert api_tokens.TOKEN_INTERACTIVE_ONLY_ROUTES == EXACT_ENTRIES
     assert len(SUPERADMIN_WRITES) == 51
     assert api_tokens.TOKEN_INTERACTIVE_ONLY_PREFIXES == PARENT_PREFIXES
     for method, path in sorted(SUPERADMIN_WRITES):
@@ -261,11 +274,11 @@ def test_the_exact_entries_are_the_51_superadmin_writes_and_no_prefix_was_added(
 
 def test_every_exact_entry_is_a_registered_route_and_matches_no_other() -> None:
     registered = {(m, p) for m, p, _d, _e in role_table.iter_api_routes(app_main.app)}
-    assert not SUPERADMIN_WRITES - registered, f"dead entries: {sorted(SUPERADMIN_WRITES - registered)}"
+    assert not EXACT_ENTRIES - registered, f"dead entries: {sorted(EXACT_ENTRIES - registered)}"
     others = {}
     for method, path in sorted(registered):
         for probe in {_probe(path), _concrete(path)}:
-            if _exact_match(method, probe) != ((method, path) in SUPERADMIN_WRITES):
+            if _exact_match(method, probe) != ((method, path) in EXACT_ENTRIES):
                 others[f"{method} {path}"] = probe
     assert not others, f"an exact entry matches another route (or misses its own): {others}"
 

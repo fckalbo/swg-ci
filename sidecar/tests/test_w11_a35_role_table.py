@@ -430,11 +430,13 @@ def _first_statement_refuses_tokens(fn: Any) -> bool:
 
 
 def _token_refused_in_handler_only() -> set[tuple[str, str]]:
-    """Routes where only the handler refuses a token (no prefix match): the walk runs the real handler."""
+    """Routes where only the handler refuses a token (no prefix match, no exact interactive-only entry): the walk
+    runs the real handler. W11 s4 2b: an exact ``TOKEN_INTERACTIVE_ONLY_ROUTES`` entry refuses the token before
+    the handler, as a prefix does (the D1 acknowledge has both)."""
     return {
         key
         for key, check in role_table.HANDLER_CHECKS.items()
-        if check.tokens_refused and not check.gate and not api_tokens.path_requires_interactive_session(key[1])
+        if check.tokens_refused and not check.gate and not api_tokens.route_requires_interactive_session(*key)
     }
 
 

@@ -190,7 +190,8 @@
       "licence": "Licence & capacity",
       "identity": "Identity & access",
       "devices": "Devices",
-      "reports": "Reports"
+      "reports": "Reports",
+      "rules": "Rules"
     },
     "catHint": {
       "system": "Protection down, disk full, database, remote browser, certificates, licence expired, directory sync held",

@@ -2008,6 +2008,22 @@
    ],
    "type": "counter"
   },
+  "swg_identity_rules_d1_inbox_failed": {
+   "labels": [],
+   "type": "counter"
+  },
+  "swg_identity_rules_d1_unreadable": {
+   "labels": [
+    "part"
+   ],
+   "type": "counter"
+  },
+  "swg_identity_rules_malformed": {
+   "labels": [
+    "reason"
+   ],
+   "type": "counter"
+  },
   "swg_leader_lock_renewal_failures": {
    "labels": [],
    "type": "counter"

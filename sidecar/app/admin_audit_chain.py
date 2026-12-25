@@ -197,6 +197,31 @@ async def acknowledge_incomplete_trail(
     )
 
 
+class TrailedHTTPException(HTTPException):
+    """An ``HTTPException`` whose failed trail row also says what is known of the change (W11 s4, CTO ruling Q7).
+
+    ``trail_failure`` holds ``outcome`` and ``error`` (each a string or None) and nothing else. Only this subclass
+    adds the nested ``failure`` to the failed row; every other row of ``guarded_admin_change`` is unchanged.
+    """
+
+    _FAILURE_KEYS = frozenset({"outcome", "error"})
+
+    def __init__(
+        self,
+        status_code: int,
+        detail: Any = None,
+        headers: dict[str, str] | None = None,
+        *,
+        trail_failure: dict[str, str | None],
+    ) -> None:
+        if not isinstance(trail_failure, dict) or set(trail_failure) != self._FAILURE_KEYS:
+            raise ValueError("trail_failure holds outcome and error, and nothing else")
+        if not all(v is None or isinstance(v, str) for v in trail_failure.values()):
+            raise ValueError("trail_failure values are strings or None")
+        super().__init__(status_code=status_code, detail=detail, headers=headers)
+        self.trail_failure: dict[str, str | None] = dict(trail_failure)
+
+
 async def guarded_admin_change(
     request: Request | None,
     *,
@@ -225,14 +250,17 @@ async def guarded_admin_change(
     started_seq = started_row.get("seq") if isinstance(started_row, dict) else None
     try:
         result = await perform()
-    except HTTPException:
+    except HTTPException as exc:
+        failed: dict[str, Any] = {**started_details, "state": "failed"}
+        if isinstance(exc, TrailedHTTPException):
+            failed["failure"] = dict(exc.trail_failure)
         try:
             await record_admin_change(
                 request,
                 user_id=user_id,
                 tenant_id=tenant_id,
                 action=action,
-                details={**started_details, "state": "failed"},
+                details=failed,
             )
         except Exception:
             logger.exception("admin trail: failed-state row not written for %s", action)

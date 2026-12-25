@@ -17,7 +17,7 @@ import asyncio
 import logging
 import time
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Iterable
 
 import httpx
 
@@ -526,21 +526,21 @@ async def list_items(
     *,
     states: list[str],
     limit: int = 200,
-    categories: list[str] | None = None,
+    categories: list[str] | None = None, hidden: Iterable[str] = (),
     user_id: str = "",
     include_snoozed: bool = True,
 ) -> dict[str, Any]:
-    """Inbox rows. ``categories`` (W8 scoped bell) is a Mongo filter: ``None`` = every category.
+    """Inbox rows. ``categories`` (W8 scoped bell) is a Mongo filter: ``None`` = every category but ``hidden``.
 
     With ``user_id``, each row says whether this person has read it since it last (re)opened, and rows this
     person snoozed are left out unless ``include_snoozed`` (then they carry ``snoozed_until``).
     """
-    from . import personal
+    from . import personal, scope as bell_scope
 
     coll = _coll()
     if coll is None:
         return {"items": [], "counts": {}, "available": False}
-    scope: dict[str, Any] = {} if categories is None else {"category": {"$in": list(categories)}}
+    scope: dict[str, Any] = bell_scope.mongo_filter(categories, hidden)  # W11 s4: one filter for every bell read
     rows = await coll.find({"state": {"$in": states}, **scope}).sort("last_seen", -1).limit(limit).to_list(
         length=limit
     )
@@ -1481,4 +1481,24 @@ GUIDANCE["edge.bundle_trimmed"] = (
     "check is down, they are blocked until it is back (the gateway fails closed by default). A left-out allow with "
     "an end time is checked on every request, so it ends on time. No block is ever left out. To bring them back "
     "into the proxy, remove allow entries you no longer need.",
+)
+
+
+# W11 s4 (D1): a person given more than their group. English only, like every entry; text: W8 (v3, 25 Dec).
+# Kept at the end of the file so the line cites above stay valid.
+GUIDANCE["rules.more_than_group"] = (
+    "A person was given more than their group",
+    "A rule for one person gives them more access to a site or category than their groups do, and it is already "
+    "in force. Open Protect web › Rules and check that this person needs it. If so, acknowledge this item; "
+    "that records who accepted it. If not, remove or narrow the rule, or give the access through a group. If the "
+    "person's groups could not be read when the rule was saved, the check could not be done and this is raised "
+    "anyway: check the directory on System › Service status, then decide. This stays open until an admin "
+    "acknowledges it.",
+)
+GUIDANCE["rules.more_than_group.import"] = (
+    "A rules import gave people more than their groups",
+    "The rules import gave some people more access to sites or categories than their groups give them; the item "
+    "shows how many. Open Protect web › Rules and review those person rules. Acknowledge the ones that are "
+    "meant, and remove or narrow the rest, or move them to a group. This stays open until an admin acknowledges "
+    "it.",
 )
