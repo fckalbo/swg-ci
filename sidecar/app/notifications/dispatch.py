@@ -43,15 +43,15 @@ REOPEN_COOLDOWN = timedelta(minutes=15)
 MAX_IMMEDIATE_PER_HOUR = 30
 _DAYS = preferences.WEEKDAYS
 _LABEL = {
-    "en": {"system": "System", "security": "Security", "licence": "Licence", "identity": "Identity",
+    "en": {"system": "System", "security": "Security", "licence": "Licence & capacity", "identity": "Identity & access",
            "devices": "Devices", "reports": "Reports"},
-    "fr": {"system": "Système", "security": "Sécurité", "licence": "Licence", "identity": "Identité",
+    "fr": {"system": "Système", "security": "Sécurité", "licence": "Licence et capacité", "identity": "Identité et accès",
            "devices": "Appareils", "reports": "Rapports"},
 }
 # Frame text of the mails. Problem titles / what-to-do come from inbox GUIDANCE (English for now).
 _TXT = {
     "en": {"todo": "What to do:", "severity": "Severity", "console_url": "Open the console: {url}/notifications",
-           "console": "Open the Amastan console › Notifications.", "alert": "Alert",
+           "console": "Open the Amastan console: System › Alerts.", "alert": "Alert",
            "word": {"hourly": "Hourly", "daily": "Daily", "weekly": "Weekly"},
            "dsubj": "[Amastan] {word} summary: {open} open, {cleared} cleared",
            "dintro": "{word} summary from your Amastan appliance.", "still": "Still open ({n}):",
@@ -59,7 +59,7 @@ _TXT = {
            "fsubj": "[Amastan] Many alerts — {n} more not emailed this hour",
            "fbody": "Your appliance raised more alerts than the hourly email limit."},
     "fr": {"todo": "Que faire :", "severity": "Gravité", "console_url": "Ouvrir la console : {url}/notifications",
-           "console": "Ouvrez la console Amastan › Notifications.", "alert": "Alerte",
+           "console": "Ouvrez la console Amastan : Système › Alertes.", "alert": "Alerte",
            "word": {"hourly": "Horaire", "daily": "Quotidien", "weekly": "Hebdomadaire"},
            "dsubj": "[Amastan] Résumé {word}: {open} ouvert(s), {cleared} résolu(s)",
            "dintro": "Résumé {word} de votre appliance Amastan.", "still": "Toujours ouverts ({n}) :",

@@ -32,6 +32,7 @@
     "legendNoInstall": "Der Installationsfortschritt wird vom PC noch nicht gemeldet.",
     "directoryUnavailable": "Das Verzeichnis ist nicht konfiguriert oder nicht erreichbar. Es werden nur eingeschriebene und abgelehnte PCs gezeigt — fehlende Verzeichnis-PCs gelten nicht als eingeschrieben.",
     "directoryUnavailableTitle": "Verzeichnis nicht verfügbar",
+    "directoryPolicyUnreadable": "Die Synchronisierungseinstellungen des Verzeichnisses konnten nicht aus der Datenbank gelesen werden. Es werden nur eingeschriebene und abgelehnte PCs gezeigt — fehlende Verzeichnis-PCs gelten nicht als eingeschrieben. Prüfen Sie die Datenbank unter „Service status“.",
     "loadError": "Rollout konnte nicht geladen werden",
     "emptyTitle": "Keine PCs in dieser Rollout-Ansicht",
     "emptyBody": "Eingeschriebene PCs und abgelehnte Einschreibungen erscheinen hier. Verzeichnis-PCs erscheinen, wenn das Verzeichnis erreichbar ist.",

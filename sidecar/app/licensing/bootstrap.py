@@ -111,7 +111,7 @@ async def _stored_licence_wins(start_token: str) -> bool:
         logger.info("Stored licence lic_id=%s (%s) kept; start-up licence not applied", lic_id, pack or "?")
     else:
         logger.warning(
-            "Stored licence lic_id=%s (%s) is %s (%s); kept so Settings > Licence shows it. %s",
+            "Stored licence lic_id=%s (%s) is %s (%s); kept so System › Settings › Licence and billing shows it. %s",
             lic_id,
             pack or "?",
             status.value,

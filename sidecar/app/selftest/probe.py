@@ -157,7 +157,7 @@ async def check_licence() -> dict[str, Any]:
             f"{detail} — appliance clock is {human_duration(int(clock.get('behind_seconds') or 0))} "
             "behind the licence clock; licensed features stay on",
             "Check time sync (NTP) and who can change the time. If time sync corrected a clock that ran "
-            "ahead, a superadmin gives the time back: Licence page, Reset licence clock, or "
+            "ahead, a superadmin gives the time back on System › Settings › Licence and billing with Reset licence clock, or "
             "swg-admin license clock-reset --reason \"...\" --confirm (audited)",
             ams_code="AMS-6004",
         )
@@ -205,7 +205,7 @@ async def check_licence() -> dict[str, Any]:
             title,
             FAIL,
             f"{detail} — {ctx.message}"[:300],
-            "Check System › Health (database, licence store). If every copy of the licence clock was "
+            "Check System › Service status (database, licence store). If every copy of the licence clock was "
             "wiped: swg-admin license clock-reset --reason \"...\" --confirm (audited, announced)",
             ams_code="AMS-6006",
         )
@@ -382,7 +382,7 @@ async def check_alert_delivery() -> dict[str, Any]:
         )
     if warns:
         return result("ST-14", title, WARN, "; ".join(warns), "amastan setup alerts", ams_code="AMS-5002")
-    detail = "alerts show in the Admin UI (Notifications)"
+    detail = "alerts show in the Admin UI (System › Alerts)"
     detail += "; external receiver configured" if external else "; no external receiver (optional)"
     if mail_running:
         detail += "; mail engine connected"

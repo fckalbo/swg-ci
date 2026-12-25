@@ -1,4 +1,4 @@
-"""Settings › Email: mail server settings (superadmin), test email and delivery log (admin).
+"""System › Settings › Email: mail server settings (superadmin), test email and delivery log (admin).
 
 W9-5 (R2): every change (settings, chat channels, SNMP, Microsoft 365 sync) goes through
 ``guarded_admin_change``: the started row is written before the mail engine is called, so with the

@@ -311,6 +311,7 @@
     "legendNoInstall": "La progression de l’installation n’est pas encore signalée par le PC.",
     "directoryUnavailable": "L’annuaire n’est pas configuré ou est injoignable. Affichage des ordinateurs inscrits et refusés uniquement — les ordinateurs manquants de l’annuaire ne sont pas considérés comme inscrits.",
     "directoryUnavailableTitle": "Annuaire indisponible",
+    "directoryPolicyUnreadable": "Les paramètres de synchronisation de l’annuaire n’ont pas pu être lus dans la base de données. Affichage des ordinateurs inscrits et refusés uniquement — les ordinateurs manquants de l’annuaire ne sont pas considérés comme inscrits. Vérifiez la base de données dans « État des services ».",
     "loadError": "Impossible de charger le déploiement",
     "emptyTitle": "Aucun ordinateur dans cette vue de déploiement",
     "emptyBody": "Les PC inscrits et les refus d’inscription apparaissent ici. Les ordinateurs de l’annuaire apparaissent lorsque l’annuaire est joignable.",

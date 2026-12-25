@@ -23,7 +23,7 @@ const selectClass = 'border-input bg-background h-9 w-full rounded-md border px-
 const DEFAULT_PORT = { starttls: 587, ssl: 465, none: 25 }
 
 /**
- * Settings › Email (mail engine, founder pack doc 21 §6): the customer's mail server for notifications
+ * System › Settings › Email (mail engine, founder pack doc 21 §6): the customer's mail server for notifications
  * and reports, a test button and the delivery log. Password is write-only (never sent back).
  */
 export default function EmailSettingsPanel() {

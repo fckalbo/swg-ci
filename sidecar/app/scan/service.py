@@ -180,7 +180,7 @@ INSTALL_OFF_HINT = (
     "To turn it on, set FF_FILE_SCAN_ENABLED=1 in the sidecars' environment and redeploy the "
     "appliance (the redeploy renders the proxy's download check again), then switch scanning on here."
 )
-ADMIN_OFF_HINT = "A super admin switches scanning on in Protect > File scanning."
+ADMIN_OFF_HINT = "A super admin switches scanning on in Protect web › File scanning."
 
 
 def install_flag_on() -> bool:

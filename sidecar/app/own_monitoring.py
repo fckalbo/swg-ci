@@ -68,7 +68,7 @@ NOTE_NOTHING = (
 AGENT_FAILED = "The appliance agent could not apply this switch; nothing changed."
 # W9-6 F2: the Logs API and the notification links, once the switch is applied (never "down").
 OFF_LOG_STORE = (
-    "The log store (Loki) is off by your choice: you use your own monitoring. Health and alerts on "
+    "The log store (Loki) is off by your choice: you use your own monitoring. Service status and alerts on "
     "the appliance keep working."
 )
 OFF_GRAFANA = (
@@ -119,7 +119,7 @@ async def health_state(timeout: float = HEALTH_READ_TIMEOUT_S) -> dict[str, Any]
         if doc is not None:
             return {"on": bool(doc.get("on")), "source": "switch"}
     except Exception as exc:  # noqa: BLE001 - Health falls back to the deploy seed, never errors
-        logger.warning("own monitoring: switch unreadable for Health (%s)", type(exc).__name__)
+        logger.warning("own monitoring: switch unreadable for Service status (%s)", type(exc).__name__)
     seed = _seed()
     if seed is None:
         return {"on": False, "source": "default"}
