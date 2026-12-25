@@ -466,6 +466,10 @@ def env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
 
     monkeypatch.setattr(own_monitoring, "host_agent_request", agent)
     monkeypatch.setattr(own_monitoring, "still_running", AsyncMock(return_value=[]))  # nothing answers
+    # Round 3 (CTO RULING W9-6 Q-APPLIED): the route's probe; nothing answers, all confirmed gone.
+    monkeypatch.setattr(
+        own_monitoring, "probe_now", AsyncMock(return_value={"still_running": [], "not_answering": []}), raising=False
+    )
     rows: list[dict] = []
     real = admin_audit_chain.record_admin_change
 
@@ -641,13 +645,15 @@ def test_get_reports_not_applied_while_a_stopped_service_still_runs(env, monkeyp
     with TestClient(app_main.app) as client:
         sid = login(client, "root")[1]
         off = client.get(ROUTE, headers=cookie_header(sid)).json()
-        assert off["applied"] is None and off["still_running"] == []
+        assert off["applied"] is None and off["still_running"] == [] and off["not_answering"] == []
         put = client.put(ROUTE, json={"on": True}, headers=cookie_header(sid))
         assert put.status_code == 200 and put.json()["applied"] is True, put.text
-        probe = AsyncMock(return_value=["loki"])
-        monkeypatch.setattr(own_monitoring, "still_running", probe)
+        assert put.json()["not_answering"] == [], put.text
+        probe = AsyncMock(return_value={"still_running": ["loki"], "not_answering": []})  # round 3 seam
+        monkeypatch.setattr(own_monitoring, "probe_now", probe, raising=False)
         got = client.get(ROUTE, headers=cookie_header(sid)).json()
     assert got["on"] is True and got["applied"] is False and got["still_running"] == ["loki"], got
+    assert got["not_answering"] == [], got
     assert probe.await_count == 1
 
 

@@ -64,6 +64,25 @@ def _operator_links() -> dict[str, str]:
     }
 
 
+# Both open Grafana (the Prometheus link is Grafana Explore, W9-2).
+_GRAFANA_LINKS = ("grafana", "prometheus")
+
+
+async def _links_following_the_switch() -> dict[str, Any]:
+    """W9-6 F2: ``links`` without the Grafana links once "Use my monitoring" stopped Grafana (no dead
+    link, never "down"). While Grafana still answers, or the state cannot be read, the links stay."""
+    from ..own_monitoring import OFF_GRAFANA, off_by_choice
+
+    links = _operator_links()
+    if not await off_by_choice("grafana_ha"):
+        return {"links": links}
+    return {
+        "links": {key: url for key, url in links.items() if key not in _GRAFANA_LINKS},
+        "links_off": {key: "off_by_choice" for key in _GRAFANA_LINKS},
+        "links_honesty": OFF_GRAFANA,
+    }
+
+
 async def _http_json(client: httpx.AsyncClient, url: str) -> Any | None:
     try:
         response = await client.get(url)
@@ -356,7 +375,7 @@ async def collect_notifications(policy: RoutingPolicy | None = None) -> dict[str
             "firing_count": len(am_alerts),
             "alerts": am_alerts,
         },
-        "links": _operator_links(),
+        **(await _links_following_the_switch()),
         "policy": {
             "version": policy.version,
             "mute": list(policy.mute),

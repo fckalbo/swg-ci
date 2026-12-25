@@ -112,6 +112,13 @@ export default function SettingsHubPage() {
             state={mailQ.data?.configured ? t('settingsHub.mailOn') : t('settingsHub.mailOff')}
           />
           <HubRow
+            to="/settings/own-monitoring"
+            title={t('ownMonitoring.hubTitle')}
+            hint={t('ownMonitoring.hubHint')}
+            who={t('settingsHub.whoSuperadmin')}
+            state={null}
+          />
+          <HubRow
             to="/settings/remote-access"
             title={t('settingsHub.remoteTitle')}
             hint={t('settingsHub.remoteHint')}

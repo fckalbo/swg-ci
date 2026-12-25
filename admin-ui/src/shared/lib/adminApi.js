@@ -493,6 +493,24 @@ export async function getEdition() {
   return data
 }
 
+/** W9-6: resolved modules with the "Use my monitoring" console view (GET /admin/effective-config, auditor). */
+export async function getEffectiveConfig() {
+  const { data } = await api.get('/admin/effective-config')
+  return data
+}
+
+/** W9-6: the "Use my monitoring" switch (GET /admin/monitoring/own, superadmin, interactive session). */
+export async function getOwnMonitoring() {
+  const { data } = await api.get('/admin/monitoring/own')
+  return data
+}
+
+/** W9-6: turn "Use my monitoring" on or off (PUT /admin/monitoring/own, superadmin, interactive session). */
+export async function setOwnMonitoring(on) {
+  const { data } = await api.put('/admin/monitoring/own', { on: Boolean(on) })
+  return data
+}
+
 /** @param {string} token SWG-LIC-v2 signed license token */
 export async function activateLicense(token) {
   const { data } = await api.put('/admin/license/activate', { token })

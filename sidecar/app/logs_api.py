@@ -115,8 +115,40 @@ async def logs_allowed_services(_principal: Identity = Depends(require_role("soc
             "obs_full": False,
             "honesty": _LOG_STORE_NOT_IN_EDITION,
         }
+    if await _log_store_off_by_choice():
+        return {"services": [], "obs_full": False, **_off_by_choice_fields()}
     filtered = (n for n in config.LOG_SERVICE_ALLOWLIST if not _blocked_noise_service_name(n))
     return {"services": _sort_log_service_names(filtered), "obs_full": True}
+
+
+async def _log_store_off_by_choice() -> bool:
+    """W9-6 F2: Loki was stopped by "Use my monitoring" (the strict off_by_choice rule: switch on and
+    a confirmed absence; not the Health row's rule; never raises)."""
+    from .own_monitoring import off_by_choice
+
+    return await off_by_choice("loki")
+
+
+def _off_by_choice_fields() -> dict[str, str]:
+    from .own_monitoring import OFF_LOG_STORE
+
+    return {"detail": "off_by_choice", "reason": "own_monitoring", "honesty": OFF_LOG_STORE}
+
+
+async def _require_log_store_on() -> None:
+    """``_require_log_store``, then W9-6 F2: 404 ``off_by_choice`` (no Loki call, never 502/503 "down")
+    once the switch stopped Loki."""
+    _require_log_store()
+    await _refuse_if_off_by_choice()
+
+
+async def _refuse_if_off_by_choice() -> None:
+    if await _log_store_off_by_choice():
+        honesty = _off_by_choice_fields()["honesty"]
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "off_by_choice", "reason": "own_monitoring", "message": honesty, "honesty": honesty},
+        )
 
 
 _SERVICE_RE = re.compile(r"^[a-zA-Z0-9_.-]+$")
@@ -333,7 +365,7 @@ async def logs_query(
     principal: Identity = Depends(require_role("soc_reader")),
 ):
     """Query Loki for log lines with optional search, time window, and cursor pagination."""
-    _require_log_store()
+    await _require_log_store_on()
     svc = await _ensure_service_allowed(service)
     d = _normalize_direction(direction)
     if cursor and d != "backward":
@@ -384,7 +416,7 @@ async def logs_export(
     principal: Identity = Depends(require_role("soc_reader")),
 ):
     """Export up to ``_EXPORT_MAX`` log lines as CSV attachment."""
-    _require_log_store()
+    await _require_log_store_on()
     svc = await _ensure_service_allowed(service)
     d = _normalize_direction(direction)
     logql = _build_logql(svc, search)
@@ -429,7 +461,7 @@ async def logs_acknowledge(
     principal: Identity = Depends(require_role("soc_reader")),
 ):
     """Record that an auditor reviewed logs for a service and time range."""
-    _require_log_store()
+    await _require_log_store_on()
     if database.acknowledged_logs_collection is None:
         raise HTTPException(status_code=503, detail="MongoDB not available")
     svc = await _ensure_service_allowed(body.service)
@@ -526,7 +558,7 @@ async def logs_delete(
     principal: Identity = Depends(require_role("superadmin")),
 ):
     """Submit a Loki delete request for a container and time range (superadmin)."""
-    _require_log_store()
+    await _require_log_store_on()
     svc = await _ensure_service_allowed(body.service)
     t_start = _parse_iso8601(body.start_time, field="start_time")
     t_end = _parse_iso8601(body.end_time, field="end_time")
@@ -637,6 +669,8 @@ async def loki_stats(_principal: Identity = Depends(require_role("soc_reader")))
             "honesty": _LOG_STORE_NOT_IN_EDITION,
             "loki_url": None,
         }
+    if await _log_store_off_by_choice():
+        return {"ready": False, "obs_full": False, "loki_url": None, **_off_by_choice_fields()}
     client = classifier.http_client
     if client is None:
         raise HTTPException(status_code=503, detail="Loki client not initialized")
@@ -692,6 +726,7 @@ async def loki_purge(
     principal: Identity = Depends(require_role("superadmin")),
 ):
     """Submit asynchronous Loki delete requests for all allowlisted containers (superadmin)."""
+    await _refuse_if_off_by_choice()
     t_end = datetime.now(timezone.utc)
     t_start = t_end - timedelta(hours=body.hours)
     start_rfc = t_start.strftime("%Y-%m-%dT%H:%M:%S.000Z")

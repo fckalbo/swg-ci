@@ -1421,5 +1421,126 @@
       "rollingBack": "Rolling back",
       "unknown": "Unknown"
     }
+  },
+  "ownMonitoring": {
+    "title": "Use my monitoring",
+    "subtitle": "Turn off the appliance's own charts and log store when you watch it with your own monitoring tools.",
+    "hubTitle": "Use my monitoring",
+    "hubHint": "Turn off the built-in charts and log store when you use your own monitoring.",
+    "panelTitle": "Switch and what it stops",
+    "superOnly": "Only a super admin can see and change Use my monitoring. Ask a super admin if it needs to change.",
+    "statusLabel": "Status",
+    "state": {
+      "off": "Off",
+      "applied": "On",
+      "not_applied": "On, not applied yet",
+      "not_verified": "On, not checked yet",
+      "nothing_here": "Nothing to switch off on this edition"
+    },
+    "meaning": {
+      "off": "The appliance runs its own charts (Grafana) and log store (Loki).",
+      "applied": "The services below are stopped on this appliance. You watch it with your own monitoring.",
+      "not_applied": "The switch is on, but the services below are not all stopped yet.",
+      "not_verified": "The switch is on, but the appliance has not checked yet whether the services stopped.",
+      "nothing_here": "Grafana, Loki, Promtail, Tempo, otel-collector and cAdvisor do not run on this edition. Your choice is saved, and nothing stops."
+    },
+    "todo": {
+      "off": "Turn it on if you watch this appliance with your own monitoring tools.",
+      "applied": "Read the appliance's metrics in your own tool. Turn it off to bring the charts and log store back.",
+      "not_applied": "Check again in a minute. If it stays, open Service status and read the error, then turn the switch off and on again.",
+      "not_verified": "Check again in a minute.",
+      "nothing_here": "Nothing to do. You can still turn the switch on or off: it is kept if the edition changes."
+    },
+    "switchIsOn": "The switch is on.",
+    "switchIsOff": "The switch is off.",
+    "keepsOn": "Prometheus and alerts stay on.",
+    "keepsHelp": "Health, Prometheus and Alertmanager keep running whatever you choose.",
+    "stopsTitle": "What it switches off",
+    "stopsEmpty": "Nothing to switch off on this edition.",
+    "changedBy": "Changed by {{who}} on {{when}}",
+    "changedByWho": "Changed by {{who}}",
+    "neverChanged": "Not changed from the console yet. The value comes from the appliance setup.",
+    "appliedLabel": "Applied",
+    "appliedYes": "Yes",
+    "appliedNo": "No",
+    "appliedUnknown": "Not checked yet",
+    "appliedNotApplicable": "Does not apply",
+    "stillRunningLabel": "Still running",
+    "notAnsweringLabel": "Not answering",
+    "none": "None",
+    "stillRunning": "Not applied yet: {{service}} still runs",
+    "notAnswering": "Not applied yet: {{service}} is not answering",
+    "notAnsweringHelp": "The appliance cannot tell whether it stopped, so the console does not count it as switched off.",
+    "checkAgain": "Check again",
+    "openHealth": "Open Service status",
+    "turnOn": "Turn on",
+    "turnOff": "Turn off",
+    "working": "Applying the switch. This can take up to two minutes.",
+    "askOnTitle": "Turn on Use my monitoring?",
+    "askOnBody": "This stops {{services}} on this appliance.",
+    "askOnNothing": "Nothing to switch off on this edition: your choice is saved and nothing stops.",
+    "askOffTitle": "Turn off Use my monitoring?",
+    "askOffBody": "This starts {{services}} again on this appliance.",
+    "askOffNothing": "Nothing starts on this edition: your choice is saved.",
+    "confirmOn": "Turn on",
+    "confirmOff": "Turn off",
+    "error": {
+      "conflict": "Use my monitoring cannot be on while this appliance's module list names the charts and log tools. Remove them from the module list first, or leave Use my monitoring off. Nothing changed.",
+      "conflictHelp": "Technical: the operator module list (--modules or /etc/amastan/modules.yaml) names obs_full.",
+      "notApplied": "The appliance could not apply this switch. Nothing changed. Try again in a minute; if it fails again, open Service status.",
+      "notAllowed": "Only a super admin signed in to the console can do this. API tokens cannot.",
+      "unknown": "The change did not finish. Check again to see the current state.",
+      "readFailed": "The switch state could not be read. Check again in a minute."
+    },
+    "service": {
+      "grafana_ha": "Charts (Grafana)",
+      "loki": "Log store (Loki)",
+      "loki-init": "Log store setup (loki-init)",
+      "promtail": "Log collector (Promtail)",
+      "tempo": "Request traces (Tempo)",
+      "otel-collector": "Trace collector (otel-collector)",
+      "cadvisor": "Container statistics (cAdvisor)"
+    },
+    "consoleTitle": "What the console shows",
+    "consoleHint": "The console checks about every 30 seconds whether the charts and the log store answer.",
+    "console": {
+      "off_by_choice": "Off by your choice (Use my monitoring)",
+      "not_applied": "Still running: the switch is not applied yet",
+      "not_answering": "Not answering: the console cannot tell whether it stopped",
+      "not_verified": "Not checked yet",
+      "none": "The console does not see the switch as on yet. Check again in a minute.",
+      "unreadable": "What the console shows could not be read. Nothing is hidden."
+    },
+    "view": {
+      "running": "Running",
+      "off_by_choice": "Off by your choice",
+      "down": "Down",
+      "not_answering": "Not answering",
+      "not_verified": "Not checked yet"
+    },
+    "probeAge": "Checked {{seconds}} s ago",
+    "probeStale": "Not checked recently",
+    "probeNever": "Not checked yet",
+    "health": {
+      "offByChoice": "Off by your choice",
+      "offByChoiceNote": "You use your own monitoring. Health and alerts keep working.",
+      "notApplied": "Still running: Use my monitoring is not applied yet",
+      "open": "Open Use my monitoring"
+    },
+    "logs": {
+      "offTitle": "Log store off by your choice",
+      "offBody": "You use your own monitoring, so the log store (Loki) does not run on this appliance. Read the logs in your own tool, or turn Use my monitoring off."
+    },
+    "grafana": {
+      "navLabel": "Grafana (off by your choice)",
+      "title": "Grafana",
+      "subtitle": "The extra charts tool on this appliance.",
+      "offTitle": "Grafana is off by your choice",
+      "offBody": "You use your own monitoring, so Grafana does not run on this appliance and its page would not open. Prometheus and alerts stay on, and Health keeps working.",
+      "offTodo": "Open your own monitoring tool, or turn Use my monitoring off to bring Grafana back.",
+      "notOffTitle": "Grafana is not off by your choice",
+      "notOffBody": "The console does not see Grafana as switched off right now. If Grafana does not open, open Service status.",
+      "open": "Open Grafana"
+    }
   }
 }

@@ -86,6 +86,8 @@ async def edition(principal: Identity = Depends(require_role("auditor"))):
         # A module the edition can have but that is off now (shown as "off", not "not included").
         "modules_available": {"ai_guard": pack == "community"},
         "dlp_evidence": evidence_store_configured(),
+        # W9-6: the age of the probe behind modules.obs_full while "Use my monitoring" is on, else None.
+        "own_monitoring_probe": snap.get("own_monitoring_probe"),
     }
 
 

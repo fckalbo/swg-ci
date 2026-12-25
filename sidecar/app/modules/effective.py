@@ -175,6 +175,40 @@ def module_states(
     return out
 
 
+async def _own_monitoring_overlay(modules: dict[str, dict[str, Any]]) -> dict[str, Any] | None:
+    """W9-6 F1: ``obs_full`` is ``off_by_choice`` once "Use my monitoring" is on and every service of
+    the set is confirmed absent (CTO RULING W9-6 PROBE HONESTY: refused or NXDOMAIN, from a fresh
+    cached probe; never a timeout). Otherwise it stays ``on`` with why: still running (not applied),
+    not answering, or not verified (stale or never-filled cache). Never waits on a probe. Returns the
+    probe age for the response (None while the switch is off). ``module_enabled`` is unchanged."""
+    meta = modules.get("obs_full")
+    if not meta or meta.get("state") not in ("on", "preview"):
+        return None
+    from ..own_monitoring import monitoring_view
+
+    view = await monitoring_view()
+    if view is None:
+        return None
+    probe = {"probe_age_s": view["probe_age_s"], "stale": view["stale"], "ttl_s": view["ttl_s"]}
+    views = view["views"]
+    meta["own_monitoring"] = {"views": dict(views), **probe}
+    if views and all(v == "off_by_choice" for v in views.values()):
+        meta["state"] = "off_by_choice"
+        meta["reason"] = "own_monitoring"
+        return probe
+    running = [name for name, v in views.items() if v == "running"]
+    not_answering = [name for name, v in views.items() if v == "not_answering"]
+    if running:
+        meta["reason"] = "own_monitoring_not_applied"
+        meta["still_running"] = running
+    elif not_answering:
+        meta["reason"] = "own_monitoring_not_answering"
+        meta["not_answering"] = not_answering
+    else:
+        meta["reason"] = "own_monitoring_not_verified"
+    return probe
+
+
 async def effective_modules_snapshot() -> dict[str, Any]:
     layout = current_layout()
     if not registry_available():
@@ -187,10 +221,14 @@ async def effective_modules_snapshot() -> dict[str, Any]:
     mgr = LicenseManager()
     ctx = await mgr.get_context()
     features = effective_enabled_features(ctx)
+    modules = module_states(enabled_features=features)
+    probe = await _own_monitoring_overlay(modules)
     return {
         "layout": layout,
-        "modules": module_states(enabled_features=features),
+        "modules": modules,
         "registry_state": "ok",
+        # W9-6: the probe result's age while "Use my monitoring" is on (None otherwise).
+        "own_monitoring_probe": probe,
     }
 
 
