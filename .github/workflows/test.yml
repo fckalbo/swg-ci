@@ -523,6 +523,38 @@ jobs:
           docker pull -q "$image"
           AMASTAN_REQUIRE_LIVE=1 python -m pytest tests/scripts/test_w6f_alertmanager_amtool_live.py -q -p no:cacheprovider -o addopts=
 
+      # W9-5b (CTO ruling Q-CI (a)): runner prep for the init test in the next step
+      # (test_a_saved_key_is_readable_by_alertmanager_after_prepare_and_init). It runs the real
+      # stack-prepare and the rendered init as root with only CHOWN+FOWNER in an unprivileged user
+      # namespace (unshare --map-auto --map-root-user, setpriv, busybox applets); without them it
+      # fails, never skips. --map-auto needs util-linux >= 2.39, newuidmap/newgidmap (uidmap) and a
+      # subuid/subgid range of at least 65536 (it maps 10005 and 65534). Ubuntu 24.04 may block the
+      # namespace's capabilities through AppArmor; the sysctl runs only where that key exists.
+      - name: W9-5b runner prep (busybox, setpriv, user namespace)
+        run: |
+          sudo apt-get update -q
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q busybox util-linux uidmap
+          key=/proc/sys/kernel/apparmor_restrict_unprivileged_userns
+          if [ -e "$key" ]; then sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0; fi
+          for f in /etc/subuid /etc/subgid; do
+            if ! grep -qE "^($USER|$(id -u)):" "$f" 2>/dev/null; then
+              start=$(awk -F: 'BEGIN{m=100000} NF>=3 && $2+$3>m {m=$2+$3} END{print m}' "$f" 2>/dev/null || echo 100000)
+              echo "$USER:$start:65536" | sudo tee -a "$f" >/dev/null
+            fi
+            echo "$f: $(grep -E "^($USER|$(id -u)):" "$f")"
+          done
+          busybox --help 2>&1 | sed -n 1p
+          setpriv --version
+          unshare --version
+          unshare --map-auto --map-root-user id
+          # The test's own precondition, so a runner that cannot map 10005:65534 fails here, by name.
+          probe="$RUNNER_TEMP/w9-5b-userns-probe"
+          : > "$probe"
+          got=$(unshare --map-auto --map-root-user sh -c "chown 10005:65534 '$probe' && stat -c %u:%g '$probe'") || got=failed
+          rm -f "$probe"
+          [ "$got" = "10005:65534" ] || { echo "user namespace cannot chown to 10005:65534 (got '$got')" >&2; exit 1; }
+          echo "userns chown probe: $got"
+
       # W9-5 (CTO Q7): the PagerDuty key volume in real renders (docker compose config only, in a
       # temporary project directory): Community standard and HA wire it, no Lite render has it.
       - name: W9-5 PagerDuty key volume renders

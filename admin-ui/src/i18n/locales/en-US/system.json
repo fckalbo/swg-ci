@@ -448,7 +448,13 @@
       "unreachable": "Could not reach the destination (the appliance exit to the internet may be closed).",
       "channel_refused": "The destination did not accept the message. Check the link.",
       "channels_refused": "Every channel is refused, so nothing was sent.",
-      "no_channels": "No chat channel is set up."
+      "no_channels": "No chat channel is set up.",
+      "name_not_text": "The name could not be read as text. Type the name again.",
+      "name_empty": "The name is empty. Type a short name for this channel.",
+      "name_too_long": "The name is too long: 64 characters at most. Type a shorter name.",
+      "name_not_printable": "The name holds a hidden or control character. Type the name instead of pasting it.",
+      "name_looks_like_link": "The name looks like a link, and a link is never kept as a name. Type a plain name and put the link in the link field.",
+      "nothing_to_change": "Nothing to change. Give a new link, a new name, or both."
     },
     "chatSeverity": {
       "failure": "Critical",

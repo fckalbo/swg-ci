@@ -12,6 +12,16 @@ class MailEngineUnavailable(RuntimeError):
     pass
 
 
+class MailEngineAnswer(ValueError):
+    """The engine refused the call (4xx). Still a ValueError (callers answer 422 as before); carries
+    the engine's status and detail for the routes that pass them on (W9-5b: 404, 409)."""
+
+    def __init__(self, status_code: int, detail: Any) -> None:
+        self.status_code = status_code
+        self.detail = detail
+        super().__init__(str(detail)[:300])
+
+
 def engine_url() -> str:
     return (os.getenv("MAIL_ENGINE_URL") or "").strip().rstrip("/")
 
@@ -36,7 +46,7 @@ async def call(method: str, path: str, *, json: Any = None, params: dict | None 
         raise MailEngineUnavailable(f"mail engine error {r.status_code}")
     if r.status_code >= 400:
         detail = r.json().get("detail") if r.headers.get("content-type", "").startswith("application/json") else r.text
-        raise ValueError(str(detail)[:300])
+        raise MailEngineAnswer(r.status_code, detail)
     return r.json()
 
 

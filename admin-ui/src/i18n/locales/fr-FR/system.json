@@ -502,7 +502,13 @@
       "unreachable": "Destination injoignable (la sortie de l’appliance vers internet est peut-être fermée).",
       "channel_refused": "La destination n’a pas accepté le message. Vérifiez le lien.",
       "channels_refused": "Tous les canaux sont refusés : rien n’a été envoyé.",
-      "no_channels": "Aucun canal de discussion n’est configuré."
+      "no_channels": "Aucun canal de discussion n’est configuré.",
+      "name_not_text": "Le nom n’a pas pu être lu comme du texte. Saisissez de nouveau le nom.",
+      "name_empty": "Le nom est vide. Saisissez un nom court pour ce canal.",
+      "name_too_long": "Le nom est trop long : 64 caractères au plus. Saisissez un nom plus court.",
+      "name_not_printable": "Le nom contient un caractère caché ou de contrôle. Saisissez le nom au lieu de le coller.",
+      "name_looks_like_link": "Le nom ressemble à un lien, et un lien n’est jamais gardé comme nom. Saisissez un nom simple et mettez le lien dans le champ du lien.",
+      "nothing_to_change": "Rien à modifier. Donnez un nouveau lien, un nouveau nom, ou les deux."
     },
     "chatSeverity": {
       "failure": "Critique",

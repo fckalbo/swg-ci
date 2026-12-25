@@ -16,7 +16,7 @@ from fastapi.responses import JSONResponse
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
 from .. import database
-from . import chat, direct_alerts, inbound, outbound, snmp, sync_graph
+from . import chat, direct_alerts, inbound, outbound, pagerduty_page, snmp, sync_graph
 from . import settings as mail_settings
 from ..validation_errors import register_validation_error_handler
 
@@ -218,6 +218,22 @@ async def chat_preview(body: dict = Body(...)) -> dict[str, Any]:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
 
 
+@app.put("/v1/chat/{index}", dependencies=[Depends(require_token)])
+async def chat_replace(index: int, body: dict = Body(...),
+                       x_swg_actor: str = Header(default="", alias="X-SWG-Actor")) -> dict[str, Any]:
+    """W9-5b (CTO Q1): a new link for one channel (``id`` + form), through the add path's checks."""
+    try:
+        return await chat.replace_channel(index, dict(body), actor=x_swg_actor[:120] or "admin")
+    except chat.ChannelNotFound as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except chat.ChannelMoved as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
+
+
 @app.put("/v1/chat/{index}/privacy", dependencies=[Depends(require_token)])
 async def chat_privacy(index: int, body: dict = Body(...),
                        x_swg_actor: str = Header(default="", alias="X-SWG-Actor")) -> dict[str, Any]:
@@ -281,6 +297,16 @@ async def alertmanager_direct(body: dict = Body(...)) -> Response:
     """W6F-LABA-ALERTS (LABA-02): delivery="direct" alerts (MongoDBDown) to chat, no database needed."""
     code, out = await direct_alerts.deliver(body)
     return JSONResponse(out, status_code=code)
+
+
+@app.post("/v1/pagerduty/test", dependencies=[Depends(require_token)])
+async def pagerduty_test() -> dict[str, Any]:
+    """W9-5b (CTO Q3): one PagerDuty test page with the key Alertmanager reads (never from the request)."""
+    try:
+        return await pagerduty_page.send_test()
+    except pagerduty_page.NotReady as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            {"state": exc.code, "message": pagerduty_page.NOT_READY[exc.code]}) from exc
 
 
 @app.get("/v1/snmp", dependencies=[Depends(require_token)])

@@ -52,6 +52,10 @@ _COUNTER_RX = re.compile(
     r'^alertmanager_notifications(_failed)?_total\{([^}]*)\}\s+([0-9.eE+]+)\s*$', re.M)
 LAST_RESULT_NOTE = ("Alertmanager keeps counts of PagerDuty sends since it started, not the result "
                     "of the last one")
+# Ruling W9-5B R-B: a page Alertmanager could not deliver is never silent.
+FAILED_PAGES_NOTE = ("PagerDuty pages Alertmanager could not deliver since it started "
+                     "(alertmanager_notifications_failed_total{integration=\"pagerduty\"})")
+_REASON_RX = re.compile(r'(?:^|,)\s*reason="([^"]*)"')
 
 
 class NotAvailable(RuntimeError):
@@ -144,6 +148,17 @@ def _loaded_pagerduty(original: str) -> tuple[bool, str | None]:
     return True, regions.pop() if len(regions) == 1 else "other"
 
 
+def _failed_by_reason(text: str) -> dict[str, int]:
+    out: dict[str, int] = {}
+    for failed, labels, value in _COUNTER_RX.findall(text or ""):
+        if not failed or 'integration="pagerduty"' not in labels or not int(float(value)):
+            continue
+        m = _REASON_RX.search(labels)
+        reason = m.group(1) if m else "unknown"
+        out[reason] = out.get(reason, 0) + int(float(value))
+    return out
+
+
 def _counters(text: str) -> dict[str, int]:
     out = {"attempted": 0, "failed": 0}
     for failed, labels, value in _COUNTER_RX.findall(text or ""):
@@ -171,7 +186,8 @@ _WAITING = frozenset({"saved_waiting_for_alert_service", "removed_waiting_for_al
 def _answer(state: str, **fields: Any) -> dict[str, Any]:
     out = {"state": state, "message": MESSAGES[state], "active": state == "active",
            "apply": dict(APPLY) if state in _WAITING else None,
-           "last_result": None, "last_result_note": LAST_RESULT_NOTE}
+           "last_result": None, "last_result_note": LAST_RESULT_NOTE,
+           "failed_pages": None, "failed_pages_by_reason": None, "failed_pages_note": FAILED_PAGES_NOTE}
     out.update(fields)
     return out
 
@@ -200,6 +216,8 @@ async def status() -> dict[str, Any]:
         state = "active" if loaded and region_loaded == region else "saved_waiting_for_alert_service"
     else:
         state = "removed_waiting_for_alert_service" if loaded else "not_configured"
+    counts = _counters(metrics.text) if loaded else None
     return _answer(state, key_saved=saved, region=region if saved else None, region_loaded=region_loaded,
-                   alert_service="reachable", receiver_loaded=loaded,
-                   notifications=_counters(metrics.text) if loaded else None)
+                   alert_service="reachable", receiver_loaded=loaded, notifications=counts,
+                   failed_pages=counts["failed"] if counts else None,
+                   failed_pages_by_reason=_failed_by_reason(metrics.text) if counts else None)
