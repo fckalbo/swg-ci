@@ -699,7 +699,7 @@
    "kind": "console",
    "method": "PUT",
    "path": "/admin/email/config",
-   "tokens": "allowed"
+   "tokens": "refused"
   },
   {
    "check": "dependency",
@@ -859,7 +859,7 @@
    "kind": "console",
    "method": "DELETE",
    "path": "/admin/identity/broker",
-   "tokens": "allowed"
+   "tokens": "refused"
   },
   {
    "check": "dependency",
@@ -875,7 +875,7 @@
    "kind": "console",
    "method": "PUT",
    "path": "/admin/identity/broker",
-   "tokens": "allowed"
+   "tokens": "refused"
   },
   {
    "check": "dependency",
@@ -883,7 +883,7 @@
    "kind": "console",
    "method": "POST",
    "path": "/admin/identity/broker/apply",
-   "tokens": "allowed"
+   "tokens": "refused"
   },
   {
    "check": "dependency",
@@ -891,7 +891,7 @@
    "kind": "console",
    "method": "POST",
    "path": "/admin/identity/broker/disable",
-   "tokens": "allowed"
+   "tokens": "refused"
   },
   {
    "check": "dependency",
@@ -899,7 +899,7 @@
    "kind": "console",
    "method": "POST",
    "path": "/admin/identity/broker/enable",
-   "tokens": "allowed"
+   "tokens": "refused"
   },
   {
    "check": "dependency",
@@ -907,7 +907,7 @@
    "kind": "console",
    "method": "POST",
    "path": "/admin/identity/broker/test",
-   "tokens": "allowed"
+   "tokens": "refused"
   },
   {
    "check": "dependency",
@@ -923,7 +923,7 @@
    "kind": "console",
    "method": "POST",
    "path": "/admin/identity/kerberos/configure",
-   "tokens": "allowed"
+   "tokens": "refused"
   },
   {
    "check": "dependency",
@@ -931,7 +931,7 @@
    "kind": "console",
    "method": "DELETE",
    "path": "/admin/identity/kerberos/keytab",
-   "tokens": "allowed"
+   "tokens": "refused"
   },
   {
    "check": "dependency",
@@ -939,7 +939,7 @@
    "kind": "console",
    "method": "POST",
    "path": "/admin/identity/kerberos/keytab",
-   "tokens": "allowed"
+   "tokens": "refused"
   },
   {
    "check": "dependency",
@@ -947,7 +947,7 @@
    "kind": "console",
    "method": "POST",
    "path": "/admin/identity/kerberos/rotate",
-   "tokens": "allowed"
+   "tokens": "refused"
   },
   {
    "check": "dependency",
@@ -955,7 +955,7 @@
    "kind": "console",
    "method": "POST",
    "path": "/admin/identity/kerberos/spnego-probe",
-   "tokens": "allowed"
+   "tokens": "refused"
   },
   {
    "check": "dependency",
@@ -1059,7 +1059,7 @@
    "kind": "console",
    "method": "DELETE",
    "path": "/admin/license/activate",
-   "tokens": "allowed"
+   "tokens": "refused"
   },
   {
    "check": "dependency",
@@ -1067,7 +1067,7 @@
    "kind": "console",
    "method": "PUT",
    "path": "/admin/license/activate",
-   "tokens": "allowed"
+   "tokens": "refused"
   },
   {
    "check": "dependency",
@@ -1083,7 +1083,7 @@
    "kind": "console",
    "method": "POST",
    "path": "/admin/license/clock/reset",
-   "tokens": "allowed"
+   "tokens": "refused"
   },
   {
    "check": "dependency",
@@ -1131,7 +1131,7 @@
    "kind": "console",
    "method": "POST",
    "path": "/admin/mail/chat",
-   "tokens": "allowed"
+   "tokens": "refused"
   },
   {
    "check": "dependency",
@@ -1155,7 +1155,7 @@
    "kind": "console",
    "method": "DELETE",
    "path": "/admin/mail/chat/{index}",
-   "tokens": "allowed"
+   "tokens": "refused"
   },
   {
    "check": "dependency",
@@ -1163,7 +1163,7 @@
    "kind": "console",
    "method": "PUT",
    "path": "/admin/mail/chat/{index}",
-   "tokens": "allowed"
+   "tokens": "refused"
   },
   {
    "check": "dependency",
@@ -1171,7 +1171,7 @@
    "kind": "console",
    "method": "PUT",
    "path": "/admin/mail/chat/{index}/privacy",
-   "tokens": "allowed"
+   "tokens": "refused"
   },
   {
    "check": "dependency",
@@ -1195,7 +1195,7 @@
    "kind": "console",
    "method": "DELETE",
    "path": "/admin/mail/pagerduty",
-   "tokens": "allowed"
+   "tokens": "refused"
   },
   {
    "check": "dependency",
@@ -1211,7 +1211,7 @@
    "kind": "console",
    "method": "PUT",
    "path": "/admin/mail/pagerduty",
-   "tokens": "allowed"
+   "tokens": "refused"
   },
   {
    "check": "dependency",
@@ -1219,7 +1219,7 @@
    "kind": "console",
    "method": "POST",
    "path": "/admin/mail/pagerduty/test",
-   "tokens": "allowed"
+   "tokens": "refused"
   },
   {
    "check": "dependency",
@@ -1235,7 +1235,7 @@
    "kind": "console",
    "method": "PUT",
    "path": "/admin/mail/settings",
-   "tokens": "allowed"
+   "tokens": "refused"
   },
   {
    "check": "dependency",
@@ -1251,7 +1251,7 @@
    "kind": "console",
    "method": "PUT",
    "path": "/admin/mail/snmp",
-   "tokens": "allowed"
+   "tokens": "refused"
   },
   {
    "check": "dependency",
@@ -1283,7 +1283,7 @@
    "kind": "console",
    "method": "PUT",
    "path": "/admin/mail/sync",
-   "tokens": "allowed"
+   "tokens": "refused"
   },
   {
    "check": "dependency",
@@ -1379,7 +1379,7 @@
    "kind": "console",
    "method": "POST",
    "path": "/admin/models/{model_name}/import",
-   "tokens": "allowed"
+   "tokens": "refused"
   },
   {
    "check": "dependency",
@@ -1387,7 +1387,7 @@
    "kind": "console",
    "method": "POST",
    "path": "/admin/models/{model_name}/reload",
-   "tokens": "allowed"
+   "tokens": "refused"
   },
   {
    "check": "dependency+handler",
@@ -1411,7 +1411,7 @@
    "kind": "console",
    "method": "POST",
    "path": "/admin/network/apply",
-   "tokens": "allowed"
+   "tokens": "refused"
   },
   {
    "check": "dependency",
@@ -1435,7 +1435,7 @@
    "kind": "console",
    "method": "PUT",
    "path": "/admin/network/client-gateway",
-   "tokens": "allowed"
+   "tokens": "refused"
   },
   {
    "check": "dependency",
@@ -1443,7 +1443,7 @@
    "kind": "console",
    "method": "POST",
    "path": "/admin/network/confirm",
-   "tokens": "allowed"
+   "tokens": "refused"
   },
   {
    "check": "dependency",
@@ -1475,7 +1475,7 @@
    "kind": "console",
    "method": "PUT",
    "path": "/admin/network/desired",
-   "tokens": "allowed"
+   "tokens": "refused"
   },
   {
    "check": "dependency",
@@ -1515,7 +1515,7 @@
    "kind": "console",
    "method": "DELETE",
    "path": "/admin/network/internet-check",
-   "tokens": "allowed"
+   "tokens": "refused"
   },
   {
    "check": "dependency",
@@ -1531,7 +1531,7 @@
    "kind": "console",
    "method": "PUT",
    "path": "/admin/network/internet-check",
-   "tokens": "allowed"
+   "tokens": "refused"
   },
   {
    "check": "dependency",
@@ -1539,7 +1539,7 @@
    "kind": "console",
    "method": "POST",
    "path": "/admin/network/internet-check/test",
-   "tokens": "allowed"
+   "tokens": "refused"
   },
   {
    "check": "dependency",
@@ -1555,7 +1555,7 @@
    "kind": "console",
    "method": "PUT",
    "path": "/admin/network/intranet-cidrs",
-   "tokens": "allowed"
+   "tokens": "refused"
   },
   {
    "check": "dependency",
@@ -1571,7 +1571,7 @@
    "kind": "console",
    "method": "POST",
    "path": "/admin/network/rollback",
-   "tokens": "allowed"
+   "tokens": "refused"
   },
   {
    "check": "dependency",
@@ -1731,7 +1731,7 @@
    "kind": "console",
    "method": "PUT",
    "path": "/admin/notifications/shared",
-   "tokens": "allowed"
+   "tokens": "refused"
   },
   {
    "check": "dependency",
@@ -1739,7 +1739,7 @@
    "kind": "console",
    "method": "DELETE",
    "path": "/admin/notifications/shared/{doc_id:path}",
-   "tokens": "allowed"
+   "tokens": "refused"
   },
   {
    "check": "dependency",
@@ -1787,7 +1787,7 @@
    "kind": "console",
    "method": "PUT",
    "path": "/admin/preferences/admin-ui/name",
-   "tokens": "allowed"
+   "tokens": "refused"
   },
   {
    "check": "dependency",
@@ -1811,7 +1811,7 @@
    "kind": "console",
    "method": "POST",
    "path": "/admin/preferences/ssh/bundle",
-   "tokens": "allowed"
+   "tokens": "refused"
   },
   {
    "check": "dependency",
@@ -1883,7 +1883,7 @@
    "kind": "console",
    "method": "POST",
    "path": "/admin/scripts/{script_name}",
-   "tokens": "allowed"
+   "tokens": "refused"
   },
   {
    "check": "dependency",
@@ -1891,7 +1891,7 @@
    "kind": "console",
    "method": "POST",
    "path": "/admin/scripts/{script_name}/run",
-   "tokens": "allowed"
+   "tokens": "refused"
   },
   {
    "check": "dependency",
@@ -1907,7 +1907,7 @@
    "kind": "console",
    "method": "POST",
    "path": "/admin/selftest/run",
-   "tokens": "allowed"
+   "tokens": "refused"
   },
   {
    "check": "dependency",
@@ -2195,7 +2195,7 @@
    "kind": "console",
    "method": "PUT",
    "path": "/api/admin/dashboard/defaults/{role}",
-   "tokens": "allowed"
+   "tokens": "refused"
   },
   {
    "check": "handler",
@@ -2379,7 +2379,7 @@
    "kind": "console",
    "method": "POST",
    "path": "/api/dashboard/disk-grow",
-   "tokens": "allowed"
+   "tokens": "refused"
   },
   {
    "check": "dependency",
@@ -2547,7 +2547,7 @@
    "kind": "console",
    "method": "POST",
    "path": "/api/logs/delete",
-   "tokens": "allowed"
+   "tokens": "refused"
   },
   {
    "check": "dependency",
@@ -2563,7 +2563,7 @@
    "kind": "console",
    "method": "POST",
    "path": "/api/logs/loki/purge",
-   "tokens": "allowed"
+   "tokens": "refused"
   },
   {
    "check": "dependency",
@@ -3059,7 +3059,7 @@
    "kind": "console",
    "method": "DELETE",
    "path": "/api/v1/admin/identity/console-role-map",
-   "tokens": "allowed"
+   "tokens": "refused"
   },
   {
    "check": "dependency",
@@ -3075,7 +3075,7 @@
    "kind": "console",
    "method": "PUT",
    "path": "/api/v1/admin/identity/console-role-map",
-   "tokens": "allowed"
+   "tokens": "refused"
   },
   {
    "check": "dependency",
@@ -3155,7 +3155,7 @@
    "kind": "console",
    "method": "PUT",
    "path": "/api/v1/admin/scan/settings",
-   "tokens": "allowed"
+   "tokens": "refused"
   },
   {
    "check": "dependency",
@@ -3811,7 +3811,7 @@
    "kind": "console",
    "method": "PUT",
    "path": "/api/v1/security/casb/access-mode",
-   "tokens": "allowed"
+   "tokens": "refused"
   },
   {
    "check": "dependency",

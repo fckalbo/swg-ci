@@ -2,7 +2,7 @@
 
 Who may call a route is decided once, on the server, by the route's dependency tree: the
 ``required_role`` that ``rbac.require_role`` captured (also through ``auth.require_role`` and
-``with_write_limit``), and, for console API tokens, ``api_tokens.path_requires_interactive_session``
+``with_write_limit``), and, for console API tokens, ``api_tokens.route_requires_interactive_session``
 plus the handlers that call ``require_interactive_session``. This module only reads that tree; it holds
 no second copy of the role rules.
 
@@ -24,6 +24,7 @@ import hashlib
 import inspect
 import json
 import logging
+import re
 from dataclasses import dataclass
 from typing import Any, Iterable, Iterator
 
@@ -108,7 +109,7 @@ SESSION_GATE_ROUTES: dict[tuple[str, str], str] = {
 }
 
 # Console routes outside /admin/ and /api/: api_tokens.resolve_api_token never serves them
-# (api_tokens.py:69, 222), so a console API token is refused. Reviewed: a new console route outside
+# (api_tokens.py:136, 296), so a console API token is refused. Reviewed: a new console route outside
 # those prefixes is unclassified until it is listed here (W11 ruling #14: these stay refusing tokens).
 _NOT_SERVED = "a console route outside /admin and /api, so resolve_api_token never serves it"
 TOKENS_NOT_SERVED: dict[tuple[str, str], str] = {
@@ -120,15 +121,23 @@ TOKENS_NOT_SERVED: dict[tuple[str, str], str] = {
     ("POST", "/intel/refresh"): f"intel/routes.py:15: {_NOT_SERVED}",
 }
 
+# W11 A38b (CTO ruling W11 role table #10): a superadmin write (every gate atom superadmin, any method but GET)
+# refuses console API tokens (api_tokens.TOKEN_INTERACTIVE_ONLY_ROUTES), unless it is listed here:
+# (method, path) -> the reason, with the file:line of the real token caller that needs it. A token-allowed
+# superadmin write in neither list is unclassified, so a new one nobody classed fails the table. Empty: no
+# real caller sends a console API token to any of them (W11 A38b report §2).
+SUPERADMIN_WRITE_TOKEN_ALLOWED: dict[tuple[str, str], str] = {}
+_CALLER_FILE_LINE = re.compile(r"[\w./-]+\.[A-Za-z]+:\d+")
+
 _INTERACTIVE = "require_interactive_session first: a console API token is refused"
 _PREFIX = "; the path is also in api_tokens.TOKEN_INTERACTIVE_ONLY_PREFIXES"
 
 HANDLER_CHECKS: dict[tuple[str, str], HandlerCheck] = {
     # --- token refused in the handler -----------------------------------------------------------
-    ("GET", "/admin/api-tokens"): HandlerCheck(f"api_tokens.py:416 {_INTERACTIVE}{_PREFIX}", tokens_refused=True),
-    ("POST", "/admin/api-tokens"): HandlerCheck(f"api_tokens.py:454 {_INTERACTIVE}{_PREFIX}", tokens_refused=True),
+    ("GET", "/admin/api-tokens"): HandlerCheck(f"api_tokens.py:494 {_INTERACTIVE}{_PREFIX}", tokens_refused=True),
+    ("POST", "/admin/api-tokens"): HandlerCheck(f"api_tokens.py:528 {_INTERACTIVE}{_PREFIX}", tokens_refused=True),
     ("POST", "/admin/api-tokens/revoke"): HandlerCheck(
-        f"api_tokens.py:538 {_INTERACTIVE}{_PREFIX}", tokens_refused=True
+        f"api_tokens.py:612 {_INTERACTIVE}{_PREFIX}", tokens_refused=True
     ),
     ("POST", "/admin/audit/incomplete/acknowledge"): HandlerCheck(
         f"admin.py:1421 {_INTERACTIVE}{_PREFIX}", tokens_refused=True
@@ -433,7 +442,7 @@ def classify_route(method: str, path: str, dependant: Any) -> dict[str, Any]:
         )
     refused = (
         not reached
-        or api_tokens.path_requires_interactive_session(path)
+        or api_tokens.route_requires_interactive_session(method, path)
         or bool(handler and handler.tokens_refused)
     )
     if handler is not None and handler.gate:
@@ -451,6 +460,17 @@ def classify_route(method: str, path: str, dependant: Any) -> dict[str, Any]:
             f"{where}: a console route with no role check (gate session) must be in SESSION_GATE_ROUTES, "
             "and only such a route"
         )
+    token_superadmin_write = method != "GET" and all(a == "superadmin" for a in gate_atoms(gate)) and not refused
+    allowed_reason = SUPERADMIN_WRITE_TOKEN_ALLOWED.get((method, path))
+    if allowed_reason is None and token_superadmin_write:
+        raise UnclassifiedRoute(
+            f"{where}: a superadmin write must refuse API tokens (api_tokens.TOKEN_INTERACTIVE_ONLY_ROUTES), "
+            "or be in SUPERADMIN_WRITE_TOKEN_ALLOWED with a reason"
+        )
+    if allowed_reason is not None and not token_superadmin_write:
+        raise UnclassifiedRoute(f"{where}: in SUPERADMIN_WRITE_TOKEN_ALLOWED but not a token-allowed superadmin write")
+    if allowed_reason is not None and not _CALLER_FILE_LINE.search(allowed_reason):
+        raise UnclassifiedRoute(f"{where}: a SUPERADMIN_WRITE_TOKEN_ALLOWED reason must name the caller's file:line")
     return _row(method, path, KIND_CONSOLE, gate, TOKENS_REFUSED if refused else TOKENS_ALLOWED, check)
 
 
