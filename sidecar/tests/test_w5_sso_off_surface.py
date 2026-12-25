@@ -50,6 +50,8 @@ _PROGRAMME_HEALTH_IDS = {
     "internet",
     # W9-1e §13.11 (approved R3 follow-up 3): the SIEM export path, independent of SSO.
     "siem_export_path",
+    # W9-5b part 4 round 2 (ruling R6): the alert notices path, on non-Lite boxes, independent of SSO.
+    "alerts_notify_path",
 }
 _PROGRAMME_CATALOG = {
     "cert.leaf_expiring",

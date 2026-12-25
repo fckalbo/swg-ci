@@ -65,10 +65,13 @@ _EXPECTED_TRAIL = {"audit_signing"}
 _EXPECTED_UPSTREAM = {"internet"}
 # W9-1e §13.11 (approved R3 follow-up 3): the SIEM export path, from the exporter heartbeat.
 _EXPECTED_SIEM = {"siem_export_path"}
+# W9-5b part 4 round 2 (ruling R6): the alert notices path, on non-Lite boxes (conftest: sidecar-a
+# with the PagerDuty volume; no row on the Lite pack, test_w9_5b_notify_path.py).
+_EXPECTED_ALERTS = {"alerts_notify_path"}
 # Base ids from programme/r1.1.0 @ ea79bd13. Kerberos is added only when SSO is on
 # (conftest defaults SWG_SSO_ENABLED=True; SSO-off exact surface is test_w5_sso_off_surface.py).
 # LABA-11: so is the company directory reachability row (the directory lives in Keycloak).
-_EXPECTED_IDS_SSO_OFF = _EXPECTED_CORE | _EXPECTED_OPS | _EXPECTED_SENSORS | _EXPECTED_TRAIL | _EXPECTED_UPSTREAM | _EXPECTED_SIEM
+_EXPECTED_IDS_SSO_OFF = _EXPECTED_CORE | _EXPECTED_OPS | _EXPECTED_SENSORS | _EXPECTED_TRAIL | _EXPECTED_UPSTREAM | _EXPECTED_SIEM | _EXPECTED_ALERTS
 _EXPECTED_IDS = _EXPECTED_IDS_SSO_OFF | {"kerberos", "directory"}
 
 

@@ -755,6 +755,25 @@ def _no_live_upstream_probe(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def _alerts_notify_path_non_lite_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    """W9-5b part 4 round 2 (ruling R6): unit tests run as sidecar-a of a non-Lite box with the
+    management egress off: the PagerDuty volume is in mountinfo, the module's marker says ``off`` and
+    both receiver flags are empty, so the ``alerts_notify_path`` row is ``not_configured``
+    (``egress_not_used``) and never asks the host agent. An ambient value from the shell that runs
+    pytest never decides a test. test_w9_5b_notify_path.py sets each input explicitly."""
+    try:
+        from sidecar.app.mail import pagerduty as _pd
+        from sidecar.app.notifications import notify_path as _np
+    except ImportError:
+        return
+    line = f"1203 1180 0:52 /volumes/pd/_data {_pd.KEY_DIR} rw,relatime - ext4 /dev/vda1 rw\n"
+    monkeypatch.setattr(_np, "_read_mountinfo", lambda: line)
+    monkeypatch.setenv("SWG_AM_MGMT_EGRESS", "off")
+    monkeypatch.setenv("SWG_AM_SLACK_SET", "")
+    monkeypatch.setenv("SWG_AM_WEBHOOK_SET", "")
+
+
+@pytest.fixture(autouse=True)
 def _siem_export_in_process_for_tests(monkeypatch: pytest.MonkeyPatch) -> None:
     """W9-1 R2: the code default of SIEM_EXPORT_IN_PROCESS is 0 (only the exporter sends).
     Unit tests that drive the forwarder in this process opt in here; the W9-1e tests override it.

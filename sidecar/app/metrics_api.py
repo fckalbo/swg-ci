@@ -2646,7 +2646,7 @@ async def dashboard_system_health(principal: Identity = Depends(get_admin_identi
         components.append(mv_row)
         _record_system_health_metrics("milvus", mv_st, mv_ms)
 
-    components.extend([_audit_signing_row(), await _siem_export_path_health()])
+    components.extend([_audit_signing_row(), await _siem_export_path_health(), *(await _alerts_notify_path_rows())])
     # W6F LABA-05: "Internet / upstream" from the sidecar's own check (upstream_probe). Never green without
     # a fresh check; never part of edge_ready (a cut line is not a proxy that is down).
     try:
@@ -3545,4 +3545,39 @@ async def _own_monitoring_row(
     if await answers(client, url):
         return _not_applied_row(name, cid, (time.perf_counter() - t0) * 1000.0, group=group)
     return _off_by_choice_row(name, cid, group=group)
+
+
+# ---------- W9-5b part 4 round 2: the alert notices path on Health (FINDING W9-AM-NOTIFY-SILENT-DROP) ----------
+# Kept at the end of the file so the handler and the routes above keep their line numbers (console cites).
+# The judgement is notifications/notify_path.py (rulings R1-R8, team/briefs/w9-5b-notify-signal.md).
+
+_ALERTS_NOTIFY_PATH_STATUS = {"ready": "healthy", "egress_not_used": "not_configured", "no_outbound_receiver": "not_configured"}
+
+
+async def _alerts_notify_path_rows() -> list[dict[str, Any]]:
+    """The row for dashboard_system_health, as a list: empty where Alertmanager cannot be on the egress
+    (no PagerDuty volume and no marker: the Lite pack, lab layout lite; ruling R7). Never raises: a
+    failure is ``unhealthy`` ``cannot_tell:egress`` (R5). Never gates edge_ready; records the gauge."""
+    row: dict[str, Any] = {"name": "Alert notices path", "id": "alerts_notify_path"}
+    try:
+        from .notifications.notify_path import view
+
+        v = await view()
+    except Exception:  # noqa: BLE001 - cannot tell: say so, never green, never hidden
+        logger.warning("alert notices path health row failed", exc_info=True)
+        v = {"state": "cannot_tell", "reason": "cannot_tell:egress", "receiver": None}
+    if v is None:
+        return []
+    state, reason = str(v.get("state")), v.get("reason")
+    status = _ALERTS_NOTIFY_PATH_STATUS.get(state, "unhealthy")
+    detail_key = str(reason) if state == "cannot_tell" else state
+    from .notifications.notify_path import DETAIL
+
+    row.update(status=status, detail=DETAIL.get(detail_key, DETAIL["cannot_tell:egress"]))
+    if reason:
+        row["reason"] = str(reason)
+    if v.get("receiver"):
+        row["receiver"] = str(v["receiver"])
+    _record_system_health_metrics("alerts_notify_path", status, 0.0)
+    return [row]
 

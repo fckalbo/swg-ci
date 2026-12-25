@@ -8,7 +8,8 @@ render of that layout with single sign-on on (compose profile ``sso``):
 - its default route is the management egress bridge ``amastan-mgmt0`` (no masquerade, fixed /28);
 - the bridge members are exactly {siem-exporter, keycloak, keycloak-init} (W9-4 ruling: Keycloak
   reaches a customer identity provider from the management address), plus mail-engine where the
-  layout runs it (W9-5, CTO ruling after W9-1: chat alerts and relay mail), each with that bridge as
+  layout runs it (W9-5, CTO ruling after W9-1: chat alerts and relay mail) and alertmanager where it
+  pages PagerDuty (W9-5b, CTO ruling R1: every layout but Community lite), each with that bridge as
   its default route; no sidecar (classifier page fetches), Envoy, HAProxy or tls-bump is on it;
 - every sidecar is told not to export in process and carries SWG_MGMT_IP, so the egress gate
   binds even if the in-process switch is turned on (R3 item 4);
@@ -56,6 +57,9 @@ NEVER_ON_EGRESS = re.compile(r"^(sidecar|envoy|haproxy$|tls-bump$|triton$)")
 EGRESS_MEMBERS = {"siem-exporter", "keycloak", "keycloak-init"}
 # W9-5 (CTO ruling after W9-1): the mail engine joins on every layout that runs it (not Community lite).
 MAIL_ENGINE_LAYOUTS = {"community", "business", "ha"}
+# W9-5b (CTO ruling R1): Alertmanager joins where it pages PagerDuty: every layout that carries the
+# PagerDuty module (lib-modules.sh: every pack but the Lite pack (and lab layout lite)). Community lite runs Alertmanager but stays frozen.
+ALERTMANAGER_LAYOUTS = {"community", "business", "ha"}
 
 FAKE_IP = r"""#!/usr/bin/env bash
 # ip -o -4 addr show to <ip>; ip -o link show dev <if>; ip -4 route show default [dev <if>]
@@ -219,6 +223,24 @@ def compose_env() -> dict[str, str]:
 
 
 OVERLAY = "compose/overlays/mgmt-egress.yml"
+PREPARE_LIB = ROOT / "scripts/appliance/stack-prepare/lib-stack-prepare.sh"
+
+
+def live_egress_argv(argv: list[str], root: Path = ROOT) -> list[str]:
+    """``argv`` as the live start paths run it with the egress on: the deploy scripts' real step
+    (``amastan_mgmt_egress_argv``, lib-stack-prepare.sh, ``AMASTAN_MGMT_EGRESS=on``) from ``root``,
+    the compose project directory (relative ``-f`` paths resolve there)."""
+    env = {k: v for k, v in os.environ.items() if k != "AMASTAN_MGMT_EGRESS"}
+    env["AMASTAN_MGMT_EGRESS"] = "on"
+    assert not any(any(c.isspace() for c in a) for a in argv), f"the step splits on blanks: {argv}"
+    proc = subprocess.run(
+        ["bash", "-c", 'set -euo pipefail; ROOT=$1; log() { echo "log: $*" >&2; }; die() { echo "die: $*" >&2; exit 1; }; '
+         'source "$2"; amastan_mgmt_egress_argv "$3"', "bash", str(root), str(root / PREPARE_LIB.relative_to(ROOT)),
+         " ".join(argv)],
+        cwd=root, env=env, capture_output=True, text=True, timeout=60,
+    )  # fmt: skip
+    assert proc.returncode == 0, f"the egress step failed: {proc.stderr[-1500:]}"
+    return proc.stdout.split()
 
 
 def _render(layout: str, env: dict[str, str], *, egress: bool = True) -> dict[str, Any]:
@@ -231,7 +253,9 @@ def _render(layout: str, env: dict[str, str], *, egress: bool = True) -> dict[st
     builders (setup, ``--print-compose``) never add it; only the live start paths append it, last,
     after their own host-firewall check (deploy-lab-appliance-ha.sh, deploy-appliance.sh,
     amastan-stack-up; tests/scripts/test_w9_1e_live_overlay_argv.py). So the render appends it the
-    same way. ``egress=False`` is a box without the host firewall (the lab)."""
+    same way: through that step itself (``live_egress_argv``), so the render carries every file it
+    appends (W9-5b R1: Alertmanager's, after the overlay). ``egress=False`` is a box without the host
+    firewall (the lab)."""
     from compose_config_test import (
         appliance_pack_argv,
         compose_argv_with_env_file,
@@ -240,18 +264,20 @@ def _render(layout: str, env: dict[str, str], *, egress: bool = True) -> dict[st
         run_compose_config,
     )
 
-    tail = ["-f", OVERLAY] if egress else []
+    def live(argv: list[str]) -> list[str]:
+        return live_egress_argv(argv) if egress else argv
+
     if layout in ("community-lite", "community"):
         pack = "lite" if layout == "community-lite" else "community"
         child = {**env, **pack_sku_mem_limits(pack), "SWG_SSO_ENABLED": "1"}
         argv = appliance_pack_argv(pack, child)
         assert " --profile sso " in f" {' '.join(argv)} ", f"{layout}: the sso profile is not on: {argv}"
         assert OVERLAY not in argv, f"{layout}: the setup argv must never carry the overlay: {argv}"
-        return run_compose_config([*compose_argv_with_env_file(argv), *tail], child)
+        return run_compose_config(live(compose_argv_with_env_file(argv)), child)
     if layout in ("business", "ha"):
         argv = deploy_print_compose_argv(layout="standard" if layout == "business" else "ha")
         assert OVERLAY not in argv, f"{layout}: --print-compose must never carry the overlay: {argv}"
-        return run_compose_config([*compose_argv_with_env_file(argv), "--profile", "sso", *tail], env)
+        return run_compose_config(live([*compose_argv_with_env_file(argv), "--profile", "sso"]), env)
     raise ValueError(layout)
 
 
@@ -351,14 +377,19 @@ def test_the_exporter_knows_both_box_addresses(layout: str, compose_env) -> None
 def test_the_egress_bridge_members_are_the_exporter_and_keycloak_only(layout: str, compose_env) -> None:
     """W9-4 ruling folded in R3 item 15: Keycloak reaches a customer identity provider from the
     management address, through the same bridge, overlap check and SNAT. W9-5: so does the mail
-    engine where the layout runs it. Nothing else joins."""
+    engine where the layout runs it. W9-5b (CTO ruling R1, the one ruled pin update): so does
+    Alertmanager where it pages PagerDuty. Old set on Community, Business and Company:
+    {siem-exporter, keycloak, keycloak-init, mail-engine}; new: the same plus alertmanager. Community
+    lite: {siem-exporter, keycloak, keycloak-init}, unchanged. Nothing else joins."""
     services: dict[str, Any] = _render(layout, compose_env)["services"]
     assert {"keycloak", "keycloak-init"} <= set(services), f"{layout}: the sso render has no Keycloak"
     assert "siem-exporter" in services, f"{layout}: no exporter in {sorted(services)}"
     runs_mail = layout in MAIL_ENGINE_LAYOUTS
     assert ("mail-engine" in services) == runs_mail, f"{layout}: mail-engine in the render: {not runs_mail}"
     members = {n for n, s in services.items() if EGRESS_NET in _nets_of(s)}
-    expected = EGRESS_MEMBERS | ({"mail-engine"} if runs_mail else set())
+    assert "alertmanager" in services, f"{layout}: no alertmanager in {sorted(services)}"
+    pages = layout in ALERTMANAGER_LAYOUTS
+    expected = EGRESS_MEMBERS | ({"mail-engine"} if runs_mail else set()) | ({"alertmanager"} if pages else set())
     assert members == expected, f"{layout}: members {sorted(members)}"
     assert not [n for n in members if n.startswith("sidecar")], f"{layout}: a sidecar is on {EGRESS_NET}"
     for name in sorted(members):

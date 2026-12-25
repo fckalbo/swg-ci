@@ -731,7 +731,17 @@
       "notInEdition": "{{label}} — not in this edition",
       "audit_signing": "Admin trail signing",
       "internet": "Internet / upstream",
-      "siem_export_path": "SIEM export path"
+      "siem_export_path": "SIEM export path",
+      "alerts_notify_path": "Alert notices path"
+    },
+    "alertsNotifyPath": {
+      "ready": "Alert notices leave by the management address.",
+      "degraded": "The management egress is failing; notices still leave and stop if it does not recover.",
+      "notReady": "The management egress is closed: alert notices to PagerDuty, Slack or your webhook are held and retried every 5 minutes; a notice for a problem that clears before the egress reopens is never sent.",
+      "egressNotUsed": "Alertmanager does not use the management egress on this box: notices leave by the default route.",
+      "noOutbound": "No outside receiver (PagerDuty, Slack or a webhook) is set up: nothing waits on the management egress.",
+      "cannotTellReceivers": "The appliance cannot tell which alert receivers are set up, so it cannot tell whether notices leave.",
+      "cannotTellEgress": "The appliance cannot tell whether Alertmanager's management egress is open, so it cannot tell whether notices leave."
     },
     "ssoUnknownTitle": "SSO switch has an unknown value",
     "ssoUnknownBody": "The SSO switch has an unknown value and is treated as off. Set SWG_SSO_ENABLED to 0 or 1 on the appliance.",

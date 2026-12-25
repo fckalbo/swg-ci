@@ -1,0 +1,19 @@
+# W9-5b (CTO ruling R1): Alertmanager's PagerDuty pages leave by W9-1e's management egress, as the
+# mail engine's chat alerts do (docs/design/w9-5b-chat-backend.md §5). Of the overlay family: never
+# stored; appended only by the live egress step (amastan_mgmt_egress_argv, amastan-stack-up), right
+# after compose/overlays/mgmt-egress.yml (which defines the bridge), and only when the argv carries
+# compose/modules/alertmanager-pagerduty.yml: every pack but the Lite pack (and lab layout lite). Lite is frozen and runs
+# Alertmanager, and the overlay reaches the Lite live render, so this is not a line of the overlay.
+# Alertmanager: networks only, as Keycloak and the mail engine: no egress state mount. Alertmanager keeps
+# swg-network (docker-compose.yml) for its internal receivers, Prometheus and the console.
+services:
+  alertmanager:
+    networks:
+      mgmt-egress:
+        gw_priority: 100
+  # W9-5b part 4 round 2 (ruling R1): the console's marker that Alertmanager is on the egress, in the
+  # same file as the membership, so one is never rendered without the other. on replaces the module's
+  # off (this file comes after it). An env line only: sidecar-a stays off the bridge.
+  sidecar-a:
+    environment:
+      - SWG_AM_MGMT_EGRESS=on

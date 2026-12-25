@@ -218,16 +218,30 @@ fi
 # every form of the overlay already in the argv is stripped (the same resolved-path match as the
 # deploy step: here inline, so it does not depend on the prepare library), and the overlay is
 # appended last only after the verify passed. The staged start and the final up use this argv.
+# W9-5b R1: Alertmanager's file is of the same family (stripped the same way), appended right after
+# the overlay when the argv carries the PagerDuty module (every pack but the Lite pack (and lab layout lite), which is frozen).
 unset AMASTAN_MGMT_EGRESS
 _egress_overlay=compose/overlays/mgmt-egress.yml
+_egress_am=compose/overlays/mgmt-egress-alertmanager.yml
 _egress_real=""
 _egress_id=""
+_egress_am_real=""
+_egress_am_id=""
+_egress_pd=""
+_egress_pages=0
 if _egress_real=$(realpath -e -- "$ROOT/$_egress_overlay" 2>/dev/null); then
   _egress_id=$(stat -L -c %d:%i -- "$_egress_real")
 else
   _egress_real=""
 fi
-# 0 = the overlay; 1 = another file; dies on a family name (mgmt-egress) it cannot place.
+if _egress_am_real=$(realpath -e -- "$ROOT/$_egress_am" 2>/dev/null); then
+  _egress_am_id=$(stat -L -c %d:%i -- "$_egress_am_real")
+else
+  _egress_am_real=""
+fi
+_egress_pd=$(realpath -e -- "$ROOT/compose/modules/alertmanager-pagerduty.yml" 2>/dev/null) || _egress_pd=""
+# 0 = the overlay or Alertmanager's file; 1 = another file; dies on a family name (mgmt-egress)
+# it cannot place.
 _egress_is_overlay() {
   local real id
   if ! real=$(realpath -e -- "$1" 2>/dev/null); then
@@ -235,10 +249,18 @@ _egress_is_overlay() {
     return 1
   fi
   [[ -n $_egress_real && $real == "$_egress_real" ]] && return 0
+  [[ -n $_egress_am_real && $real == "$_egress_am_real" ]] && return 0
   id=$(stat -L -c %d:%i -- "$real" 2>/dev/null) || id=""
   [[ -n $_egress_id && $id == "$_egress_id" ]] && return 0
+  [[ -n $_egress_am_id && $id == "$_egress_am_id" ]] && return 0
   [[ $1 != *mgmt-egress* && $real != *mgmt-egress* ]] || die "mgmt_egress_overlay_unparsed:$1"
   return 1
+}
+# A kept file that is the PagerDuty module (same resolved path) says Alertmanager pages here.
+_egress_note_pd() {
+  if [[ -n $_egress_pd && "$(realpath -e -- "$1" 2>/dev/null)" == "$_egress_pd" ]]; then
+    _egress_pages=1
+  fi
 }
 _egress_argv=()
 _i=0
@@ -246,9 +268,12 @@ while ((_i < ${#COMPOSE[@]})); do
   _tok=${COMPOSE[_i]}
   case $_tok in
     -f | --file)
-      if ((_i + 1 < ${#COMPOSE[@]})) && [[ ${COMPOSE[_i + 1]} != -* ]] && _egress_is_overlay "${COMPOSE[_i + 1]}"; then
-        _i=$((_i + 2))
-        continue
+      if ((_i + 1 < ${#COMPOSE[@]})) && [[ ${COMPOSE[_i + 1]} != -* ]]; then
+        if _egress_is_overlay "${COMPOSE[_i + 1]}"; then
+          _i=$((_i + 2))
+          continue
+        fi
+        _egress_note_pd "${COMPOSE[_i + 1]}"
       fi
       ;;
     --file=* | -f=*)
@@ -256,6 +281,7 @@ while ((_i < ${#COMPOSE[@]})); do
         _i=$((_i + 1))
         continue
       fi
+      _egress_note_pd "${_tok#*=}"
       ;;
     *) [[ $_tok != *mgmt-egress* ]] || die "mgmt_egress_overlay_unparsed:$_tok" ;;
   esac
@@ -269,6 +295,9 @@ install -d -m 0755 "$_egress_dir"
 if "$_egress_fw" verify --baseline >&2; then
   AMASTAN_MGMT_EGRESS=on
   COMPOSE+=(-f compose/overlays/mgmt-egress.yml)
+  if ((_egress_pages)); then
+    COMPOSE+=(-f "$_egress_am")
+  fi
   log "management egress on: host firewall baseline verified in this start"
 else
   log "management egress off: host firewall baseline not verified in this start"
