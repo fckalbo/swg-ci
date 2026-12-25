@@ -195,6 +195,11 @@ export default function SiemForwardingPage() {
     }`,
     cfg.circuit_next_retry_at ? t('siem.nextTry', { time: pausedTime(cfg.circuit_next_retry_at, i18n.language) }) : null,
     cfg.last_error ? t('siem.lastError', { error: cfg.last_error }) : null,
+    // W9-1 Q-SIEM option 3: under load a TLS 1.3 refusal of the client certificate can surface as
+    // write_failed:* instead of tls_client_cert_required. Name it as one cause; keep the raw error.
+    String(cfg.last_error || '').startsWith('write_failed') && cfg.syslog_client_cert_fingerprint_sha256
+      ? t('siem.writeFailedCertHint')
+      : null,
     t('siem.pausedHelp'),
     cfg.queue_scope === 'per_gateway' ? t('siem.queuePerGateway') : t('siem.queueOnAppliance'),
     dropped > 0 ? t('siem.droppedFull', { dropped }) : null,

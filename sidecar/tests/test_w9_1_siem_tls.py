@@ -16,11 +16,15 @@ from __future__ import annotations
 
 import asyncio
 import datetime as dt
+import fcntl
 import hashlib
 import json
+import os
 import re
 import socket
 import ssl
+import struct
+import termios
 import threading
 import time
 from pathlib import Path
@@ -174,7 +178,16 @@ def pki():
 
 
 class _Receiver:
-    def __init__(self, tmp_path: Path, leaf, *, client_ca_pem: str | None = None, close_after: int | None = None):
+    def __init__(
+        self,
+        tmp_path: Path,
+        leaf,
+        *,
+        client_ca_pem: str | None = None,
+        close_after: int | None = None,
+        abortive: bool = False,
+        num_tickets: int | None = None,
+    ):
         n = id(self)
         cert_f, key_f = tmp_path / f"recv-{n}.crt", tmp_path / f"recv-{n}.key"
         cert_f.write_text(leaf.cert_pem)
@@ -184,6 +197,13 @@ class _Receiver:
         if client_ca_pem:
             self.ctx.verify_mode = ssl.CERT_REQUIRED
             self.ctx.load_verify_locations(cadata=client_ca_pem)
+        if num_tickets is not None:
+            self.ctx.num_tickets = num_tickets
+        # abortive: the receiver resets the connection right after the handshake, whatever its
+        # outcome (SO_LINGER 0, so the close is an RST every time): a refusal is the TLS alert then
+        # the reset; a good handshake is a reset with no alert. ``closed`` is set once it is done.
+        self.abortive = abortive
+        self.closed = threading.Event()
         self.close_after = close_after
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -215,11 +235,18 @@ class _Receiver:
 
     def _handle(self, conn: socket.socket, index: int) -> None:
         conn.settimeout(5)
+        if self.abortive:
+            conn.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
         try:
             tls = self.ctx.wrap_socket(conn, server_side=True)
         except (ssl.SSLError, OSError) as exc:
             self.handshake_errors.append(repr(exc))
             conn.close()
+            self.closed.set()
+            return
+        if self.abortive:
+            tls.close()  # no close_notify, no alert: a bare reset
+            self.closed.set()
             return
         frames: list[bytes] = []
         self.connections.append(frames)
@@ -535,6 +562,85 @@ def test_tls_refusal_sends_nothing_trips_named_and_spills(env, pki, receivers, c
     assert cfg["circuit_state"] == "open"
     assert code in str(cfg.get("last_error")), cfg.get("last_error")
     assert _waiting() == 3, "refused events are held for replay, not lost"
+
+
+# ---------- the trip is named by what the receiver said, not by timing ----------
+
+_TCP_CLOSE = 7  # linux/tcp_states.h: the peer's reset has been received
+
+
+def _hold_until_reset_landed(monkeypatch: pytest.MonkeyPatch, recv: _Receiver, *, queued: bool) -> list[dict]:
+    """After the client handshake returns, and before the product's first write, wait until the
+    receiver has reset the connection and the client's kernel holds that reset (TCP state CLOSE),
+    with the receiver's bytes still unread (``queued``) or none. A wait on a condition with a
+    deadline, not a timer: the order "alert and reset first, then the first write" holds every time."""
+    seen: list[dict] = []
+    inner = asyncio.base_events.BaseEventLoop.create_connection  # the ``net`` seam
+
+    async def _create_connection(self, protocol_factory, host=None, port=None, **kw):
+        transport, protocol = await inner(self, protocol_factory, host, port, **kw)
+        if host == FAKE_IP:
+            fd = transport.get_extra_info("socket").fileno()
+            end = time.monotonic() + 5.0
+            while True:
+                unread = struct.unpack("i", fcntl.ioctl(fd, termios.FIONREAD, b"\0" * 4))[0]
+                state = _tcp_state(fd)
+                if recv.closed.is_set() and state == _TCP_CLOSE and (unread > 0) == queued:
+                    break
+                if time.monotonic() > end:
+                    pytest.fail(
+                        f"reset not landed before the first write: closed={recv.closed.is_set()} "
+                        f"state={state} unread={unread}"
+                    )
+                time.sleep(0.005)
+            seen.append({"unread": unread, "state": state})
+        return transport, protocol
+
+    monkeypatch.setattr(asyncio.base_events.BaseEventLoop, "create_connection", _create_connection)
+    return seen
+
+
+def _tcp_state(fd: int) -> int:
+    dup = socket.socket(fileno=os.dup(fd))
+    try:
+        return dup.getsockopt(socket.IPPROTO_TCP, socket.TCP_INFO, 8)[0]
+    finally:
+        dup.close()
+
+
+def test_tls_client_cert_required_is_named_when_alert_and_reset_come_before_the_first_write(
+    env, pki, receivers, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    recv = receivers(pki.good, client_ca_pem=pki.client_ca_pem, abortive=True)
+    env.net.target_port = recv.port
+    seen = _hold_until_reset_landed(monkeypatch, recv, queued=True)
+    _store(env, **_tls_cfg(pki.ca_a_pem))
+    ok = asyncio.run(siem._deliver_siem_events(MagicMock(), [_ev(1), _ev(2), _ev(3)]))
+    assert ok is False
+    assert seen and seen[0]["unread"] > 0, seen
+    assert recv.all_frames() == []
+    cfg = _cfg(env)
+    assert cfg["circuit_state"] == "open"
+    assert "tls_client_cert_required" in str(cfg.get("last_error")), cfg.get("last_error")
+    assert _waiting() == 3
+
+
+@pytest.mark.parametrize("tickets", [2, 0], ids=["session_tickets_queued", "nothing_queued"])
+def test_tls_reset_with_no_alert_stays_econnreset(
+    env, pki, receivers, monkeypatch: pytest.MonkeyPatch, tickets: int
+) -> None:
+    """A good handshake, then a bare reset: no alert ever arrived, so the honest name is the reset."""
+    recv = receivers(pki.good, abortive=True, num_tickets=tickets)
+    env.net.target_port = recv.port
+    seen = _hold_until_reset_landed(monkeypatch, recv, queued=tickets > 0)
+    _store(env, **_tls_cfg(pki.ca_a_pem))
+    ok = asyncio.run(siem._deliver_siem_events(MagicMock(), [_ev(1)]))
+    assert ok is False
+    assert seen, "the hold did not run"
+    assert recv.all_frames() == []
+    err = str(_cfg(env).get("last_error"))
+    assert "ECONNRESET" in err and "tls_" not in err, err
+    assert _waiting() == 1
 
 
 def test_tls_real_loopback_target_is_refused_with_a_named_error(env, pki, receivers) -> None:
