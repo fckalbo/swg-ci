@@ -128,9 +128,14 @@ describe('W9-5b console strings: en-US, fr-FR, ar-SA', () => {
   })
 
   it('the Arabic is Arabic and the French is French: never a copy', () => {
+    // RULING (CTO) W9-5B CONSOLE ARABIC #4: pdPages.reasonCount is "{{reason}}: {{count}}", exactly as
+    // en. Only that key, and only while its value is placeholders and punctuation, skips the two ar checks.
+    const PLACEHOLDERS_ONLY = /^(?:\{\{[a-z]+\}\}|[\s:])+$/
+    const exempt = (k, v) => k === 'mailSettings.pdPages.reasonCount' && PLACEHOLDERS_ONLY.test(String(v))
     const bad = []
     for (const k of allNew('ar-SA')) {
       const v = FLAT['ar-SA'][k]
+      if (exempt(k, v)) continue
       if (!ARABIC.test(String(v))) bad.push(`${k}: no Arabic letter`)
       if (v === FLAT['fr-FR'][k] || v === FLAT['en-US'][k]) bad.push(`${k}: copied`)
     }
