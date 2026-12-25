@@ -16,7 +16,7 @@
   },
   "community": {
     "sidecar-a": {"idle_mib": 1857, "peak_mib": 2016, "limit": "2304m", "source": "proof35 diag25 (Community box); founder ruling 2026-12-18: 2304m (peak +14%, below the +30% rule) so the 16 GiB floor keeps 1 remote-browser session with SSO on"},
-    "envoy-a": {"idle_mib": 374, "peak_mib": 381, "limit": "512m", "source": "same-as-lite-until-Q2-community-proof"},
+    "envoy-a": {"idle_mib": 374, "peak_mib": 486, "limit": "640m", "source": "FINDING W11-ENVOY-MEM-VS-BUNDLE: lab1 measurement w11-envoy-mem-measure (25 Dec), envoy-a's 6 Wasm roots at a 10.45 MB policy bundle: predicted peak P_a(t104) 485.5 MiB, x1.3 = 631.1 MiB, rounded up to a 64 MiB step (the CTO ceiling); idle kept from attempt14"},
     "keycloak": {"idle_mib": 599, "peak_mib": 599, "limit": "1024m", "source": "same-as-lite-until-Q2-community-proof"},
     "admin-ui": {"idle_mib": null, "peak_mib": null, "limit": "256m", "source": "community-overlay-retained"},
     "redis-master": {"idle_mib": null, "peak_mib": null, "limit": "256m", "source": "retained"},
