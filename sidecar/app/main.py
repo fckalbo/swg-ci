@@ -237,6 +237,8 @@ _LEADER_BACKGROUND_TASK_NAMES = frozenset(
         "siem_forwarder",
         "rbi_reaper",
         "directory_drift",
+        # W8 slice 3: builds the directory member index after each sync (leader lock).
+        "member_index_build",
         "correlator",
         "report_scheduler",
         # notify_dispatch: Mongo lease (N25c-r2 / F-347) — not cancelled on Redis demotion
@@ -397,6 +399,9 @@ async def _start_leader_background_workers() -> None:
     from .directory_sync.loop import directory_drift_task
 
     create_tracked_task(directory_drift_task(), name="directory_drift")
+    from .identity.member_index import member_index_leader_task
+
+    create_tracked_task(member_index_leader_task(), name="member_index_build")
     create_tracked_task(selftest_notification_task(), name="selftest_notify")
     from .licensing.clock_guard import licence_clock_tick_task
 
@@ -496,6 +501,11 @@ async def lifespan(app: FastAPI):
         whitelist_local.start_background_tasks()
         await redis_steps.run("blocklist replica load", blocklist_local.bootstrap_from_config)
         blocklist_local.start_background_tasks()
+        # W8 slice 3: every worker holds the member-index generation in memory (poll + pub/sub swap).
+        from .identity import member_index
+
+        await redis_steps.run("member index load", member_index.load_at_start)
+        member_index.start_background_tasks()
         # W2-J: module gauges for Prom alerts from the first scrape (not Health-page gated).
         try:
             from .metrics_api import refresh_edition_module_gauges
@@ -621,6 +631,9 @@ async def lifespan(app: FastAPI):
             await database.release_background_leader_lock(swallow_errors=True)
         await whitelist_local.shutdown_background_tasks()
         await blocklist_local.shutdown_background_tasks()
+        from .identity import member_index
+
+        await member_index.shutdown_background_tasks()
         await classifier.shutdown_milvus()
         await classifier.shutdown_sentence_model()
         if database.redis_client is not None:

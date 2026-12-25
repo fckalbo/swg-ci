@@ -343,7 +343,7 @@ def _dir(monkeypatch, groups, users, include_groups=True):
     async def load_policy(t):
         return models.SyncPolicy(include_groups=include_groups)
 
-    async def list_groups(t, include_deleted=False, limit=500):
+    async def list_groups(t, *, members, include_deleted=False, limit=500):  # W11 round 5: members is required
         return groups
 
     async def groups_count(t):

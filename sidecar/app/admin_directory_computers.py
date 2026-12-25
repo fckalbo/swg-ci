@@ -94,8 +94,12 @@ def _directory_body(
 
 
 async def _snapshot_computers(*, tenant: str, search: str = "") -> tuple[LdapComputerSearch, str | None] | None:
-    """Return imported inventory computers when a snapshot exists."""
-    from .directory_sync.store import load_policy, load_snapshot
+    """Return imported inventory computers when a snapshot exists.
+
+    W11 round 6: the sync policy is read only when the snapshot does not carry its own OUs; an unreadable
+    one is a 503 ``directory_policy_unreadable``, never the default policy's empty OU list."""
+    from .directory_sync.service import policy_unreadable_error
+    from .directory_sync.store import PolicyUnreadable, load_policy, load_snapshot
 
     snapshot = await load_snapshot(tenant)
     if snapshot is None or not snapshot.computers:
@@ -112,8 +116,12 @@ async def _snapshot_computers(*, tenant: str, search: str = "") -> tuple[LdapCom
                 "operating_system": rec.operating_system,
             }
         )
-    policy = await load_policy(tenant)
-    bases = snapshot.selected_ou_dns or policy.selected_ou_dns
+    bases = snapshot.selected_ou_dns
+    if not bases:
+        try:
+            bases = (await load_policy(tenant)).selected_ou_dns
+        except PolicyUnreadable as exc:
+            raise policy_unreadable_error(exc) from exc
     return (
         LdapComputerSearch(
             rows=rows,

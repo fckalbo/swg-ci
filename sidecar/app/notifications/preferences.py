@@ -70,6 +70,13 @@ _NAME_CATEGORY: dict[str, str] = {
             "identity.kerberos_unhealthy",
             "identity.sync_failed",
             "identity.directory_drift",
+            # W11 slice 3 round 3 / 3b: the directory group list items.
+            "identity.groups_kept_previous",
+            "identity.groups_stale",
+            # Round 4: the directory is above the member index envelope.
+            "identity.directory_over_envelope",
+            # Round 5: no group index could be built or loaded.
+            "identity.group_index_not_loaded",
         ),
         "identity",
     ),

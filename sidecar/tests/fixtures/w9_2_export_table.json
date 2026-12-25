@@ -1849,6 +1849,13 @@
    ],
    "type": "counter"
   },
+  "swg_directory_store_errors": {
+   "labels": [
+    "kind",
+    "op"
+   ],
+   "type": "counter"
+  },
   "swg_dlp_active_queue_backpressure": {
    "labels": [],
    "type": "gauge"
@@ -1948,6 +1955,18 @@
   "swg_heavy_score": {
    "labels": [],
    "type": "histogram"
+  },
+  "swg_identity_member_index_over_envelope": {
+   "labels": [
+    "tenant"
+   ],
+   "type": "gauge"
+  },
+  "swg_identity_member_index_over_envelope_refusals": {
+   "labels": [
+    "tenant"
+   ],
+   "type": "counter"
   },
   "swg_leader_lock_renewal_failures": {
    "labels": [],

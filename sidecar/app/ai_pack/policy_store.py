@@ -78,9 +78,11 @@ def dropped_groups() -> dict[str, str]:
 
 async def _expand(group_guids: Sequence[str]) -> dict[str, tuple[list[str], str | None]]:
     """One groups read and one user snapshot read for all `group_guids`: {guid: (logins, why not usable)}.
-    Raises whatever the directory store raises when it cannot be read."""
+    Raises whatever the directory store raises when it cannot be read (W11 round 5: GroupMembersUnreadable
+    when the member lists, kept in Mongo only, cannot be read; never an empty list instead)."""
     wanted = set(group_guids)
-    groups = {g.object_guid: g for g in await directory_store.list_groups(DIRECTORY_TENANT, include_deleted=False, limit=2000)
+    groups = {g.object_guid: g for g in await directory_store.list_groups(DIRECTORY_TENANT, members=True,
+                                                                         include_deleted=False, limit=2000)
               if g.object_guid in wanted}
     usable = [g for g in groups.values() if not g.truncated]
     by_guid: dict[str, str] = {}
@@ -103,7 +105,8 @@ async def _expand(group_guids: Sequence[str]) -> dict[str, tuple[list[str], str 
 
 async def group_logins(group_guids: Sequence[str]) -> dict[str, list[str]]:
     """{group guid: sorted casefolded logins of its enabled members}. A guid with no mirrored group is left
-    out. A truncated group raises GroupTruncated (a partial member list would silently exclude people)."""
+    out. A truncated group raises GroupTruncated (a partial member list would silently exclude people);
+    member lists that cannot be read raise GroupMembersUnreadable the same way."""
     res = await _expand(group_guids)
     if any(why == GROUP_TRUNCATED for _, why in res.values()):
         raise GroupTruncated(f"{sum(why == GROUP_TRUNCATED for _, why in res.values())} group(s)")
