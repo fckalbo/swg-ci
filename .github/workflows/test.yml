@@ -1047,6 +1047,13 @@ jobs:
           [ -n "$image" ] || { echo "no haproxy image line in docker-compose.yml" >&2; exit 1; }
           docker pull -q "$image"
 
+      # RULING (CTO) Q-MIRROR / Q-GATE: three private-only tests are deselected here (by id, never their
+      # files). The private gate that runs them is the per-wave full checks (tmp/<wave>/final-runs.sh,
+      # tests/scripts leg: the whole folder, no ignores, full-history worktree; e.g. team/tmp/w9-6/final-runs.sh:31).
+      #   test_docs_packs_table_is_on_the_sso_on_number: private-only for good (docs/ is never published).
+      #   test_the_bundle_guard_passes_on_this_tree, test_the_repo_pins_the_base_release: private-only for
+      #     this cut (the base release commit is not in the public history). FINDING W9-MIRROR-BASE-REF (P3):
+      #     these two go public once the mirror has a base ref.
       - name: tests/scripts (all but the compose-lock file)
         env:
           PYTHONPATH: ${{ github.workspace }}
@@ -1057,4 +1064,7 @@ jobs:
           --ignore=tests/scripts/test_alert_rules_promtool_live.py
           --ignore=tests/scripts/test_w6f_laba05_upstream_unreachable_live.py
           --ignore=tests/scripts/test_w6f_alertmanager_amtool_live.py
+          --deselect=tests/scripts/test_gateway_reserve_follows_sso_switch.py::test_docs_packs_table_is_on_the_sso_on_number
+          --deselect=tests/scripts/test_w9_5_update_config_paths.py::test_the_bundle_guard_passes_on_this_tree
+          --deselect=tests/scripts/test_w9_update_compose_set.py::test_the_repo_pins_the_base_release
           -q -p no:cacheprovider -o addopts= --durations=15
