@@ -277,14 +277,24 @@ def _read_incomplete(exc: DirectoryReadIncomplete) -> HTTPException:
     )
 
 
+def _sync_failed_published(err: HTTPException, published: bool) -> HTTPException:
+    """W11 s3 round 2: ``err``'s path has published ``identity.sync_failed`` with its own detail (``published``:
+    that publish went through), so the periodic reconciler publishes nothing over it."""
+    if published:
+        err.sync_failed_published = True  # read by reconcile_periodic
+    return err
+
+
 async def _fail_incomplete(exc: DirectoryReadIncomplete, *, dry_run: bool) -> HTTPException:
     logger.warning("directory sync stopped: %s", exc)
+    published = False
     if not dry_run:
         try:
             await _publish("identity.sync_failed", active=True, detail=str(exc)[:200])
+            published = True
         except Exception:
             logger.warning("directory sync failure notification failed", exc_info=True)
-    return _read_incomplete(exc)
+    return _sync_failed_published(_read_incomplete(exc), published)
 
 
 def snapshot_bytes(tenant: str, snapshot: InventorySnapshot) -> int:
@@ -305,13 +315,15 @@ async def _fail_over_envelope(tenant: str, counts: dict[str, Any], *, dry_run: b
 
     logger.error("directory sync stopped: the snapshot is %s bytes, over the %s byte envelope (%s people, %s groups)",
                  counts["bytes"], member_index.ENVELOPE_BYTES, counts["people"], counts["groups"])
+    published = False
     if not dry_run:
         try:
             await _publish("identity.sync_failed", active=True, detail="directory_over_envelope")
+            published = True
         except Exception:
             logger.warning("directory sync failure notification failed", exc_info=True)
         await member_index.report_over_envelope(tenant, counts)
-    return HTTPException(
+    return _sync_failed_published(HTTPException(
         status_code=status.HTTP_507_INSUFFICIENT_STORAGE,
         detail={
             "code": "directory_over_envelope",
@@ -320,7 +332,7 @@ async def _fail_over_envelope(tenant: str, counts: dict[str, Any], *, dry_run: b
             "bytes": counts["bytes"],
             "message": "The directory import is larger than this appliance supports. The previous import stays in use.",
         },
-    )
+    ), published)
 
 
 async def _fail_snapshot(exc: store.SnapshotNotSaved, *, dry_run: bool = False,
@@ -330,12 +342,14 @@ async def _fail_snapshot(exc: store.SnapshotNotSaved, *, dry_run: bool = False,
     its size cannot be measured (a preview then publishes nothing). Round 6b: ``settings_saved`` is true only
     when this sync has just saved a changed policy (its own guarded change, before the snapshot)."""
     logger.error("directory sync stopped: %s", exc)
+    published = False
     if not dry_run:
         try:
             await _publish("identity.sync_failed", active=True, detail=str(exc)[:200])
+            published = True
         except Exception:
             logger.warning("directory sync failure notification failed", exc_info=True)
-    return HTTPException(
+    return _sync_failed_published(HTTPException(
         status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
         detail={
             "code": "directory_snapshot_not_saved",
@@ -346,7 +360,7 @@ async def _fail_snapshot(exc: store.SnapshotNotSaved, *, dry_run: bool = False,
             else "Could not save the directory import, so the previous import stays in use. "
                  "Check the database on Service status, then run the sync again.",
         },
-    )
+    ), published)
 
 
 async def _fail_policy_not_saved(exc: store.PolicyNotSaved) -> HTTPException:
@@ -356,6 +370,7 @@ async def _fail_policy_not_saved(exc: store.PolicyNotSaved) -> HTTPException:
     err = _policy_not_saved(exc)
     try:
         await _publish("identity.sync_failed", active=True, detail=str(exc)[:200])
+        _sync_failed_published(err, True)
     except Exception as pub_exc:  # round 6c: the type only (a Redis error's text can carry host:port)
         logger.warning("directory sync failure notification failed (%s)", type(pub_exc).__name__)
     return err
@@ -384,17 +399,19 @@ async def _fail_groups_not_saved(exc: BaseException) -> HTTPException:
     pointer's ``directory_synced_at`` do not move. This sync's people snapshot is already saved; rows written
     before the failure keep their new ``synced_at``, the others their old one."""
     logger.error("directory sync stopped: %s", exc)
+    published = False
     try:
         await _publish("identity.sync_failed", active=True, detail=str(exc)[:200])
+        published = True
     except Exception:
         logger.warning("directory sync failure notification failed", exc_info=True)
-    return HTTPException(
+    return _sync_failed_published(HTTPException(
         status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
         detail={
             "code": "directory_groups_not_saved",
             "message": "Could not save the directory groups. Group rules were not rebuilt from this sync; run it again.",
         },
-    )
+    ), published)
 
 
 def _kept_previous_summary(error_code: str, previous_count: int) -> str:
@@ -555,18 +572,20 @@ async def sync_now(
         raise await _fail_incomplete(exc, dry_run=dry_run) from exc
     except Exception as exc:
         logger.info("directory sync import failed: %s", exc)
+        published = False
         if not dry_run:
             try:
                 await _publish("identity.ldap_unreachable", active=True, detail=str(exc)[:200])
                 await _publish("identity.sync_failed", active=True, detail=str(exc)[:200])
+                published = True
             except Exception:
                 logger.warning("directory sync failure notification failed", exc_info=True)
-        raise HTTPException(
+        raise _sync_failed_published(HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail=LDAP_TLS_UNVERIFIED_DETAIL
             if isinstance(exc, LdapTlsUnverified)
             else "Could not import directory objects from the selected OUs.",
-        ) from exc
+        ), published) from exc
     netbios = dict(getattr(read, "netbios_to_dns", None) or {})
     from ..identity import member_index
 
@@ -576,7 +595,7 @@ async def sync_now(
         if removed > max(5, prev_users * config.DIRECTORY_MASS_REMOVAL_PCT / 100):
             logger.warning("directory reconcile held: would remove %d of %d users", removed, prev_users)
             await _publish("identity.sync_held", active=True, removed_users=removed, previous_users=prev_users)
-            raise HTTPException(
+            raise _SyncHeld(
                 status_code=status.HTTP_409_CONFLICT,
                 detail=f"Sync held: it would remove {removed} of {prev_users} users. Review, then Sync now.",
             )
@@ -877,6 +896,11 @@ class _SkipKeycloak(Exception):
     """Internal: the periodic reconciler leaves the Keycloak full sync to its own schedule."""
 
 
+class _SyncHeld(HTTPException):
+    """The mass-removal hold's 409 (``auto=True`` only). It has raised ``identity.sync_held``, so the periodic
+    reconciler raises no ``identity.sync_failed`` for it; any other 409 (``selected_ou_missing``, SSO off) does."""
+
+
 async def _publish_policy_unreadable() -> None:
     """Round 6b: a periodic tick skipped on an unreadable policy raises ``identity.sync_failed`` (its inbox
     text as is). The next good sync or drift tick clears it (``detail="sync_ok"``)."""
@@ -896,11 +920,35 @@ async def _no_keycloak_failure(tenant: str) -> bool:
         return False
 
 
+def _auto_sync_failure_detail(exc: Exception) -> str:
+    """W11 s3 (FACTS (e)): the bell's detail. An HTTP refusal's text (200 characters, as the drift path) or its
+    dict's ``code`` (never its ``dn``); any other error its type only (its text can carry host:port)."""
+    if not isinstance(exc, HTTPException):
+        return type(exc).__name__
+    if isinstance(exc.detail, str):
+        return exc.detail[:200]
+    code = exc.detail.get("code") if isinstance(exc.detail, dict) else None
+    return str(code)[:200] if code else f"HTTP {exc.status_code}"
+
+
+async def _publish_auto_sync_failed(exc: Exception) -> None:
+    """W11 s3: a failed periodic sync raises ``identity.sync_failed``; the next good auto sync clears it (round
+    6c, in ``sync_now``). A publish that fails is logged (the type only, as round 6c) and never raised."""
+    try:
+        await _publish("identity.sync_failed", active=True, detail=_auto_sync_failure_detail(exc))
+    except Exception as pub_exc:
+        logger.warning("directory auto sync failure notification failed (%s)", type(pub_exc).__name__)
+
+
 async def reconcile_periodic(*, tenant: str = "global") -> SyncResult | DriftReport | None:
     """Periodic job: apply AD changes (DIRECTORY_AUTO_SYNC, default on) or only report drift.
 
     W11 round 6: an unreadable policy skips the tick (logged; the store counted it): no sync on defaults.
-    Round 6b: the skip raises ``identity.sync_failed``."""
+    Round 6b: the skip raises ``identity.sync_failed``. W11 s3 (FACTS (e)): so does a sync that fails, except
+    the mass-removal hold (it raised ``identity.sync_held``). An HTTP refusal returns None; any other error is
+    re-raised after the publish (``loop.py`` logs it); ``asyncio.CancelledError`` is not caught. Round 2: a
+    refusal whose path has published ``identity.sync_failed`` itself (``_sync_failed_published``) keeps that
+    path's detail; the reconciler publishes nothing over it."""
     if not config.DIRECTORY_AUTO_SYNC:
         return await check_drift_periodic(tenant=tenant)
     try:
@@ -914,9 +962,17 @@ async def reconcile_periodic(*, tenant: str = "global") -> SyncResult | DriftRep
     reconciler = Identity(tenant_id=tenant, user_id="directory-reconciler", claims={})
     try:
         return await sync_now(reconciler, auto=True)
-    except HTTPException as exc:
+    except _SyncHeld as exc:  # held for an admin, not a failure
         logger.info("directory reconcile not applied: %s", exc.detail)
         return None
+    except HTTPException as exc:
+        if getattr(exc, "sync_failed_published", False) is not True:  # round 2: never over the path's detail
+            await _publish_auto_sync_failed(exc)
+        logger.info("directory reconcile not applied: %s", exc.detail)
+        return None
+    except Exception as exc:
+        await _publish_auto_sync_failed(exc)
+        raise
 
 
 async def check_drift_periodic(*, tenant: str = "global") -> DriftReport | None:

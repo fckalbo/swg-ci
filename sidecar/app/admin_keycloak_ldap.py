@@ -179,7 +179,8 @@ async def _publish_ldap_reachability(*, ok: bool, detail: str | None) -> None:
 
 
 async def _resolve_ldap_bind_password(cfg: dict[str, Any]) -> str:
-    """Return LDAP bind password from Redis cache, env fallback, or Keycloak component config."""
+    """Return LDAP bind password from Redis cache, env fallback. Never Keycloak's ``bindCredential``: Keycloak
+    masks it on read, and the directory sync reads Keycloak's value itself (``service._load_federation_bind``)."""
     if config.LDAP_DIRECTORY_BIND_PASSWORD:
         return config.LDAP_DIRECTORY_BIND_PASSWORD
     if database.redis_client is not None:
@@ -191,9 +192,6 @@ async def _resolve_ldap_bind_password(cfg: dict[str, Any]) -> str:
                 return str(cached)
         except Exception:
             logger.info("LDAP bind password Redis read failed", exc_info=True)
-    bind_pw = _cfg_first(cfg, "bindCredential")
-    if bind_pw and set(bind_pw) <= {"*"} is False and not bind_pw.startswith("***"):
-        return bind_pw
     return ""
 
 
