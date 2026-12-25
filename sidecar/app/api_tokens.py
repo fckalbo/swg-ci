@@ -59,6 +59,11 @@ TOKEN_INTERACTIVE_ONLY_PREFIXES: tuple[str, ...] = (
     "/api/update/verify",
     "/api/update/start",
     "/api/update/rollback",
+    # W11 A38 (B-160), same ruling as W4-U: making, downloading, uploading, checking or restoring a
+    # configuration backup is a superadmin's own act at the console: every route under /api/backup/
+    # (verify reads the backup content and writes trail rows). GET /api/backups (metadata only) stays
+    # token-readable: the trailing slash keeps it out of the match.
+    "/api/backup/",
 )
 
 _ALLOWED_PATH_PREFIXES = ("/admin/", "/api/")

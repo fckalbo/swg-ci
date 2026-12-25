@@ -794,17 +794,6 @@ async def blocklist_feed_status(principal: Identity = Depends(require_role("audi
     return out
 
 
-@router.post("/admin/blocklist/feed/refresh")
-async def blocklist_feed_refresh(principal: Identity = Depends(with_write_limit("policy_editor"))):
-    """Download the block-list feed now (background) and merge it into the block list."""
-    from .workers.domain_blocklist_feed import run_domain_blocklist_feed_once
-
-    tenant = _principal_tenant(principal)
-    await _write_audit_before(principal, "blocklist_feed_refresh", {"tenant_id": tenant})
-    create_tracked_task(run_domain_blocklist_feed_once(tenant), name=f"blocklist_feed_refresh_{tenant}")
-    return {"status": "started"}
-
-
 @router.post("/admin/blocklist/tranco/refresh")
 async def blocklist_tranco_refresh(principal: Identity = Depends(with_write_limit("policy_editor"))):
     """Disabled: Tranco lists the most POPULAR sites — merging it into the block list would block

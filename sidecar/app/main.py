@@ -59,6 +59,7 @@ from .dashboard_trends import router as dashboard_trends_router
 from .search_api import router as search_router
 from .logs_api import router as logs_router
 from .user_prefs import router as user_prefs_router
+from .role_table import router as role_table_router
 from .dashboard.routes import router as dashboard_layout_router
 from .console_switch import ConsoleW8OffGate, router as console_switch_router
 from .classifier import router as classifier_router
@@ -746,6 +747,7 @@ ROUTER_GROUPS = [
         ("classify", lab_benchmark_router),
         ("control", auth_login_router),
         ("control", user_prefs_router),
+        ("control", role_table_router),  # W11 A35: GET /api/user/permissions
         ("control", dashboard_layout_router),
         ("control", console_switch_router),
         ("control", search_router),

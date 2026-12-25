@@ -63,6 +63,7 @@ KEPT: list[tuple[str, str, str]] = [
     ("PUT", "/api/user/preferences", "console gate for preferences (round 3 gate fix)"),
     ("PUT", "/api/user/change-password", "personal password change (pre-W8)"),
     ("GET", "/api/user/console", "the switch state itself"),
+    ("GET", "/api/user/permissions", "W11 A35 the caller's own gates"),
 ]
 
 
@@ -434,6 +435,7 @@ KEPT_PROBES: list[tuple[str, str]] = [
     ("PUT", "/api/user/preferences"),
     ("PUT", "/api/user/change-password"),
     ("GET", "/api/user/console"),
+    ("GET", "/api/user/permissions"),
 ]
 
 # The personal / inbox surface the switch must never hide: every main-app route under these prefixes.

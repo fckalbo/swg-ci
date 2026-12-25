@@ -2067,9 +2067,9 @@ def r15(ctx):
 def _roles_from_users_list(ctx: Ctx, username: str, auth: dict) -> list | None:
     """Roles for USERNAME via GET /admin/users + row lookup.
 
-    Real product: sidecar/app/admin.py:1265 has GET /admin/users (list); there is no
-    GET /admin/users/{username} (only PUT .../password|roles|disabled at :1358+:, DELETE :1511,
-    POST totp-reset :1557).
+    Real product: sidecar/app/admin.py:1433 has GET /admin/users (list); there is no
+    GET /admin/users/{username} (only PUT .../password :1526, .../roles :1580, .../disabled :1629,
+    DELETE :1679, POST totp-reset :1725).
     """
     listed = ctx.admin("GET", "/admin/users?page=1&page_size=200", auth=auth)
     if listed.status != 200 or not isinstance(listed.json(), dict):
@@ -2085,7 +2085,7 @@ def r09(ctx):
     admin = ctx.session("admin")
     target_user, target_pw = ctx.account("superadmin2")
     # Read the target's roles back before the refuse: prove we are resetting a superadmin.
-    # sidecar/app/admin.py:1265 — GET /admin/users (no per-user GET).
+    # sidecar/app/admin.py:1433 — GET /admin/users (no per-user GET).
     roles = _roles_from_users_list(ctx, target_user, ctx.super_session())
     if roles is None:
         return FAIL(f"could not read back {target_user} from GET /admin/users before the reset; cannot decide")
