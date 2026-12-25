@@ -15,6 +15,10 @@ _COMPACT_INNER_KEYS = frozenset({
     "block_bloom_b64",
     "bloom_bits",
     "bloom_hashes",
+    # W11 s07a: the end times go with the tables that carry them (tenant bases in the suffix table, timed exact and
+    # bloom allows); without them a timed allow in a stack-up snapshot holds until the first /edge-policy/bundle answer.
+    "suffix_allow_expires",
+    "allow_expires",
 })
 
 # Max b64 length per exact blob embedded in listeners.yaml (~1.1 MB decoded).
@@ -41,7 +45,9 @@ def _maybe_inline_exact(inner: dict[str, Any], out: dict[str, Any]) -> None:
 
 def compact_policy_bundle_inner(inner: dict[str, Any]) -> dict[str, Any]:
     """Drop heavy L1 blobs from the inner ``policy_bundle`` object."""
-    compact = {k: inner[k] for k in _COMPACT_INNER_KEYS if k in inner}
+    # In the bundle's own key order (W11 s07a round 2): walking the set made the bytes move with the hash seed and
+    # with the number of keys in it.
+    compact = {k: v for k, v in inner.items() if k in _COMPACT_INNER_KEYS}
     _maybe_inline_exact(inner, compact)
     return compact
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from dataclasses import dataclass
+from datetime import datetime, timezone
 
 try:
     from ...circuit_breaker import CIRCUIT_OPEN
@@ -22,6 +23,8 @@ from ..classifier_utils import (
     wildcard_parent_domains,
     www_alias_hosts,
 )
+
+from ..util.timezone import parse_iso_utc
 
 logger = logging.getLogger(__name__)
 
@@ -140,6 +143,131 @@ async def is_whitelisted(url: str, *, tenant_id: str | None = None):
     return False
 
 
+def _stored_end_text(raw) -> str | None:
+    """The text of a stored ``swg:rule_expiry`` value, or None when it holds no end time: absent, empty, or one of
+    the write parser's no-end words (``rule_expiry.NO_END_WORDS``, W11 s07a round 3b)."""
+    from .. import rule_expiry
+
+    if raw in (None, b"", ""):
+        return None
+    text = raw.decode("utf-8", errors="replace") if isinstance(raw, (bytes, bytearray)) else str(raw)
+    return None if rule_expiry.is_no_end_text(text) else text
+
+
+async def allow_rests_on_timed_rule(domain: str, *, tenant_id: str | None, kinds: tuple[str, ...]) -> bool:
+    """True when an allow for ``domain`` may rest on a rule with an end time, or when that cannot be read.
+
+    W11 s05b round 2: such an answer carries ``cacheable: false``, which keeps it out of the Wasm filter's verdict
+    cache (lib.rs ``cache_verdict_from_body`` → ``l2_cache_verdict_for``), so the host is asked about on every
+    request and the allow ends when the rule does, even when the edge bundle left its ``allow_expires`` entry out.
+    One HMGET of ``swg:rule_expiry`` through the Redis breaker. ``kinds``: ``allow`` and ``override`` read the host
+    and its www sibling (as ``rule_expiry.is_rule_active``), ``wildcard`` reads ``*.parent`` and ``parent`` for
+    every parent domain (as the snapshot builder's tenant suffix rules).
+    """
+    from .. import rule_expiry
+
+    host = (domain or "").strip().lower().rstrip(".")
+    if not host:
+        return False
+    fields: list[str] = []
+    for kind in kinds:
+        if kind == "wildcard":
+            for parent in wildcard_parent_domains(host):
+                fields += [rule_expiry._field("wildcard", f"*.{parent}"), rule_expiry._field("wildcard", parent)]
+        else:
+            fields += [rule_expiry._field(kind, h) for h in www_alias_hosts(host)]
+    fields = list(dict.fromkeys(fields))
+    if not fields:
+        return False
+    tid = _resolve_tenant_id(tenant_id)
+    if database.redis_client is None:
+        bucket = rule_expiry._local_expiry.get(tid) or {}
+        return any(f in bucket for f in fields)
+    try:
+        values = await _facade()._redis_call(database.redis_client.hmget, rule_expiry._meta_key(tid), fields)
+    except Exception as exc:
+        swg_redis_errors_total.inc()
+        logger.warning(
+            "Rule end times unreadable for %s (%s); its allow answer is per request", host, type(exc).__name__
+        )
+        return True
+    if values is CIRCUIT_OPEN or not isinstance(values, (list, tuple)) or len(values) != len(fields):
+        return True
+    return any(_stored_end_text(v) is not None for v in values)
+
+
+async def tenant_suffix_allow_state(domain: str, base: str, *, tenant_id: str | None) -> tuple[bool, bool]:
+    """``(active, timed)`` for a suffix allow of ``domain`` that rests on the tenant wildcard base ``base``.
+
+    W11 s07a round 2: the sidecar's suffix table is the one the last publish left; until the next build it still
+    holds a base whose wildcard has ended. ``active``: ``wildcard:*.<base>`` and ``wildcard:<base>`` are both
+    active, each read as ``rule_expiry.is_rule_active`` reads one (no value: permanent; an end at or before now:
+    ended), so the earlier end wins, as at the edge. ``timed``: what
+    ``allow_rests_on_timed_rule(kinds=("wildcard",))`` answers (``cacheable: false``). Both from one HMGET of
+    ``swg:rule_expiry`` through the Redis breaker: the fields that call reads, plus the base's own. Unreadable:
+    ``(False, True)``, a wildcard does not apply when its end time cannot be read (``_FAIL_CLOSED_KINDS``).
+
+    W11 s07a round 3: a value among those fields (the base's own or a parent's) that is there but does not parse is
+    read as unreadable, ``(False, True)``, never as permanent; each one is counted and logged
+    (``rule_expiry._note_unparseable``). Round 3b: a no-end word (``rule_expiry.NO_END_WORDS``) is no end time.
+    """
+    from .. import rule_expiry
+
+    host = (domain or "").strip().lower().rstrip(".")
+    base = (base or "").strip().lower().rstrip(".")
+    if not host or not base:
+        return False, True
+    own = [rule_expiry._field("wildcard", f"*.{base}"), rule_expiry._field("wildcard", base)]
+    fields = list(own)
+    for parent in wildcard_parent_domains(host):
+        fields += [rule_expiry._field("wildcard", f"*.{parent}"), rule_expiry._field("wildcard", parent)]
+    fields = list(dict.fromkeys(fields))
+    tid = _resolve_tenant_id(tenant_id)
+    ends: dict[str, datetime | None] = {}
+    if database.redis_client is None:
+        bucket = rule_expiry._local_expiry.get(tid) or {}
+        if any(bucket.get(f) is rule_expiry.UNPARSEABLE_END for f in fields):
+            return False, True
+        timed = any(f in bucket for f in fields)
+        ends = {f: bucket.get(f) for f in own}
+    else:
+        try:
+            values = await _facade()._redis_call(database.redis_client.hmget, rule_expiry._meta_key(tid), fields)
+        except Exception as exc:
+            swg_redis_errors_total.inc()
+            logger.warning(
+                "Wildcard end time unreadable for %s (base %s, %s); its suffix allow does not apply",
+                host,
+                base,
+                type(exc).__name__,
+            )
+            return False, True
+        if values is CIRCUIT_OPEN or not isinstance(values, (list, tuple)) or len(values) != len(fields):
+            logger.warning("Wildcard end time unreadable for %s (base %s); its suffix allow does not apply", host, base)
+            return False, True
+        texts = [_stored_end_text(v) for v in values]
+        timed = any(text is not None for text in texts)
+        unparseable = False
+        for field, text in zip(fields, texts):
+            if text is None:
+                continue
+            end = parse_iso_utc(text)
+            if end is None:
+                rule_expiry._note_unparseable("wildcard", field)
+                unparseable = True
+            elif field in own:
+                ends[field] = end
+        if unparseable:
+            return False, True
+    now = rule_expiry.utc_now()
+    now = now.replace(tzinfo=timezone.utc) if now.tzinfo is None else now.astimezone(timezone.utc)
+    active = True
+    for end in ends.values():
+        if end is not None and (end.replace(tzinfo=timezone.utc) if end.tzinfo is None else end) <= now:
+            active = False
+    return active, timed
+
+
 async def _domain_block_active(tid: str, hosts: list[str]) -> bool:
     """True when at least one host alias is on the block list and not past expires_at."""
     from .. import rule_expiry
@@ -247,7 +375,8 @@ async def get_override(url: str, *, tenant_id: str | None = None):
     )
     if result is CIRCUIT_OPEN:
         return CIRCUIT_OPEN
-    if result and not await rule_expiry.is_rule_active(tid, "override", domain):
+    # W11 s07a round 3b: the verdict just read decides whether the override may stay on an end that cannot be read.
+    if result and not await rule_expiry.is_rule_active(tid, "override", domain, verdict=result):
         return None
     return result
 
@@ -416,7 +545,8 @@ class PolicyRedisBatch:
             if (
                 out.override
                 and out.override is not CIRCUIT_OPEN
-                and not await rule_expiry.is_rule_active(tid, "override", domain)
+                # W11 s07a round 3b: the verdict from this batch's HGET of swg:overrides.
+                and not await rule_expiry.is_rule_active(tid, "override", domain, verdict=out.override)
             ):
                 out.override = None
             # wildcard_parent_hit: expiry is applied in whitelist_from_batch / is_whitelisted

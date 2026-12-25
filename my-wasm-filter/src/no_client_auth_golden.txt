@@ -1,0 +1,518 @@
+== PlainClassify fail_open=false
+action headers Pause
+call sidecar_cluster timeout_ms=10000 refused=false
+  header :method: POST
+  header :path: /classify
+  header :authority: sidecar_cluster
+  header content-type: application/json
+  header x-forwarded-for: 192.0.2.50
+  header x-amastan-l2-port: 1
+  body {"client_ip":"192.0.2.50","ja3_hash":"","jwt_token":"svc-header.svc-claims.svc-signature","method":"GET","url":"http://unlisted.test/page"}
+resumed 1
+request :authority: unlisted.test
+request :method: GET
+request :path: /page
+request :scheme: http
+request Authorization: Bearer abc
+request Cookie: s=1
+request authorization: Bearer zq9x-client-token
+request cookie: session=zq9x-cookie
+request proxy-authorization: Basic zq9x-proxy-creds
+== PlainClassify fail_open=true
+action headers Pause
+call sidecar_cluster timeout_ms=10000 refused=false
+  header :method: POST
+  header :path: /classify
+  header :authority: sidecar_cluster
+  header content-type: application/json
+  header x-forwarded-for: 192.0.2.50
+  header x-amastan-l2-port: 1
+  body {"client_ip":"192.0.2.50","ja3_hash":"","jwt_token":"svc-header.svc-claims.svc-signature","method":"GET","url":"http://unlisted.test/page"}
+resumed 1
+request :authority: unlisted.test
+request :method: GET
+request :path: /page
+request :scheme: http
+request Authorization: Bearer abc
+request Cookie: s=1
+request authorization: Bearer zq9x-client-token
+request cookie: session=zq9x-cookie
+request proxy-authorization: Basic zq9x-proxy-creds
+== PlainUploadInlineTap fail_open=false
+action headers Pause
+action body Pause
+call sidecar_cluster timeout_ms=10000 refused=false
+  header :method: POST
+  header :path: /classify/fast
+  header :authority: sidecar_cluster
+  header content-type: application/json
+  header x-forwarded-for: 192.0.2.50
+  header x-amastan-l2-port: 1
+  body {"client_ip":"192.0.2.50","ja3_hash":"","jwt_token":"svc-header.svc-claims.svc-signature","method":"POST","url":"http://unlisted.test/upload"}
+call sidecar_cluster timeout_ms=200 refused=false
+  header :method: POST
+  header :path: /dlp/tap/chunk
+  header :authority: sidecar_cluster
+  header content-type: application/json
+  body {"chunk_b64":"bmFtZT1yZXBvcnQmdG90YWw9NDI=","eof":true,"jwt_token":"svc-header.svc-claims.svc-signature","method":"POST","offset":0,"url":"http://unlisted.test/upload"}
+resumed 1
+request :authority: unlisted.test
+request :method: POST
+request :path: /upload
+request :scheme: http
+request Authorization: Bearer abc
+request Cookie: s=1
+request authorization: Bearer zq9x-client-token
+request content-length: 100000
+request content-type: text/plain
+request cookie: session=zq9x-cookie
+request proxy-authorization: Basic zq9x-proxy-creds
+== PlainUploadInlineTap fail_open=true
+action headers Pause
+action body Pause
+call sidecar_cluster timeout_ms=10000 refused=false
+  header :method: POST
+  header :path: /classify/fast
+  header :authority: sidecar_cluster
+  header content-type: application/json
+  header x-forwarded-for: 192.0.2.50
+  header x-amastan-l2-port: 1
+  body {"client_ip":"192.0.2.50","ja3_hash":"","jwt_token":"svc-header.svc-claims.svc-signature","method":"POST","url":"http://unlisted.test/upload"}
+call sidecar_cluster timeout_ms=200 refused=false
+  header :method: POST
+  header :path: /dlp/tap/chunk
+  header :authority: sidecar_cluster
+  header content-type: application/json
+  body {"chunk_b64":"bmFtZT1yZXBvcnQmdG90YWw9NDI=","eof":true,"jwt_token":"svc-header.svc-claims.svc-signature","method":"POST","offset":0,"url":"http://unlisted.test/upload"}
+resumed 1
+request :authority: unlisted.test
+request :method: POST
+request :path: /upload
+request :scheme: http
+request Authorization: Bearer abc
+request Cookie: s=1
+request authorization: Bearer zq9x-client-token
+request content-length: 100000
+request content-type: text/plain
+request cookie: session=zq9x-cookie
+request proxy-authorization: Basic zq9x-proxy-creds
+== StreamTapOnL1Allow fail_open=false
+action headers Continue
+action body Continue
+call sidecar_cluster timeout_ms=200 refused=false
+  header :method: POST
+  header :path: /dlp/tap/enqueue
+  header :authority: sidecar_cluster
+  header content-type: application/json
+  body {"chunk_b64":"eyJub3RlIjoicXVhcnRlcmx5IGZpZ3VyZXMifQ==","eof":true,"jwt_token":"svc-header.svc-claims.svc-signature","method":"POST","offset":0,"url":"http://allowed.test/api"}
+resumed 0
+request :authority: allowed.test
+request :method: POST
+request :path: /api
+request :scheme: http
+request Authorization: Bearer abc
+request Cookie: s=1
+request authorization: Bearer zq9x-client-token
+request content-type: application/json
+request cookie: session=zq9x-cookie
+request proxy-authorization: Basic zq9x-proxy-creds
+queued {"bytes_out":0,"client_ip":"192.0.2.50","decided_by":"allow_list","host":"allowed.test","method":"POST","path_hash":"702acf7c08d3b03b321d97b4903ad2210d87cee61dae07068d060b8d7dcbd693","path_hash_keyed":false,"port":80,"record_id":"<record_id>","request_id":"","response_flags":"","scheme":"http","status":0,"ts_ms":1796083200000,"verdict":"allow"}
+== StreamTapOnL1Allow fail_open=true
+action headers Continue
+action body Continue
+call sidecar_cluster timeout_ms=200 refused=false
+  header :method: POST
+  header :path: /dlp/tap/enqueue
+  header :authority: sidecar_cluster
+  header content-type: application/json
+  body {"chunk_b64":"eyJub3RlIjoicXVhcnRlcmx5IGZpZ3VyZXMifQ==","eof":true,"jwt_token":"svc-header.svc-claims.svc-signature","method":"POST","offset":0,"url":"http://allowed.test/api"}
+resumed 0
+request :authority: allowed.test
+request :method: POST
+request :path: /api
+request :scheme: http
+request Authorization: Bearer abc
+request Cookie: s=1
+request authorization: Bearer zq9x-client-token
+request content-type: application/json
+request cookie: session=zq9x-cookie
+request proxy-authorization: Basic zq9x-proxy-creds
+queued {"bytes_out":0,"client_ip":"192.0.2.50","decided_by":"allow_list","host":"allowed.test","method":"POST","path_hash":"702acf7c08d3b03b321d97b4903ad2210d87cee61dae07068d060b8d7dcbd693","path_hash_keyed":false,"port":80,"record_id":"<record_id>","request_id":"","response_flags":"","scheme":"http","status":0,"ts_ms":1796083200000,"verdict":"allow"}
+== ConnectClassify fail_open=false
+action headers Pause
+call sidecar_cluster timeout_ms=10000 refused=false
+  header :method: POST
+  header :path: /classify/fast
+  header :authority: sidecar_cluster
+  header content-type: application/json
+  header x-forwarded-for: 192.0.2.50
+  header x-amastan-l2-port: 1
+  body {"client_ip":"192.0.2.50","ja3_hash":"","jwt_token":"svc-header.svc-claims.svc-signature","method":"CONNECT","url":"https://unlisted.test:443"}
+call sidecar_cluster timeout_ms=300 refused=false
+  header :method: POST
+  header :path: /audit/tunnel
+  header :authority: sidecar_cluster
+  header content-type: application/json
+  header x-forwarded-for: 192.0.2.50
+  body {"client_ip":"192.0.2.50","jwt_token":"svc-header.svc-claims.svc-signature","method":"CONNECT","record_id":"<record_id>","url":"https://unlisted.test:443","verdict":"allow"}
+resumed 1
+request :authority: unlisted.test:443
+request :method: CONNECT
+request Authorization: Bearer abc
+request Cookie: s=1
+request authorization: Bearer zq9x-client-token
+request cookie: session=zq9x-cookie
+request proxy-authorization: Basic zq9x-proxy-creds
+== ConnectClassify fail_open=true
+action headers Pause
+call sidecar_cluster timeout_ms=10000 refused=false
+  header :method: POST
+  header :path: /classify/fast
+  header :authority: sidecar_cluster
+  header content-type: application/json
+  header x-forwarded-for: 192.0.2.50
+  header x-amastan-l2-port: 1
+  body {"client_ip":"192.0.2.50","ja3_hash":"","jwt_token":"svc-header.svc-claims.svc-signature","method":"CONNECT","url":"https://unlisted.test:443"}
+call sidecar_cluster timeout_ms=300 refused=false
+  header :method: POST
+  header :path: /audit/tunnel
+  header :authority: sidecar_cluster
+  header content-type: application/json
+  header x-forwarded-for: 192.0.2.50
+  body {"client_ip":"192.0.2.50","jwt_token":"svc-header.svc-claims.svc-signature","method":"CONNECT","record_id":"<record_id>","url":"https://unlisted.test:443","verdict":"allow"}
+resumed 1
+request :authority: unlisted.test:443
+request :method: CONNECT
+request Authorization: Bearer abc
+request Cookie: s=1
+request authorization: Bearer zq9x-client-token
+request cookie: session=zq9x-cookie
+request proxy-authorization: Basic zq9x-proxy-creds
+== ConnectL1BlockAudit fail_open=false
+action headers Continue
+call sidecar_cluster timeout_ms=300 refused=false
+  header :method: POST
+  header :path: /audit/tunnel
+  header :authority: sidecar_cluster
+  header content-type: application/json
+  header x-forwarded-for: 192.0.2.50
+  body {"client_ip":"192.0.2.50","jwt_token":"svc-header.svc-claims.svc-signature","method":"CONNECT","record_id":"<record_id>","url":"https://blocked.test:443","verdict":"block"}
+reply 403 body_sha256_8=8870870e67964c65
+  header content-type: text/html; charset=utf-8
+  header cache-control: no-store
+  header content-security-policy: default-src 'none'; style-src 'none'; script-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'; sandbox allow-forms
+resumed 0
+request :authority: blocked.test:443
+request :method: CONNECT
+request Authorization: Bearer abc
+request Cookie: s=1
+request authorization: Bearer zq9x-client-token
+request cookie: session=zq9x-cookie
+request proxy-authorization: Basic zq9x-proxy-creds
+== ConnectL1BlockAudit fail_open=true
+action headers Continue
+call sidecar_cluster timeout_ms=300 refused=false
+  header :method: POST
+  header :path: /audit/tunnel
+  header :authority: sidecar_cluster
+  header content-type: application/json
+  header x-forwarded-for: 192.0.2.50
+  body {"client_ip":"192.0.2.50","jwt_token":"svc-header.svc-claims.svc-signature","method":"CONNECT","record_id":"<record_id>","url":"https://blocked.test:443","verdict":"block"}
+reply 403 body_sha256_8=8870870e67964c65
+  header content-type: text/html; charset=utf-8
+  header cache-control: no-store
+  header content-security-policy: default-src 'none'; style-src 'none'; script-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'; sandbox allow-forms
+resumed 0
+request :authority: blocked.test:443
+request :method: CONNECT
+request Authorization: Bearer abc
+request Cookie: s=1
+request authorization: Bearer zq9x-client-token
+request cookie: session=zq9x-cookie
+request proxy-authorization: Basic zq9x-proxy-creds
+== EdgeBlockPage fail_open=false
+action headers Pause
+call sidecar_cluster timeout_ms=2000 refused=false
+  header :method: POST
+  header :path: /block-page
+  header :authority: sidecar_cluster
+  header content-type: application/json
+  header x-forwarded-for: 192.0.2.50
+  body {"client_ip":"192.0.2.50","decided_by":"block_list","jwt_token":"svc-header.svc-claims.svc-signature","method":"GET","record_id":"<record_id>","url":"http://blocked.test/"}
+reply 403 body_sha256_8=a6b3d00cdc5b7987
+  header content-type: text/html; charset=utf-8
+  header cache-control: no-store
+  header content-security-policy: frame-ancestors 'none'
+resumed 0
+request :authority: blocked.test
+request :method: GET
+request :path: /
+request :scheme: http
+request Authorization: Bearer abc
+request Cookie: s=1
+request authorization: Bearer zq9x-client-token
+request cookie: session=zq9x-cookie
+request proxy-authorization: Basic zq9x-proxy-creds
+queued {"bytes_out":0,"client_ip":"192.0.2.50","decided_by":"block_list","host":"blocked.test","method":"GET","path_hash":"8a5edab282632443219e051e4ade2d1d5bbc671c781051bf1437897cbdfea0f1","path_hash_keyed":false,"port":80,"record_id":"<record_id>","request_id":"","response_flags":"","scheme":"http","status":0,"ts_ms":1796083200000,"verdict":"block"}
+== EdgeBlockPage fail_open=true
+action headers Pause
+call sidecar_cluster timeout_ms=2000 refused=false
+  header :method: POST
+  header :path: /block-page
+  header :authority: sidecar_cluster
+  header content-type: application/json
+  header x-forwarded-for: 192.0.2.50
+  body {"client_ip":"192.0.2.50","decided_by":"block_list","jwt_token":"svc-header.svc-claims.svc-signature","method":"GET","record_id":"<record_id>","url":"http://blocked.test/"}
+reply 403 body_sha256_8=a6b3d00cdc5b7987
+  header content-type: text/html; charset=utf-8
+  header cache-control: no-store
+  header content-security-policy: frame-ancestors 'none'
+resumed 0
+request :authority: blocked.test
+request :method: GET
+request :path: /
+request :scheme: http
+request Authorization: Bearer abc
+request Cookie: s=1
+request authorization: Bearer zq9x-client-token
+request cookie: session=zq9x-cookie
+request proxy-authorization: Basic zq9x-proxy-creds
+queued {"bytes_out":0,"client_ip":"192.0.2.50","decided_by":"block_list","host":"blocked.test","method":"GET","path_hash":"8a5edab282632443219e051e4ade2d1d5bbc671c781051bf1437897cbdfea0f1","path_hash_keyed":false,"port":80,"record_id":"<record_id>","request_id":"","response_flags":"","scheme":"http","status":0,"ts_ms":1796083200000,"verdict":"block"}
+== EdgeDecisionBatch fail_open=false
+action headers Continue
+call sidecar_cluster timeout_ms=500 refused=false
+  header :method: POST
+  header :path: /audit/edge-decisions
+  header :authority: sidecar_cluster
+  header content-type: application/json
+  header authorization: Bearer svc-header.svc-claims.svc-signature
+  body {"jwt_token":"svc-header.svc-claims.svc-signature","records":[{"bytes_out":0,"client_ip":"192.0.2.50","decided_by":"block_list","host":"blocked.test","method":"GET","path_hash":"8a5edab282632443219e051e4ade2d1d5bbc671c781051bf1437897cbdfea0f1","path_hash_keyed":false,"port":80,"record_id":"<record_id>","request_id":"","response_flags":"","scheme":"http","status":0,"ts_ms":1796083200000,"verdict":"block"}]}
+reply 403 body_sha256_8=8870870e67964c65
+  header content-type: text/html; charset=utf-8
+  header cache-control: no-store
+  header content-security-policy: default-src 'none'; style-src 'none'; script-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'; sandbox allow-forms
+resumed 0
+request :authority: blocked.test
+request :method: GET
+request :path: /
+request :scheme: http
+request Authorization: Bearer abc
+request Cookie: s=1
+request authorization: Bearer zq9x-client-token
+request cookie: session=zq9x-cookie
+request proxy-authorization: Basic zq9x-proxy-creds
+request sec-fetch-mode: no-cors
+== EdgeDecisionBatch fail_open=true
+action headers Continue
+call sidecar_cluster timeout_ms=500 refused=false
+  header :method: POST
+  header :path: /audit/edge-decisions
+  header :authority: sidecar_cluster
+  header content-type: application/json
+  header authorization: Bearer svc-header.svc-claims.svc-signature
+  body {"jwt_token":"svc-header.svc-claims.svc-signature","records":[{"bytes_out":0,"client_ip":"192.0.2.50","decided_by":"block_list","host":"blocked.test","method":"GET","path_hash":"8a5edab282632443219e051e4ade2d1d5bbc671c781051bf1437897cbdfea0f1","path_hash_keyed":false,"port":80,"record_id":"<record_id>","request_id":"","response_flags":"","scheme":"http","status":0,"ts_ms":1796083200000,"verdict":"block"}]}
+reply 403 body_sha256_8=8870870e67964c65
+  header content-type: text/html; charset=utf-8
+  header cache-control: no-store
+  header content-security-policy: default-src 'none'; style-src 'none'; script-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'; sandbox allow-forms
+resumed 0
+request :authority: blocked.test
+request :method: GET
+request :path: /
+request :scheme: http
+request Authorization: Bearer abc
+request Cookie: s=1
+request authorization: Bearer zq9x-client-token
+request cookie: session=zq9x-cookie
+request proxy-authorization: Basic zq9x-proxy-creds
+request sec-fetch-mode: no-cors
+== BundleFetch fail_open=false
+call sidecar_cluster timeout_ms=5000 refused=false
+  header :method: GET
+  header :path: /edge-policy/bundle
+  header :authority: sidecar-b
+  header authorization: Bearer svc-header.svc-claims.svc-signature
+  header accept: application/json
+  header x-amastan-have-version: 9
+  body raw ""
+resumed 0
+== BundleFetch fail_open=true
+call sidecar_cluster timeout_ms=5000 refused=false
+  header :method: GET
+  header :path: /edge-policy/bundle
+  header :authority: sidecar-b
+  header authorization: Bearer svc-header.svc-claims.svc-signature
+  header accept: application/json
+  header x-amastan-have-version: 9
+  body raw ""
+resumed 0
+== ScopedFallbackAllow fail_open=false
+action headers Pause
+call sidecar_cluster timeout_ms=10000 refused=false
+  header :method: POST
+  header :path: /classify
+  header :authority: sidecar_cluster
+  header content-type: application/json
+  header x-forwarded-for: 192.0.2.50
+  header x-amastan-l2-port: 1
+  body {"client_ip":"192.0.2.50","ja3_hash":"","jwt_token":"svc-header.svc-claims.svc-signature","method":"GET","url":"http://scoped-allow.test/"}
+resumed 1
+request :authority: scoped-allow.test
+request :method: GET
+request :path: /
+request :scheme: http
+request Authorization: Bearer abc
+request Cookie: s=1
+request authorization: Bearer zq9x-client-token
+request cookie: session=zq9x-cookie
+request proxy-authorization: Basic zq9x-proxy-creds
+== ScopedFallbackAllow fail_open=true
+action headers Pause
+call sidecar_cluster timeout_ms=10000 refused=false
+  header :method: POST
+  header :path: /classify
+  header :authority: sidecar_cluster
+  header content-type: application/json
+  header x-forwarded-for: 192.0.2.50
+  header x-amastan-l2-port: 1
+  body {"client_ip":"192.0.2.50","ja3_hash":"","jwt_token":"svc-header.svc-claims.svc-signature","method":"GET","url":"http://scoped-allow.test/"}
+resumed 1
+request :authority: scoped-allow.test
+request :method: GET
+request :path: /
+request :scheme: http
+request Authorization: Bearer abc
+request Cookie: s=1
+request authorization: Bearer zq9x-client-token
+request cookie: session=zq9x-cookie
+request proxy-authorization: Basic zq9x-proxy-creds
+== ScopedFallbackBlock fail_open=false
+action headers Pause
+call sidecar_cluster timeout_ms=10000 refused=false
+  header :method: POST
+  header :path: /classify
+  header :authority: sidecar_cluster
+  header content-type: application/json
+  header x-forwarded-for: 192.0.2.50
+  header x-amastan-l2-port: 1
+  body {"client_ip":"192.0.2.50","ja3_hash":"","jwt_token":"svc-header.svc-claims.svc-signature","method":"GET","url":"http://scoped-block.test/"}
+resumed 1
+request :authority: scoped-block.test
+request :method: GET
+request :path: /
+request :scheme: http
+request Authorization: Bearer abc
+request Cookie: s=1
+request authorization: Bearer zq9x-client-token
+request cookie: session=zq9x-cookie
+request proxy-authorization: Basic zq9x-proxy-creds
+== ScopedFallbackBlock fail_open=true
+action headers Pause
+call sidecar_cluster timeout_ms=10000 refused=false
+  header :method: POST
+  header :path: /classify
+  header :authority: sidecar_cluster
+  header content-type: application/json
+  header x-forwarded-for: 192.0.2.50
+  header x-amastan-l2-port: 1
+  body {"client_ip":"192.0.2.50","ja3_hash":"","jwt_token":"svc-header.svc-claims.svc-signature","method":"GET","url":"http://scoped-block.test/"}
+resumed 1
+request :authority: scoped-block.test
+request :method: GET
+request :path: /
+request :scheme: http
+request Authorization: Bearer abc
+request Cookie: s=1
+request authorization: Bearer zq9x-client-token
+request cookie: session=zq9x-cookie
+request proxy-authorization: Basic zq9x-proxy-creds
+== ConnectUserinfo fail_open=false
+action headers Pause
+call sidecar_cluster timeout_ms=10000 refused=false
+  header :method: POST
+  header :path: /classify/fast
+  header :authority: sidecar_cluster
+  header content-type: application/json
+  header x-forwarded-for: 192.0.2.50
+  header x-amastan-l2-port: 1
+  body {"client_ip":"192.0.2.50","ja3_hash":"","jwt_token":"svc-header.svc-claims.svc-signature","method":"CONNECT","url":"https://unlisted.test:443"}
+call sidecar_cluster timeout_ms=300 refused=false
+  header :method: POST
+  header :path: /audit/tunnel
+  header :authority: sidecar_cluster
+  header content-type: application/json
+  header x-forwarded-for: 192.0.2.50
+  body {"client_ip":"192.0.2.50","jwt_token":"svc-header.svc-claims.svc-signature","method":"CONNECT","record_id":"<record_id>","url":"https://unlisted.test:443","verdict":"allow"}
+resumed 1
+request :authority: u5er:pw9k@unlisted.test:443
+request :method: CONNECT
+request Authorization: Bearer abc
+request Cookie: s=1
+request authorization: Bearer zq9x-client-token
+request cookie: session=zq9x-cookie
+request proxy-authorization: Basic zq9x-proxy-creds
+== ConnectUserinfo fail_open=true
+action headers Pause
+call sidecar_cluster timeout_ms=10000 refused=false
+  header :method: POST
+  header :path: /classify/fast
+  header :authority: sidecar_cluster
+  header content-type: application/json
+  header x-forwarded-for: 192.0.2.50
+  header x-amastan-l2-port: 1
+  body {"client_ip":"192.0.2.50","ja3_hash":"","jwt_token":"svc-header.svc-claims.svc-signature","method":"CONNECT","url":"https://unlisted.test:443"}
+call sidecar_cluster timeout_ms=300 refused=false
+  header :method: POST
+  header :path: /audit/tunnel
+  header :authority: sidecar_cluster
+  header content-type: application/json
+  header x-forwarded-for: 192.0.2.50
+  body {"client_ip":"192.0.2.50","jwt_token":"svc-header.svc-claims.svc-signature","method":"CONNECT","record_id":"<record_id>","url":"https://unlisted.test:443","verdict":"allow"}
+resumed 1
+request :authority: u5er:pw9k@unlisted.test:443
+request :method: CONNECT
+request Authorization: Bearer abc
+request Cookie: s=1
+request authorization: Bearer zq9x-client-token
+request cookie: session=zq9x-cookie
+request proxy-authorization: Basic zq9x-proxy-creds
+== PlainUserinfo fail_open=false
+action headers Pause
+call sidecar_cluster timeout_ms=10000 refused=false
+  header :method: POST
+  header :path: /classify
+  header :authority: sidecar_cluster
+  header content-type: application/json
+  header x-forwarded-for: 192.0.2.50
+  header x-amastan-l2-port: 1
+  body {"client_ip":"192.0.2.50","ja3_hash":"","jwt_token":"svc-header.svc-claims.svc-signature","method":"GET","url":"http://unlisted.test/page"}
+resumed 1
+request :authority: u5er:pw9k@unlisted.test
+request :method: GET
+request :path: /page
+request :scheme: http
+request Authorization: Bearer abc
+request Cookie: s=1
+request authorization: Bearer zq9x-client-token
+request cookie: session=zq9x-cookie
+request proxy-authorization: Basic zq9x-proxy-creds
+== PlainUserinfo fail_open=true
+action headers Pause
+call sidecar_cluster timeout_ms=10000 refused=false
+  header :method: POST
+  header :path: /classify
+  header :authority: sidecar_cluster
+  header content-type: application/json
+  header x-forwarded-for: 192.0.2.50
+  header x-amastan-l2-port: 1
+  body {"client_ip":"192.0.2.50","ja3_hash":"","jwt_token":"svc-header.svc-claims.svc-signature","method":"GET","url":"http://unlisted.test/page"}
+resumed 1
+request :authority: u5er:pw9k@unlisted.test
+request :method: GET
+request :path: /page
+request :scheme: http
+request Authorization: Bearer abc
+request Cookie: s=1
+request authorization: Bearer zq9x-client-token
+request cookie: session=zq9x-cookie
+request proxy-authorization: Basic zq9x-proxy-creds

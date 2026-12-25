@@ -309,7 +309,7 @@ function AuditTrailIncompleteCard() {
   const { t, i18n } = useTranslation()
   const auth = useAuth()
   const { isSuperadmin } = auth
-  // Server GET /admin/audit/verify is require_role("audit_reader") (admin.py:1340).
+  // Server GET /admin/audit/verify is require_role("audit_reader") (admin.py:1370).
   const offered = shellSurfaceAccess(auth).healthAuditTrail
   const toast = useToast()
   const qc = useQueryClient()

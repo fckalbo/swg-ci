@@ -27,6 +27,16 @@ PER_SNAPSHOT_WASM_OUTER_KEYS = frozenset({"policy_bundle", "content_hash", "path
 
 _PATH_HASH_KEY_BYTES = 32
 
+#: W11-S05 round 2 (F5): the most of a ``/edge-policy/bundle`` answer the Wasm filter reads
+#: (``MAX_BUNDLE_FETCH_BODY``, my-wasm-filter/src/policy_snapshot.rs; a test keeps the two equal). A longer
+#: answer is not read there (``swg_wasm_bundle_over_limit``), so the builder never publishes one.
+MAX_BUNDLE_FETCH_BODY = 10 * 1024 * 1024
+#: Room kept for the rest of the answer around the snapshot (``ai_guard``, port lists, content hash, path-hash
+#: key, appeal base; bundle_route.py). A test checks the shipped AI catalogue fits in it.
+BUNDLE_ENVELOPE_RESERVE_BYTES = 64 * 1024
+#: The builder warns from this share of the limit on (the margin before builds stop publishing).
+BUNDLE_SIZE_WARN_FRACTION = 0.9
+
 
 def path_hash_key_for_generation(
     generation: int | None, *, store_dir: Path | None = None
@@ -99,14 +109,10 @@ def _ai_guard_payload() -> dict[str, Any]:
         return {"enabled": False, "workers": 2, "apps": []}
 
 
-def build_wasm_plugin_config_payload(
+def build_policy_bundle_inner(
     *,
     version: int,
     suffix_bytes: bytes,
-    policy_dir: str | None = None,
-    shadow: bool | None = None,
-    enforce: bool | None = None,
-    fail_open: bool | None = None,
     allow_exact_bytes: bytes | None = None,
     block_exact_bytes: bytes | None = None,
     allow_bloom_bytes: bytes | None = None,
@@ -114,19 +120,13 @@ def build_wasm_plugin_config_payload(
     override_exact_bytes: bytes | None = None,
     bloom_bits: int | None = None,
     bloom_hashes: int | None = None,
-    content_hash: str | None = None,
-    policy_generation: int | None = None,
-    path_hash_key: str | None = None,
     allow_expires: dict[str, int] | None = None,
+    scoped_fields: dict[str, Any] | None = None,
+    suffix_allow_expires: dict[str, int] | None = None,
 ) -> dict[str, Any]:
-    """Outer Envoy plugin JSON with embedded ``PluginPolicyBundle`` JSON string."""
+    """The ``PluginPolicyBundle`` (the snapshot the filter reads; ``policy_bundle`` in the outer JSON)."""
     bits = bloom_bits if bloom_bits is not None else config.EDGE_POLICY_BLOOM_BITS
     hashes = bloom_hashes if bloom_hashes is not None else config.EDGE_POLICY_BLOOM_HASHES
-    store = Path(policy_dir or config.EDGE_POLICY_DIR or "/etc/envoy/policy")
-    key = (path_hash_key or "").strip() or path_hash_key_for_generation(
-        policy_generation, store_dir=store
-    )
-    appeal_base = (getattr(config, "APPEAL_BASE_URL", "") or "").strip().rstrip("/")
     inner: dict[str, Any] = {
         "version": version,
         "suffix_b64": base64.standard_b64encode(suffix_bytes).decode("ascii"),
@@ -147,6 +147,124 @@ def build_wasm_plugin_config_payload(
     # W4-H: edge host-clock expiry; filter stops honouring the allow without a rebuild.
     if allow_expires:
         inner["allow_expires"] = {str(k): int(v) for k, v in allow_expires.items()}
+    # W11 s07a: a timed tenant wildcard base's end time (base -> unix ms), checked for the suffix that matched.
+    # Absent with none, so the bundle is as before; old filters ignore it.
+    if suffix_allow_expires:
+        inner["suffix_allow_expires"] = {str(k): int(v) for k, v in sorted(suffix_allow_expires.items())}
+    # W11-S05: scoped hosts (``scoped_set.scoped_bundle_fields``); none for an empty set, old filters ignore them.
+    if scoped_fields:
+        inner.update(scoped_fields)
+    return inner
+
+
+def served_bundle_bytes(inner: dict[str, Any]) -> int:
+    """Bytes of a ``/edge-policy/bundle`` answer carrying this snapshot, at most (W11-S05 round 2, F5).
+
+    The route sends ``inner`` back as compact JSON with UTF-8 text (FastAPI's ``JSONResponse``), never longer than
+    the ASCII-escaped ``policy_bundle`` string measured here, plus the envelope reserve.
+    """
+    return len(json.dumps(inner, separators=(",", ":")).encode("utf-8")) + BUNDLE_ENVELOPE_RESERVE_BYTES
+
+
+def _l1_payload_bundle_bytes(payload: L1WasmPayload) -> dict[str, Any]:
+    """The ``L1WasmPayload`` fields as ``build_wasm_plugin_config_payload`` takes them."""
+    return {
+        "suffix_bytes": payload.suffix_bytes,
+        "allow_exact_bytes": payload.allow_exact_bytes,
+        "block_exact_bytes": payload.block_exact_bytes,
+        "allow_bloom_bytes": payload.allow_bloom_bytes,
+        "block_bloom_bytes": payload.block_bloom_bytes,
+        "override_exact_bytes": (
+            payload.override_exact_bytes
+            if (payload.override_exact_meta or {}).get("count", 0) > 0
+            else None
+        ),
+        "bloom_bits": payload.bloom_bits,
+        "bloom_hashes": payload.bloom_hashes,
+    }
+
+
+def l1_payload_bundle_kwargs(
+    payload: L1WasmPayload,
+    *,
+    version: int,
+    allow_expires: dict[str, int] | None = None,
+    scoped_fields: dict[str, Any] | None = None,
+    suffix_allow_expires: dict[str, int] | None = None,
+) -> dict[str, Any]:
+    """``build_policy_bundle_inner``'s arguments for the snapshot ``write_wasm_plugin_config`` writes for ``payload``."""
+    return {
+        "version": version,
+        "allow_expires": allow_expires,
+        "scoped_fields": scoped_fields,
+        "suffix_allow_expires": suffix_allow_expires,
+        **_l1_payload_bundle_bytes(payload),
+    }
+
+
+def served_bundle_bytes_for_l1_payload(
+    payload: L1WasmPayload,
+    *,
+    version: int,
+    allow_expires: dict[str, int] | None = None,
+    scoped_fields: dict[str, Any] | None = None,
+    suffix_allow_expires: dict[str, int] | None = None,
+) -> int:
+    """``served_bundle_bytes`` of the snapshot ``write_wasm_plugin_config`` would publish for this payload."""
+    inner = build_policy_bundle_inner(
+        **l1_payload_bundle_kwargs(
+            payload,
+            version=version,
+            allow_expires=allow_expires,
+            scoped_fields=scoped_fields,
+            suffix_allow_expires=suffix_allow_expires,
+        )
+    )
+    return served_bundle_bytes(inner)
+
+
+def build_wasm_plugin_config_payload(
+    *,
+    version: int,
+    suffix_bytes: bytes,
+    policy_dir: str | None = None,
+    shadow: bool | None = None,
+    enforce: bool | None = None,
+    fail_open: bool | None = None,
+    allow_exact_bytes: bytes | None = None,
+    block_exact_bytes: bytes | None = None,
+    allow_bloom_bytes: bytes | None = None,
+    block_bloom_bytes: bytes | None = None,
+    override_exact_bytes: bytes | None = None,
+    bloom_bits: int | None = None,
+    bloom_hashes: int | None = None,
+    content_hash: str | None = None,
+    policy_generation: int | None = None,
+    path_hash_key: str | None = None,
+    allow_expires: dict[str, int] | None = None,
+    scoped_fields: dict[str, Any] | None = None,
+    suffix_allow_expires: dict[str, int] | None = None,
+) -> dict[str, Any]:
+    """Outer Envoy plugin JSON with embedded ``PluginPolicyBundle`` JSON string."""
+    store = Path(policy_dir or config.EDGE_POLICY_DIR or "/etc/envoy/policy")
+    key = (path_hash_key or "").strip() or path_hash_key_for_generation(
+        policy_generation, store_dir=store
+    )
+    appeal_base = (getattr(config, "APPEAL_BASE_URL", "") or "").strip().rstrip("/")
+    inner = build_policy_bundle_inner(
+        version=version,
+        suffix_bytes=suffix_bytes,
+        allow_exact_bytes=allow_exact_bytes,
+        block_exact_bytes=block_exact_bytes,
+        allow_bloom_bytes=allow_bloom_bytes,
+        block_bloom_bytes=block_bloom_bytes,
+        override_exact_bytes=override_exact_bytes,
+        bloom_bits=bloom_bits,
+        bloom_hashes=bloom_hashes,
+        allow_expires=allow_expires,
+        scoped_fields=scoped_fields,
+        suffix_allow_expires=suffix_allow_expires,
+    )
     outer: dict[str, Any] = {
         "policy_dir": (policy_dir or config.EDGE_POLICY_DIR or "/etc/envoy/policy").strip(),
         "shadow": config.EDGE_POLICY_SHADOW if shadow is None else shadow,
@@ -197,30 +315,23 @@ def build_wasm_plugin_config_from_l1_payload(
     policy_generation: int | None = None,
     path_hash_key: str | None = None,
     allow_expires: dict[str, int] | None = None,
+    scoped_fields: dict[str, Any] | None = None,
+    suffix_allow_expires: dict[str, int] | None = None,
 ) -> dict[str, Any]:
     """Build outer plugin JSON from a compiled ``L1WasmPayload``."""
     return build_wasm_plugin_config_payload(
         version=version,
-        suffix_bytes=payload.suffix_bytes,
         policy_dir=policy_dir,
         shadow=shadow,
         enforce=enforce,
         fail_open=fail_open,
-        allow_exact_bytes=payload.allow_exact_bytes,
-        block_exact_bytes=payload.block_exact_bytes,
-        allow_bloom_bytes=payload.allow_bloom_bytes,
-        block_bloom_bytes=payload.block_bloom_bytes,
-        override_exact_bytes=(
-            payload.override_exact_bytes
-            if (payload.override_exact_meta or {}).get("count", 0) > 0
-            else None
-        ),
-        bloom_bits=payload.bloom_bits,
-        bloom_hashes=payload.bloom_hashes,
+        **_l1_payload_bundle_bytes(payload),
         content_hash=content_hash,
         policy_generation=policy_generation,
         path_hash_key=path_hash_key,
         allow_expires=allow_expires,
+        scoped_fields=scoped_fields,
+        suffix_allow_expires=suffix_allow_expires,
     )
 
 
@@ -236,8 +347,15 @@ def write_wasm_plugin_config(
     policy_generation: int | None = None,
     path_hash_key: str | None = None,
     allow_expires: dict[str, int] | None = None,
+    scoped_fields: dict[str, Any] | None = None,
+    fail_open: bool | None = None,
+    suffix_allow_expires: dict[str, int] | None = None,
 ) -> Path:
-    """Write ``wasm_plugin_config.json`` for Envoy listener patching."""
+    """Write ``wasm_plugin_config.json`` for Envoy listener patching.
+
+    ``fail_open`` None is ``config.fail_open_on_degraded(wasm=True)``; the snapshot builder passes the value it
+    recorded for the version (W11 s05b round 2), so the record and the published file cannot differ.
+    """
     if l1_payload is not None:
         payload = build_wasm_plugin_config_from_l1_payload(
             l1_payload,
@@ -245,10 +363,13 @@ def write_wasm_plugin_config(
             policy_dir=str(out_dir),
             shadow=shadow,
             enforce=enforce,
+            fail_open=fail_open,
             content_hash=content_hash,
             policy_generation=policy_generation,
             path_hash_key=path_hash_key,
             allow_expires=allow_expires,
+            scoped_fields=scoped_fields,
+            suffix_allow_expires=suffix_allow_expires,
         )
     else:
         payload = build_wasm_plugin_config_payload(
@@ -257,10 +378,13 @@ def write_wasm_plugin_config(
             policy_dir=str(out_dir),
             shadow=shadow,
             enforce=enforce,
+            fail_open=fail_open,
             content_hash=content_hash,
             policy_generation=policy_generation,
             path_hash_key=path_hash_key,
             allow_expires=allow_expires,
+            scoped_fields=scoped_fields,
+            suffix_allow_expires=suffix_allow_expires,
         )
     out_dir.mkdir(parents=True, exist_ok=True)
     dest = out_dir / "wasm_plugin_config.json"

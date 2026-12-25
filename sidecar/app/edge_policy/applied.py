@@ -4,6 +4,16 @@ Reads the Wasm gauge ``amastan_policy_applied_version`` from each Envoy admin
 ``/stats`` (GET only — never an admin write) and compares it with the published
 snapshot version on disk. States: ``applied``, ``behind``, ``not_known``.
 A signal that cannot be read is ``not_known``, never ``applied``.
+
+W11-S05: each row also says whether that gateway's filter keeps scoped hosts away from its own answers
+(``swg_wasm_scoped_supported``), which scoped-set revision it applied (``swg_wasm_scoped_rev``) and whether it
+is failing closed on an unreadable scoped set (``swg_wasm_scoped_unreadable``, reason code). A gateway whose
+stats cannot be read, or an older filter without the stat, is ``scoped_supported: False``.
+
+W11 s05b: ``bundle_trimmed_allows`` is how many allow entries the builder left out of the bundle version that gateway
+applied (its versioned manifest); None when the applied version or its manifest is not known. Round 2:
+``fail_open`` is the fail mode published with that version (the filter reads it from its plugin configuration);
+None when it was not recorded, never a default.
 """
 
 from __future__ import annotations
@@ -16,7 +26,7 @@ from typing import Any
 
 import httpx
 
-from .snapshot_builder import read_snapshot_status
+from .snapshot_builder import read_bundle_fail_open, read_bundle_trimmed_allows, read_snapshot_status
 
 logger = logging.getLogger(__name__)
 
@@ -25,8 +35,43 @@ _GAUGE_RE = re.compile(
     rf"(?:^|\n)(?:[^\n]*\.)?{re.escape(GAUGE_NAME)}\s*:\s*(\d+)\s*(?:\n|$)"
 )
 
+SCOPED_SUPPORTED_GAUGE = "swg_wasm_scoped_supported"
+SCOPED_REV_GAUGE = "swg_wasm_scoped_rev"
+SCOPED_UNREADABLE_GAUGE = "swg_wasm_scoped_unreadable"
+BUNDLE_OVER_LIMIT_GAUGE = "swg_wasm_bundle_over_limit"
+
 # gateway id → monotonic time when we first observed behind
 _behind_since: dict[str, float] = {}
+
+
+def parse_gauge_from_stats(body: str | None, name: str) -> int | None:
+    """One gauge value from an Envoy ``/stats`` text body (any stat prefix); None when absent or unreadable."""
+    if not body:
+        return None
+    m = re.search(rf"(?:^|\n)(?:[^\n]*\.)?{re.escape(name)}\s*:\s*(\d+)\s*(?:\n|$)", body)
+    if not m:
+        return None
+    try:
+        return int(m.group(1))
+    except ValueError:
+        return None
+
+
+def parse_scoped_capability_from_stats(body: str | None) -> dict[str, Any]:
+    """W11-S05 per-gateway fields: ``scoped_supported`` (only a gauge of 1), ``scoped_rev``, ``scoped_unreadable``."""
+    return {
+        "scoped_supported": parse_gauge_from_stats(body, SCOPED_SUPPORTED_GAUGE) == 1,
+        "scoped_rev": parse_gauge_from_stats(body, SCOPED_REV_GAUGE),
+        "scoped_unreadable": parse_gauge_from_stats(body, SCOPED_UNREADABLE_GAUGE),
+    }
+
+
+def parse_bundle_limit_from_stats(body: str | None) -> dict[str, Any]:
+    """W11-S05 round 2 (F5): ``bundle_over_limit``. True: the gateway's last bundle answer was over its fetch limit
+    and was not read (it keeps an older bundle); False: within the limit; None: not known (no stats, or a filter
+    without the gauge)."""
+    value = parse_gauge_from_stats(body, BUNDLE_OVER_LIMIT_GAUGE)
+    return {"bundle_over_limit": None if value is None else value >= 1}
 
 
 def parse_applied_version_from_stats(body: str) -> int | None:
@@ -148,6 +193,10 @@ async def collect_gateway_applied(
             gateway_id=gid,
         )
         row["id"] = gid
+        row.update(parse_scoped_capability_from_stats(stats))
+        row.update(parse_bundle_limit_from_stats(stats))
+        row["bundle_trimmed_allows"] = read_bundle_trimmed_allows(gauge)
+        row["fail_open"] = read_bundle_fail_open(gauge)
         if row["state"] == "behind":
             if gid not in _behind_since:
                 _behind_since[gid] = float(row["behind_since"] or now)

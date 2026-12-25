@@ -24,7 +24,8 @@ async def connect_policy_bypass_reason(url: str, tenant_id: str) -> str | None:
     try:
         from .classifier_utils import extract_hostname, wildcard_parent_domains
         from .edge_policy import suffix_table
-        from .policy.repository import is_whitelisted
+        from .edge_policy.suffix_compiler import CDN_CLASS_TENANT
+        from .policy.repository import is_whitelisted, tenant_suffix_allow_state
 
         host = extract_hostname(score_url)
         if not host:
@@ -35,8 +36,15 @@ async def connect_policy_bypass_reason(url: str, tenant_id: str) -> str | None:
             wl = await is_whitelisted(check_url, tenant_id=tenant_id)
             if wl is True:
                 return "whitelist"
-        if suffix_table.lookup_allow(host):
-            return "suffix_allow"
+        match = suffix_table.lookup_allow_match(host)
+        if match is None:
+            return None
+        if match.cdn_class == CDN_CLASS_TENANT:
+            # W11 s07a round 2: as the classify suffix branch, a tenant base only while its wildcard is active.
+            active, _timed = await tenant_suffix_allow_state(host, match.suffix, tenant_id=tenant_id)
+            if not active:
+                return None
+        return "suffix_allow"
     except Exception:
         logger.debug("CONNECT policy bypass check failed for %s", sanitize_url_for_logging(url), exc_info=True)
     return None

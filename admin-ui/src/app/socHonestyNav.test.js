@@ -307,7 +307,7 @@ describe('soc_analyst shell honesty (W4-R R4 P2/P3)', () => {
   it('panel healthAuditTrail offered iff server admits soc', () => {
     const meta = SHELL_SURFACE_SERVER.healthAuditTrail
     expect(shell.healthAuditTrail).toBe(meta.admitsSoc)
-    expect(meta.cite).toBe('sidecar/app/admin.py:1340')
+    expect(meta.cite).toBe('sidecar/app/admin.py:1370')
     expect(meta.admitsSoc).toBe(false)
   })
 

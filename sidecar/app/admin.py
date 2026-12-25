@@ -112,6 +112,33 @@ class ExceptionAddRequest(BaseModel):
     expires_at: str | None = None
 
 
+# W11 s07a round 3b (FINDING W11-ALLOW-WRITE-BEFORE-EXPIRY-CHECK): the code of the 422 for an ``expires_at`` the
+# write parser cannot read.
+INVALID_EXPIRES_AT = "invalid_expires_at"
+
+
+def _check_expires_at(expires_raw: str | None) -> None:
+    """Refuse an ``expires_at`` that ``rule_expiry.parse_expires_at`` cannot read, before anything is written.
+
+    The add routes wrote the entry (and its audit row and publish) first and only then the end time, so a bad value
+    left a permanent rule behind a 500. Now it answers 422 ``invalid_expires_at`` and nothing is written.
+    """
+    from . import rule_expiry
+
+    if expires_raw is None:
+        return
+    try:
+        rule_expiry.parse_expires_at(expires_raw)
+    except ValueError:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": INVALID_EXPIRES_AT,
+                "message": "expires_at is not a time: use ISO-8601 (for example 2026-12-31T18:00:00Z), or never.",
+            },
+        ) from None
+
+
 def _role_rank(roles) -> int:
     return max((_ROLE_RANK.get(str(r).strip(), 0) for r in (roles or [])), default=0)
 
@@ -361,6 +388,7 @@ async def add_blocklist(
     domain = _normalize_domain(req.domain)
     tenant = _principal_tenant(principal)
     expires_raw = getattr(req, "expires_at", None)
+    _check_expires_at(expires_raw)
     await _write_audit_before(
         principal,
         "blocklist_add",
@@ -1093,6 +1121,7 @@ async def set_override(
         raise HTTPException(status_code=422, detail="verdict must be 'allow', 'block', or 'rbi'")
     tenant = _principal_tenant(principal)
     expires_raw = getattr(req, "expires_at", None)
+    _check_expires_at(expires_raw)
     await _write_audit_before(
         principal,
         "override_set",
@@ -1156,6 +1185,7 @@ async def add_exception(
     domain = _normalize_domain(req.domain)
     tenant = _principal_tenant(principal)
     expires_raw = req.expires_at
+    _check_expires_at(expires_raw)
     if kind == "allow":
         await _write_audit_before(
             principal,

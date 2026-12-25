@@ -461,6 +461,14 @@ groups:
     annotations:
       summary: Edge policy snapshot lags a list or override change
       description: A block/allow/override change is more than 60 seconds ahead of the edge snapshot. Check the Redis build lock (swg:edge_snapshot:build:*) and sidecar edge_policy rebuild logs.
+  - alert: EdgePolicyBundleTrimmed
+    expr: max without (pid) (swg_edge_bundle_trimmed_allows) > 0
+    for: 10m
+    labels:
+      severity: warning
+    annotations:
+      summary: '{{ $value | printf "%.0f" }} allow entries are left out of the edge bundle; the appliance checks those sites'
+      description: The allow and block lists are too large for the proxy's policy bundle, so Amastan left {{ $value | printf "%.0f" }} allow entries out of it (allows without an end time first). The appliance checks those sites; if that check is down, they are blocked until it is back (the gateway fails closed by default). No block is ever left out. Remove allow entries you no longer need.
 - name: amastan-swg-cert-rotation
   rules:
   - alert: AdminUICertificateExpiryWarning

@@ -565,7 +565,7 @@ def _render_row(
     """One inbox row as the API shows it (the list and the single-item read share it)."""
     from . import personal
 
-    item = {k: v for k, v in r.items() if k != "_id"}
+    item = {k: v for k, v in r.items() if k != "_id" and k not in _INTERNAL_ROW_FIELDS}
     item["id"] = r["_id"]
     if user_id:
         item["read"] = not personal.is_unread(r, read_at)
@@ -613,9 +613,16 @@ async def sync_alertmanager(client: httpx.AsyncClient, am_url: str) -> int | Non
     except (httpx.RequestError, ValueError):
         return None
     firing: set[str] = set()
+    edge_alert: dict[str, Any] | None = None  # W11 s05b round 3: the alert that folds into edge:bundle_trimmed
     for a in alerts:
         labels = a.get("labels") or {}
         name = str(labels.get("alertname") or "alert")
+        if name == EDGE_BUNDLE_TRIMMED_ALERT:
+            # No row of its own: one source of the edge:bundle_trimmed row. Held by an inhibit rule: listed, so
+            # its part is not cleared, but not firing either (LABA-13 below).
+            if edge_alert is None or not edge_alert["firing"]:
+                edge_alert = {"firing": not (a.get("status") or {}).get("inhibitedBy"), "alert": a}
+            continue
         key = f"am:{a.get('fingerprint') or name}"
         firing.add(key)
         if (a.get("status") or {}).get("inhibitedBy"):
@@ -631,10 +638,19 @@ async def sync_alertmanager(client: httpx.AsyncClient, am_url: str) -> int | Non
             labels=labels,
             first_seen=_parse_starts_at(a.get("startsAt")),
         )
+    if edge_alert is None:
+        await _edge_trim_alert_cleared()
+    elif edge_alert["firing"]:
+        a = edge_alert["alert"]
+        await _edge_trim_alert_firing(
+            severity=str((a.get("labels") or {}).get("severity") or "warning"),
+            summary=str((a.get("annotations") or {}).get("summary") or ""),
+            first_seen=_parse_starts_at(a.get("startsAt")),
+        )
     async for row in coll.find({"source": "alertmanager", "state": {"$ne": RESOLVED}}, {"_id": 1}):
         if row["_id"] not in firing:
             await resolve(row["_id"])
-    return len(firing)
+    return len(firing) + (edge_alert is not None)
 
 
 async def sync_licence() -> None:
@@ -954,6 +970,201 @@ async def sync_appeal_base() -> None:
     await upsert_firing(INBOX_KEY, source="settings", name=INBOX_NAME, severity="warning", summary=why)
 
 
+EDGE_BUNDLE_TRIMMED_KEY = "edge:bundle_trimmed"
+# W11 s05b round 3 (CTO ruling W11 S05B round 2, Q1 (b)): the Prometheus alert on the same gauge has no row of its
+# own; it is the row's second source. Each source keeps its part on the row document, never in ``labels`` (the
+# console reads count, timed and exact there) and never in the API answer (``_render_row``): True while it sees
+# allows left out, False once it saw them back, absent while it has not seen this row. The row resolves only when
+# both parts are clear; one source never clears the other's part, and a source that cannot tell changes nothing.
+EDGE_BUNDLE_TRIMMED_ALERT = "EdgePolicyBundleTrimmed"
+EDGE_TRIM_GAUGE_PART = "edge_trim_gauge"  # written by sync_edge_bundle_trimmed (the background leader)
+EDGE_TRIM_ALERT_PART = "edge_trim_alert"  # written by sync_alertmanager (every worker)
+_INTERNAL_ROW_FIELDS = frozenset({EDGE_TRIM_GAUGE_PART, EDGE_TRIM_ALERT_PART})
+
+
+async def _edge_trim_part(part: str, value: bool, **also: Any) -> None:
+    """Set one source's part on the edge row (and ``also`` fields); never creates the row."""
+    coll = _coll()
+    if coll is None:
+        return
+    flt: dict[str, Any] = {"_id": EDGE_BUNDLE_TRIMMED_KEY}
+    if not also:
+        flt[part] = {"$ne": value}
+    await coll.update_one(flt, {"$set": {part: value, **also}})
+
+
+async def _edge_trim_resolve_if_both_clear() -> None:
+    """``resolve`` the edge row only while both parts are clear (the gauge part False, the alert part not True), in
+    the one write: another worker may set the alert part between a source's own part write and this one (round 4,
+    race D)."""
+    coll = _coll()
+    if coll is None:
+        return
+    await coll.update_one(
+        {
+            "_id": EDGE_BUNDLE_TRIMMED_KEY, "state": {"$ne": RESOLVED},
+            EDGE_TRIM_GAUGE_PART: False, EDGE_TRIM_ALERT_PART: {"$ne": True},
+        },
+        {
+            "$set": {"state": RESOLVED, "resolved_at": _now()},
+            "$unset": {"close_reason": "", "closed_by": "", "closed_at": ""},
+        },
+    )
+
+
+async def _edge_trim_gauge_cleared() -> None:
+    """The gauge sync saw no allow left out. It resolves the row only if it had seen this row (a row the alert just
+    opened carries no gauge part yet) and the alert is not firing; else the row waits for the alert to resolve."""
+    coll = _coll()
+    if coll is None:
+        return
+    row = await coll.find_one({"_id": EDGE_BUNDLE_TRIMMED_KEY}, {EDGE_TRIM_GAUGE_PART: 1})
+    if row is None:
+        return
+    await _edge_trim_part(EDGE_TRIM_GAUGE_PART, False)
+    if EDGE_TRIM_GAUGE_PART in row:
+        await _edge_trim_resolve_if_both_clear()
+
+
+async def _edge_trim_open(
+    *, severity: str, summary: str, first_seen: datetime | None, labels: dict[str, str] | None = None
+) -> None:
+    """Open, reopen or refresh the edge row: its only opening writer (round 4, RULING (CTO) W11 S05B ROUND 4).
+
+    The gauge sync (the leader) and the alert sync (every worker) both open this row. ``upsert_firing`` reads the row
+    and then writes, so both could read it resolved and both count the reopen (``upsert_firing`` is not changed
+    here). Each step below is one atomic write:
+    1. insert the open row (``DuplicateKeyError``: it is there);
+    2. reopen it only while it is resolved (count + 1, as ``upsert_firing`` reopens): one writer per reopen;
+    3. else refresh it only while it is not resolved, state kept (acknowledged stays acknowledged).
+    If 2 and 3 both match nothing, the row was resolved in between: the steps run once more, never more, then a
+    warning (the next sync opens it).
+
+    ``labels`` (count, timed and exact) are the gauge sync's, written on every step. ``labels`` None (the alert path,
+    round 4b): an insert or a reopen writes ``{}``, so a row the alert opens shows none until the gauge sync writes
+    them (the gauge's clear leaves a resolved row with the last occurrence's counts); a refresh leaves them as they
+    are, so the alert never writes ``{}`` over the gauge's current counts.
+    """
+    from pymongo.errors import DuplicateKeyError
+
+    coll = _coll()
+    if coll is None:
+        return
+    name = "edge.bundle_trimmed"
+    title, todo = guidance(name, summary)
+    for attempt in (1, 2):
+        now = _now()
+        seen = first_seen or now
+        fields: dict[str, Any] = {
+            "severity": severity, "title": title, "summary": summary or title, "what_to_do": todo,
+            "last_seen": now, "category": category_for(name, severity),
+        }
+        if labels is not None:
+            fields["labels"] = labels
+        try:
+            await coll.insert_one({
+                "_id": EDGE_BUNDLE_TRIMMED_KEY, "source": "edge_policy", "name": name, **fields,
+                "labels": labels or {}, "state": OPEN, "first_seen": seen, "count": 1, "opened_at": seen,
+            })
+            return
+        except DuplicateKeyError:
+            pass
+        reopened = await coll.update_one(
+            {"_id": EDGE_BUNDLE_TRIMMED_KEY, "state": RESOLVED},
+            {
+                "$set": {
+                    "source": "edge_policy", "name": name, **fields, "labels": labels or {}, "state": OPEN,
+                    "opened_at": seen,
+                },
+                "$inc": {"count": 1},
+                "$unset": {
+                    "resolved_at": "", "acked_by": "", "acked_at": "", "close_reason": "", "closed_by": "",
+                    "closed_at": "",
+                },
+            },
+        )
+        if reopened.matched_count:
+            return
+        refreshed = await coll.update_one(
+            {"_id": EDGE_BUNDLE_TRIMMED_KEY, "state": {"$ne": RESOLVED}}, {"$set": fields}
+        )
+        if refreshed.matched_count:
+            return
+    logger.warning(
+        "inbox: %s was resolved between the reopen and the refresh on pass %d of 2; the next sync opens it",
+        EDGE_BUNDLE_TRIMMED_KEY, attempt,
+    )
+
+
+async def _edge_trim_alert_firing(*, severity: str, summary: str, first_seen: datetime | None) -> None:
+    """Alertmanager lists the alert as firing: mark the row, and open it when it is not open (the alert came first,
+    or after the row cleared). A row it opens or reopens has no labels until the gauge sync writes them; on a row
+    that is open it leaves the gauge sync's labels as they are.
+
+    The part is set before the row opens, so the gauge sync never resolves the row in between. It is set again at the
+    end, also when the row was already open (round 4, race B: the gauge sync may insert the row between the first
+    part write, which then had no row, and the read), but only on a row that is not resolved (round 4, race D: a
+    clear on another worker that resolved it after the read is not undone here; the next sync tells)."""
+    coll = _coll()
+    if coll is None:
+        return
+    await _edge_trim_part(EDGE_TRIM_ALERT_PART, True, last_seen=_now())
+    row = await coll.find_one({"_id": EDGE_BUNDLE_TRIMMED_KEY}, {"state": 1})
+    if row is None or row.get("state") == RESOLVED:
+        await _edge_trim_open(severity=severity, summary=summary, first_seen=first_seen)
+    await coll.update_one(
+        {"_id": EDGE_BUNDLE_TRIMMED_KEY, "state": {"$ne": RESOLVED}, EDGE_TRIM_ALERT_PART: {"$ne": True}},
+        {"$set": {EDGE_TRIM_ALERT_PART: True}},
+    )
+
+
+async def _edge_trim_alert_cleared() -> None:
+    """Alertmanager answered and does not list the alert: clear its part; the row resolves only if the gauge sync
+    last saw no allow left out (absent, it has not read one: unknown, so the row stays)."""
+    coll = _coll()
+    if coll is None:
+        return
+    await coll.update_one(
+        {"_id": EDGE_BUNDLE_TRIMMED_KEY, EDGE_TRIM_ALERT_PART: True}, {"$set": {EDGE_TRIM_ALERT_PART: False}}
+    )
+    await _edge_trim_resolve_if_both_clear()
+
+
+async def sync_edge_bundle_trimmed() -> str:
+    """W11 s05b: open while the published edge bundle leaves allow entries out (``bundle_trim`` in the live
+    snapshot, the value of ``swg_edge_bundle_trimmed_allows``), resolved otherwise. Returns ``trimmed``,
+    ``not_trimmed``, ``off`` (edge policy off) or ``unknown`` (no readable snapshot: the row is left as it is).
+    Round 3: it is the gauge part of the row; with the alert part firing, a bundle that fits leaves the row open."""
+    from .. import config
+    from ..edge_policy.snapshot_builder import read_snapshot_status, trimmed_allows_of
+
+    if not config.EDGE_POLICY_ENABLED:
+        await _edge_trim_gauge_cleared()
+        return "off"
+    status = read_snapshot_status("global")
+    record = status.get("bundle_trim")
+    n = trimmed_allows_of(record) if status.get("ready") else None
+    if n is None:
+        return "unknown"
+    if n == 0:
+        await _edge_trim_gauge_cleared()
+        return "not_trimmed"
+    timed, exact = record.get("timed"), record.get("exact")
+    # The part first, so the Alertmanager sweep never resolves an open row in between; again after a first insert.
+    await _edge_trim_part(EDGE_TRIM_GAUGE_PART, True)
+    await _edge_trim_open(
+        severity="warning",
+        first_seen=None,
+        summary=(
+            f"{n} allow entries are left out of the proxy's policy bundle so it fits ({timed} timed, {exact} exact); "
+            "the appliance checks those sites. No block is left out."
+        ),
+        labels={"count": str(n), "timed": str(timed), "exact": str(exact)},
+    )
+    await _edge_trim_part(EDGE_TRIM_GAUGE_PART, True)
+    return "trimmed"
+
+
 PASSWORD_LIST_KEY = "security:password_list_missing"
 
 
@@ -985,6 +1196,7 @@ CHECK_LABELS: dict[str, str] = {
     "agents": "PC agent check-ins",
     "lookalike": "Look-alike site blocks",
     "siem_export_path": "SIEM export path",
+    "edge_bundle_trim": "Proxy policy bundle size",
 }
 # A check older than this (three loop intervals) is reported as not checked lately.
 STALE_AFTER_SECONDS = 3 * SYNC_MIN_SECONDS
@@ -1055,6 +1267,7 @@ async def sync_producers() -> dict[str, bool]:
         ("agents", producers.sync_agents_not_checked_in, lambda r: r is not None),
         ("lookalike", producers.sync_lookalike_blocks, lambda r: r is not None),
         ("siem_export_path", sync_siem_export_path, None),
+        ("edge_bundle_trim", sync_edge_bundle_trimmed, lambda r: r != "unknown"),
     ]
     results: dict[str, bool] = {}
     for name, fn, judge in steps:
@@ -1257,3 +1470,15 @@ async def _sync_alerts_notify_path_step() -> None:
         await _record_checks({_ALERTS_NOTIFY_PATH_CHECK: ok}, full=False)
     except Exception:
         logger.warning("inbox: could not record the alert notices path check", exc_info=True)
+
+
+# W11 s05b: allow entries left out of the proxy's policy bundle so it fits (edge_policy/bundle_trim.py).
+# Kept at the end of the file so the line cites above stay valid.
+GUIDANCE["edge.bundle_trimmed"] = (
+    "Some allowed sites are checked by the appliance, not the proxy",
+    "The allow and block lists are too large for the proxy's policy bundle, so Amastan leaves some allow entries "
+    "out of it (allows without an end time first). Those sites are then checked by the appliance; if the appliance "
+    "check is down, they are blocked until it is back (the gateway fails closed by default). A left-out allow with "
+    "an end time is checked on every request, so it ends on time. No block is ever left out. To bring them back "
+    "into the proxy, remove allow entries you no longer need.",
+)

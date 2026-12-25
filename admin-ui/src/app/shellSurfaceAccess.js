@@ -70,7 +70,7 @@ export const SHELL_SURFACE_SERVER = {
   healthAuditTrail: {
     route: 'GET /admin/audit/verify',
     gate: 'audit_reader',
-    cite: 'sidecar/app/admin.py:1340',
+    cite: 'sidecar/app/admin.py:1370',
     admitsSoc: false,
   },
   overviewAbout: {

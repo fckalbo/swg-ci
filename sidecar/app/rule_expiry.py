@@ -12,6 +12,16 @@ W3-X r4: when ``swg:rule_expiry`` cannot be read, allows (and wildcards) fail
 closed — they must not apply. Blocks and overrides may stay. Edge snapshot
 builds must not publish on the same unread-meta condition.
 
+W11 s07a round 3: a stored end time that is there but does not parse is read the
+same way (``RuleExpiryUnparseable``), never as permanent. The edge snapshot
+builder leaves such an allow out and still publishes.
+
+W11 s07a round 3b (CTO): an override whose verdict is allow (or a verdict the reader
+cannot tell) fails closed on such an end too; a block or rbi override stays. The
+write parser's no-end words (``NO_END_WORDS``) are permanent on the read side as
+well. The warning for a value that does not parse is logged once per kind and field
+per process (bounded memo); the counter counts every read.
+
 Setting knobs (unowned ``config.py``): ``RULE_EXPIRY_POLL_SECONDS`` (default 30).
 """
 
@@ -21,6 +31,8 @@ import logging
 import os
 from datetime import datetime, timedelta, timezone
 from typing import Any, Literal
+
+from prometheus_client import Counter
 
 from . import database
 from .auth import Identity, get_tenant_key
@@ -34,12 +46,94 @@ KINDS: tuple[Kind, ...] = ("allow", "block", "override", "wildcard")
 # Kinds that must not apply when expiry meta is unreadable (fail closed).
 _FAIL_CLOSED_KINDS: frozenset[Kind] = frozenset({"allow", "wildcard"})
 
+# W11 s07a round 3b (CTO): override verdicts that may stay on an end that cannot be read or does not parse. An allow
+# override fails closed like an allow; a verdict the reader cannot tell (none given, missing, any other text) is read
+# as an allow. ``rbi`` (open in isolation) is not an allow verdict, so it stays as a block does (W3-X r4).
+_OVERRIDE_VERDICTS_THAT_STAY: frozenset[str] = frozenset({"block", "rbi"})
+
+# W11 s07a round 3b: the words the write parser (``parse_expires_at``) takes for "no end time", matched after strip,
+# case-insensitively. Every reader of ``swg:rule_expiry`` uses the same set through ``is_no_end_text``, so such a
+# stored value is permanent on both sides; any other text that is not a time stays unparseable.
+NO_END_WORDS: frozenset[str] = frozenset({"never", "none", "null"})
+
+# W11 s07a round 3b: the warning for a stored end that does not parse is logged once per (site, kind, field) per
+# process. The memo is bounded: past the cap it is cleared, so a field may be logged again. The counters count every
+# read.
+UNPARSEABLE_WARN_MEMO_CAP = 1024
+_unparseable_warned: set[tuple[str, str, str]] = set()
+
+# W11 s07a round 3: what the process overlay (and the snapshot builder's map) keeps for a stored end time that does
+# not parse, told apart by identity (``is``). It is an end long past, so a reader that only compares times stops an
+# allow; the readers here check for it first (``get_rule_expiry``, ``is_expired_sync``,
+# ``repository.tenant_suffix_allow_state``, ``snapshot_builder._entry_expired``), so a block or an override stays.
+UNPARSEABLE_END = datetime(1970, 1, 1, tzinfo=timezone.utc)
+
+swg_rule_expiry_unparseable_total = Counter(
+    "swg_rule_expiry_unparseable_total",
+    "Stored policy end times (swg:rule_expiry) read on the sidecar that do not parse, by kind",
+    ["kind"],
+)
+
 
 class RuleExpiryUnreadable(Exception):
     """Redis ``swg:rule_expiry`` could not be read.
 
     Decision path: allows/wildcards must not apply. Snapshot builder: do not publish.
     """
+
+
+class RuleExpiryUnparseable(RuleExpiryUnreadable):
+    """A stored ``swg:rule_expiry`` value is there but is not a time (W11 s07a round 3).
+
+    Read as the unreadable case: allows/wildcards must not apply, blocks/overrides may stay; never permanent. The
+    snapshot builder never raises it: it leaves such an allow out of the bundle and publishes.
+    """
+
+
+def is_no_end_text(text: str) -> bool:
+    """True for a stored or written ``expires_at`` that is one of ``NO_END_WORDS`` (W11 s07a round 3b)."""
+    return text.strip().lower() in NO_END_WORDS
+
+
+def _fails_closed(kind: str, verdict: object = None) -> bool:
+    """Whether a rule of ``kind`` must stop applying when its end cannot be read or does not parse.
+
+    Allows and wildcards always (W3-X r4). An override unless its verdict is one of ``_OVERRIDE_VERDICTS_THAT_STAY``
+    (W11 s07a round 3b): an allow override, or one whose verdict is not given or cannot be told, fails closed.
+    """
+    if kind in _FAIL_CLOSED_KINDS:
+        return True
+    if kind == "override":
+        if isinstance(verdict, (bytes, bytearray)):
+            verdict = verdict.decode("utf-8", errors="replace")
+        return verdict not in _OVERRIDE_VERDICTS_THAT_STAY
+    return False
+
+
+def _first_unparseable_warning(site: str, kind: str, field: str) -> bool:
+    """True the first time this process sees ``(site, kind, field)`` (W11 s07a round 3b); bounded memo."""
+    key = (site, kind, field)
+    if key in _unparseable_warned:
+        return False
+    if len(_unparseable_warned) >= UNPARSEABLE_WARN_MEMO_CAP:
+        _unparseable_warned.clear()
+    _unparseable_warned.add(key)
+    return True
+
+
+def _note_unparseable(kind: str, field: str) -> None:
+    """Count one stored end time that does not parse, and log it once per kind and field (W11 s07a rounds 3, 3b).
+
+    The counter has the kind only and counts every read.
+    """
+    swg_rule_expiry_unparseable_total.labels(kind=kind if kind in KINDS else "other").inc()
+    if _first_unparseable_warning("sidecar", kind, field):
+        logger.warning(
+            "Rule end time does not parse kind=%s field=%s; read as unreadable, not permanent "
+            "(logged once per field; swg_rule_expiry_unparseable_total counts every read)",
+            kind,
+            field,
+        )
 
 
 # Appeal-queue approvals default to seven days (brief W3-X).
@@ -77,14 +171,14 @@ def _field(kind: Kind, domain: str) -> str:
 
 
 def parse_expires_at(value: str | datetime | None) -> datetime | None:
-    """Parse an ISO-8601 expiry; ``None`` / empty means never."""
+    """Parse an ISO-8601 expiry; ``None`` / empty / one of ``NO_END_WORDS`` means never."""
     if value is None:
         return None
     if isinstance(value, datetime):
         dt = value
     else:
         text = str(value).strip()
-        if not text or text.lower() in {"never", "none", "null"}:
+        if not text or is_no_end_text(text):
             return None
         dt = parse_iso_utc(text)
         if dt is None:
@@ -130,6 +224,11 @@ def is_expired_sync(
     Missing overlay entry means permanent (not expired). Callers that only have the
     Redis set membership must use ``is_rule_active`` (async) so a cold process still
     consults ``swg:rule_expiry``. Www aliases share the stored host's expiry.
+
+    W11 s07a round 3: an end time that did not parse (``UNPARSEABLE_END``) on any alias
+    reads as ``is_rule_active`` reads it: an allow or wildcard has ended, a block has
+    not. An override has ended too (round 3b): this reader has no verdict, so it reads
+    it as an allow override.
     """
     tid = (tenant_id or "global").strip() or "global"
     when = now or utc_now()
@@ -138,9 +237,11 @@ def is_expired_sync(
     else:
         when = when.astimezone(timezone.utc)
     bucket = _local_expiry.get(tid) or {}
+    ends = [bucket.get(_field(kind, candidate)) for candidate in _alias_candidates(kind, domain)]
+    if any(exp is UNPARSEABLE_END for exp in ends):
+        return _fails_closed(kind)
     saw_expiry = False
-    for candidate in _alias_candidates(kind, domain):
-        exp = bucket.get(_field(kind, candidate))
+    for exp in ends:
         if exp is None:
             continue
         saw_expiry = True
@@ -157,6 +258,7 @@ async def is_rule_active(
     domain: str,
     *,
     now: datetime | None = None,
+    verdict: str | bytes | None = None,
 ) -> bool:
     """False when ``expires_at`` is at or before ``now``; True when permanent or unexpired.
 
@@ -167,6 +269,15 @@ async def is_rule_active(
 
     When ``swg:rule_expiry`` cannot be read (W3-X r4): allows and wildcards return
     False (fail closed); blocks and overrides return True (may stay).
+
+    W11 s07a round 3: a stored end time that does not parse (``RuleExpiryUnparseable``)
+    is read the same way, never as permanent. Every alias is read before the answer,
+    so a live end on one alias never hides one that does not parse on the other.
+
+    W11 s07a round 3b: ``verdict`` is the override's verdict, read by the caller from
+    ``swg:overrides``. On an end that cannot be read or does not parse, an override
+    stays only when that verdict is ``block`` or ``rbi``; an allow override, or one
+    called without a verdict, returns False (``_fails_closed``).
     """
     when = now or utc_now()
     if when.tzinfo is None:
@@ -175,6 +286,7 @@ async def is_rule_active(
         when = when.astimezone(timezone.utc)
     try:
         saw_expiry = False
+        active = False
         for candidate in _alias_candidates(kind, domain):
             exp = await get_rule_expiry(tenant_id, kind, candidate)
             if exp is None:
@@ -183,10 +295,13 @@ async def is_rule_active(
             if exp.tzinfo is None:
                 exp = exp.replace(tzinfo=timezone.utc)
             if exp > when:
-                return True
-        return not saw_expiry
+                active = True
+        return active or not saw_expiry
+    except RuleExpiryUnparseable:
+        # get_rule_expiry counted and logged the read; the answer is the unreadable one.
+        return not _fails_closed(kind, verdict)
     except RuleExpiryUnreadable:
-        if kind in _FAIL_CLOSED_KINDS:
+        if _fails_closed(kind, verdict):
             logger.warning(
                 "Rule expiry unreadable; refusing %s for %s (fail closed)",
                 kind,
@@ -222,10 +337,19 @@ async def set_rule_expiry(
 
 
 async def get_rule_expiry(tenant_id: str, kind: Kind, domain: str) -> datetime | None:
+    """The stored end time of one entry, or None when it has none.
+
+    Raises ``RuleExpiryUnreadable`` when ``swg:rule_expiry`` cannot be read, and
+    ``RuleExpiryUnparseable`` (W11 s07a round 3) when a value is there but does not
+    parse. That value is never cached as None (permanent): the overlay keeps
+    ``UNPARSEABLE_END``, so a later read without Redis raises the same.
+    """
     cached = (_local_expiry.get((tenant_id or "global").strip() or "global") or {}).get(
         _field(kind, domain)
     )
     if database.redis_client is None:
+        if cached is UNPARSEABLE_END:
+            raise RuleExpiryUnparseable(_field(kind, domain))
         return cached
     try:
         raw = await database.redis_client.hget(_meta_key(tenant_id), _field(kind, domain))
@@ -241,8 +365,16 @@ async def get_rule_expiry(tenant_id: str, kind: Kind, domain: str) -> datetime |
     if not raw:
         _cache_put(tenant_id, kind, domain, None)
         return None
-    text = raw.decode("utf-8") if isinstance(raw, (bytes, bytearray)) else str(raw)
+    text = raw.decode("utf-8", errors="replace") if isinstance(raw, (bytes, bytearray)) else str(raw)
+    if is_no_end_text(text):
+        # W11 s07a round 3b: one of the write parser's no-end words: no end time (permanent), as the writer reads it.
+        _cache_put(tenant_id, kind, domain, None)
+        return None
     exp = parse_iso_utc(text)
+    if exp is None:
+        _note_unparseable(kind, _field(kind, domain))
+        _cache_put(tenant_id, kind, domain, UNPARSEABLE_END)
+        raise RuleExpiryUnparseable(_field(kind, domain))
     _cache_put(tenant_id, kind, domain, exp)
     return exp
 
@@ -302,6 +434,13 @@ async def sweep_expired_rules(
     """Remove every entry whose ``expires_at`` is at or before ``now``.
 
     Returns the list of removals ``{kind, domain, expires_at}``.
+
+    W11 s07a round 3: an allow or wildcard whose stored end does not parse is removed
+    too (``expires_at`` None in its row); a block with one stays. Each is counted
+    (``swg_rule_expiry_unparseable_total``). Round 3b: an override with one is removed
+    unless its verdict in ``swg:overrides`` is ``block`` or ``rbi`` (a missing verdict
+    reads as an allow); when that verdict cannot be read this run, it is left for the
+    next run. A no-end word (``NO_END_WORDS``) is no end time: kept, not counted.
     """
     if database.redis_client is None:
         return []
@@ -317,22 +456,44 @@ async def sweep_expired_rules(
 
     removed: list[dict[str, Any]] = []
     for field, value in raw.items():
-        ftext = field.decode("utf-8") if isinstance(field, (bytes, bytearray)) else str(field)
-        vtext = value.decode("utf-8") if isinstance(value, (bytes, bytearray)) else str(value)
+        ftext = field.decode("utf-8", errors="replace") if isinstance(field, (bytes, bytearray)) else str(field)
+        vtext = value.decode("utf-8", errors="replace") if isinstance(value, (bytes, bytearray)) else str(value)
         parsed = _parse_field(ftext)
         if not parsed:
             continue
         kind, domain = parsed
         exp = parse_iso_utc(vtext)
         if exp is None:
-            continue
-        if exp.tzinfo is None:
-            exp = exp.replace(tzinfo=timezone.utc)
-        if exp > when:
-            continue
+            if not vtext or is_no_end_text(vtext):
+                continue
+            # W11 s07a round 3 (UPDATE 1): an end that does not parse is counted; on an allow or wildcard it is
+            # swept as ended (it no longer applies on the decision path either), a block stays. Round 3b: an
+            # override by its verdict.
+            _note_unparseable(kind, ftext)
+            verdict = None
+            if kind == "override":
+                try:
+                    verdict = await database.redis_client.hget(
+                        get_tenant_key("swg:overrides", tenant_id=tenant_id), domain
+                    )
+                except Exception:
+                    # Removal cannot be undone; the decision path reads the verdict itself and fails closed.
+                    logger.warning(
+                        "Rule expiry sweep: override verdict unreadable for %s; left for the next run",
+                        domain,
+                        exc_info=True,
+                    )
+                    continue
+            if not _fails_closed(kind, verdict):
+                continue
+        else:
+            if exp.tzinfo is None:
+                exp = exp.replace(tzinfo=timezone.utc)
+            if exp > when:
+                continue
         try:
             await _remove_one(kind, domain, tenant_id)
-            removed.append({"kind": kind, "domain": domain, "expires_at": exp.isoformat()})
+            removed.append({"kind": kind, "domain": domain, "expires_at": exp.isoformat() if exp else None})
         except Exception:
             logger.exception("rule expiry remove failed kind=%s domain=%s", kind, domain)
     return removed

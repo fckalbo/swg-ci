@@ -51,6 +51,8 @@ _NAME_CATEGORY: dict[str, str] = {
             "rbi.unavailable", "licence.expired", "licence.invalid", "identity.sync_held",
             "alert.delivery_failing", "alert.dispatch_crashing", "system.selftest_failed",
             "alert.chat_failing", "alert.snmp_failing",
+            # W11 s05b: allow entries left out of the proxy's policy bundle (availability, like EdgePolicyChangeLag).
+            "edge.bundle_trimmed",
         ),
         "system",
     ),

@@ -9,7 +9,7 @@ import json
 import logging
 import os
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from ..util.timezone import parse_iso_utc, utc_now
 from contextlib import contextmanager
 from pathlib import Path
@@ -23,11 +23,25 @@ from ..auth import get_tenant_key
 from ..licensing.guard import feature_entitled, get_license_context
 from ..licensing.schema import Feature
 from ..redis_call import redis_call, redis_call_or_none
-from ..rule_expiry import RuleExpiryUnreadable
-from . import suffix_table
+from ..rule_expiry import (
+    KINDS,
+    UNPARSEABLE_END,
+    RuleExpiryUnreadable,
+    _first_unparseable_warning,
+    is_no_end_text,
+)
+from . import bundle_trim, scoped_set, suffix_table, wasm_bundle
 from .content_hash import compute_policy_content_hash
 from .version_rule import publish_new_version
-from .suffix_compiler import compile_l1_wasm_payload, compile_suffix_rules
+from .suffix_compiler import (
+    CDN_CLASS_TENANT,
+    VERDICT_ALLOW,
+    compile_l1_wasm_payload,
+    compile_suffix_rules,
+    is_valid_suffix_rule,
+    merge_suffix_rules,
+    normalize_suffix,
+)
 from .suffix_rules import load_tenant_wildcard_bases, static_suffix_rules
 from .wasm_bundle import renew_classify_jwt_in_wasm_plugin_config, write_wasm_plugin_config
 from .wasm_envoy_patch import apply_wasm_plugin_envoy_patch, listeners_carry_classify_jwt_of
@@ -55,6 +69,40 @@ swg_edge_snapshot_change_lag_seconds = Gauge(
 swg_edge_rule_expiry_unreadable_total = Counter(
     "swg_edge_rule_expiry_unreadable_total",
     "Edge snapshot builds skipped because swg:rule_expiry could not be read",
+)
+# W11 s07a round 3: stored end times that are there but do not parse. Not a skip: an allow or wildcard on one is left
+# out of the bundle, a block or override stays, and the build publishes.
+swg_edge_rule_expiry_unparseable_total = Counter(
+    "swg_edge_rule_expiry_unparseable_total",
+    "Stored end times (swg:rule_expiry) the edge snapshot builder read that do not parse, by kind",
+    ["kind"],
+)
+
+# W11-S05: skipped publishes when the scoped-host set cannot be read or carried (scoped_set.py).
+swg_edge_scoped_set_unreadable_total = Counter(
+    "swg_edge_scoped_set_unreadable_total",
+    "Edge snapshot builds skipped because the scoped-host set could not be read or carried",
+)
+
+# W11-S05 round 2 (F5): the bundle the filter reads, against its fetch limit (wasm_bundle.MAX_BUNDLE_FETCH_BODY).
+swg_edge_bundle_bytes = Gauge(
+    "swg_edge_bundle_bytes",
+    "Bytes of the last built edge policy bundle as the Wasm filter fetches it (envelope reserve included)",
+    multiprocess_mode="livemax",
+)
+swg_edge_bundle_over_limit_total = Counter(
+    "swg_edge_bundle_over_limit_total",
+    "Edge snapshot builds not published because the bundle was over the Wasm filter's fetch limit",
+)
+# W11 s05b: allow entries left out of a bundle so it fits that limit (bundle_trim.py). Blocks are never left out.
+swg_edge_bundle_trimmed_total = Counter(
+    "swg_edge_bundle_trimmed_total",
+    "Edge snapshot builds published with allow entries left out to fit the Wasm filter's fetch limit",
+)
+swg_edge_bundle_trimmed_allows = Gauge(
+    "swg_edge_bundle_trimmed_allows",
+    "Allow entries left out of the published edge policy bundle (0: every allow entry is in it)",
+    multiprocess_mode="livemax",
 )
 
 # Short retry when expiry meta is unreadable during the expiry-driven waiter
@@ -826,6 +874,16 @@ async def _load_rule_expiry_map(tenant_id: str) -> dict[str, datetime]:
     A Redis error must not be treated as \"all permanent\" (that would publish expired
     allows into bloom/exact). Raise ``RuleExpiryUnreadable`` so the build skips and
     the previous snapshot stays live — same fail-closed pattern as overrides.
+
+    W11 s07a round 3: a value that is there but does not parse is not left out (that
+    read as permanent). It maps to ``UNPARSEABLE_END``, counted on each read:
+    ``_entry_expired`` / ``_wildcard_base_expired`` then leave that allow or wildcard
+    out and keep a block (an override by its verdict, round 3b). One such field never
+    skips the build.
+
+    W11 s07a round 3b: the warning is logged once per kind and field per process
+    (``rule_expiry._first_unparseable_warning``); a no-end word
+    (``rule_expiry.NO_END_WORDS``) is no end time, as an empty value is, and is not counted.
     """
     if database.redis_client is None:
         return {}
@@ -849,6 +907,19 @@ async def _load_rule_expiry_map(tenant_id: str) -> dict[str, datetime]:
         vtext = value.decode("utf-8", errors="replace") if isinstance(value, (bytes, bytearray)) else str(value)
         exp = parse_iso_utc(vtext)
         if exp is None:
+            if vtext and not is_no_end_text(vtext):
+                kind = ftext.partition(":")[0]
+                swg_edge_rule_expiry_unparseable_total.labels(kind=kind if kind in KINDS else "other").inc()
+                if _first_unparseable_warning("edge", kind, ftext):
+                    logger.warning(
+                        "Edge snapshot: rule end time does not parse kind=%s field=%s tenant=%s; an allow on it is "
+                        "left out, a block stays, an override by its verdict (logged once per field; "
+                        "swg_edge_rule_expiry_unparseable_total counts every read)",
+                        kind,
+                        ftext,
+                        tenant_id,
+                    )
+                out[ftext] = UNPARSEABLE_END
             continue
         if exp.tzinfo is None:
             exp = exp.replace(tzinfo=timezone.utc)
@@ -864,19 +935,28 @@ def _entry_expired(
     domain: str,
     *,
     now: datetime,
+    verdict: str | bytes | None = None,
 ) -> bool:
     """True when ``swg:rule_expiry`` says this exception is at or past ``expires_at``.
 
     Www aliases share the stored host's expiry (same as decision-time readers).
     Missing meta means permanent (not expired).
+
+    W11 s07a round 3: an end time that does not parse (``UNPARSEABLE_END``) on any alias
+    reads as on the sidecar (``rule_expiry.is_rule_active``): an allow or wildcard has
+    ended, a block has not. Round 3b: an override by its ``verdict`` (from
+    ``swg:overrides``): ``block`` or ``rbi`` has not ended; allow, or a verdict not given
+    or not told, has (``rule_expiry._fails_closed``).
     """
-    from ..rule_expiry import _alias_candidates, _field
+    from ..rule_expiry import _alias_candidates, _fails_closed, _field
 
     when = now if now.tzinfo is not None else now.replace(tzinfo=timezone.utc)
     when = when.astimezone(timezone.utc)
+    ends = [expiry_map.get(_field(kind, c)) for c in _alias_candidates(kind, domain)]  # type: ignore[arg-type]
+    if any(exp is UNPARSEABLE_END for exp in ends):
+        return _fails_closed(kind, verdict)
     saw_expiry = False
-    for candidate in _alias_candidates(kind, domain):  # type: ignore[arg-type]
-        exp = expiry_map.get(_field(kind, candidate))  # type: ignore[arg-type]
+    for exp in ends:
         if exp is None:
             continue
         saw_expiry = True
@@ -893,12 +973,17 @@ def _wildcard_base_expired(
     *,
     now: datetime,
 ) -> bool:
-    """True when a tenant wildcard for ``base`` has passed ``expires_at``."""
+    """True when a tenant wildcard for ``base`` has passed ``expires_at``.
+
+    W11 s07a round 3: or when either field holds an end time that does not parse.
+    """
     when = now if now.tzinfo is not None else now.replace(tzinfo=timezone.utc)
     when = when.astimezone(timezone.utc)
+    ends = [expiry_map.get(field) for field in (f"wildcard:*.{base}", f"wildcard:{base}")]
+    if any(exp is UNPARSEABLE_END for exp in ends):
+        return True
     saw = False
-    for field in (f"wildcard:*.{base}", f"wildcard:{base}"):
-        exp = expiry_map.get(field)
+    for exp in ends:
         if exp is None:
             continue
         saw = True
@@ -1011,6 +1096,10 @@ async def _load_override_hosts(tenant_id: str) -> set[str]:
 
     Entries past ``expires_at`` are omitted at build time (W3-X r3); the sweep is not
     required for the published snapshot to stop honouring them.
+
+    W11 s07a round 3b: an override whose end does not parse is omitted too unless its
+    verdict is ``block`` or ``rbi``. The edge then answers that host from its lists (or
+    defers it as any other host), and the sidecar no longer applies the override.
     """
     if database.redis_client is None:
         return set()
@@ -1023,19 +1112,27 @@ async def _load_override_hosts(tenant_id: str) -> set[str]:
     hosts: set[str] = set()
     if not isinstance(raw, dict):
         return hosts
-    for field in raw:
+    # W11 s07a round 3b: each host's verdict, for an end that does not parse (an allow override is left out, a block
+    # or rbi one kept). Two fields that normalise to one host with different verdicts: not told, read as an allow.
+    verdicts: dict[str, object] = {}
+    for field, verdict in raw.items():
         if isinstance(field, (bytes, bytearray)):
             field = field.decode("utf-8", errors="replace")
+        if isinstance(verdict, (bytes, bytearray)):
+            verdict = verdict.decode("utf-8", errors="replace")
         domain = _normalize_domain(str(field))
         if domain:
             hosts.add(domain)
+            verdicts[domain] = verdict if verdicts.get(domain, verdict) == verdict else None
     if not hosts:
         return hosts
     expiry_map = await _load_rule_expiry_map(tenant_id)
     if not expiry_map:
         return hosts
     now = utc_now()
-    return {h for h in hosts if not _entry_expired(expiry_map, "override", h, now=now)}
+    return {
+        h for h in hosts if not _entry_expired(expiry_map, "override", h, now=now, verdict=verdicts.get(h))
+    }
 
 
 def _apply_overrides_to_domain_sets(
@@ -1219,6 +1316,56 @@ def _read_live_manifest_unlocked(out_dir: Path) -> dict[str, Any]:
         return {}
 
 
+def _bundle_size_skip(
+    tid: str, version: int, bundle_bytes: int, floor_bytes: int | None = None
+) -> dict[str, Any] | None:
+    """W11-S05 round 2 (F5): the skip answer for a bundle over the filter's fetch limit, else None.
+
+    Like every skipped build (counter, error log), the previous snapshot stays live; the change it carried stays
+    uncovered, so ``swg_edge_snapshot_change_lag_seconds`` rises and EdgePolicyChangeLag reaches the inbox. From
+    ``BUNDLE_SIZE_WARN_FRACTION`` of the limit on, a warning names the margin left. W11 s05b: allows were left out
+    before this check when that was enough; ``floor_bytes`` is the size with every allow entry left out (blocks and
+    the scoped set alone), when the build was still over.
+    """
+    limit = wasm_bundle.MAX_BUNDLE_FETCH_BODY
+    swg_edge_bundle_bytes.set(bundle_bytes)
+    if bundle_bytes > limit:
+        swg_edge_bundle_over_limit_total.inc()
+        status = read_snapshot_status(tid)
+        floor = "" if floor_bytes is None else f"; with every allow entry left out it is still {floor_bytes} bytes"
+        logger.error(
+            "Skipping edge snapshot publish — bundle_over_limit: %s bytes, over the Wasm filter's %s byte fetch "
+            "limit (tenant=%s v%s)%s; the previous snapshot stays live",
+            bundle_bytes,
+            limit,
+            tid,
+            version,
+            floor,
+        )
+        skip = {
+            "skipped": True,
+            "reason": "bundle_over_limit",
+            "version": version,
+            "previous_version": status.get("version"),
+            "bundle_bytes": bundle_bytes,
+            "limit_bytes": limit,
+        }
+        if floor_bytes is not None:
+            skip["floor_bytes"] = floor_bytes
+        return skip
+    if bundle_bytes >= wasm_bundle.BUNDLE_SIZE_WARN_FRACTION * limit:
+        logger.warning(
+            "Edge snapshot bundle is %s bytes, %.1f%% of the Wasm filter's %s byte fetch limit (tenant=%s v%s); "
+            "builds over the limit are not published",
+            bundle_bytes,
+            100.0 * bundle_bytes / limit,
+            limit,
+            tid,
+            version,
+        )
+    return None
+
+
 def _try_publish_live_snapshot_files(
     out_dir: Path,
     *,
@@ -1228,6 +1375,8 @@ def _try_publish_live_snapshot_files(
     l1_payload: Any,
     generation: int | None,
     allow_expires: dict[str, int] | None = None,
+    scoped_fields: dict[str, Any] | None = None,
+    suffix_allow_expires: dict[str, int] | None = None,
 ) -> tuple[bool, dict[str, Any] | None]:
     """Publish live pointers under the dir lock; refuse if disk already outranks us."""
     with _snapshot_dir_lock(out_dir):
@@ -1241,6 +1390,8 @@ def _try_publish_live_snapshot_files(
             content_hash=content_hash,
             l1_payload=l1_payload,
             allow_expires=allow_expires,
+            scoped_fields=scoped_fields,
+            suffix_allow_expires=suffix_allow_expires,
         )
         return True, live
 
@@ -1396,6 +1547,36 @@ def _allow_expires_ms_map(
     return out
 
 
+_EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
+
+
+def _suffix_allow_expires_ms_map(expiry_map: dict[str, datetime], tenant_bases: set[str]) -> dict[str, int]:
+    """W11 s07a: tenant wildcard base -> its end time as unix ms (UTC; a naive time is UTC), for the edge clock.
+
+    One entry per base the suffix table carries as a tenant allow (``static_suffix_rules`` as compiled: the PSL
+    guard drops a base, a dedicated suffix wins over it) that has an end time. With both ``wildcard:*.base`` and
+    ``wildcard:base``, the earlier, so the edge never allows past either. The caller has already left ended bases
+    out (``_wildcard_base_expired``); one kept by its other field keeps an end in the past, so the edge stops at once.
+    """
+    if not expiry_map or not tenant_bases:
+        return {}
+    valid = [r for r in static_suffix_rules(tenant_bases) if is_valid_suffix_rule(normalize_suffix(r.suffix))]
+    out: dict[str, int] = {}
+    for rule in merge_suffix_rules(valid):
+        if rule.verdict != VERDICT_ALLOW or rule.cdn_class != CDN_CLASS_TENANT:
+            continue
+        ends = []
+        for field in (f"wildcard:*.{rule.suffix}", f"wildcard:{rule.suffix}"):
+            exp = expiry_map.get(field)
+            if exp is None:
+                continue
+            exp = exp.replace(tzinfo=timezone.utc) if exp.tzinfo is None else exp.astimezone(timezone.utc)
+            ends.append((exp - _EPOCH) // timedelta(milliseconds=1))
+        if ends:
+            out[rule.suffix] = min(ends)
+    return dict(sorted(out.items()))
+
+
 def _compile_and_write_snapshot_files(
     *,
     tid: str,
@@ -1413,6 +1594,8 @@ def _compile_and_write_snapshot_files(
     policy_generation: int | None = None,
     override_hosts: set[str] | None = None,
     allow_expires: dict[str, int] | None = None,
+    scoped_fields: dict[str, Any] | None = None,
+    suffix_allow_expires: dict[str, int] | None = None,
 ) -> dict[str, Any]:
     """CPU/disk-heavy bloom build and atomic file writes (runs off the event loop).
 
@@ -1420,6 +1603,10 @@ def _compile_and_write_snapshot_files(
     ``wasm_plugin_config.json``) are published by the caller via
     ``_try_publish_live_snapshot_files`` after the lock fence check — there is no
     unfenced publish path from this helper (W2-PF26 round 5).
+
+    W11 s05b: a bundle over the Wasm filter's fetch limit leaves allow entries out (``bundle_trim``); the files
+    written here are the trimmed ones, and ``bundle_trim`` in the manifest says how many went. W11 s07a: the tenant
+    bases' end times (``suffix_allow_expires``) are never left out; the trim measures them.
     """
     out_dir.mkdir(parents=True, exist_ok=True)
 
@@ -1434,6 +1621,27 @@ def _compile_and_write_snapshot_files(
         bloom_hashes=config.EDGE_POLICY_BLOOM_HASHES,
         override_exact_domains=sorted(override_hosts or ()),
     )
+    # W11 s05b: over the filter's fetch limit, allow entries are left out; never a block or a scoped entry.
+    trim = bundle_trim.trim_allows_to_fit(
+        wasm_bundle.l1_payload_bundle_kwargs(
+            l1_payload,
+            version=version,
+            allow_expires=allow_expires,
+            scoped_fields=scoped_fields,
+            suffix_allow_expires=suffix_allow_expires,
+        ),
+        limit=wasm_bundle.MAX_BUNDLE_FETCH_BODY,
+        exact_allow=exact_allow,
+        allow_bloom_domains=allow_bloom_domains,
+        allow_expires=allow_expires,
+    )
+    if trim.allows:
+        exact_allow, allow_bloom_domains = trim.exact_allow, trim.allow_bloom_domains
+        allow_expires = trim.allow_expires
+        l1_payload = bundle_trim.payload_with_allows(
+            l1_payload, exact_allow=exact_allow, allow_bloom_domains=allow_bloom_domains
+        )
+        scan_meta = {**scan_meta, "allow_bloom_count": len(allow_bloom_domains)}
     suffix_meta = l1_payload.suffix_meta
 
     exact_payload: dict[str, Any] = {
@@ -1445,6 +1653,9 @@ def _compile_and_write_snapshot_files(
     # W4-H: edge wall-clock expiry so timed allows stop without a sidecar rebuild.
     if allow_expires:
         exact_payload["allow_expires"] = dict(allow_expires)
+    # W11 s07a: and each timed tenant wildcard base's, checked for the base that matched.
+    if suffix_allow_expires:
+        exact_payload["suffix_allow_expires"] = dict(suffix_allow_expires)
     manifest = {
         "tenant_id": tid,
         "version": version,
@@ -1484,6 +1695,9 @@ def _compile_and_write_snapshot_files(
             "block": suffix_meta["block"],
             "dropped_psl": suffix_meta["dropped_psl"],
         },
+        "bundle_trim": trim.record(),
+        # W11 s05b round 2: the fail mode published with this version (wasm_plugin_config.json), per version.
+        "fail_open": bool(config.fail_open_on_degraded(wasm=True)),
     }
     if premium_meta:
         manifest["premium"] = premium_meta
@@ -1503,6 +1717,10 @@ def _compile_and_write_snapshot_files(
     manifest["_l1_payload"] = l1_payload
     # W4-H: same map written into exact.json, embedded in the Wasm policy_bundle.
     manifest["_allow_expires"] = dict(allow_expires or {})
+    # W11 s07a: never trimmed; stashed beside it for the same publish.
+    manifest["_suffix_allow_expires"] = dict(suffix_allow_expires or {})
+    if not trim.fits:
+        manifest["_bundle_floor_bytes"] = trim.floor_bytes
     return manifest
 
 
@@ -1514,6 +1732,8 @@ def _publish_live_snapshot_files(
     content_hash: str,
     l1_payload: Any,
     allow_expires: dict[str, int] | None = None,
+    scoped_fields: dict[str, Any] | None = None,
+    suffix_allow_expires: dict[str, int] | None = None,
 ) -> dict[str, Any]:
     """Write the live pointers ``current.json`` / ``wasm_plugin_config.json`` (fence already held)."""
     live = {k: v for k, v in manifest.items() if not str(k).startswith("_")}
@@ -1526,6 +1746,9 @@ def _publish_live_snapshot_files(
         content_hash=content_hash,
         policy_generation=live.get("policy_generation"),
         allow_expires=allow_expires,
+        scoped_fields=scoped_fields,
+        fail_open=live.get("fail_open"),
+        suffix_allow_expires=suffix_allow_expires,
     )
     live["wasm_plugin_config"] = "wasm_plugin_config.json"
     suffix_table.reload_from_disk()
@@ -1583,6 +1806,66 @@ def read_snapshot_status(tenant_id: str = "global") -> dict[str, Any]:
         return manifest
     except Exception as exc:
         return {"ready": False, "reason": str(exc)[:200], "dir": str(_tenant_policy_dir(tid))}
+
+
+def trimmed_allows_of(record: Any) -> int | None:
+    """``bundle_trim.allows`` of a manifest; 0 for one written before trimming existed; None when unreadable."""
+    if record is None:
+        return 0
+    if not isinstance(record, dict):
+        return None
+    n = record.get("allows")
+    if isinstance(n, bool) or not isinstance(n, int) or n < 0:
+        return None
+    return n
+
+
+def read_version_manifest(version: int | None, tenant_id: str = "global") -> dict[str, Any] | None:
+    """The versioned manifest ``{tenant}-v{version}.json`` the builder wrote for ``version``; None when unreadable."""
+    if version is None:
+        return None
+    tid = (tenant_id or "global").strip() or "global"
+    path = _tenant_policy_dir(tid) / f"{tid}-v{int(version)}.json"
+    try:
+        manifest = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return manifest if isinstance(manifest, dict) else None
+
+
+def read_bundle_trimmed_allows(version: int | None, tenant_id: str = "global") -> int | None:
+    """W11 s05b: allow entries left out of bundle ``version`` (its versioned manifest); None when not known."""
+    manifest = read_version_manifest(version, tenant_id)
+    return None if manifest is None else trimmed_allows_of(manifest.get("bundle_trim"))
+
+
+def read_bundle_fail_open(version: int | None, tenant_id: str = "global") -> bool | None:
+    """W11 s05b round 2: the fail mode published with bundle ``version``; None when not recorded (never a default)."""
+    manifest = read_version_manifest(version, tenant_id)
+    value = None if manifest is None else manifest.get("fail_open")
+    return value if isinstance(value, bool) else None
+
+
+def _record_published_trim(tid: str, version: int, record: Any) -> None:
+    """W11 s05b: the gauge follows the published bundle; each trimmed publish counts and logs a warning."""
+    n = trimmed_allows_of(record)
+    if n is None:
+        return
+    swg_edge_bundle_trimmed_allows.set(n)
+    if n:
+        swg_edge_bundle_trimmed_total.inc()
+        logger.warning(
+            "Edge snapshot v%s tenant=%s: %s allow entries left out of the bundle (%s timed, %s exact) to fit the "
+            "Wasm filter's %s byte fetch limit (whole lists: %s bytes); the sidecar decides those hosts, no block "
+            "is left out",
+            version,
+            tid,
+            n,
+            record.get("timed"),
+            record.get("exact"),
+            wasm_bundle.MAX_BUNDLE_FETCH_BODY,
+            record.get("untrimmed_bytes"),
+        )
 
 
 async def _read_policy_generation(tenant_id: str) -> int | None:
@@ -1712,6 +1995,8 @@ async def build_edge_policy_snapshot(tenant_id: str = "global") -> dict[str, Any
                 )
 
             tenant_bases = await load_tenant_wildcard_bases(tid)
+            # W11 s07a: the end time of each timed tenant base the suffix table carries (none: field absent).
+            suffix_allow_expires: dict[str, int] = {}
             # W3-X r3: omit expired appeal/tenant wildcards from L1 suffix rules.
             if tenant_bases:
                 try:
@@ -1737,6 +2022,27 @@ async def build_edge_policy_snapshot(tenant_id: str = "global") -> dict[str, Any
                         for b in tenant_bases
                         if not _wildcard_base_expired(wc_expiry, b, now=wc_now)
                     }
+                    # The edge stops a kept base at its end time, even while no build runs (FINDING
+                    # W11-SUFFIX-EXPIRY-EDGE).
+                    suffix_allow_expires = _suffix_allow_expires_ms_map(wc_expiry, tenant_bases)
+            # W11-S05: hosts with a person or group rule. Unreadable is never "none": skip, the previous
+            # snapshot (and its scoped set) stays live, as for unreadable overrides.
+            try:
+                scoped_fields = await scoped_set.load_scoped_bundle_fields(tid)
+            except scoped_set.ScopedSetUnreadable as exc:
+                status = read_snapshot_status(tid)
+                swg_edge_scoped_set_unreadable_total.inc()
+                logger.error(
+                    "Skipping edge snapshot rebuild — scoped-host set unreadable (tenant=%s): %s",
+                    tid,
+                    exc,
+                )
+                return {
+                    "skipped": True,
+                    "reason": "scoped_set_unreadable",
+                    "previous_version": status.get("version"),
+                    "error": str(exc)[:200],
+                }
             content_hash = compute_policy_content_hash(
                 tenant_id=tid,
                 allow_bloom_domains=allow_bloom_domains,
@@ -1746,6 +2052,8 @@ async def build_edge_policy_snapshot(tenant_id: str = "global") -> dict[str, Any
                 tenant_wildcard_bases=tenant_bases,
                 category_licensed=category_licensed,
                 override_hosts=override_hosts,
+                scoped=scoped_fields or None,
+                suffix_allow_expires=suffix_allow_expires or None,
             )
             previous = read_snapshot_status(tid)
             if not publish_new_version(previous, content_hash, policy_generation):
@@ -1777,6 +2085,10 @@ async def build_edge_policy_snapshot(tenant_id: str = "global") -> dict[str, Any
                     )
                     return {"skipped": True, "reason": "stale_behind_disk"}
                 swg_edge_snapshot_age_seconds.set(0.0)
+                # W11 s05b: the live bundle is unchanged; its trim count is the gauge (also after a restart).
+                unchanged_trim = trimmed_allows_of(previous.get("bundle_trim"))
+                if unchanged_trim is not None:
+                    swg_edge_bundle_trimmed_allows.set(unchanged_trim)
                 # content_unchanged covers the change number this build read.
                 # Schedule-before-raise: a waiter that wakes on covered>=N and INCRs gen
                 # must not make this build leave edge_policy_debounce (pf15-category-r3 / n22b).
@@ -1818,6 +2130,29 @@ async def build_edge_policy_snapshot(tenant_id: str = "global") -> dict[str, Any
                         "reason": "empty_redis_read",
                         "previous_version": status.get("version"),
                     }
+            # W11 s07a round 2 (F7): the edge end times. Unreadable skips the build as the first read does (counter,
+            # error log, no built_at heartbeat: EdgePolicySnapshotStale), before a version number is taken, so a skip
+            # leaves nothing behind; an empty map would publish timed allows without their end times.
+            try:
+                _exp_map_for_edge = await _load_rule_expiry_map(tid)
+            except RuleExpiryUnreadable as exc:
+                status = read_snapshot_status(tid)
+                logger.error(
+                    "Skipping edge snapshot rebuild — rule_expiry unreadable for the edge end times (tenant=%s): %s",
+                    tid,
+                    exc,
+                )
+                return {
+                    "skipped": True,
+                    "reason": "rule_expiry_unreadable",
+                    "previous_version": status.get("version"),
+                    "error": str(exc)[:200],
+                }
+            allow_expires = _allow_expires_ms_map(
+                _exp_map_for_edge,
+                list(exact_allow) + list(allow_bloom_domains),
+                now=utc_now(),
+            )
             version = await _allocate_monotonic_version(tid)
             _last_version = version
             prefix = f"{tid}-v{version}"
@@ -1825,15 +2160,6 @@ async def build_edge_policy_snapshot(tenant_id: str = "global") -> dict[str, Any
 
             # Compile versioned artifacts off-loop; publish live pointers only after a fence check
             # so a lock lost mid-build cannot overwrite current.json / wasm_plugin_config.json.
-            try:
-                _exp_map_for_edge = await _load_rule_expiry_map(tid)
-            except RuleExpiryUnreadable:
-                _exp_map_for_edge = {}
-            allow_expires = _allow_expires_ms_map(
-                _exp_map_for_edge,
-                list(exact_allow) + list(allow_bloom_domains),
-                now=utc_now(),
-            )
             compiled = await run_blocking(
                 _compile_and_write_snapshot_files,
                 tid=tid,
@@ -1851,6 +2177,8 @@ async def build_edge_policy_snapshot(tenant_id: str = "global") -> dict[str, Any
                 policy_generation=policy_generation,
                 override_hosts=override_hosts,
                 allow_expires=allow_expires,
+                scoped_fields=scoped_fields,
+                suffix_allow_expires=suffix_allow_expires,
             )
             # Redis token check immediately before the live write (plus fcntl + disk fence).
             if not await _holds_snapshot_build_lock(tid):
@@ -1863,9 +2191,24 @@ async def build_edge_policy_snapshot(tenant_id: str = "global") -> dict[str, Any
 
             l1_payload = compiled.pop("_l1_payload", None)
             compiled.pop("_l1_suffix_bytes", None)
-            published_allow_expires = compiled.pop("_allow_expires", None) or allow_expires
+            # W11 s05b: an empty map is a trim that left every timed allow out, not "use the whole map".
+            published_allow_expires = compiled.pop("_allow_expires", allow_expires)
+            published_suffix_allow_expires = compiled.pop("_suffix_allow_expires", suffix_allow_expires)
+            floor_bytes = compiled.pop("_bundle_floor_bytes", None)
             if l1_payload is None:
                 return {"skipped": True, "reason": "compile_incomplete", "version": version}
+            # W11-S05 round 2 (F5): never publish a bundle the filter cannot read whole.
+            bundle_bytes = await run_blocking(
+                wasm_bundle.served_bundle_bytes_for_l1_payload,
+                l1_payload,
+                version=version,
+                allow_expires=published_allow_expires,
+                scoped_fields=scoped_fields,
+                suffix_allow_expires=published_suffix_allow_expires,
+            )
+            over_limit = _bundle_size_skip(tid, version, bundle_bytes, floor_bytes)
+            if over_limit is not None:
+                return over_limit
             published, manifest = await run_blocking(
                 _try_publish_live_snapshot_files,
                 out_dir,
@@ -1875,6 +2218,8 @@ async def build_edge_policy_snapshot(tenant_id: str = "global") -> dict[str, Any
                 l1_payload=l1_payload,
                 generation=policy_generation,
                 allow_expires=published_allow_expires,
+                scoped_fields=scoped_fields,
+                suffix_allow_expires=published_suffix_allow_expires,
             )
             if not published or manifest is None:
                 logger.warning(
@@ -1908,6 +2253,7 @@ async def build_edge_policy_snapshot(tenant_id: str = "global") -> dict[str, Any
                 out_dir,
             )
             _update_snapshot_age_from_manifest(manifest)
+            _record_published_trim(tid, version, manifest.get("bundle_trim"))
             # Schedule-before-raise: check for an uncovered newer gen while covered is
             # still the pre-publish watermark, then publish coverage (pf15-category-r3 / n22b).
             await _schedule_rebuild_if_generation_moved(tid, policy_generation)
