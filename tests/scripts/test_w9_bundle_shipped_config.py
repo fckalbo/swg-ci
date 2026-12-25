@@ -17,6 +17,9 @@ caebe76d5.
     now reads it.
 (b3) The derivation reaches the four templates from the renderer's CONFIGS (not by hand): a name
     added there is derived, and a renderer that builds the path another way stops the derivation.
+(b4) P2 W9-BUNDLE-PATH-BUILD-SUBSTRING: that check reads the renderer's code, not its text: a
+    renderer that builds or reads another path while the old lines survive in a comment or a string
+    stops the derivation and the build. Written before that fix: those cases fail on 94f84de9d.
 """
 
 from __future__ import annotations
@@ -289,3 +292,49 @@ def test_a_renderer_that_builds_the_path_another_way_stops_the_derivation(ucp: M
     path.write_text(text.replace('config_dir / f"{name}.tmpl"', 'config_dir / (name + ".tmpl")'), encoding="utf-8")
     with pytest.raises(SystemExit, match="render-envoy-configs.py"):
         ucp.derive(scratch)
+
+
+# ---------- (b4) the path build is checked in the code, not as text (P2 W9-BUNDLE-PATH-BUILD-SUBSTRING) ----------
+
+LOOP_PATH = '        template_path = config_dir / f"{name}.tmpl"\n'
+DIR_BIND = '    config_dir = root / "config"\n'
+# Each renderer builds or reads another path, while the old lines survive in a comment or a string:
+# a check that matched the text would still derive the four templates (fail open).
+FAIL_OPEN_RENDERERS = {
+    "loop path changed, old one in a comment": (
+        LOOP_PATH,
+        '        template_path = config_dir / "templates" / f"{name}.tmpl"  # config_dir / f"{name}.tmpl"\n',
+    ),
+    "config_dir rebound, old binding in a comment": (
+        DIR_BIND,
+        '    # config_dir = root / "config"\n    config_dir = root / "etc" / "envoy"\n',
+    ),
+    "loop reads another file, old path kept unused": (
+        '            template = template_path.read_text(encoding="utf-8")\n',
+        '            template = (config_dir / "other" / f"{name}.tmpl").read_text(encoding="utf-8")\n',
+    ),
+    "old lines only in a string": (
+        LOOP_PATH,
+        '        _old = \'config_dir / f"{name}.tmpl" for name in CONFIGS: config_dir = root / "config"\'\n'
+        '        template_path = Path("/etc/envoy") / f"{name}.tmpl"\n',
+    ),
+}
+
+
+@pytest.mark.parametrize("case", sorted(FAIL_OPEN_RENDERERS))
+def test_a_renderer_that_keeps_the_old_build_only_as_text_stops_the_derivation(ucp: ModuleType, scratch: Path, case: str) -> None:  # noqa: F811
+    old, new = FAIL_OPEN_RENDERERS[case]
+    path = scratch / RENDERER
+    text = path.read_text(encoding="utf-8")
+    assert text.count(old) == 1, f"the renderer's line moved: {old!r}"
+    path.write_text(text.replace(old, new, 1), encoding="utf-8")
+    _set_list(scratch, "UPDATE_CONFIG_PATHS", sorted({*RED_CASE.values(), RENDERER}))  # listed: only the derivation can stop it
+    _commit(scratch, f"a renderer: {case}")
+    with pytest.raises(SystemExit, match="render-envoy-configs.py"):
+        ucp.derive(scratch)
+    proc = _guard(scratch)
+    assert proc.returncode != 0 and "read its templates again" in proc.stderr, f"the build went on ({case}): {proc.stderr[-2000:]}"
+
+
+def test_the_renderer_of_this_tree_passes_the_code_check(ucp: ModuleType) -> None:  # noqa: F811
+    assert sorted(ucp.envoy_templates(ROOT)) == sorted(TEMPLATES)

@@ -131,9 +131,70 @@ _EXEC = re.compile(r"^\s*Exec[A-Za-z]*=[-@+!:]*(/opt/amastan/\S+)", re.M)
 # W9 bundle fix (RULINGS (CTO) W9 BUNDLE FIX, 2026-12-25): the Envoy renderer builds its template
 # paths at run time (config_dir / f"{name}.tmpl" over its CONFIGS), so no path literal names them.
 # Its CONFIGS is read from the renderer itself (parsed, never copied here), and the build of the
-# path is checked: a renderer that builds it another way stops the derivation.
+# path is checked in its code (P2 W9-BUNDLE-PATH-BUILD-SUBSTRING: never its text, so a comment or
+# a string that keeps the old lines counts for nothing): a renderer that builds it another way
+# stops the derivation.
 ENVOY_RENDERER = "scripts/runtime/render-envoy-configs.py"
-_ENVOY_TEMPLATE_BUILD = ('config_dir = root / "config"', "for name in CONFIGS:", 'config_dir / f"{name}.tmpl"')
+
+
+def _envoy_template_build_problem(tree) -> str:  # noqa: ANN001
+    """'' when the renderer's render(root, ...) binds config_dir once, to root / "config", then, in its
+    one `for name in CONFIGS` loop, binds template_path once, to config_dir / f"{name}.tmpl", and
+    reads no other file there (every read_text / read_bytes / open in the loop is template_path's);
+    root, CONFIGS and name are never rebound. Else what differs."""
+    import ast
+
+    def name(n, ident: str) -> bool:  # noqa: ANN001
+        return isinstance(n, ast.Name) and n.id == ident
+
+    def stores(fn, ident: str) -> list:  # noqa: ANN001
+        return [n for n in ast.walk(fn) if isinstance(n, ast.Name) and n.id == ident and isinstance(n.ctx, ast.Store)]
+
+    def single_assign(stmts, ident: str) -> list:  # noqa: ANN001
+        return [s for s in stmts if isinstance(s, ast.Assign) and len(s.targets) == 1 and name(s.targets[0], ident)]
+
+    fns = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "render"]
+    if len(fns) != 1:
+        return "no single top-level render()"
+    fn = fns[0]
+    params = [a.arg for a in fn.args.posonlyargs + fn.args.args]
+    if not params or params[0] != "root" or {"config_dir", "CONFIGS", "name", "template_path"} & set(params + [a.arg for a in fn.args.kwonlyargs]):
+        return "render() does not take root first, or takes a name the build uses"
+    if stores(fn, "root") or stores(fn, "CONFIGS"):
+        return "render() rebinds root or CONFIGS"
+    if any(isinstance(n, (ast.Global, ast.Nonlocal)) for n in ast.walk(fn)):
+        return "render() declares a global or nonlocal name"
+    binds = single_assign(fn.body, "config_dir")
+    value = binds[0].value if len(binds) == 1 else None
+    if not (len(stores(fn, "config_dir")) == 1 and isinstance(value, ast.BinOp) and isinstance(value.op, ast.Div)
+            and name(value.left, "root") and isinstance(value.right, ast.Constant) and value.right.value == "config"):  # fmt: skip
+        return 'config_dir is not bound once, to root / "config"'
+    loops = [s for s in fn.body if isinstance(s, ast.For) and name(s.iter, "CONFIGS")]
+    if len(loops) != 1 or not name(loops[0].target, "name") or len(stores(fn, "name")) != 1:
+        return "no single `for name in CONFIGS` loop in render() (or name is rebound)"
+    loop = loops[0]
+    if fn.body.index(loop) < fn.body.index(binds[0]):
+        return "the loop runs before config_dir is bound"
+    tp = single_assign(loop.body, "template_path")
+    value = tp[0].value if len(tp) == 1 else None
+    fstr = value.right if isinstance(value, ast.BinOp) else None
+    if not (len(stores(fn, "template_path")) == 1 and isinstance(value, ast.BinOp) and isinstance(value.op, ast.Div)
+            and name(value.left, "config_dir") and isinstance(fstr, ast.JoinedStr) and len(fstr.values) == 2
+            and isinstance(fstr.values[0], ast.FormattedValue) and name(fstr.values[0].value, "name")
+            and fstr.values[0].conversion == -1 and fstr.values[0].format_spec is None
+            and isinstance(fstr.values[1], ast.Constant) and fstr.values[1].value == ".tmpl"):  # fmt: skip
+        return 'template_path is not bound once, in the loop, to config_dir / f"{name}.tmpl"'
+    reads = 0
+    for n in ast.walk(loop):
+        if not isinstance(n, ast.Call):
+            continue
+        if name(n.func, "open"):
+            return "the loop opens a file with open()"
+        if isinstance(n.func, ast.Attribute) and n.func.attr in ("read_text", "read_bytes", "open"):
+            if not name(n.func.value, "template_path"):
+                return "the loop reads a file other than template_path"
+            reads += 1
+    return "" if reads else "the loop does not read template_path"
 
 
 def envoy_templates(root: Path, rel: str = ENVOY_RENDERER) -> list[str]:
@@ -155,9 +216,12 @@ def envoy_templates(root: Path, rel: str = ENVOY_RENDERER) -> list[str]:
                 names = None
     if not (isinstance(names, (tuple, list)) and names and all(isinstance(n, str) and re.fullmatch(r"[A-Za-z0-9_.-]+", n) for n in names)):
         raise SystemExit(f"update_config_paths: {rel}: no literal CONFIGS tuple of template names; read its templates again")
-    missing = [s for s in _ENVOY_TEMPLATE_BUILD if s not in text]
-    if missing:
-        raise SystemExit(f"update_config_paths: {rel}: the template path is no longer built as {missing[0]!r}; read its templates again")
+    problem = _envoy_template_build_problem(tree)
+    if problem:
+        raise SystemExit(
+            f'update_config_paths: {rel}: the template path is no longer built as config_dir / f"{{name}}.tmpl" over CONFIGS '
+            f"({problem}); read its templates again"
+        )
     return [f"config/{n}.tmpl" for n in names]
 
 
