@@ -1001,12 +1001,26 @@ jobs:
   # scripts/goblin/test-compose-locks.sh, which the compose-validate job already runs (its rendered
   # fixture env); it is ignored here so it is not run twice or bare. Live tests skip without their
   # images (AMASTAN_REQUIRE_LIVE unset), as in the jobs that run them live.
+  # W9-SEC1-CI-2: this job pulls no image and installs no runner tool, so each file below needs an
+  # image or tool that another job pulls; it runs only there, never here bare:
+  #   test_admin_ui_nginx_gates.py: compose-validate, "Admin UI nginx gates (nginx -t, stub upstreams)"
+  #     (pulls nginx:1.27-alpine; a missing image fails, never skips).
+  #   test_w9_5_pagerduty_compose.py: compose-validate, "W9-5 PagerDuty key volume renders" (needs
+  #     "W9-5b runner prep" busybox / setpriv / user namespace and the fetch-depth 0 checkout).
+  #   test_alert_rules_promtool_live.py: compose-validate, "Prometheus alert rule unit tests (promtool)".
+  #   test_w6f_laba05_upstream_unreachable_live.py: compose-validate, "Site cannot be reached page
+  #     (live Envoy, line cut)".
+  #   test_w6f_alertmanager_amtool_live.py: compose-validate, "Alertmanager and Prometheus config
+  #     checks (amtool, promtool)".
   scripts-pytest:
     name: tests/scripts pytest (all)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        with:
+          # W9-5 LITE-PIN: the Lite render is compared with the merge-base of the base branch.
+          fetch-depth: 0
 
       - name: Install dev JWT keys for pytest
         run: |
@@ -1024,7 +1038,23 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r sidecar/requirements-dev.txt
 
+      # Q-HAPROXY (CTO ruling 1): test_haproxy_envoy_independence.py runs haproxy -c in the pinned
+      # image and fails when it is not in the local store. The pin is read from docker-compose.yml with
+      # the test's own pattern (^\s+image: (haproxy:\S+)$), so a digest bump follows by itself.
+      - name: Pull the pinned HAProxy image (haproxy -c)
+        run: |
+          image=$(sed -nE 's/^[[:space:]]+image: (haproxy:[^[:space:]]+)$/\1/p' docker-compose.yml | head -n1)
+          [ -n "$image" ] || { echo "no haproxy image line in docker-compose.yml" >&2; exit 1; }
+          docker pull -q "$image"
+
       - name: tests/scripts (all but the compose-lock file)
         env:
           PYTHONPATH: ${{ github.workspace }}
-        run: python -m pytest tests/scripts --ignore=tests/scripts/test_goblin_compose_locks.py -q -p no:cacheprovider -o addopts= --durations=15
+        run: >-
+          python -m pytest tests/scripts --ignore=tests/scripts/test_goblin_compose_locks.py
+          --ignore=tests/scripts/test_admin_ui_nginx_gates.py
+          --ignore=tests/scripts/test_w9_5_pagerduty_compose.py
+          --ignore=tests/scripts/test_alert_rules_promtool_live.py
+          --ignore=tests/scripts/test_w6f_laba05_upstream_unreachable_live.py
+          --ignore=tests/scripts/test_w6f_alertmanager_amtool_live.py
+          -q -p no:cacheprovider -o addopts= --durations=15
