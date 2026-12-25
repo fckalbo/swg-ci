@@ -208,7 +208,7 @@ def _health_unavailable(down: list[dict[str, Any]]) -> HTTPException:
     return HTTPException(
         status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
         detail=(
-            f"Health cannot be checked right now: the appliance {' and '.join(names)} {verb} not answering. "
+            f"Service status cannot be checked right now: the appliance {' and '.join(names)} {verb} not answering. "
             "Try again in a minute."
         ),
     )
@@ -258,7 +258,7 @@ def system_health_route(router: Any, path: str) -> Callable[[Callable[..., Await
 
 # --- bell ---------------------------------------------------------------------------------------
 
-# list_items returns at most 200 rows (notifications/inbox.py:503) and a row (title, summary, what_to_do,
+# list_items returns at most 200 rows (notifications/inbox.py:528) and a row (title, summary, what_to_do,
 # Alertmanager labels, times) stays under 5 KiB, so 1 MiB holds a full page; a bigger body is not kept.
 INBOX_COPY_MAX_BYTES = 1 << 20
 INBOX_SWEEP_SECONDS = 60.0

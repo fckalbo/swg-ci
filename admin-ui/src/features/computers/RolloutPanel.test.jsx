@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import '@/i18n/index.js'
+import i18n from '@/i18n/index.js'
 import RolloutPanel from './RolloutPanel.jsx'
 
 const get = vi.fn()
@@ -89,5 +89,49 @@ describe('RolloutPanel (P10)', () => {
     expect(text).toMatch(/solo-enrolled/i)
     expect(text).toMatch(/solo-refused/i)
     expect(text.toLowerCase()).toMatch(/directory|annuaire|الدليل|not configured|unreachable|unavailable/i)
+  })
+
+  it('shows its own text when the directory sync settings cannot be read (W11 s3 round 6)', async () => {
+    get.mockResolvedValue({
+      data: {
+        directory: { ok: false, error: 'directory_policy_unreadable' },
+        summary: { enrolled: 1, refused: 0, never_seen: 0, directory_total: null },
+        items: [{ hostname: 'solo-enrolled', state: 'enrolled', last_seen: '2026-12-01T12:00:00Z' }],
+        page: 1,
+        page_size: 50,
+        total: 1,
+      },
+    })
+    renderPanel()
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 30))
+    })
+    const t = i18n.getFixedT(i18n.language, 'computers')
+    const text = document.body.textContent || ''
+    expect(text).toContain(t('rollout.directoryUnavailableTitle'))
+    expect(text).toContain(t('rollout.directoryPolicyUnreadable'))
+    expect(text).not.toContain(t('rollout.directoryUnavailable'))
+    expect(text).toMatch(/solo-enrolled/i)
+  })
+
+  it('keeps the unreachable text for every other directory error', async () => {
+    get.mockResolvedValue({
+      data: {
+        directory: { ok: false, error: 'directory_unreachable' },
+        summary: { enrolled: 0, refused: 0, never_seen: 0, directory_total: null },
+        items: [],
+        page: 1,
+        page_size: 50,
+        total: 0,
+      },
+    })
+    renderPanel()
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 30))
+    })
+    const t = i18n.getFixedT(i18n.language, 'computers')
+    const text = document.body.textContent || ''
+    expect(text).toContain(t('rollout.directoryUnavailable'))
+    expect(text).not.toContain(t('rollout.directoryPolicyUnreadable'))
   })
 })

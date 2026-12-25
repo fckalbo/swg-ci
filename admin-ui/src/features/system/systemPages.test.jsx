@@ -20,7 +20,7 @@ const authState = {
   isAdmin: false,
   isSuperadmin: false,
   isAuditReader: true,
-  // Auditor-class: Health self-test (GET /admin/selftest/last, selftest/routes.py:22) and audit trail (GET /admin/audit/verify, admin.py:1340) panels.
+  // Auditor-class: Health self-test (GET /admin/selftest/last, selftest/routes.py:22) and audit trail (GET /admin/audit/verify, admin.py:1370) panels.
   canAuditRead: true,
   canPolicyEdit: false,
 }

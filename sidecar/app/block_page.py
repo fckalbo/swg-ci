@@ -322,7 +322,7 @@ def build_license_fault_page_html(
       This is <strong>not</strong> a web security policy block.</p>
     <ul>
       <li>Do not report this to the cyber security desk as a site block.</li>
-      <li>Contact your IT administrator to activate a valid license (Settings → Billing).</li>
+      <li>Contact your IT administrator to activate a valid license.</li>
     </ul>
     <p class="hint">Web filtering is not in effect until licensing is restored.</p>
   </div>

@@ -325,7 +325,7 @@ def _assert_off_by_choice(row: dict) -> None:
     assert row["detail"] == "off_by_choice", row
     assert row["reason"] == "own_monitoring", row
     assert "off by your choice" in row["honesty"].lower(), row
-    assert "health and alerts" in row["honesty"].lower(), row
+    assert "service status and alerts" in row["honesty"].lower(), row  # the page by its new name (RULING (CTO) W8 SWEEP EXTENSION)
 
 
 @pytest.mark.asyncio

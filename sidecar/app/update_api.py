@@ -2,7 +2,7 @@
 
 Superadmin only. Audit via ``guarded_admin_change``. The sidecar never touches
 the host directly: it reaches the root host agent over its Unix socket
-(``/run/amastan-agent``, the same path as Settings › Remote access and Health ›
+(``/run/amastan-agent``, the same path as System › Settings › Remote access and System › Service status ›
 Use new disk space). The agent unpacks an uploaded update file into a root-only
 slot under ``/var/lib/amastan/update/upload/``, runs ``amastan update verify``
 (read-only, pinned cosign key) and starts the allowlisted ``amastan-priv

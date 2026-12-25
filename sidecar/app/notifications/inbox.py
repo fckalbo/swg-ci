@@ -60,15 +60,15 @@ GUIDANCE: dict[str, tuple[str, str]] = {
     "HostDiskWillFillIn6h": ("Disk will be full within 6 hours", "Find what is writing (logs, evidence, backups) and free space."),
     "MongoReplicaSetNoPrimary": ("Database has no primary", "Check the mongo-rs containers and disk; the product cannot save state."),
     "MongoReplicaSetMemberDown": ("A database member is down", "Check the mongo-rs container logs and disk space."),
-    "NoHealthySidecar": ("Protection is down", "No classify sidecar is healthy: browsing may be blocked. Check Health and container logs."),
+    "NoHealthySidecar": ("Protection is down", "No classify sidecar is healthy: browsing may be blocked. Check System › Service status and the container logs."),
     "SidecarDown": ("A protection worker is down", "Check the sidecar container; the others carry the load meanwhile."),
     "EnvoyDown": (
         "Proxy (Envoy) restarted or is down",
-        "Users may not be able to browse. Check Health and the envoy container logs; a memory kill shows in the kernel log as a cgroup OOM.",
+        "Users may not be able to browse. Check System › Service status and the envoy container logs; a memory kill shows in the kernel log as a cgroup OOM.",
     ),
     "EnvoyRestarted": (
         "Proxy (Envoy) just restarted",
-        "Users may have seen brief 503s. Check Health and the envoy container logs; a memory kill shows in the kernel log as a cgroup OOM.",
+        "Users may have seen brief 503s. Check System › Service status and the envoy container logs; a memory kill shows in the kernel log as a cgroup OOM.",
     ),
     "EdgePolicyChangeLag": (
         "A block or allow change has not reached the proxy yet",
@@ -78,7 +78,7 @@ GUIDANCE: dict[str, tuple[str, str]] = {
     # W6F LABA-05: the sidecar's own internet check (upstream_probe, alert-rules.yml group swg-internet).
     "InternetUnreachable": (
         "The appliance cannot reach the internet",
-        "Employees cannot open websites; they see a \"cannot be reached\" page. This is the internet line or the router, not the appliance's filtering. Check the internet line, the router and the appliance's default gateway. If websites do open, a firewall may block the check's addresses: a superadmin can change them on Network > Roles and links > Internet check. Health shows since when.",
+        "Employees cannot open websites; they see a \"cannot be reached\" page. This is the internet line or the router, not the appliance's filtering. Check the internet line, the router and the appliance's default gateway. If websites do open, a firewall may block the check's addresses: a superadmin can change them on System › Network › Roles and links, under Internet check. Service status shows since when.",
     ),
     "InternetDnsNotAnswering": (
         "The appliance's DNS servers are not answering",
@@ -99,7 +99,7 @@ GUIDANCE: dict[str, tuple[str, str]] = {
     ),
     "CertRotatorDown": (
         "Certificate manager is not running",
-        "The appliance's certificate manager (cert-rotator) has not reported for 35 minutes: certificates are not renewed and their expiry is not watched. Check the cert-rotator container on Health and its logs; restart the appliance's services if it stays down.",
+        "The appliance's certificate manager (cert-rotator) has not reported for 35 minutes: certificates are not renewed and their expiry is not watched. Check the cert-rotator container on System › Service status and its logs; restart the appliance's services if it stays down.",
     ),
     "DeviceControlPlaneCertificateExpiryWarning": (
         "Windows PC connection certificate is running out",
@@ -117,18 +117,18 @@ GUIDANCE: dict[str, tuple[str, str]] = {
     "Goblin hopUnreachable": ("Remote browser unavailable", "Sites set to 'open safely' cannot open. Check the Goblin hop container."),
     "BlockyDown": ("DNS blocking is down", "DNS blocking is on but Blocky is not answering. Check the blocky container."),
     "ClamAVDown": ("File scanning is down", "Downloads are not being scanned (fail-open). Check the clamav container."),
-    "alert.delivery_failing": ("Notification emails are failing", "Check Settings › Email (server, password) and the Recent emails list. Alerts still show here."),
+    "alert.delivery_failing": ("Notification emails are failing", "Check System › Settings › Email (server, password) and the Recent emails list. Alerts still show here."),
     # W6F LABA-08: each channel names itself (a failing chat channel is not "emails are failing").
-    "alert.chat_failing": ("Chat alerts are failing", "Check Settings › Email › Chat channels (the channel address, or whether the chat service is up) and use Send test message. Alerts still show here and go out by email."),
-    "alert.snmp_failing": ("SNMP traps are failing", "Check Settings › Email › SNMP traps (trap receiver address and port) and use Send test trap. Alerts still show here and go out by email."),
+    "alert.chat_failing": ("Chat alerts are failing", "Check the Chat channels (webhook) section on System › Alerts › Where they go (the channel address, or whether the chat service is up) and use Send test message. Alerts still show here and go out by email."),
+    "alert.snmp_failing": ("SNMP traps are failing", "Check the SNMP traps section on System › Alerts › Where they go (trap receiver address and port) and use Send test trap. Alerts still show here and go out by email."),
     "alert.dispatch_crashing": (
         "Alert sending is failing",
         "The notification dispatcher is crashing repeatedly. Check sidecar logs for the exception; alerts still show here.",
     ),
-    "mail.sync_failed": ("Microsoft 365 mailbox sync failing", "Check Settings › Email › Microsoft 365 (app secret expiry, Mail.Read consent, mailbox addresses). Links in new mail are not checked until it works."),
+    "mail.sync_failed": ("Microsoft 365 mailbox sync failing", "Check the Microsoft 365 mailboxes section on System › Settings › Email (app secret expiry, Mail.Read consent, mailbox addresses). Links in new mail are not checked until it works."),
     "SwgNotifyEmailDrill": ("Notification email drill", "Test from verify-notification-email.sh (QA SWG-OBS-07). Clears on its own."),
     "SwgAlertDeliveryDrill": ("Alert delivery drill", "Test alert from verify-alert-delivery.sh. Safe to acknowledge."),
-    "dataplane.envoy_not_ready": ("Proxy (Envoy) not ready", "Users may not be able to browse. Check Health and the envoy containers."),
+    "dataplane.envoy_not_ready": ("Proxy (Envoy) not ready", "Users may not be able to browse. Check System › Service status and the envoy containers."),
     "cert.leaf_critical": ("TLS certificate about to expire", "Renew now: System › Certificates."),
     "cert.leaf_expiring": ("TLS certificate expiring soon", "Plan a renewal: System › Certificates."),
     "cert.leaf_unreadable": ("TLS inspection certificate missing or unreadable", "HTTPS inspection cannot renew it. Open System › Certificates (issue a new gateway certificate) and check the cert-rotator logs."),
@@ -148,7 +148,7 @@ GUIDANCE: dict[str, tuple[str, str]] = {
     "endpoint.unreachable": ("Windows PCs not reporting", "Check those PCs are on and on the network (Endpoints)."),
     "system.selftest_failed": (
         "Appliance self-test failed",
-        "Open Health › Self-test, review FAIL lines, and fix before go-live (or run from console: amastan selftest).",
+        "Open System › Service status, choose Run now under Self-test, review FAIL lines, and fix before go-live (or run from console: amastan selftest).",
     ),
     "network.management_link_down": (
         "Management network link is down",
@@ -173,15 +173,15 @@ GUIDANCE: dict[str, tuple[str, str]] = {
     "ai.chain_failed": ("AI event record has a problem", "AI events are not being recorded, or the record failed its check. Open the Proof page and keep the record until it is looked at."),
     "ai.keywords_ready": ("A keyword rule has been in preview for over 7 days", "Review its matches on the AI rules page, then switch it on or remove it."),
     "licence.grace": ("Licence expired, in grace period", "Renew before grace ends, or paid add-ons pause and seats drop to 25."),
-    "licence.expired": ("Licence expired", "Community limits apply (25 seats, add-ons paused). Paste a renewed licence in System › Licence."),
-    "licence.invalid": ("Licence not valid on this appliance", "Check System › Licence (wrong appliance, tampered or unknown key)."),
+    "licence.expired": ("Licence expired", "Community limits apply (25 seats, add-ons paused). Paste a renewed licence in System › Settings › Licence and billing."),
+    "licence.invalid": ("Licence not valid on this appliance", "Check System › Settings › Licence and billing (wrong appliance, tampered or unknown key)."),
     "licence.seats_full": ("All licence seats used", "New enrolments are refused. Add seats or free some."),
     "licence.seats_high": ("Licence seats above 90 %", "Plan more seats before enrolments are refused."),
     "licence.expiring": ("Licence expires within 30 days", "Ask Amastan for the renewal token."),
     # W6F LABA-12: a clock behind the licence clock is not a bad licence. Round 3: no copy of the licence
     # clock can be read (fail closed), and every superadmin reset is announced (who, path, time, reason).
-    "licence.clock_behind": ("The appliance clock went back", "Nothing was switched off. Licence time never runs backwards, so the licence ends early by the time the clock went back (the summary says how much). Check the time settings (NTP) and who can change them. If time sync only corrected a clock that had run ahead, a superadmin can give the time back: Licence page, Reset licence clock (or swg-admin license clock-reset). The reset is kept in Admin changes."),
-    "licence.unverified": ("Licence cannot be verified right now", "No copy of the licence clock can be read (licence store, licence folder, database), so licensed features are off. Check System › Health: the database and the licence store must be running. If every copy was wiped, a superadmin can start the licence clock again from the appliance command line: swg-admin license clock-reset. That is kept in Admin changes and announced here."),
+    "licence.clock_behind": ("The appliance clock went back", "Nothing was switched off. Licence time never runs backwards, so the licence ends early by the time the clock went back (the summary says how much). Check the time settings (NTP) and who can change them. If time sync only corrected a clock that had run ahead, a superadmin can give the time back on System › Settings › Licence and billing with Reset licence clock (or swg-admin license clock-reset). The reset is kept in Admin changes."),
+    "licence.unverified": ("Licence cannot be verified right now", "No copy of the licence clock can be read (licence store, licence folder, database), so licensed features are off. Check System › Service status: the database and the licence store must be running. If every copy was wiped, a superadmin can start the licence clock again from the appliance command line: swg-admin license clock-reset. That is kept in Admin changes and announced here."),
     "licence.clock_reset": ("Licence clock reset by a superadmin", "Licence time was given back (the summary says who, how, how much and why). Check that this was expected: a reset after someone set the clock back would stretch the licence. Admin changes keeps the record."),
     "auth.totp_enrolled": (
         "Second-step authenticator enrolled",
@@ -206,11 +206,11 @@ GUIDANCE: dict[str, tuple[str, str]] = {
     ),
     "audit.trail_head_lagging": (
         "Admin Changes trail head is catching up",
-        "The appliance is repairing the trail after a crash. Wait a minute and refresh Health; contact support if it stays.",
+        "The appliance is repairing the trail after a crash. Wait a minute and refresh System › Service status; contact support if it stays.",
     ),
     "audit.trail_tampered": (
         "Admin Changes trail failed its check",
-        "Do not ignore this. Export a support bundle and contact Amastan with the Health banner text.",
+        "Do not ignore this. Export a support bundle and contact Amastan with the banner text from System › Service status.",
     ),
     "audit.trail_other_key": (
         "Admin Changes trail rows were signed with another key",
@@ -218,7 +218,7 @@ GUIDANCE: dict[str, tuple[str, str]] = {
     ),
     "audit.trail_incomplete": (
         "Admin Changes trail has incomplete entries",
-        "An admin action finished but its trail row did not. On Health, a superadmin reviews the unfinished changes and confirms \"I have reviewed these changes\"; the acknowledgement is written to the signed trail under their name and clears the warning.",
+        "An admin action finished but its trail row did not. On System › Service status, a superadmin reviews the unfinished changes and confirms \"I have reviewed these changes\"; the acknowledgement is written to the signed trail under their name and clears the warning.",
     ),
     "cert.envoy_incomplete": (
         "Envoy certificate folder is incomplete",
@@ -230,7 +230,7 @@ GUIDANCE: dict[str, tuple[str, str]] = {
     ),
     "settings.unknown_module": (
         "Unknown module name in the appliance settings",
-        "A module name in the appliance settings is not recognised. Fix the module list, then check Health again.",
+        "A module name in the appliance settings is not recognised. Fix the module list, then check System › Service status again.",
     ),
     "settings.appeal_base_unusable": (
         "Block page appeals cannot reach the appliance",
@@ -238,7 +238,7 @@ GUIDANCE: dict[str, tuple[str, str]] = {
     ),
     "security.password_list_missing": (
         "Password checks cannot run: the common-password list is missing",
-        "Every console password set or change is refused until the list is back; sign-in and browsing keep working. The list ships inside the sidecar image (app/data/common_passwords.txt): reinstall or roll back the sidecar image, then check Health again.",
+        "Every console password set or change is refused until the list is back; sign-in and browsing keep working. The list ships inside the sidecar image (app/data/common_passwords.txt): reinstall or roll back the sidecar image, then check System › Service status again.",
     ),
     # W8 bell (review R1): counts only; the linked page has the detail behind its own role and licence gates (R2).
     "dlp.files_flagged": (
@@ -256,23 +256,23 @@ GUIDANCE: dict[str, tuple[str, str]] = {
     # W6F-LABA-ALERTS (Lab A): outages that raised nothing (alert-rules-w6f-outage.yml).
     "MongoDBDown": (
         "Database not answering",
-        "Changes cannot be saved and this list is not updated while the database is down; chat channels, if set up, were told directly. Check System › Health and the database containers (mongo-rs); free disk space if /var/lib/docker is full.",
+        "Changes cannot be saved and this list is not updated while the database is down; chat channels, if set up, were told directly. Check System › Service status and the database containers (mongo-rs); free disk space if /var/lib/docker is full.",
     ),
     "KeycloakDown": (
         "Single sign-on not answering",
-        "People who sign in through single sign-on cannot sign in; local appliance accounts still can. Check System › Health and the keycloak container.",
+        "People who sign in through single sign-on cannot sign in; local appliance accounts still can. Check System › Service status and the keycloak container.",
     ),
     "ApplianceRestarted": (
         "Appliance restarted",
-        "It started again less than 30 minutes ago (power loss, reboot or crash). Check on System › Health that every service came back; if nobody restarted it, check its power and the host it runs on.",
+        "It started again less than 30 minutes ago (power loss, reboot or crash). Check on System › Service status that every service came back; if nobody restarted it, check its power and the host it runs on.",
     ),
     "ApplianceClockSetBack": (
         "Appliance clock was set back",
-        "Alerts that compare readings over time (restarts, error and block rates) are held until the readings taken before the change are 10 minutes old. Alerts on what is down or full now still work. Check the clock source on System › Health.",
+        "Alerts that compare readings over time (restarts, error and block rates) are held until the readings taken before the change are 10 minutes old. Alerts on what is down or full now still work. Check the clock source on System › Service status.",
     ),
     "MonitoringNotRecording": (
         "Monitoring is not recording",
-        "No reading has been stored for several minutes, so alerts that need fresh readings cannot fire. Check the clock and the disks on System › Health, then the prometheus container.",
+        "No reading has been stored for several minutes, so alerts that need fresh readings cannot fire. Check the clock and the disks on System › Service status, then the prometheus container.",
     ),
 }
 
@@ -320,7 +320,7 @@ def audit_trail_guidance(status: str) -> tuple[str, str]:
     if not key:
         return (
             f"Admin Changes trail status: {status}",
-            "Open Health and follow the banner, or contact Amastan support.",
+            "Open System › Service status and follow the banner, or contact Amastan support.",
         )
     return guidance(key)
 
@@ -1369,7 +1369,7 @@ GUIDANCE["system.directory_unreachable"] = (
     "Company directory (AD / LDAP) not answering",
     "Users who sign in with their company account cannot sign in; a local appliance account still works. "
     "Check that the domain controller is running and reachable from the appliance (network, firewall). "
-    "Health shows the Company directory row; this clears by itself when the directory answers again.",
+    "Service status shows the Company directory row; this clears by itself when the directory answers again.",
 )
 
 # W6F-AI-WEIGHTS (P1): the AI service answered "ready" while its page-model checks all failed.
@@ -1377,7 +1377,7 @@ GUIDANCE["system.directory_unreachable"] = (
 GUIDANCE["AiChecksFailing"] = (
     "AI checks are failing",
     "Most checks of sites your rules do not know fail, so those sites are blocked (unless set to fail open) "
-    "until the AI works again. Open Health: the AI row says why. Check the triton container log; weights "
+    "until the AI works again. Open System › Service status: the AI engine row says why. Check the triton container log; weights "
     "that do not match this version fail every check.",
 )
 _ALERT_MODULE["AiChecksFailing"] = "ai-edge"
@@ -1386,7 +1386,7 @@ _ALERT_MODULE["AiChecksFailing"] = "ai-edge"
 GUIDANCE["AiPageModelBusy"] = (
     "The AI page check is too busy",
     "The AI gets more page checks than it runs at once, so some sites your rules do not know are blocked "
-    "(unless set to fail open) while it is busy. The AI itself works. Check the traffic and Health; if it "
+    "(unless set to fail open) while it is busy. The AI itself works. Check the traffic and System › Service status; if it "
     "stays, the appliance needs more AI capacity.",
 )
 _ALERT_MODULE["AiPageModelBusy"] = "ai-edge"
@@ -1403,7 +1403,7 @@ GUIDANCE["alerts.notify_path_not_ready"] = (
     "Alert notices are held: the management egress is closed",
     "Alertmanager sends PagerDuty, Slack and webhook notices from the management address, and the "
     "management egress is not ready, so they are held and retried every 5 minutes; a notice for a problem "
-    "that clears first is never sent. Open Health: the Alert notices path row gives the reason. Check the "
+    "that clears first is never sent. Open System › Service status: the Alert notices path row gives the reason. Check the "
     "management network and that your firewall lets the management address out. This clears by itself "
     "when the egress is ready again.",
 )

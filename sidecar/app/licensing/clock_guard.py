@@ -83,7 +83,7 @@ MONGO_RETRY_SECONDS = 30.0
 UNVERIFIED_MESSAGE = (
     "The licence cannot be verified right now: no copy of the licence clock can be read (the licence "
     "store, the licence folder and the database), so the licence dates cannot be checked. Licensed "
-    "features are off until one copy can be read again. Check System › Health."
+    "features are off until one copy can be read again. Check System › Service status."
 )
 _file_warned = False  # log a licence folder that cannot be written once, not on every reading
 _mongo_pause: tuple[Any, float] | None = None  # (database client, monotonic) the copy is skipped until

@@ -311,6 +311,7 @@
     "legendNoInstall": "Install progress is not reported by the PC yet.",
     "directoryUnavailable": "The directory is not configured or unreachable. Showing enrolled and refused computers only — missing directory computers are not treated as enrolled.",
     "directoryUnavailableTitle": "Directory unavailable",
+    "directoryPolicyUnreadable": "The directory sync settings could not be read from the database. Showing enrolled and refused computers only — missing directory computers are not treated as enrolled. Check the database on Service status.",
     "loadError": "Could not load roll-out",
     "emptyTitle": "No computers in this roll-out view",
     "emptyBody": "Enrolled PCs and refused enrolments appear here. Directory computers appear when the directory is reachable.",

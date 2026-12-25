@@ -157,8 +157,8 @@ ERROR_CATALOG: dict[str, ErrorCodeEntry] = {
         severity="warning",
         message_en="Alert delivery is not fully configured",
         message_fr="Livraison d'alertes incomplète",
-        what_to_check_en="Configure Alertmanager receiver and SMTP in System › Integrations.",
-        what_to_check_fr="Configurer le récepteur Alertmanager et SMTP dans Système › Intégrations.",
+        what_to_check_en="Set up alert email in System › Settings › Email.",
+        what_to_check_fr="Configurer l’e-mail des alertes dans Système › Paramètres › E-mail.",
         support_detail_en="Alertmanager /api/v2/status receivers; optional mail engine.",
         support_detail_fr="Récepteurs Alertmanager ; moteur mail optionnel.",
     ),
@@ -168,8 +168,8 @@ ERROR_CATALOG: dict[str, ErrorCodeEntry] = {
         severity="critical",
         message_en="Licence expired",
         message_fr="Licence expirée",
-        what_to_check_en="Paste a renewed licence in System › Licence or contact Amastan support.",
-        what_to_check_fr="Coller une licence renouvelée dans Système › Licence ou contacter le support.",
+        what_to_check_en="Paste a renewed licence in System › Settings › Licence and billing or contact Amastan support.",
+        what_to_check_fr="Coller une licence renouvelée dans Système › Paramètres › Licence et facturation ou contacter le support.",
         support_detail_en="Community limits apply; inbox licence.expired.",
         support_detail_fr="Limites Community ; inbox licence.expired.",
     ),
@@ -221,8 +221,8 @@ ERROR_CATALOG: dict[str, ErrorCodeEntry] = {
         severity="critical",
         message_en="Licence not valid on this appliance",
         message_fr="Licence non valide sur cet appliance",
-        what_to_check_en="Open System › Licence: wrong appliance, tampered file, or unknown vendor key.",
-        what_to_check_fr="Ouvrir Système › Licence : mauvais appliance, fichier altéré ou clé inconnue.",
+        what_to_check_en="Open System › Settings › Licence and billing: wrong appliance, tampered file, or unknown vendor key.",
+        what_to_check_fr="Ouvrir Système › Paramètres › Licence et facturation : mauvais appliance, fichier altéré ou clé inconnue.",
         support_detail_en="LicenseStatus.invalid; ST-09 self-test.",
         support_detail_fr="LicenseStatus.invalid ; auto-test ST-09.",
         emitted=True,
@@ -235,12 +235,12 @@ ERROR_CATALOG: dict[str, ErrorCodeEntry] = {
         message_fr="Impossible de vérifier la licence pour le moment",
         what_to_check_en=(
             "No copy of the licence clock can be read (licence store, licence folder, database), so licensed "
-            "features are off. Check System › Health. If every copy was wiped, a superadmin can start the "
+            "features are off. Check System › Service status. If every copy was wiped, a superadmin can start the "
             "licence clock again: swg-admin license clock-reset (audited, announced)."
         ),
         what_to_check_fr=(
             "Aucune copie de l'horloge de licence n'est lisible (magasin de licence, dossier de licence, base "
-            "de données) : les fonctions sous licence sont coupées. Vérifiez Système › Santé. Si toutes les "
+            "de données) : les fonctions sous licence sont coupées. Vérifiez Système › État des services. Si toutes les "
             "copies ont été effacées, un superadmin peut redémarrer l'horloge de licence : "
             "swg-admin license clock-reset (action auditée et annoncée)."
         ),
@@ -288,8 +288,8 @@ ERROR_CATALOG: dict[str, ErrorCodeEntry] = {
         severity="critical",
         message_en="Dataplane (Envoy) is not ready",
         message_fr="Dataplane (Envoy) non prêt",
-        what_to_check_en="Check Envoy container and edge policy bundle; see Health › Web filtering.",
-        what_to_check_fr="Vérifier Envoy et le bundle de politique ; Santé › Filtrage web.",
+        what_to_check_en="Check Envoy and the edge policy bundle; see Filtering path on System › Service status.",
+        what_to_check_fr="Vérifier Envoy et le bundle de politique ; voir Chemin de filtrage dans Système › État des services.",
         support_detail_en="notification dataplane.envoy_not_ready.",
         support_detail_fr="notification dataplane.envoy_not_ready.",
         notification_event_id="dataplane.envoy_not_ready",

@@ -32,6 +32,7 @@
     "legendNoInstall": "El progreso de instalación aún no lo informa el PC.",
     "directoryUnavailable": "El directorio no está configurado o no es accesible. Solo se muestran equipos inscritos y rechazados; los ausentes del directorio no se tratan como inscritos.",
     "directoryUnavailableTitle": "Directorio no disponible",
+    "directoryPolicyUnreadable": "No se pudo leer la configuración de sincronización del directorio en la base de datos. Solo se muestran equipos inscritos y rechazados; los ausentes del directorio no se tratan como inscritos. Revise la base de datos en «Service status».",
     "loadError": "No se pudo cargar el despliegue",
     "emptyTitle": "No hay equipos en esta vista de despliegue",
     "emptyBody": "Aquí aparecen los PC inscritos y los rechazos. Los equipos del directorio aparecen cuando el directorio es accesible.",

@@ -59,7 +59,9 @@ export default function RolloutPanel() {
 
       {!directoryOk ? (
         <Notice tone="warning" title={t('rollout.directoryUnavailableTitle')}>
-          {t('rollout.directoryUnavailable')}
+          {q.data?.directory?.error === 'directory_policy_unreadable'
+            ? t('rollout.directoryPolicyUnreadable')
+            : t('rollout.directoryUnavailable')}
         </Notice>
       ) : null}
 

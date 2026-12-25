@@ -22,6 +22,18 @@ services:
   keycloak-init:
     mem_limit: 64m
 
+  envoy-a:
+    # FINDING W11-ENVOY-MEM-VS-BUNDLE (option 1, CTO ruling 25 Dec): each of envoy-a's 6 Wasm roots holds
+    # the policy bundle, up to the filter's 10 MiB fetch clamp. Measured on lab1 (w11-envoy-mem-measure,
+    # 25 Dec): predicted peak 485.5 MiB at a 10.45 MB bundle, x1.3 headroom, rounded up to a 64 MiB step.
+    # A literal on purpose, never ${SWG_ENVOY_MEM_LIMIT:-...}: the update ships this file but not
+    # config/sku/*.env, so an updated box's stack .env still says 512m and an interpolation would render it.
+    # compose/layout/lite.yml keeps its 512m default for Lite (frozen; FINDING W11-ENVOY-MEM-LITE).
+    # Same number in config/sku/community.env, community-standard.env and the Community envoy-a row of
+    # config/packs/memory-limits.json; regenerate the reserve (scripts/goblin/gateway_reserve_gen.py --write).
+    # Pinned by tests/scripts/test_w11_envoy_mem_community.py.
+    mem_limit: 640m
+
   sidecar-a:
     # The image ships the Community Standard licence (25 users; DLP, mail, Shadow IT).
     # amastan-stack-up exports it from /etc/amastan/swg-license.key; the base file only

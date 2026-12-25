@@ -90,7 +90,7 @@ def test_incomplete_guidance_names_health_ack_action() -> None:
     title, todo = inbox.audit_trail_guidance("incomplete")
     blob = f"{title} {todo}".lower()
     assert "superadmin" in blob
-    assert "health" in blob
+    assert "system › service status" in blob  # the page, by its console path (RULING (CTO) W8 SWEEP EXTENSION)
     assert "reviewed these changes" in blob or "i have reviewed" in blob
     # Must not tell the admin to "acknowledge the incomplete trail on Health" without the action.
     assert "acknowledge the incomplete trail on health" not in blob
