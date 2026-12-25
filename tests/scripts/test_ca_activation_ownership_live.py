@@ -386,6 +386,9 @@ def test_activation_drill_moves_8443_public_and_goblin_and_publishes_the_next_or
              "-e", "GOBLIN_PROD_DIR=/opt/amastan/etc-goblin", "-e", "AMASTAN_CA_FOLLOWERS_STATE_DIR=/opt/amastan/run",
              "-e", "AMASTAN_STACK_PREPARE_LIB=/scripts/appliance/stack-prepare/lib-stack-prepare.sh",
              "-e", "AMASTAN_STACK_PREPARE_DIR=/scripts/appliance/stack-prepare", "-e", "TMPDIR=/opt/amastan",
+             # W9-SEC1: the library's fixed interpreter is /usr/bin/python3 (the host's); this image
+             # has its own python3 on PATH, named here (test-gated, honoured under the marker).
+             "-e", "AMASTAN_STACK_PYTHON=python3",
              # Ruling W9-1 GATE-EXEC: the throwaway container carries the disposable-VM marker.
              "--entrypoint", "bash", img, "-c",
              "install -D -m 0644 -o root -g root /dev/null /etc/amastan/disposable-vm-test && exec bash /files/amastan-ca-activated")

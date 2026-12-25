@@ -8,7 +8,29 @@ set -uo pipefail
 ME=amastan-data-disk-boot
 log() { echo "$ME: $*"; }
 
-ROOT=${AMASTAN_DATA_DISK_ROOT:-}
+# W9-SEC1 R2 (RULING (CTO) W9-SEC1 R1): the staging prefix and a test passphrase file are test-gated (amastan-test-env-vars.list):
+# honoured only under a valid disposable-VM marker (the helper's switch, from the fixed install root,
+# else this script's own tree), resolved here before anything runs and readonly; otherwise the
+# fixed value, and an ignored value is named on stderr.
+_DISK_SELF_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+disk_test_gated_path() { # VAR FIXED
+  local helper
+  [[ -n ${!1:-} && ${!1} != "$2" ]] || { printf '%s' "$2"; return 0; }
+  for helper in /opt/amastan/scripts/productization/amastan-test-env.sh \
+    "$_DISK_SELF_DIR/../../../scripts/productization/amastan-test-env.sh"; do
+    if [[ -f $helper ]]; then
+      # shellcheck source=scripts/productization/amastan-test-env.sh
+      (source "$helper" && amastan_test_gated_path "$1" "$2" amastan-data-disk-boot)
+      return
+    fi
+  done
+  printf 'amastan-data-disk-boot: %s from the environment ignored (no test-env helper): using %s\n' "$1" "$2" >&2
+  printf '%s' "$2"
+}
+readonly -f disk_test_gated_path
+ROOT=$(disk_test_gated_path AMASTAN_DATA_DISK_ROOT "")
+TEST_PASSPHRASE_FILE=$(disk_test_gated_path AMASTAN_DISK_PASSPHRASE_FILE "")
+readonly _DISK_SELF_DIR ROOT TEST_PASSPHRASE_FILE
 prefix() {
   if [[ -n ${ROOT:-} ]]; then
     printf '%s/%s' "$ROOT" "${1#/}"
@@ -92,8 +114,8 @@ rm -f "$MISSING"
 
 PASSPHRASE_FILE=$(prefix /run/amastan/disk-passphrase)
 RECOVERY_PENDING=$(prefix /run/amastan/disk-recovery-pending)
-if [[ -n ${AMASTAN_DISK_PASSPHRASE_FILE:-} && -r ${AMASTAN_DISK_PASSPHRASE_FILE} ]]; then
-  PASSPHRASE_FILE=$AMASTAN_DISK_PASSPHRASE_FILE
+if [[ -n $TEST_PASSPHRASE_FILE && -r $TEST_PASSPHRASE_FILE ]]; then
+  PASSPHRASE_FILE=$TEST_PASSPHRASE_FILE
 fi
 
 unlock_method=tpm

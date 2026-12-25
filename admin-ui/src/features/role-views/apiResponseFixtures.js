@@ -715,7 +715,7 @@ export const API_RESPONSE_FIXTURES = {
   },
   'systems.cpuRamDisk': {
     // fetch_disk_usage returns the host agent's report (appliance-cli diskusage.Report, stable keys) plus grow_volume.
-    responseCite: 'sidecar/app/disk_usage.py:57',
+    responseCite: 'sidecar/app/disk_usage.py:58',
     keys: [
       'source',
       'measured_at',

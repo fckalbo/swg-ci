@@ -348,7 +348,9 @@ def test_verify_baseline_requires_the_mgmt_egress_drop(tmp_path: Path, drop: boo
     }
     if drop:
         env["FAKE_EGRESS_DROP"] = "1"
-    proc = subprocess.run(["bash", str(FW_REAL), "verify", "--baseline"], env=env, capture_output=True, text=True, timeout=60)
+    # W9-SEC1: the state directory and the lab marker are test-gated: the run is under the marker.
+    proc = subprocess.run([str(WITH_MARKER), "bash", str(FW_REAL), "verify", "--baseline"], env=env, capture_output=True, text=True,
+                          timeout=60)
     if drop:
         assert proc.returncode == 0, proc.stderr[-1500:]
     else:

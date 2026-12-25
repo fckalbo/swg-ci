@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-import os
 import subprocess
 from typing import Any
 
-_PRIV_BIN = os.environ.get("AMASTAN_PRIV_BIN", "/usr/local/sbin/amastan-priv")
+# W9-SEC1: the installed amastan-priv, never a program named by the environment (nothing set it).
+_PRIV_BIN = "/usr/local/sbin/amastan-priv"
 
 
 def run_grow_root(*, timeout: float = 120.0) -> dict[str, Any]:

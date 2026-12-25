@@ -18,8 +18,9 @@ ROOT = Path(__file__).resolve().parents[2]
 ALLOWLIST = ROOT / "packaging/image/amastan-source-paths.txt"
 STACK_UP = ROOT / "packaging/image/files/amastan-stack-up"  # installed as /usr/local/sbin/amastan-stack-up
 
-# $ROOT / $REPO_ROOT / ${AMASTAN_STACK_ROOT:-...} all are /opt/amastan on an appliance.
-_REF = re.compile(r"(?:\$\{?(?:ROOT|REPO_ROOT)\}?|/opt/amastan)/(scripts/[A-Za-z0-9_./-]+\.sh)")
+# $ROOT / $REPO_ROOT / ${AMASTAN_STACK_ROOT:-...} all are /opt/amastan on an appliance; so is
+# amastan-stack-up's $_STACK_FIXED_ROOT (W9-1; RULING (CTO) W9-SEC1 R1).
+_REF = re.compile(r"(?:\$\{?(?:ROOT|REPO_ROOT|_STACK_FIXED_ROOT)\}?|/opt/amastan)/(scripts/[A-Za-z0-9_./-]+\.sh)")
 
 
 def _allowlist() -> list[str]:

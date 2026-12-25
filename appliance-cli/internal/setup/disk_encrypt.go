@@ -79,13 +79,13 @@ func (execPrivDisk) RunDiskVerifyFinalized() error {
 	}
 	if diskencrypt.PrivInProcessAllowed() {
 		_ = os.Setenv("AMASTAN_PRIV_INVOKED", "1")
-		disposable := os.Getenv("AMASTAN_I_AM_A_DISPOSABLE_VM") == "1"
+		disposable := diskencrypt.TestEnvValue("AMASTAN_I_AM_A_DISPOSABLE_VM") == "1"
 		r := diskencrypt.Runner{
 			ScriptPath:   diskencrypt.ResolveScriptPath(disposable, diskencrypt.HostIsLabAppliance()),
 			DisposableVM: disposable,
 		}
 		if disposable && !diskencrypt.HostIsLabAppliance() {
-			r.Device = os.Getenv("AMASTAN_DISK_DEVICE")
+			r.Device = diskencrypt.TestEnvValue("AMASTAN_DISK_DEVICE")
 		}
 		return diskencrypt.RunVerifyFinalized(r)
 	}
@@ -105,13 +105,13 @@ func (execPrivDisk) RunDiskEnrolStep(step string) error {
 	}
 	if diskencrypt.PrivInProcessAllowed() {
 		_ = os.Setenv("AMASTAN_PRIV_INVOKED", "1")
-		disposable := os.Getenv("AMASTAN_I_AM_A_DISPOSABLE_VM") == "1"
+		disposable := diskencrypt.TestEnvValue("AMASTAN_I_AM_A_DISPOSABLE_VM") == "1"
 		r := diskencrypt.Runner{
 			ScriptPath:   diskencrypt.ResolveScriptPath(disposable, diskencrypt.HostIsLabAppliance()),
 			DisposableVM: disposable,
 		}
 		if disposable && !diskencrypt.HostIsLabAppliance() {
-			r.Device = os.Getenv("AMASTAN_DISK_DEVICE")
+			r.Device = diskencrypt.TestEnvValue("AMASTAN_DISK_DEVICE")
 		}
 		return diskencrypt.RunEnrolStep(r, step)
 	}

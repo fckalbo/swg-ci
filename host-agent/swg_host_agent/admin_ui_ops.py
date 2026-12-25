@@ -18,10 +18,10 @@ logger = logging.getLogger(__name__)
 STATE_DIR = Path(os.getenv("SWG_HOST_AGENT_STATE_DIR", "/var/lib/ai-swg/host-agent"))
 STATE_FILE = STATE_DIR / "admin_ui_scheme.json"
 AUDIT_LOG = Path(os.getenv("SWG_ADMIN_UI_AUDIT_LOG", "/var/log/ai-swg/admin-ui-scheme.log"))
-DEFAULT_APPLY = os.getenv(
-    "AMASTAN_ADMIN_UI_APPLY_CMD",
-    "/home/swg/swg-project/scripts/appliance/apply-admin-ui-scheme.sh",
-)
+# W9-SEC1 R2: the program this root agent runs and how it runs it are fixed (no AMASTAN_* value from
+# the environment; nothing in production set one). Tests patch the module.
+DEFAULT_APPLY = "/home/swg/swg-project/scripts/appliance/apply-admin-ui-scheme.sh"
+APPLY_TIMEOUT_S = 120.0
 CERT_PATH = Path(
     os.getenv(
         "ADMIN_UI_CERT_PATH",
@@ -69,10 +69,7 @@ def _write_state(doc: dict[str, Any]) -> None:
 
 
 def _runtime_env_files() -> list[Path]:
-    forced = os.getenv("AMASTAN_RUNTIME_ENV_FORCE")
-    if forced:
-        return [Path(forced)]
-    root = Path(os.getenv("AMASTAN_ROOT", os.getenv("REMOTE_DIR", "/home/swg/swg-project")))
+    root = Path("/home/swg/swg-project")  # W9-SEC1 R3: fixed (no REMOTE_DIR from the environment)
     return [
         Path("/etc/amastan/runtime.env"),
         root / "config" / "dynamic" / "runtime.env",
@@ -208,19 +205,13 @@ def _cert_readiness() -> dict[str, Any]:
 
 
 def _run_apply(scheme: str, hatch_until: str | None) -> None:
-    cmd_raw = (os.getenv("AMASTAN_ADMIN_UI_APPLY_CMD") or DEFAULT_APPLY).strip()
-    if not cmd_raw:
-        raise RuntimeError("AMASTAN_ADMIN_UI_APPLY_CMD is empty")
-    args = [cmd_raw, "--scheme", scheme]
+    args = [DEFAULT_APPLY, "--scheme", scheme]
     if hatch_until:
         args.extend(["--hatch-until", hatch_until])
     else:
         args.append("--clear-hatch")
-    if (os.getenv("AMASTAN_ADMIN_UI_SKIP_COMPOSE") or "").strip() in {"1", "true", "yes"}:
-        args.append("--skip-compose")
-    timeout = float(os.getenv("AMASTAN_ADMIN_UI_APPLY_TIMEOUT", "120"))
     try:
-        proc = subprocess.run(args, capture_output=True, text=True, check=False, timeout=timeout)
+        proc = subprocess.run(args, capture_output=True, text=True, check=False, timeout=APPLY_TIMEOUT_S)
     except subprocess.TimeoutExpired as exc:
         raise RuntimeError("Admin UI scheme apply timed out") from exc
     if proc.returncode != 0:

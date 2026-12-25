@@ -63,6 +63,8 @@ def _fixed_subnets() -> dict[str, list[ipaddress.IPv4Network]]:
 
 
 LIB = ROOT / "packaging/image/scripts/lib-provision.sh"
+# W9-SEC1: AMASTAN_DOCKER_DAEMON_JSON is test-gated in lib-provision.sh: honoured only under the marker.
+WITH_MARKER = ROOT / "tests/productization/with_disposable_marker.sh"
 POOLS_KEY = "default-address-pools"
 
 
@@ -90,7 +92,7 @@ class _Box:
         return env
 
     def bash(self, script: str) -> subprocess.CompletedProcess:
-        return subprocess.run(["bash", "-c", script], env=self.env(), text=True, capture_output=True, timeout=60,
+        return subprocess.run([str(WITH_MARKER), "bash", "-c", script], env=self.env(), text=True, capture_output=True, timeout=60,
                               check=False)
 
     def calls(self) -> list[str]:
@@ -130,7 +132,8 @@ def _run_already_present(box: _Box) -> subprocess.CompletedProcess:
         "source /var/lib/amastan-build/lib-provision.sh", f'source "{LIB}"; amastan_provision_tty() {{ :; }}')
     copy = box.bin.parent / "00-install-docker.sh"
     copy.write_text(script, encoding="utf-8")
-    return subprocess.run(["bash", str(copy)], env=box.env(), text=True, capture_output=True, timeout=60, check=False)
+    return subprocess.run([str(WITH_MARKER), "bash", str(copy)], env=box.env(), text=True, capture_output=True, timeout=60,
+                          check=False)
 
 
 def _runsc_merge(box: _Box) -> dict:

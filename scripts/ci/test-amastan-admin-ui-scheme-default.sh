@@ -2,6 +2,11 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# W9-SEC1 R2: lib-runtime-env.sh honours AMASTAN_RUNTIME_ENV_FORCE only under the disposable-VM
+# marker (W9-1's gate): the test re-runs itself under it.
+if [[ -z ${_AMASTAN_UNDER_MARKER:-} ]]; then
+  exec env _AMASTAN_UNDER_MARKER=1 "${ROOT}/tests/productization/with_disposable_marker.sh" bash "${BASH_SOURCE[0]}" "$@"
+fi
 # shellcheck disable=SC1091
 source "${ROOT}/scripts/appliance/lib-runtime-env.sh"
 

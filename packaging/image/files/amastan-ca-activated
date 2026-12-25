@@ -12,10 +12,31 @@
 # folder a container can write except the CA certificate and key (regular files only, never
 # through a link: prep_safe_read). Idempotent. One line in the journal.
 set -euo pipefail
-ROOT=${AMASTAN_STACK_ROOT:-/opt/amastan}
-RUNTIME=${AMASTAN_STACK_RUNTIME:-/etc/amastan/runtime.env}
-DOCKER=${AMASTAN_STACK_DOCKER:-docker}
-LIB=${AMASTAN_STACK_PREPARE_LIB:-$ROOT/scripts/appliance/stack-prepare/lib-stack-prepare.sh}
+# W9-SEC1: the root, runtime, docker and library are test-gated (amastan-test-env-vars.list), as in
+# amastan-stack-up: honoured only under a valid disposable-VM marker (the helper's switch, from the
+# fixed install root, else this script's own tree), resolved before the library is sourced and
+# readonly; otherwise the fixed value, and an ignored value is named on stderr. Prints the value.
+_CA_SELF_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+ca_test_gated_path() { # VAR FIXED
+  local helper
+  [[ -n ${!1:-} && ${!1} != "$2" ]] || { printf '%s' "$2"; return 0; }
+  for helper in /opt/amastan/scripts/productization/amastan-test-env.sh \
+    "$_CA_SELF_DIR/../../../scripts/productization/amastan-test-env.sh"; do
+    if [[ -f $helper ]]; then
+      # shellcheck source=scripts/productization/amastan-test-env.sh
+      (source "$helper" && amastan_test_gated_path "$1" "$2" amastan-ca-activated)
+      return
+    fi
+  done
+  printf 'amastan-ca-activated: %s from the environment ignored (no test-env helper): using %s\n' "$1" "$2" >&2
+  printf '%s' "$2"
+}
+readonly -f ca_test_gated_path
+ROOT=$(ca_test_gated_path AMASTAN_STACK_ROOT /opt/amastan)
+RUNTIME=$(ca_test_gated_path AMASTAN_STACK_RUNTIME /etc/amastan/runtime.env)
+DOCKER=$(ca_test_gated_path AMASTAN_STACK_DOCKER /usr/bin/docker)
+LIB=$(ca_test_gated_path AMASTAN_STACK_PREPARE_LIB "$ROOT/scripts/appliance/stack-prepare/lib-stack-prepare.sh")
+readonly _CA_SELF_DIR ROOT RUNTIME DOCKER LIB
 SAID=()
 log() { SAID+=("$*"); }
 die() { printf 'amastan-ca-activated: FAILED: %s\n' "$*" >&2; exit 1; }
@@ -28,6 +49,11 @@ SWG_COMPOSE_CMD=$(sed -n "s/^SWG_COMPOSE_CMD=//p" "$RUNTIME" | tail -n1 | sed "s
 read -r -a COMPOSE <<<"$SWG_COMPOSE_CMD"
 [[ ${COMPOSE[0]:-} == docker || ${COMPOSE[0]:-} == */docker ]] && [[ ${COMPOSE[1]:-} == compose ]] ||
   die "SWG_COMPOSE_CMD must start with docker compose"
+# W9-SEC1: a bare `docker` is the fixed docker, not a PATH lookup (as in amastan-stack-up).
+[[ ${COMPOSE[0]} != docker ]] || COMPOSE[0]=$DOCKER
+# W9-SEC1 R2: compose interpolates ${AMASTAN_STACK_ROOT:-/opt/amastan} (compose/modules/goblin.yml):
+# the library's compose calls see this step's resolved readonly root, never an inherited value.
+export AMASTAN_STACK_ROOT=$ROOT
 cd "$ROOT"
 # shellcheck source=/opt/amastan/scripts/appliance/stack-prepare/lib-stack-prepare.sh
 source "$LIB"

@@ -71,7 +71,9 @@ amastan_community_compose_argv() {
   # shellcheck source=/dev/null
   source "$REPO_ROOT/scripts/appliance/lib-sso-enabled.sh"
   # The environment when it sets the switch, else the stack .env (its last line: the shared reader).
-  amastan_sso_enabled_resolve "${AMASTAN_STACK_ROOT:-$REPO_ROOT}/.env"
+  # W9-SEC1: the .env of this helper's own tree (/opt/amastan on a box), never a root the environment
+  # names; amastan-agent runs the helper from the install root (stackenv/compose.go).
+  amastan_sso_enabled_resolve "$REPO_ROOT/.env"
   local sso="$AMASTAN_SSO_RAW"
   if amastan_sso_enabled_is_on "$sso"; then
     case " $HA_COMPOSE " in
@@ -81,7 +83,7 @@ amastan_community_compose_argv() {
   fi
   # W9-2 §4.6: --profile metrics-push when SWG_METRICS_PUSH_ENABLED is 1 (the environment, else the
   # last line of the stack .env; amastan-agent keeps it through amastan-priv metrics-push).
-  local push="${SWG_METRICS_PUSH_ENABLED-}" push_env="${AMASTAN_STACK_ROOT:-$REPO_ROOT}/.env"
+  local push="${SWG_METRICS_PUSH_ENABLED-}" push_env="$REPO_ROOT/.env"
   if [[ -z "${push}" && -f "${push_env}" ]]; then
     push="$(sed -n 's/^[[:space:]]*SWG_METRICS_PUSH_ENABLED[[:space:]]*=[[:space:]]*//p' "${push_env}" | tail -1 | tr -d '"'"'"' \r')"
   fi

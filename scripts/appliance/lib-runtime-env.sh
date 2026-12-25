@@ -12,16 +12,36 @@
 # Repo root for fallback path (caller may already set ROOT).
 : "${ROOT:=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
 
+# W9-SEC1 R2 (RULING (CTO) W9-SEC1 R1): AMASTAN_RUNTIME_ENV_FORCE (amastan-test-env-vars.list) is
+# honoured only under a valid disposable-VM marker (W9-1's switch: the helper from the fixed install
+# root, else this library's own tree); otherwise it is ignored, and named on stderr.
+_AMASTAN_RTENV_LIB_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+rtenv_test_gated_path() { # VAR FIXED
+  local helper
+  [[ -n ${!1:-} && ${!1} != "$2" ]] || { printf '%s' "$2"; return 0; }
+  for helper in /opt/amastan/scripts/productization/amastan-test-env.sh \
+    "${_AMASTAN_RTENV_LIB_DIR}/../productization/amastan-test-env.sh"; do
+    if [[ -f $helper ]]; then
+      # shellcheck source=scripts/productization/amastan-test-env.sh
+      (source "$helper" && amastan_test_gated_path "$1" "$2" lib-runtime-env)
+      return
+    fi
+  done
+  printf 'lib-runtime-env: %s from the environment ignored (no test-env helper): using %s\n' "$1" "$2" >&2
+  printf '%s' "$2"
+}
+
 amastan_runtime_env_fallback() {
   printf '%s' "${ROOT}/config/dynamic/runtime.env"
 }
 
 # Public env keys only — line-at-a-time; never source files that may hold secrets.
 amastan_public_env_files() {
-  local root="${REMOTE_DIR:-${ROOT}}"
+  local root="${REMOTE_DIR:-${ROOT}}" forced
+  forced=$(rtenv_test_gated_path AMASTAN_RUNTIME_ENV_FORCE "")
   printf '%s\n' \
     "${root}/.env" \
-    "${AMASTAN_RUNTIME_ENV_FORCE:-/etc/amastan/runtime.env}" \
+    "${forced:-/etc/amastan/runtime.env}" \
     "${root}/config/dynamic/runtime.env"
 }
 
@@ -143,8 +163,10 @@ amastan_compose_for_admin_ui_scheme() {
 
 # Resolve dest path. Sets AMASTAN_RUNTIME_ENV. Prefer existing file if set/forced.
 amastan_resolve_runtime_env_path() {
-  if [[ -n "${AMASTAN_RUNTIME_ENV_FORCE:-}" ]]; then
-    AMASTAN_RUNTIME_ENV="${AMASTAN_RUNTIME_ENV_FORCE}"
+  local forced
+  forced=$(rtenv_test_gated_path AMASTAN_RUNTIME_ENV_FORCE "")
+  if [[ -n "${forced}" ]]; then
+    AMASTAN_RUNTIME_ENV="${forced}"
     return 0
   fi
   local preferred="/etc/amastan/runtime.env"

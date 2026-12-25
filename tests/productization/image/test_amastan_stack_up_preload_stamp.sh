@@ -88,17 +88,15 @@ EOF
 sed \
   -e "s|^_STACK_FIXED_ROOT=/opt/amastan\$|_STACK_FIXED_ROOT=$STUB_DIR/opt/amastan|" \
   -e "s|^_STACK_FIXED_RUNTIME=/etc/amastan/runtime.env\$|_STACK_FIXED_RUNTIME=$STUB_DIR/etc/amastan/runtime.env|" \
-  -e "s|^MANIFEST=\${AMASTAN_STACK_MANIFEST:-/var/lib/amastan/preloaded-images-manifest.json}|MANIFEST=\${AMASTAN_STACK_MANIFEST:-$STUB_DIR/var/lib/amastan/preloaded-images-manifest.json}|" \
-  -e "s|^LOADED_STAMP=\${AMASTAN_STACK_LOADED_STAMP:-/var/lib/amastan/images/.preload-done}|LOADED_STAMP=\${AMASTAN_STACK_LOADED_STAMP:-$STUB_DIR/var/lib/amastan/images/.preload-done}|" \
-  -e "s|^IMAGES_DIR=\${AMASTAN_STACK_IMAGES_DIR:-/var/lib/amastan/images}|IMAGES_DIR=\${AMASTAN_STACK_IMAGES_DIR:-$STUB_DIR/var/lib/amastan/images}|" \
-  -e "s|^_STACK_FIXED_DOCKER=docker\$|_STACK_FIXED_DOCKER=$STUB_DIR/bin/docker|" \
+  -e "s|^_STACK_FIXED_STATE=/var/lib/amastan\$|_STACK_FIXED_STATE=$STUB_DIR/var/lib/amastan|" \
+  -e "s|^_STACK_FIXED_DOCKER=/usr/bin/docker\$|_STACK_FIXED_DOCKER=$STUB_DIR/bin/docker|" \
   "$STACK_SRC" >"$STUB_DIR/stack-up"
 chmod +x "$STUB_DIR/stack-up"
 # Ruling W9-1 GATE-ROOT: the fixed root is a constant now; a rewrite that matched nothing would
 # leave the copy on /opt/amastan. Ruling W9-1 GATE-BEFORE-SOURCE: the runtime and docker too (the
 # verify library is the fixed root's, $STUB_DIR/opt/amastan/scripts/release, as before).
 for want in "_STACK_FIXED_ROOT=$STUB_DIR/opt/amastan" "_STACK_FIXED_RUNTIME=$STUB_DIR/etc/amastan/runtime.env" \
-  "_STACK_FIXED_DOCKER=$STUB_DIR/bin/docker" "MANIFEST=\${AMASTAN_STACK_MANIFEST:-$STUB_DIR/var/lib/amastan/preloaded-images-manifest.json}"; do
+  "_STACK_FIXED_DOCKER=$STUB_DIR/bin/docker" "_STACK_FIXED_STATE=$STUB_DIR/var/lib/amastan"; do
   grep -qxF "$want" "$STUB_DIR/stack-up" || {
     echo "FAIL: the stack-up copy was not rewritten to $want" >&2
     exit 1

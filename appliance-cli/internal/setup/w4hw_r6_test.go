@@ -60,6 +60,8 @@ func boolStr(b bool) string {
 }
 
 func TestComposeLastWriterSWGMLDisabledPerLayout(t *testing.T) {
+	// W9-SEC1 R5: Setup always writes the scheme; http is what the builder guessed before (setup only).
+	t.Setenv("ADMIN_UI_SCHEME", "http")
 	// Per real argv -f order: last writer of SWG_ML_DISABLED on every plane sidecar.
 	// Lite → literal 1 from lite-ml-pin.yml after modules; Community/HA → passthrough
 	// from sidecar-runtime-env.yml (HA has no pack file).

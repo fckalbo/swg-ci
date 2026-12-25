@@ -14,7 +14,6 @@ RETENTION_DISK_PERCENT, so the card no longer reports one. Old data is removed b
 from __future__ import annotations
 
 import logging
-import os
 from typing import Any
 
 import httpx
@@ -26,6 +25,8 @@ logger = logging.getLogger(__name__)
 
 WARN_PERCENT = 80
 CRIT_PERCENT = 90
+# The volume amastan-grow-later / amastan-grow-root grow (W9-SEC1 R3: fixed, no AMASTAN_GROW_LV).
+GROW_VOLUME = "vg0/docker"
 
 _AGENT_TIMEOUT_S = 20.0
 
@@ -53,5 +54,5 @@ async def fetch_disk_usage() -> dict[str, Any]:
     if not _valid_report(data):
         raise DiskUsageUnavailable("host agent answered without a disk report")
     out = dict(data)
-    out["grow_volume"] = os.environ.get("AMASTAN_GROW_LV", "vg0/docker")
+    out["grow_volume"] = GROW_VOLUME
     return out

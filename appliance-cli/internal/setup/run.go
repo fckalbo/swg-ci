@@ -151,7 +151,7 @@ func runFromAnswers(path string, dryRun, apply, confirm bool, hw Hardware, stdou
 		}
 		var runner plan.Runner
 		dryRecord := false
-		if os.Getenv("AMASTAN_SETUP_APPLY_FAKE") == "1" && diskencrypt.TestOverridesActive() {
+		if diskencrypt.TestEnvValue("AMASTAN_SETUP_APPLY_FAKE") == "1" && diskencrypt.TestOverridesActive() {
 			runner = &plan.FakeRunner{}
 			dryRecord = true
 		} else {

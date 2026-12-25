@@ -9,6 +9,9 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 FW="$ROOT/packaging/host/firewall/amastan-host-firewall.sh"
+# W9-SEC1: the firewall's runtime env, setup.done, state directory, lab marker and systemctl
+# (and wait-online's paths) are test-gated: every run with test paths is under the disposable-VM marker.
+MARK="$ROOT/tests/productization/with_disposable_marker.sh"
 FWD="$ROOT/packaging/host/firewall"
 FILES="$ROOT/packaging/image/files"
 INST="$ROOT/packaging/image/scripts/01-install-amastan-host.sh"
@@ -75,7 +78,7 @@ else
 fi
 RACE
   mkdir -p "$work/ns-race"
-  if out=$(unshare -rn bash "$work/race.sh" "$FW" "$work/ns-race" 2>&1); then printf '%s\n' "$out"
+  if out=$("$MARK" unshare -rn bash "$work/race.sh" "$FW" "$work/ns-race" 2>&1); then printf '%s\n' "$out"
   else printf '%s\n' "$out"; bad "[race] firewall apply fails when /tmp is emptied during boot"; fi
 fi
 
@@ -129,7 +132,7 @@ if [[ -x $WW ]]; then
   printf '[Match]\nName=enp0s2\n\n[Network]\nAddress=10.0.2.15/24\nDNS=10.0.2.3\n' >"$nd/10-netplan-enp0s2.network"
   printf '[Match]\nName=enp0s3\n\n[Network]\nAddress=10.0.3.15/24\n' >"$nd/10-netplan-enp0s3.network"
   printf '#!/bin/sh\necho "$@"\n' >"$work/fake-wait-online"; chmod +x "$work/fake-wait-online"
-  wo() { env AMASTAN_RUNTIME_ENV="$1" AMASTAN_NETWORKD_DIR="$nd" AMASTAN_WAIT_ONLINE_BIN="$work/fake-wait-online" "$WW"; }
+  wo() { env AMASTAN_RUNTIME_ENV="$1" AMASTAN_NETWORKD_DIR="$nd" AMASTAN_WAIT_ONLINE_BIN="$work/fake-wait-online" "$MARK" "$WW"; }
   printf "SWG_MGMT_IP='10.0.2.15'\nSWG_DATA_IP='10.0.3.15'\n" >"$work/wo-setup.env"
   : >"$work/wo-pre.env"
   printf "SWG_MGMT_IP='10.0.9.9'\n" >"$work/wo-nomatch.env"
@@ -186,7 +189,7 @@ fi
 
 # Support text (QA P3-2): after a fail-closed Docker start, reset-failed is needed before start.
 if unshare -rn true 2>/dev/null; then
-  hint=$(unshare -rn env AMASTAN_HOST_FIREWALL_STATE_DIR="$work/st-hint" bash "$FW" verify --baseline 2>&1 || true)
+  hint=$("$MARK" unshare -rn env AMASTAN_HOST_FIREWALL_STATE_DIR="$work/st-hint" bash "$FW" verify --baseline 2>&1 || true)
   grep -qF 'systemctl reset-failed docker.service docker.socket' <<<"$hint" \
     && pass "verify --baseline failure tells support to reset-failed docker.service docker.socket" || bad "no reset-failed hint: $hint"
 fi
@@ -269,7 +272,7 @@ code=0; bash "$FW" refresh >/dev/null 2>&1 || code=$?
 exit $rc
 LATE
   mkdir -p "$work/ns-late"
-  if out=$(unshare -rnm bash "$work/late.sh" "$FW" "$work/ns-late" "$DD" 2>&1 </dev/null); then printf '%s\n' "$out"
+  if out=$("$MARK" unshare -rnm bash "$work/late.sh" "$FW" "$work/ns-late" "$DD" 2>&1 </dev/null); then printf '%s\n' "$out"
   else printf '%s\n' "$out"; bad "[late-link] data plane after a late link"; fi
 else
   bad "unshare -rnm unavailable: cannot run the late-link check"
@@ -353,7 +356,7 @@ reach land 10.0.2.15 8443 && ko "data PC reached the Admin UI" || ok "data PC st
 exit $rc
 LATEM
   mkdir -p "$work/ns-late-mgmt"
-  if out=$(unshare -rnm bash "$work/late-mgmt.sh" "$FW" "$work/ns-late-mgmt" "$DD" 2>&1 </dev/null); then printf '%s\n' "$out"
+  if out=$("$MARK" unshare -rnm bash "$work/late-mgmt.sh" "$FW" "$work/ns-late-mgmt" "$DD" 2>&1 </dev/null); then printf '%s\n' "$out"
   else printf '%s\n' "$out"; bad "[late-mgmt] management plane after a late link"; fi
 else
   bad "unshare -rnm unavailable: cannot run the late-management check"
@@ -487,12 +490,12 @@ grep -q 'systemctl reset-failed docker.service' "$work/out.4" && ok "the limit l
 exit $rc
 RECOVER
   mkdir -p "$work/ns-recover"
-  if out=$(unshare -rn bash "$work/recover.sh" "$FW" "$work/ns-recover" "$DD" 2>&1 </dev/null); then printf '%s\n' "$out"
+  if out=$("$MARK" unshare -rn bash "$work/recover.sh" "$FW" "$work/ns-recover" "$DD" 2>&1 </dev/null); then printf '%s\n' "$out"
   else printf '%s\n' "$out"; bad "[recover] recovery after a boot-firewall failure"; fi
   # Safety: without an explicit test systemctl, the recovery never runs from an unprivileged user
   # namespace (it would talk to the host's systemd).
   mkdir -p "$work/safe/bin"; printf '#!/bin/sh\necho "$@" >>"%s"\n' "$work/safe/calls" >"$work/safe/bin/systemctl"; chmod +x "$work/safe/bin/systemctl"
-  unshare -rn env PATH="$work/safe/bin:$PATH" AMASTAN_RUNTIME_ENV=/nonexistent AMASTAN_HOST_FIREWALL_STATE_DIR="$work/safe/st" \
+  "$MARK" unshare -rn env PATH="$work/safe/bin:$PATH" AMASTAN_RUNTIME_ENV=/nonexistent AMASTAN_HOST_FIREWALL_STATE_DIR="$work/safe/st" \
     AMASTAN_LAB_MARKER="$work/safe/none" bash "$FW" apply --boot >/dev/null 2>&1 || true
   [[ ! -s $work/safe/calls ]] && pass "no systemctl call from an unprivileged user namespace without AMASTAN_FW_SYSTEMCTL" || bad "systemctl called from a user namespace: $(cat "$work/safe/calls")"
 fi

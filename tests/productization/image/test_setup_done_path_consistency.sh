@@ -15,7 +15,11 @@ setup_done=$(grep -oE 'defaultSetupDone[[:space:]]*=[[:space:]]*"[^"]+"' applian
 # The renewal job and its unit must wait for exactly that file (the job's default, the unit's condition).
 renew=packaging/image/files/amastan-token-renew
 unit=packaging/image/files/amastan-token-renew.service
-grep -qF "\${AMASTAN_SETUP_DONE:-$setup_done}" "$renew" || die "$renew does not default to $setup_done"
+# RULING (CTO) W9-SEC1 R1: the job's path is W9-1's gated form (a test path only under the
+# disposable-VM marker); its fixed path is still exactly the file Setup writes, and the job tests it.
+grep -qxF "SETUP_DONE=\$(renew_test_gated_path AMASTAN_SETUP_DONE $setup_done)" "$renew" \
+  || die "$renew does not default to $setup_done"
+grep -qF '[[ -f $SETUP_DONE ]]' "$renew" || die "$renew does not test its setup.done path"
 grep -qxF "ConditionPathExists=$setup_done" "$unit" || die "$unit does not wait for $setup_done"
 mapfile -t bad < <(grep -rlE '/[a-z/]+/setup\.done' packaging scripts appliance-cli \
   --include='*.service' --include='*.timer' --include='*.sh' --include='*.go' 2>/dev/null \

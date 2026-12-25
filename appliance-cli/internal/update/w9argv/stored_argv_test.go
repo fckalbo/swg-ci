@@ -155,3 +155,21 @@ func TestAFailedRebuildLeavesRuntimeEnvUnchanged(t *testing.T) {
 		t.Fatalf("runtime.env changed by a failed rebuild: %v\n%s", err, after)
 	}
 }
+
+// W9-SEC1 R5 (ledger W9-6 REBASE + Q5, P2): a runtime.env that lost ADMIN_UI_SCHEME is refused, not
+// rebuilt as http (which would drop the HTTPS overlay); the file is left byte for byte.
+func TestARebuildWithoutTheSchemeIsRefusedAndChangesNothing(t *testing.T) {
+	root := installRoot(t)
+	p := filepath.Join(t.TempDir(), "runtime.env")
+	body := "SWG_COMPOSE_CMD='" + storedCommunity + "'\nSWG_SSO_ENABLED='1'\nSWG_MGMT_IP='192.0.2.10'\n"
+	if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := update.RebuildCommunityArgv(p, root)
+	if err == nil || !strings.Contains(err.Error(), "ADMIN_UI_SCHEME is not set in runtime.env; Setup writes it") {
+		t.Fatalf("rebuild without ADMIN_UI_SCHEME: %v", err)
+	}
+	if after, err := os.ReadFile(p); err != nil || string(after) != body {
+		t.Fatalf("runtime.env changed: %v\n%s", err, after)
+	}
+}

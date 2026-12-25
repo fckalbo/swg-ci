@@ -76,6 +76,8 @@ func prepareCommunityComposeEnv(t *testing.T, installRoot, wizardPack string) (S
 }
 
 func TestComposeConfigRequiresAdminHash(t *testing.T) {
+	// W9-SEC1 R5: Setup always writes the scheme; http is what the builder guessed before (setup only).
+	t.Setenv("ADMIN_UI_SCHEME", "http")
 	repo, err := FindRepoRoot()
 	if err != nil {
 		t.Fatal(err)
@@ -105,6 +107,8 @@ func TestComposeConfigRequiresAdminHash(t *testing.T) {
 }
 
 func TestComposeConfigCommunityLiteAndStandard(t *testing.T) {
+	// W9-SEC1 R5: Setup always writes the scheme; http is what the builder guessed before (setup only).
+	t.Setenv("ADMIN_UI_SCHEME", "http")
 	repo, err := FindRepoRoot()
 	if err != nil {
 		t.Fatal(err)
@@ -144,6 +148,8 @@ func TestComposeConfigCommunityLiteAndStandard(t *testing.T) {
 }
 
 func TestComposeConfigGoblinModuleOnOff(t *testing.T) {
+	// W9-SEC1 R5: Setup always writes the scheme; http is what the builder guessed before (setup only).
+	t.Setenv("ADMIN_UI_SCHEME", "http")
 	repo, err := FindRepoRoot()
 	if err != nil {
 		t.Fatal(err)

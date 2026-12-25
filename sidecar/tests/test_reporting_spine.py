@@ -126,7 +126,15 @@ def test_smtp_send_uses_smtplib(monkeypatch, tmp_path):
         )
     assert out["ok"] is True
     assert out["left_network"] is True
-    ctor.assert_called_once_with("smtp.example", 2525, timeout=30)
+    # W9-SEC1 Q14 (RULING (CTO) W9-SEC1 R1, item 5): the client is built unconnected and connects
+    # through W9-5's pinned connect; the name (TLS server name, certificate), the port and the
+    # timeout are still all asserted.
+    ctor.assert_called_once_with(timeout=30)
+    mock_cm.connect.assert_called_once_with("smtp.example", 2525)
+    assert mock_cm._host == "smtp.example"
+    with patch("sidecar.app.mail_engine.egress_pin.connect", return_value="sock") as pinned:
+        assert mock_cm._get_socket("smtp.example", 2525, 30) == "sock"
+    pinned.assert_called_once_with("smtp.example", 2525, 30)
     mock_smtp.ehlo.assert_called()
     mock_smtp.send_message.assert_called_once()
     sent_msg = mock_smtp.send_message.call_args[0][0]

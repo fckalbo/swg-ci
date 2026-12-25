@@ -54,7 +54,8 @@ func repoRoot(t *testing.T) string {
 const communityCmd = "docker compose -p amastan-community -f docker-compose.yml compose/packs/community-pack.yml"
 
 func community(mods string) *fakeRunner {
-	return &fakeRunner{get: map[string]string{"SWG_COMPOSE_CMD": communityCmd, "AMASTAN_COMMUNITY_MODULES": mods}}
+	// W9-SEC1 R5: Setup always writes the scheme; http is what the builder guessed before (setup only).
+	return &fakeRunner{get: map[string]string{"SWG_COMPOSE_CMD": communityCmd, "AMASTAN_COMMUNITY_MODULES": mods, "ADMIN_UI_SCHEME": "http"}}
 }
 
 const overlay = "compose/community/appliance-ai-guard.yml"
@@ -107,7 +108,7 @@ func TestSwitchOffRemovesOnlyTheGuard(t *testing.T) {
 
 func TestSwitchRefusesLiteAndOtherModules(t *testing.T) {
 	root := repoRoot(t)
-	lite := &fakeRunner{get: map[string]string{"SWG_COMPOSE_CMD": strings.Replace(communityCmd, "community-pack", "lite-pack", 1)}}
+	lite := &fakeRunner{get: map[string]string{"SWG_COMPOSE_CMD": strings.Replace(communityCmd, "community-pack", "lite-pack", 1), "ADMIN_UI_SCHEME": "http"}}
 	err := Switch(root, lite, "ai_guard", true, &bytes.Buffer{})
 	var ee *ExitError
 	if !errors.As(err, &ee) || ee.Code != 2 || ee.Msg != "ai_guard is not included in Amastan Lite." {
@@ -189,7 +190,7 @@ func TestSwitchFirstWriteFailureIsNotApplied(t *testing.T) {
 }
 
 func TestShowOnLiteResolvesTheLiteList(t *testing.T) {
-	lite := &fakeRunner{get: map[string]string{"SWG_COMPOSE_CMD": strings.Replace(communityCmd, "community-pack", "lite-pack", 1)}}
+	lite := &fakeRunner{get: map[string]string{"SWG_COMPOSE_CMD": strings.Replace(communityCmd, "community-pack", "lite-pack", 1), "ADMIN_UI_SCHEME": "http"}}
 	var out bytes.Buffer
 	if err := Show(repoRoot(t), lite, &out); err != nil {
 		t.Fatal(err)
@@ -250,7 +251,7 @@ func TestASwitchRewritesAllThreeKeysWhenTheyDisagree(t *testing.T) {
 }
 
 func TestCheckRefusesOtherPacks(t *testing.T) {
-	r := &fakeRunner{get: map[string]string{"SWG_COMPOSE_CMD": strings.Replace(communityCmd, "community-pack", "business-pack", 1)}}
+	r := &fakeRunner{get: map[string]string{"SWG_COMPOSE_CMD": strings.Replace(communityCmd, "community-pack", "business-pack", 1), "ADMIN_UI_SCHEME": "http"}}
 	err := Switch(repoRoot(t), r, "ai_guard", true, &bytes.Buffer{})
 	var ee *ExitError
 	if !errors.As(err, &ee) || ee.Code != 2 || ee.Msg != "Only the Community pack can switch ai_guard." || len(r.sets) != 0 {

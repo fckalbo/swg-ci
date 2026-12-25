@@ -55,6 +55,22 @@ amastan_test_env_overrides_active() {
 # (a redefinition fails; under set -e the shell stops). Sourced once per shell, or in a subshell.
 readonly -f amastan__marker_file_valid amastan_prod_disposable_marker_valid amastan_test_env_overrides_active
 
+# W9-SEC1: a test-gated value (amastan-test-env-vars.list) for a reader without a gate of its own:
+# VAR's value only while test overrides are active, else FIXED; an ignored value is named on stderr
+# as "TAG: VAR from the environment ignored". Prints the value.  Args: VAR FIXED TAG
+amastan_test_gated_path() {
+  local var=$1 fixed=$2 tag=$3 val=${!1:-}
+  if [[ -n $val && $val != "$fixed" ]]; then
+    if amastan_test_env_overrides_active; then
+      printf '%s' "$val"
+      return 0
+    fi
+    printf '%s: %s from the environment ignored (no disposable-VM marker): using %s\n' "$tag" "$var" "$fixed" >&2
+  fi
+  printf '%s' "$fixed"
+}
+readonly -f amastan_test_gated_path
+
 amastan_init_marker_paths() {
   DISPOSABLE_VM_MARKER=$_AMASTAN_PROD_DISPOSABLE_MARKER
   LAB_APPLIANCE_MARKER=$_AMASTAN_PROD_LAB_MARKER

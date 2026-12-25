@@ -42,13 +42,34 @@ amastan_ensure_docker_running() {
 # 172.31.1.0/28 goblin hop, 172.31.2.0/29 tls-bump, 172.31.3.0/29 ai-guard).
 AMASTAN_DOCKER_ADDRESS_POOLS='[{"base": "172.17.0.0/16", "size": 16}, {"base": "172.18.0.0/15", "size": 16}, {"base": "172.20.0.0/14", "size": 16}, {"base": "172.24.0.0/14", "size": 16}, {"base": "172.28.0.0/15", "size": 16}, {"base": "172.30.128.0/17", "size": 20}, {"base": "172.31.128.0/17", "size": 20}]'
 
+# W9-SEC1: a test-gated path (amastan-test-env-vars.list) is honoured only under a valid disposable-VM
+# marker (the helper's switch, from the fixed install root, else this file's own source tree). An image
+# build runs before /opt/amastan is staged, from /var/lib/amastan-build, and never with the marker: there
+# it is always the fixed path. An ignored value is named on stderr. Prints the value.  Args: VAR FIXED
+_PROVISION_SELF_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+provision_test_gated_path() {
+  local helper
+  [[ -n ${!1:-} && ${!1} != "$2" ]] || { printf '%s' "$2"; return 0; }
+  for helper in /opt/amastan/scripts/productization/amastan-test-env.sh \
+    "$_PROVISION_SELF_DIR/../../../scripts/productization/amastan-test-env.sh"; do
+    if [[ -f $helper ]]; then
+      # shellcheck source=scripts/productization/amastan-test-env.sh
+      (source "$helper" && amastan_test_gated_path "$1" "$2" "${AMASTAN_PROVISION_SCRIPT:-lib-provision}")
+      return
+    fi
+  done
+  printf '%s: %s from the environment ignored (no test-env helper): using %s\n' "${AMASTAN_PROVISION_SCRIPT:-lib-provision}" "$1" "$2" >&2
+  printf '%s' "$2"
+}
+
 # amastan_docker_pin_address_pools [--no-restart]: set "default-address-pools" in Docker's daemon.json
-# (AMASTAN_DOCKER_DAEMON_JSON, default /etc/docker/daemon.json) and leave every other key as it is (an empty
+# (/etc/docker/daemon.json; AMASTAN_DOCKER_DAEMON_JSON in a test, test-gated) and leave every other key as it is (an empty
 # file is an empty object). Docker is restarted only when the file changed, and never with --no-restart (the
 # caller restarts it). A file that is not a JSON object stops the provisioner and is left as it is.
 # 00-install-docker.sh runs it on both paths (fresh install, Docker already present).
 amastan_docker_pin_address_pools() {
-  local path=${AMASTAN_DOCKER_DAEMON_JSON:-/etc/docker/daemon.json} restart=1 rc=0
+  local path restart=1 rc=0
+  path=$(provision_test_gated_path AMASTAN_DOCKER_DAEMON_JSON /etc/docker/daemon.json)
   if [[ ${1:-} == --no-restart ]]; then
     restart=0
   elif (($#)); then

@@ -139,6 +139,7 @@ def fw(tmp_path_factory) -> Any:
         prior: Any = None,
         now: int | None = None,
         marker: bool = True,
+        script: Path | None = None,
         extra_env: dict[str, str] | None = None,
     ) -> subprocess.CompletedProcess[str]:
         done = work / f"setup.done.{name}"
@@ -174,7 +175,7 @@ def fw(tmp_path_factory) -> Any:
         for k in ("SWG_MGMT_IP", "SWG_DATA_IP", "ADMIN_UI_SCHEME", "SWG_ADMIN_FQDN"):
             env.pop(k, None)
         env.update(extra_env or {})
-        argv = ([str(WITH_MARKER)] if marker else []) + ["bash", str(FW), *args]
+        argv = ([str(WITH_MARKER)] if marker else []) + ["bash", str(script or FW), *args]
         return subprocess.run(argv, env=env, capture_output=True, text=True, timeout=60)
 
     return run
@@ -623,6 +624,31 @@ def test_a_first_check_with_no_ready_before_is_not_ready_at_once(fw) -> None:
     assert (st.get("state"), st.get("reason")) == ("not_ready", OVERLAP_REASON), st
 
 
+def _fw_copy_with_fixture_inputs(tmp_path: Path) -> Path:
+    """W9-SEC1: the runtime env, setup.done, state directory and lab marker are test-gated too, so
+    without the marker the real script would read the host's. This copy (in a tree with the fixed
+    writer, checker and test-env helper beside it, as in a source checkout) takes those four fixture
+    inputs from the environment; the egress names stay gated as shipped."""
+    tree = tmp_path / "tree"
+    rels = ("packaging/host/firewall/amastan-egress-state-write", "scripts/integrations/check_mgmt_egress_subnet.py",
+            "scripts/productization/amastan-test-env.sh")
+    for rel in rels:
+        (tree / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(ROOT / rel, tree / rel)
+    text = FW.read_text(encoding="utf-8")
+    for var, name, fixed in (("RUNTIME_ENV", "AMASTAN_RUNTIME_ENV", "/etc/amastan/runtime.env"),
+                             ("SETUP_DONE", "AMASTAN_SETUP_DONE", "/etc/amastan/setup.done"),
+                             ("STATE_DIR", "AMASTAN_HOST_FIREWALL_STATE_DIR", "/run/amastan"),
+                             ("LAB_MARKER", "AMASTAN_LAB_MARKER", "/etc/amastan/lab-appliance")):
+        line = f"{var}=$(fw_test_gated_path {name} {fixed})"
+        assert text.count(line) == 1, f"the firewall no longer has {line!r}: update this test"
+        text = text.replace(line, f"{var}=${name}")
+    copy = tree / "packaging/host/firewall/amastan-host-firewall.sh"
+    copy.write_text(text, encoding="utf-8")
+    copy.chmod(0o755)
+    return copy
+
+
 def test_without_the_marker_the_firewall_ignores_its_egress_test_paths(fw, tmp_path: Path) -> None:
     """Ruling W9-1 GATE-ROOT: without the marker the state file, the writer, the checker and the
     clock from the environment are ignored (named), and the fixed ones are used. Here the test
@@ -639,7 +665,8 @@ def test_without_the_marker_the_firewall_ignores_its_egress_test_paths(fw, tmp_p
     writer.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
     writer.chmod(0o755)
     extra = {"AMASTAN_MGMT_EGRESS_CHECKER": str(checker), "AMASTAN_MGMT_EGRESS_STATE_WRITER": str(writer)}
-    r = fw("linked", "render-egress-state", prior=_degraded_since(T0), now=T0 + 30, marker=False, extra_env=extra, **OVERLAP)
+    r = fw("linked", "render-egress-state", prior=_degraded_since(T0), now=T0 + 30, marker=False, extra_env=extra,
+           script=_fw_copy_with_fixture_inputs(tmp_path), **OVERLAP)
     assert r.returncode == 0, r.stderr
     for name in ("AMASTAN_MGMT_EGRESS_STATE", "AMASTAN_MGMT_EGRESS_STATE_WRITER", "AMASTAN_MGMT_EGRESS_CHECKER",
                  "AMASTAN_HOST_FIREWALL_NOW"):

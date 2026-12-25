@@ -4,6 +4,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/diskencrypt"
 	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/stackenv"
 )
 
@@ -14,14 +15,13 @@ const (
 )
 
 // DefaultInstallRoot is where compose and runtime env live for status/selftest when --root is omitted.
+// AMASTAN_ROOT is honoured only under the disposable-VM marker (W9-SEC1 R4); the selftest units pass --root.
 func DefaultInstallRoot() string {
-	if v := strings.TrimSpace(os.Getenv("AMASTAN_ROOT")); v != "" {
-		return v
-	}
+	fixed := labInstallRoot
 	if st, err := os.Stat(stackenv.DefaultProductInstallRoot); err == nil && st.IsDir() {
-		return stackenv.DefaultProductInstallRoot
+		fixed = stackenv.DefaultProductInstallRoot
 	}
-	return labInstallRoot
+	return diskencrypt.ResolveTestPath("AMASTAN_ROOT", fixed, "amastan")
 }
 
 // DefaultSidecarContainer is the primary sidecar-a container for in-app selftest probes.

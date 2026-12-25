@@ -2,13 +2,36 @@
 # Daily (amastan-token-renew.timer): the classify token baked into Envoy's config lasts
 # 365 days and is re-minted only by amastan-stack-up. A box that runs a year without a
 # restart would stop classifying (review item D5). When fewer than
-# AMASTAN_TOKEN_RENEW_DAYS (30) remain, restart the stack: stack-prepare re-mints it.
+# STACK_PREP_RENEW_DAYS (30) remain, restart the stack: stack-prepare re-mints it.
 set -euo pipefail
-ROOT=${AMASTAN_ROOT:-/opt/amastan}
-LIB=${AMASTAN_STACK_PREPARE_LIB:-$ROOT/scripts/appliance/stack-prepare/lib-stack-prepare.sh}
+# W9-SEC1: the root, the library this job sources and the systemctl it runs are test-gated
+# (amastan-test-env-vars.list): honoured only under a valid disposable-VM marker (the helper's
+# switch, from the fixed install root, else this script's own tree), resolved before anything is
+# sourced and readonly; otherwise the fixed value, and an ignored value is named on stderr.
+_RENEW_SELF_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+renew_test_gated_path() { # VAR FIXED
+  local helper
+  [[ -n ${!1:-} && ${!1} != "$2" ]] || { printf '%s' "$2"; return 0; }
+  for helper in /opt/amastan/scripts/productization/amastan-test-env.sh \
+    "$_RENEW_SELF_DIR/../../../scripts/productization/amastan-test-env.sh"; do
+    if [[ -f $helper ]]; then
+      # shellcheck source=scripts/productization/amastan-test-env.sh
+      (source "$helper" && amastan_test_gated_path "$1" "$2" amastan-token-renew)
+      return
+    fi
+  done
+  printf 'amastan-token-renew: %s from the environment ignored (no test-env helper): using %s\n' "$1" "$2" >&2
+  printf '%s' "$2"
+}
+readonly -f renew_test_gated_path
+ROOT=$(renew_test_gated_path AMASTAN_ROOT /opt/amastan)
+LIB=$(renew_test_gated_path AMASTAN_STACK_PREPARE_LIB "$ROOT/scripts/appliance/stack-prepare/lib-stack-prepare.sh")
+SYSTEMCTL=$(renew_test_gated_path AMASTAN_SYSTEMCTL systemctl)
+SETUP_DONE=$(renew_test_gated_path AMASTAN_SETUP_DONE /etc/amastan/setup.done)
+readonly _RENEW_SELF_DIR ROOT LIB SYSTEMCTL SETUP_DONE
 WASM_JSON="$ROOT/config/generated/wasm_plugin_config.json"
 log() { echo "amastan-token-renew: $*"; }
-[[ -f ${AMASTAN_SETUP_DONE:-/etc/amastan/setup.done} ]] || { log "setup not done: nothing to renew"; exit 0; }
+[[ -f $SETUP_DONE ]] || { log "setup not done: nothing to renew"; exit 0; }
 [[ -s $WASM_JSON ]] || { log "no generated Wasm config yet: nothing to renew"; exit 0; }
 # shellcheck source=/dev/null
 source "$LIB"
@@ -18,5 +41,5 @@ if ((left >= STACK_PREP_RENEW_DAYS)); then
   exit 0
 fi
 log "classify token has $left days left (< $STACK_PREP_RENEW_DAYS): restarting the stack to re-mint it"
-${AMASTAN_SYSTEMCTL:-systemctl} reset-failed amastan-stack.service docker.service 2>/dev/null || true
-${AMASTAN_SYSTEMCTL:-systemctl} restart amastan-stack.service
+"$SYSTEMCTL" reset-failed amastan-stack.service docker.service 2>/dev/null || true
+"$SYSTEMCTL" restart amastan-stack.service

@@ -90,7 +90,8 @@ def test_hatch_applies_and_expiry_restores(monkeypatch: pytest.MonkeyPatch, tmp_
     monkeypatch.setattr(admin_ui_ops, "STATE_DIR", tmp_path)
     monkeypatch.setattr(admin_ui_ops, "STATE_FILE", tmp_path / "admin_ui_scheme.json")
     monkeypatch.setattr(admin_ui_ops, "AUDIT_LOG", tmp_path / "audit.log")
-    monkeypatch.setenv("AMASTAN_RUNTIME_ENV_FORCE", str(tmp_path / "runtime.env"))
+    # W9-SEC1 R2: the agent reads no AMASTAN_RUNTIME_ENV_FORCE; the test points the module at its file.
+    monkeypatch.setattr(admin_ui_ops, "_runtime_env_files", lambda: [tmp_path / "runtime.env"])
     (tmp_path / "runtime.env").write_text(
         "ADMIN_UI_SCHEME=https\nSWG_MGMT_IP=192.0.2.10\nSWG_DATA_IP=192.0.2.11\n",
         encoding="utf-8",

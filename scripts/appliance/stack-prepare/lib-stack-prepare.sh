@@ -14,11 +14,13 @@
 
 # STACK_PREP_DIR (the helpers), STACK_PREP_PYTHON (their interpreter) and PREP_PRIV_BIN are
 # test-gated: resolved with the other gated paths, after the gate is defined (W9-1 GATE-EXEC).
-STACK_PREP_WASM_TIMEOUT="${AMASTAN_STACK_WASM_TIMEOUT:-600}"
-STACK_PREP_POLL="${AMASTAN_STACK_POLL_SECONDS:-5}"
-STACK_PREP_CLASSIFY_DAYS="${AMASTAN_CLASSIFY_JWT_DAYS:-365}"
-STACK_PREP_TOKEN_DAYS="${AMASTAN_SERVICE_TOKEN_DAYS:-365}"
-STACK_PREP_RENEW_DAYS="${AMASTAN_TOKEN_RENEW_DAYS:-30}"
+# So are the waits (STACK_PREP_WASM_TIMEOUT, STACK_PREP_POLL, STACK_PREP_ENVOY_WAIT,
+# STACK_PREP_WAIT_PROGRESS) and the CA followers' state directory (W9-SEC1).
+# W9-SEC1: token lifetimes and the renewal threshold are fixed; nothing set them.
+STACK_PREP_CLASSIFY_DAYS=365
+STACK_PREP_TOKEN_DAYS=365
+STACK_PREP_RENEW_DAYS=30
+readonly STACK_PREP_CLASSIFY_DAYS STACK_PREP_TOKEN_DAYS STACK_PREP_RENEW_DAYS
 
 PREP_KEYFILE="config/mongo/keyfile"
 PREP_WASM_JSON="config/generated/wasm_plugin_config.json"
@@ -1722,13 +1724,21 @@ PREP_SSO_LIB=$(prep_test_gated_path AMASTAN_SSO_LIB "$ROOT/scripts/appliance/lib
 # Ruling W9-1 GATE-EXEC: so are the programs the steps run before the gate (the interpreter, the
 # helpers it runs, amastan-priv): the fixed ones unless the disposable-VM marker is valid.
 STACK_PREP_DIR=$(prep_test_gated_path AMASTAN_STACK_PREPARE_DIR "$ROOT/scripts/appliance/stack-prepare")
-STACK_PREP_PYTHON=$(prep_test_gated_path AMASTAN_STACK_PYTHON python3)
+# W9-SEC1: the interpreter is an absolute path (python3-minimal's), never a PATH lookup.
+STACK_PREP_PYTHON=$(prep_test_gated_path AMASTAN_STACK_PYTHON /usr/bin/python3)
 PREP_PRIV_BIN=$(prep_test_gated_path AMASTAN_PRIV_BIN /usr/local/sbin/amastan-priv)
 readonly PREP_LAB_MARKER PREP_HOST_FIREWALL PREP_EGRESS_DIR PREP_SSO_LIB STACK_PREP_DIR STACK_PREP_PYTHON PREP_PRIV_BIN
 # W9-4 Q4: the Keycloak truststore folder prep_dirs creates (as root): the fixed one unless the
 # disposable-VM marker is valid.
 PREP_KEYCLOAK_TRUSTSTORE=$(prep_test_gated_path AMASTAN_KEYCLOAK_TRUSTSTORE_DIR /var/lib/amastan/keycloak-truststore)
 readonly PREP_KEYCLOAK_TRUSTSTORE
+# W9-SEC1: the waits and the CA followers' state directory (reads below), test-gated the same way.
+STACK_PREP_WASM_TIMEOUT=$(prep_test_gated_path AMASTAN_STACK_WASM_TIMEOUT 600)
+STACK_PREP_POLL=$(prep_test_gated_path AMASTAN_STACK_POLL_SECONDS 5)
+STACK_PREP_ENVOY_WAIT=$(prep_test_gated_path AMASTAN_STACK_ENVOY_WAIT_SECONDS 180)
+STACK_PREP_WAIT_PROGRESS=$(prep_test_gated_path AMASTAN_STACK_WAIT_PROGRESS_SECONDS 30)
+PREP_FOLLOWERS_STATE_DIR=$(prep_test_gated_path AMASTAN_CA_FOLLOWERS_STATE_DIR /run/amastan)
+readonly STACK_PREP_WASM_TIMEOUT STACK_PREP_POLL STACK_PREP_ENVOY_WAIT STACK_PREP_WAIT_PROGRESS PREP_FOLLOWERS_STATE_DIR
 
 # Deploy scripts only (amastan-stack-up never calls it): decides AMASTAN_MGMT_EGRESS for this
 # deploy. No option: the lab marker (the one refuse_lab uses) is the only selector. A value
@@ -1842,7 +1852,7 @@ amastan_mgmt_egress_gate() {
   local model verdict switch=off rc=0
   [[ ${AMASTAN_MGMT_EGRESS:-} == on ]] && switch=on
   ((${#argv[@]} >= 2)) || die "mgmt_egress_render_failed:no_argv"
-  command -v python3 >/dev/null 2>&1 || die "mgmt_egress_render_failed:no_python"
+  command -v "$STACK_PREP_PYTHON" >/dev/null 2>&1 || die "mgmt_egress_render_failed:no_python"
   model="$("${argv[@]}" config --format json)" || rc=$?
   if ((rc)); then
     # The same report as every other model reader (prep_compose_model); compose's message is above.
@@ -1850,7 +1860,7 @@ amastan_mgmt_egress_gate() {
     die "mgmt_egress_render_failed:render"
   fi
   [[ -n $model ]] || die "mgmt_egress_render_failed:empty"
-  if ! verdict="$(python3 -I -c "$_PREP_MGMT_EGRESS_GATE_PY" "$switch" "${argv[0]}" <<<"$model")"; then
+  if ! verdict="$("$STACK_PREP_PYTHON" -I -c "$_PREP_MGMT_EGRESS_GATE_PY" "$switch" "${argv[0]}" <<<"$model")"; then
     die "${verdict:-mgmt_egress_render_failed:check}"
   fi
   log "management egress gate: ${verdict} (switch ${switch})"
@@ -2005,7 +2015,7 @@ amastan_stack_prepare() {
 #   - HAProxy is reloaded (never restarted) when its :8443 file changed since it started and since
 #     the last reload this did (stamp in PREP_FOLLOWERS_STATE_DIR, root's).
 # Idempotent. Sets PREP_FOLLOWERS_SAID to one sentence of what it did (the callers log it).
-PREP_FOLLOWERS_STATE_DIR=${AMASTAN_CA_FOLLOWERS_STATE_DIR:-/run/amastan}
+# PREP_FOLLOWERS_STATE_DIR is resolved with the test-gated paths above (W9-SEC1).
 
 # Seconds since the epoch (with fractions) of a container's start, empty when unknown.
 prep_container_started() {
@@ -2069,8 +2079,7 @@ prep_ca_followers() {
 #   1  (die) HAProxy missing, restarting, unhealthy or not listening on :8443; or compose up
 #      failed and something other than Envoy is down, or nothing visibly is.
 # Every appliance layout amastan-stack-up runs (Standard, Lite, Community) has a haproxy service.
-STACK_PREP_ENVOY_WAIT="${AMASTAN_STACK_ENVOY_WAIT_SECONDS:-180}"
-STACK_PREP_WAIT_PROGRESS="${AMASTAN_STACK_WAIT_PROGRESS_SECONDS:-30}"
+# STACK_PREP_ENVOY_WAIT and STACK_PREP_WAIT_PROGRESS are resolved with the test-gated paths (W9-SEC1).
 
 # One line per container: service|state|health|exitcode (health empty without a healthcheck).
 prep_service_states() {

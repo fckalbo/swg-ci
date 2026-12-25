@@ -261,7 +261,10 @@ func TestRuntimeEnvRoundTripWithRealWriter(t *testing.T) {
 	script := `set -e; source "` + lib + `"; ` +
 		`MAIL_BOOTSTRAP_SMTP_FROM='Amastan Lab <alerts@x.dz>' MAIL_ENGINE_TOKEN='a$b c' SWG_MGMT_IP=192.168.122.78 SWG_DATA_IP=192.168.122.79 ADMIN_UI_SCHEME=https ` +
 		`amastan_write_runtime_env lite "docker compose -p swg-project -f a.yml --profile appliance"`
-	cmd := exec.Command("bash", "-c", script)
+	// W9-SEC1 R2: lib-runtime-env.sh honours AMASTAN_RUNTIME_ENV_FORCE only under the disposable-VM
+	// marker (W9-1's gate): the writer runs under it.
+	marker, _ := filepath.Abs("../../../tests/productization/with_disposable_marker.sh")
+	cmd := exec.Command(marker, "bash", "-c", script)
 	cmd.Env = append(os.Environ(), "AMASTAN_RUNTIME_ENV_FORCE="+dest, "ROOT="+dir)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Skipf("writer not runnable here: %v %s", err, out)

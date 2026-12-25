@@ -13,9 +13,11 @@ jwt() { # jwt DAYS -> token whose exp is DAYS from now
 run() { # run DAYS SETUP_DONE(0|1)
   : >"$tmp/calls"; rm -f "$tmp/setup.done"; [[ $2 == 1 ]] && : >"$tmp/setup.done"
   printf '{"classify_jwt": "%s"}\n' "$(jwt "$1")" >"$tmp/config/generated/wasm_plugin_config.json"
+  # W9-SEC1: the root, library and systemctl are test-gated (honoured only under the disposable-VM
+  # marker): the job runs under it.
   AMASTAN_ROOT="$tmp" AMASTAN_SETUP_DONE="$tmp/setup.done" AMASTAN_SYSTEMCTL="$tmp/systemctl" \
     AMASTAN_STACK_PREPARE_LIB="$REPO_ROOT/scripts/appliance/stack-prepare/lib-stack-prepare.sh" \
-    bash "$REPO_ROOT/packaging/image/files/amastan-token-renew" >/dev/null
+    "$REPO_ROOT/tests/productization/with_disposable_marker.sh" bash "$REPO_ROOT/packaging/image/files/amastan-token-renew" >/dev/null
 }
 run 200 1; [[ ! -s $tmp/calls ]] || die "restarted with 200 days left"
 run 10 1; grep -qx "reset-failed amastan-stack.service docker.service" "$tmp/calls" || die "no reset-failed before restart"

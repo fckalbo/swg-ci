@@ -26,6 +26,8 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts/appliance/apply-own-monitoring.sh"
+# W9-SEC1: AMASTAN_RUNTIME_ENV_FORCE is test-gated, so each run is under the disposable-VM marker.
+WITH_MARKER = ROOT / "tests/productization/with_disposable_marker.sh"
 MONITORING_SET = {"grafana_ha", "loki", "loki-init", "promtail", "tempo", "otel-collector", "cadvisor"}
 NEVER = {"prometheus_ha", "alertmanager"}
 DOTENV = "REDIS_PASSWORD='keep-me'\nSWG_OWN_MONITORING=0\nSWG_SSO_ENABLED=0\n"
@@ -60,7 +62,8 @@ def _run(tmp_path: Path, runtime: Path, *args: str) -> subprocess.CompletedProce
     env["AMASTAN_RUNTIME_ENV_FORCE"] = str(runtime)
     env["AMASTAN_MODULES_FILE"] = str(tmp_path / "no-operator-modules.yaml")
     env["REMOTE_DIR"] = str(tmp_path)
-    return subprocess.run(["bash", str(SCRIPT), *args], capture_output=True, text=True, env=env, cwd=ROOT, timeout=120)
+    return subprocess.run([str(WITH_MARKER), "bash", str(SCRIPT), *args], capture_output=True, text=True, env=env, cwd=ROOT,
+                          timeout=120)
 
 
 def _calls(log: Path) -> list[list[str]]:
@@ -213,7 +216,8 @@ def test_the_callers_environment_has_no_effect(tmp_path: Path, arg: str) -> None
     dotenv = DOTENV if arg == "on" else DOTENV.replace("SWG_OWN_MONITORING=0", "SWG_OWN_MONITORING=1")
     log, runtime, env_file = _box(tmp_path, dotenv=dotenv)
     env, marker = _poisoned_env(tmp_path, runtime)
-    proc = subprocess.run(["bash", str(SCRIPT), arg], capture_output=True, text=True, env=env, cwd=ROOT, timeout=120)
+    proc = subprocess.run([str(WITH_MARKER), "bash", str(SCRIPT), arg], capture_output=True, text=True, env=env, cwd=ROOT,
+                          timeout=120)
     out = _reply(proc)
     assert not marker.exists(), marker.read_text(encoding="utf-8")
     key = "stopped" if arg == "on" else "started"

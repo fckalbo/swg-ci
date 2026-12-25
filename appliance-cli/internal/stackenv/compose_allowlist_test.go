@@ -9,6 +9,8 @@ import (
 )
 
 func TestCommunityComposeArgvProductOnly(t *testing.T) {
+	// W9-SEC1 R5: Setup always writes the scheme; http is what the builder guessed before (setup only).
+	t.Setenv("ADMIN_UI_SCHEME", "http")
 	if os.Getenv("AMASTAN_DOCKER_BIN") != "" {
 		return
 	}
