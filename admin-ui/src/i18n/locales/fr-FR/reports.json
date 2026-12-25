@@ -147,6 +147,7 @@
     "waitingMany": "{{waiting}} événements en attente",
     "nextTry": "Prochain essai vers {{time}}.",
     "lastError": "Dernière erreur : {{error}}.",
+    "writeFailedCertHint": "Cet export envoie un certificat client. Si le récepteur a refusé ce certificat, rien n’a été envoyé, et le refus peut apparaître ici comme un échec d’écriture. Vérifiez que le récepteur fait confiance à ce certificat.",
     "pausedHelp": "Les événements sont gardés sur cette appliance et envoyés dans l’ordre dès que votre SIEM répond à nouveau. Enregistrer ou un test réussi relance l’envoi tout de suite.",
     "droppedFull": "{{dropped}} événements ont été perdus car la file d’attente était pleine.",
     "webhookJsonOnly": "Le webhook envoie du JSON : un événement seul en objet JSON, plusieurs en lot compressé gzip. CEF et LEEF ne concernent que syslog.",

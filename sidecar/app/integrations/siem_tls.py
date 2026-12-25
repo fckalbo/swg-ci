@@ -18,6 +18,8 @@ import errno as errno_mod
 import hashlib
 import logging
 import os
+import select
+import socket
 import ssl
 import unicodedata
 from dataclasses import dataclass
@@ -182,6 +184,33 @@ class _ReceiverClosed(Exception):
     """EOF in the settle probe: the receiver went away, so the batch is not sent."""
 
 
+_PEER_GONE = select.POLLHUP | select.POLLERR | getattr(select, "POLLRDHUP", 0)
+
+
+def _answered_and_gone(writer: asyncio.StreamWriter) -> bool:
+    """New connection, before the first write: True when the receiver has sent bytes nobody has
+    read yet and has already closed or reset the connection. A TLS 1.3 receiver checks the client
+    certificate after the client's side of the handshake is done, so its alert and its reset can
+    both be here before we write; a write would then report only the reset.
+
+    Non-blocking, no data consumed: a zero-timeout poll, then MSG_PEEK on a duplicate of the raw
+    socket. An open connection is left alone (bytes queued there can be session tickets, and no
+    read may wait on them). A reset with nothing queued raises from the peek as the same OSError
+    the write would have raised, so it keeps its name."""
+    tsock = writer.get_extra_info("socket")
+    if tsock is None:
+        return False
+    with tsock.dup() as raw:
+        poller = select.poll()
+        poller.register(raw.fileno(), _PEER_GONE)
+        if not poller.poll(0):
+            return False
+        try:
+            return bool(raw.recv(1, socket.MSG_PEEK | socket.MSG_DONTWAIT))
+        except (BlockingIOError, InterruptedError):
+            return False
+
+
 # The leader's one open connection (forwarding and replay share it; Test never uses it).
 _held: _Conn | None = None
 
@@ -239,6 +268,11 @@ async def send_frames(
             conn = _Conn(key=key, loop=asyncio.get_running_loop(), reader=reader, writer=writer)
             if reuse:
                 _held = conn
+            if _answered_and_gone(writer):
+                # Read what the receiver sent through TLS first: its alert raises here and names
+                # the trip. The receiver is gone, so this read ends at once (alert, EOF or reset).
+                if await asyncio.wait_for(conn.reader.read(1), timeout=SETTLE_SEC) == b"":
+                    raise _ReceiverClosed()
         conn.writer.write(b"".join(frames))
         await asyncio.wait_for(conn.writer.drain(), timeout=WRITE_TIMEOUT_SEC)
         try:
@@ -254,7 +288,11 @@ async def send_frames(
     except (ssl.SSLError, ssl.CertificateError) as exc:
         set_last_error(_classify_ssl(exc))
     except OSError as exc:
-        set_last_error(f"{'write_failed' if conn is not None else 'connect_failed'}:{_errno_name(exc)}")
+        held = conn.reader.exception() if conn is not None else None
+        if isinstance(held, ssl.SSLError):
+            set_last_error(_classify_ssl(held))  # the receiver's TLS alert, read before the reset
+        else:
+            set_last_error(f"{'write_failed' if conn is not None else 'connect_failed'}:{_errno_name(exc)}")
     else:
         if not reuse:
             conn.close()

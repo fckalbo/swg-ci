@@ -147,6 +147,7 @@
     "waitingMany": "{{waiting}} events waiting",
     "nextTry": "Next try around {{time}}.",
     "lastError": "Last error: {{error}}.",
+    "writeFailedCertHint": "This export sends a client certificate. If the receiver refused that certificate, nothing was sent, and the refusal can show up here as a write failure. Check that the receiver trusts this certificate.",
     "pausedHelp": "Events are kept on this appliance and sent in order once your SIEM answers again. Save or a successful test resumes sending now.",
     "droppedFull": "{{dropped}} events were dropped because the waiting queue was full.",
     "webhookJsonOnly": "Webhook sends JSON: one event as a JSON object, several as a gzip batch. CEF and LEEF apply to syslog only.",
