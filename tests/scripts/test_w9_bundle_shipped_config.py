@@ -5,9 +5,12 @@ The update bundle shipped ``scripts/runtime/render-envoy-configs.py`` but not th
 updated box's stack start failed to render Envoy. Written before the fix: every test here fails on
 caebe76d5.
 
-(a) A bundle built from this tree (the pinned base, as a release builds it) holds the four
-    templates; on the base release's image tree overlaid with the bundle's config files, the
-    renderer the bundle ships renders all four (the fixture of test_envoy_config_rendering.py).
+(a) A bundle built from this tree holds the four templates; on the base release's image tree
+    overlaid with the bundle's config files, the renderer the bundle ships renders all four (the
+    fixture of test_envoy_config_rendering.py). The base is the tests' own (FINDING
+    W9-BUNDLE-TESTS-NEED-PRIVATE-BASE): a throw-away repo of this tree's shipped files whose base
+    commit has base-shaped templates (no connect-IP marker), passed with --base-ref; the pinned
+    base (scripts/release/update-base-ref) is a private commit a public clone does not have.
 (b) The guard watches config/ and scripts/runtime/: a changed image-shipped file there that is
     neither in UPDATE_CONFIG_PATHS nor on NOT_ON_BOX stops the build, named.
 (b2) A stale NOT_ON_BOX entry stops the build: its file is gone, or a reader the derivation sees
@@ -23,7 +26,9 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
+import tarfile
 from pathlib import Path
 from types import ModuleType
 from unittest import mock
@@ -33,7 +38,6 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_envoy_config_rendering import FIXTURE_ENV, make_fixture_source  # noqa: E402
 from test_w9_7_update_config_derived import RED_CASE, _build, _git, _guard, _list, _set_list, scratch, throwaway, ucp  # noqa: E402, F401
-from test_w9_update_compose_set import _tree_from_ref  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 BUNDLE = ROOT / "scripts/release/build-update-bundle.sh"
@@ -78,10 +82,60 @@ def _commit(repo: Path, msg: str) -> None:
 # ---------- (a) the bundle ships the templates, and the shipped renderer renders on a base box ----------
 
 
+CONNECT_IP_MARKER = "# __AMASTAN_CONNECT_IP_TO_BUMP__"
+BASE_SHAPED = "# w9 test base: this template as a base release shipped it (no connect-IP marker)\n"
+
+
+def _base_shaped(text: str) -> str:
+    """A template as the base release had it: without the connect-IP marker line the renderer of this
+    tree needs in a template with the TLS bump (one header line also marks every template touched)."""
+    return BASE_SHAPED + "".join(ln for ln in text.splitlines(keepends=True) if ln.strip() != CONNECT_IP_MARKER)
+
+
 @pytest.fixture(scope="module")
-def bundle(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """This tree's Community bundle against the pinned base (scripts/release/update-base-ref)."""
-    return _build(ROOT, tmp_path_factory.mktemp("w9-bundle-shipped"), "community")
+def own_base(ucp: ModuleType, tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, str]:  # noqa: F811
+    """(repo, base): a throw-away repo of this tree's shipped files (and the bundle builder), whose base
+    commit has the four templates base-shaped and whose next commit is this tree. It has no
+    scripts/release/update-base-ref: every use passes the base explicitly, and nothing resolves the
+    pinned base (a private commit; FINDING W9-BUNDLE-TESTS-NEED-PRIVATE-BASE)."""
+    repo = tmp_path_factory.mktemp("w9-bundle-base") / "repo"
+    extra = (
+        ".gitattributes",
+        "scripts/release/build-update-bundle.sh",
+        "scripts/release/update_config_paths.py",
+        "scripts/release/emit-release-sbom.py",
+        "scripts/release/sign-release-blob.sh",
+    )
+    for rel in sorted(ucp.shipped_files(ROOT) | set(extra)):
+        (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(ROOT / rel, repo / rel)
+    (repo / "scripts/release/update-base-ref").unlink(missing_ok=True)
+    for t in TEMPLATES:
+        (repo / t).write_text(_base_shaped((ROOT / t).read_text(encoding="utf-8")), encoding="utf-8")
+    assert CONNECT_IP_MARKER in (ROOT / "config/envoy-standard.yaml.tmpl").read_text(encoding="utf-8"), "the marker moved: the base is not base-shaped"
+    _git(repo, "init", "-q")
+    _commit(repo, "base release")
+    base = _git(repo, "rev-parse", "HEAD").strip()
+    for t in TEMPLATES:
+        shutil.copy2(ROOT / t, repo / t)
+    _commit(repo, "the release line")
+    return repo, base
+
+
+def _tree_at(repo: Path, ref: str, dest: Path) -> None:
+    """The tree of ref in repo (the files the image installed on a box of that release)."""
+    tar = dest.parent / f"{dest.name}.tar"
+    subprocess.run(["git", "-C", str(repo), "archive", "--format=tar", "-o", str(tar), ref], check=True, capture_output=True, timeout=600)
+    dest.mkdir()
+    with tarfile.open(tar) as tf:
+        tf.extractall(dest, filter="data")
+
+
+@pytest.fixture(scope="module")
+def bundle(own_base: tuple[Path, str], tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """This tree's Community bundle against the tests' own base (--base-ref)."""
+    repo, base = own_base
+    return _build(repo, tmp_path_factory.mktemp("w9-bundle-shipped"), "community", base)
 
 
 def test_the_bundle_holds_the_four_envoy_templates(bundle: Path) -> None:
@@ -94,10 +148,11 @@ def test_the_bundle_holds_the_four_envoy_templates(bundle: Path) -> None:
         assert t in man["config_modes"], f"{t} has no image mode"
 
 
-def test_the_shipped_renderer_renders_all_four_on_a_base_box(bundle: Path, tmp_path: Path) -> None:
-    base = (ROOT / "scripts/release/update-base-ref").read_text(encoding="utf-8").strip()
+def test_the_shipped_renderer_renders_all_four_on_a_base_box(own_base: tuple[Path, str], bundle: Path, tmp_path: Path) -> None:
+    repo, base = own_base
     box = tmp_path / "box"
-    _tree_from_ref(base, box)
+    _tree_at(repo, base, box)
+    assert CONNECT_IP_MARKER not in (box / "config/envoy-standard.yaml.tmpl").read_text(encoding="utf-8"), "the base box is not base-shaped"
     man = json.loads((bundle / "manifest.json").read_text(encoding="utf-8"))
     assert RENDERER in man["config_paths"], "the bundle no longer ships the renderer: this case is stale"
     for rel in man["config_paths"]:
@@ -197,7 +252,7 @@ def test_a_not_on_box_entry_a_shipped_reader_now_reads_stops_the_build(ucp: Modu
 # ---------- (b3) the templates are derived from the renderer's CONFIGS ----------
 
 
-def test_the_derivation_reaches_the_templates_through_the_renderers_configs(ucp: ModuleType) -> None:  # noqa: F811
+def test_the_derivation_reaches_the_templates_through_the_renderers_configs(ucp: ModuleType, own_base: tuple[Path, str]) -> None:  # noqa: F811
     renderer = _load(ROOT / RENDERER, "render_envoy_configs_w9_bundle")
     want = {f"config/{n}.tmpl" for n in renderer.CONFIGS}
     assert want == set(TEMPLATES), f"the renderer's CONFIGS changed: {sorted(want)}"
@@ -205,7 +260,8 @@ def test_the_derivation_reaches_the_templates_through_the_renderers_configs(ucp:
     for t in sorted(want):
         assert t in d.reads, f"the derivation does not see that the box reads {t}"
         assert d.reads[t].via == f"{RENDERER} (CONFIGS)", f"{t}: reached through {d.reads[t].via}, not the renderer's CONFIGS"
-    derived = ucp.derived_list(ROOT, ucp.pinned_base(ROOT))
+    repo, base = own_base  # the templates changed since this base (as since a real one)
+    derived = ucp.derived_list(repo, base)
     listed = _list(BUNDLE.read_text(encoding="utf-8"), "UPDATE_CONFIG_PATHS")
     for t in sorted(want):
         assert t in derived and t in listed, f"{t}: derived {t in derived}, listed {t in listed}"
