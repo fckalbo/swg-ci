@@ -406,6 +406,17 @@ groups:
           summary: "Edge policy snapshot lags a list or override change"
           description: "A block/allow/override change is more than 60 seconds ahead of the edge snapshot. Check the Redis build lock (swg:edge_snapshot:build:*) and sidecar edge_policy rebuild logs."
 
+      # W11 s05b: the published edge bundle leaves allow entries out so it fits the filter's fetch limit
+      # (edge_policy/bundle_trim.py). The sidecar decides those hosts; no block is ever left out.
+      - alert: EdgePolicyBundleTrimmed
+        expr: max without (pid) (swg_edge_bundle_trimmed_allows) > 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $value | printf \"%.0f\" }} allow entries are left out of the edge bundle; the appliance checks those sites"
+          description: "The allow and block lists are too large for the proxy's policy bundle, so Amastan left {{ $value | printf \"%.0f\" }} allow entries out of it (allows without an end time first). The appliance checks those sites; if that check is down, they are blocked until it is back (the gateway fails closed by default). No block is ever left out. Remove allow entries you no longer need."
+
   - name: swg-cert-rotation
     rules:
       # W2-J: Admin UI bands follow sidecar companion gauges (cert-rotator owns days series).

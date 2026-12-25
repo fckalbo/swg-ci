@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import time
 import urllib.parse
+from typing import Any
 
 from fastapi import BackgroundTasks
 
@@ -28,6 +29,7 @@ from ..classifier_metrics import (
 from .. import blocklist_local, warn_proceed
 from ..classifier_utils import extract_hostname, normalize_hostname_idna, sanitize_url_for_logging, threat_feed_hash
 from ..edge_policy import suffix_table
+from ..edge_policy.suffix_compiler import CDN_CLASS_TENANT
 from ..auth import get_tenant_key
 from .cache_invalidation import (
     format_cached_score,
@@ -546,6 +548,18 @@ async def _redis_circuit_open_response_for(identity: Identity):
     )
 
 
+async def _with_timed_rule_flag(
+    response: dict[str, Any], *, domain: str, tenant_id: str, kinds: tuple[str, ...]
+) -> dict[str, Any]:
+    """W11 s05b round 2: an allow that rests on a rule with an end time (or where that cannot be read) is for this
+    request only (``cacheable: false``), so the edge never caches it past the end time (``allow_rests_on_timed_rule``)."""
+    from .repository import allow_rests_on_timed_rule
+
+    if await allow_rests_on_timed_rule(domain, tenant_id=tenant_id, kinds=kinds):
+        return {**response, "cacheable": False}
+    return response
+
+
 def _record_policy_hit(hit_type: str) -> None:
     swg_policy_verdict_total.labels(hit_type=hit_type).inc()
     swg_classify_path_total.labels(path="policy_hit").inc()
@@ -867,13 +881,18 @@ class PolicyService:
                 return PolicyDecision(
                     outcome=PolicyOutcome.ALLOW,
                     # reason on the body: coalesce waiters log Activity from the response (N13).
-                    response={
-                        "verdict": "allow",
-                        "score": 0.0,
-                        "override": True,
-                        "decided_by": "override",
-                        "reason": "override",
-                    },
+                    response=await _with_timed_rule_flag(
+                        {
+                            "verdict": "allow",
+                            "score": 0.0,
+                            "override": True,
+                            "decided_by": "override",
+                            "reason": "override",
+                        },
+                        domain=domain,
+                        tenant_id=tenant_id,
+                        kinds=("override",),
+                    ),
                     hit_type="override_allow",
                 )
             if override_early == "rbi":
@@ -1251,11 +1270,32 @@ class PolicyService:
             )
             return PolicyDecision(
                 outcome=PolicyOutcome.ALLOW,
-                response={"verdict": "allow", "score": 0.0, "reason": "whitelist"},
+                response=await _with_timed_rule_flag(
+                    {"verdict": "allow", "score": 0.0, "reason": "whitelist"},
+                    domain=domain,
+                    tenant_id=tenant_id,
+                    kinds=("allow", "wildcard"),
+                ),
                 hit_type="whitelist",
             )
 
-        if domain and suffix_table.lookup_allow(domain):
+        suffix_hit = suffix_table.lookup_allow_match(domain) if domain else None
+        suffix_response = None
+        if suffix_hit is not None and suffix_hit.cdn_class == CDN_CLASS_TENANT:
+            # W11 s07a round 2: a tenant suffix is an operator's wildcard base, in the table the last publish left.
+            # It allows only while that base's wildcard is active (unreadable: not); an ended base does not fall
+            # back to a shorter one, the request goes on to the checks below. One HMGET, the cache marking with it.
+            from .repository import tenant_suffix_allow_state
+
+            active, timed = await tenant_suffix_allow_state(domain, suffix_hit.suffix, tenant_id=tenant_id)
+            if not active:
+                logger.debug("Suffix allow of %s skipped: wildcard base %s has ended", domain, suffix_hit.suffix)
+                suffix_hit = None
+            else:
+                suffix_response = {"verdict": "allow", "score": 0.0, "reason": "suffix_allow"}
+                if timed:
+                    suffix_response["cacheable"] = False
+        if suffix_hit is not None:
             metrics.total_requests.labels(method=method, endpoint="/classify").inc()
             metrics.verdict_counter.labels(verdict="allow_suffix").inc()
             clf._timing_mark(_timing, "allow_suffix")
@@ -1278,7 +1318,14 @@ class PolicyService:
             )
             return PolicyDecision(
                 outcome=PolicyOutcome.ALLOW,
-                response={"verdict": "allow", "score": 0.0, "reason": "suffix_allow"},
+                # A dedicated suffix: as before, for this request only when a parent's wildcard has an end time.
+                response=suffix_response
+                or await _with_timed_rule_flag(
+                    {"verdict": "allow", "score": 0.0, "reason": "suffix_allow"},
+                    domain=domain,
+                    tenant_id=tenant_id,
+                    kinds=("wildcard",),
+                ),
                 hit_type="suffix_allow",
             )
 
@@ -1324,13 +1371,18 @@ class PolicyService:
                 metrics.record_policy_hit("override_allow")
                 return PolicyDecision(
                     outcome=PolicyOutcome.ALLOW,
-                    response={
-                        "verdict": "allow",
-                        "score": 0.0,
-                        "override": True,
-                        "decided_by": "override",
-                        "reason": "override",
-                    },
+                    response=await _with_timed_rule_flag(
+                        {
+                            "verdict": "allow",
+                            "score": 0.0,
+                            "override": True,
+                            "decided_by": "override",
+                            "reason": "override",
+                        },
+                        domain=domain,
+                        tenant_id=tenant_id,
+                        kinds=("override",),
+                    ),
                     hit_type="override_allow",
                 )
             if override == "rbi":

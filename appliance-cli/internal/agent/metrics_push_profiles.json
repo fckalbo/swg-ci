@@ -336,6 +336,10 @@
    "signature_id",
    "tenant_id"
   ],
+  "swg_edge_bundle_trimmed_allows": [
+   "instance",
+   "job"
+  ],
   "swg_edge_snapshot_age_seconds": [
    "instance",
    "job"
@@ -534,6 +538,7 @@
    "swg_dlp_mime_skip_total",
    "swg_dlp_scan_duration_seconds_bucket",
    "swg_dlp_signature_blocks_total",
+   "swg_edge_bundle_trimmed_allows",
    "swg_edge_snapshot_age_seconds",
    "swg_edge_snapshot_change_lag_seconds",
    "swg_email_duplicates_skipped_total",

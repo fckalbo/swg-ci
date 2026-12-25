@@ -290,6 +290,12 @@ class FakeRedis:
     async def hget(self, key: str, field: str):
         return self.hashes.get(key, {}).get(field)
 
+    async def hmget(self, key: str, fields, *more: str) -> list:
+        # W11 s05b round 2: the sidecar reads every expiry an allow may rest on in one HMGET.
+        names = [fields, *more] if isinstance(fields, str) else [*fields, *more]
+        bucket = self.hashes.get(key, {})
+        return [bucket.get(f) for f in names]
+
     async def hgetall(self, key: str) -> dict[str, str]:
         # W2-PF21: edge snapshot build always reads swg:overrides via HGETALL.
         return dict(self.hashes.get(key, {}))

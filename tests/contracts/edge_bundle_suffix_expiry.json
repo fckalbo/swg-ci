@@ -1,0 +1,573 @@
+{
+ "_comment": "W11 s07a contract fixture (FINDING W11-SUFFIX-EXPIRY-EDGE). Written by sidecar/tests/test_w11_s07a_suffix_expiry.py (UPDATE_CONTRACT_FIXTURES=1) from the real snapshot builder; read by my-wasm-filter/src/suffix_expiry_tests.rs. Do not edit by hand. live: built at built_at_ms with rule_expiry; untimed: the same bases without wildcard end times (field absent); inner_ended / outer_ended: live with a nested tenant table the builder never writes (PSL guard), for the longest-match rule. A case applies its patch over its bundle's top-level keys; l1 is lookup_l1_at(host, now_ms). A refused patch makes try_parse_plugin_policy fail.",
+ "built_at_ms": 1798200000000,
+ "bundles": {
+  "inner_ended": {
+   "allow_bloom_b64": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+   "allow_exact_b64": "U1dHRVhDVDEBAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACwAAAGxpc3RlZC50ZXN0",
+   "allow_expires": {
+    "listed.test": 1798286400000
+   },
+   "block_bloom_b64": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAA=",
+   "block_exact_b64": "U1dHRVhDVDEBAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAAAAGJsb2NrZWQudGVzdA==",
+   "bloom_bits": 4096,
+   "bloom_hashes": 3,
+   "suffix_allow_expires": {
+    "inner.outer.com": 1798203600000
+   },
+   "suffix_b64": "U1dHU1VGMQABAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADwABAA8AAAAJAAEAaW5uZXIub3V0ZXIuY29tb3V0ZXIuY29t",
+   "version": 1
+  },
+  "live": {
+   "allow_bloom_b64": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+   "allow_exact_b64": "U1dHRVhDVDEBAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACwAAAGxpc3RlZC50ZXN0",
+   "allow_expires": {
+    "listed.test": 1798286400000
+   },
+   "block_bloom_b64": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAA=",
+   "block_exact_b64": "U1dHRVhDVDEBAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAAAAGJsb2NrZWQudGVzdA==",
+   "bloom_bits": 4096,
+   "bloom_hashes": 3,
+   "suffix_allow_expires": {
+    "mixedbase.com": 1798199700000,
+    "sharedcdn.com": 1798207200000,
+    "timedbase.com": 1798203600000
+   },
+   "suffix_b64": "U1dHU1VGMQABAAUAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAABAAAAANAAEAHQAAAAwAAQApAAAADQABADYAAAANAAEAZGVkaWNhdGVkY2RuLmNvbW1peGVkYmFzZS5jb21wZXJtYmFzZS5jb21zaGFyZWRjZG4uY29tdGltZWRiYXNlLmNvbQ==",
+   "version": 1
+  },
+  "outer_ended": {
+   "allow_bloom_b64": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+   "allow_exact_b64": "U1dHRVhDVDEBAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACwAAAGxpc3RlZC50ZXN0",
+   "allow_expires": {
+    "listed.test": 1798286400000
+   },
+   "block_bloom_b64": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAA=",
+   "block_exact_b64": "U1dHRVhDVDEBAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAAAAGJsb2NrZWQudGVzdA==",
+   "bloom_bits": 4096,
+   "bloom_hashes": 3,
+   "suffix_allow_expires": {
+    "outer.com": 1798203600000
+   },
+   "suffix_b64": "U1dHU1VGMQABAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADwABAA8AAAAJAAEAaW5uZXIub3V0ZXIuY29tb3V0ZXIuY29t",
+   "version": 1
+  },
+  "untimed": {
+   "allow_bloom_b64": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+   "allow_exact_b64": "U1dHRVhDVDEBAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACwAAAGxpc3RlZC50ZXN0",
+   "allow_expires": {
+    "listed.test": 1798286400000
+   },
+   "block_bloom_b64": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAA=",
+   "block_exact_b64": "U1dHRVhDVDEBAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAAAAGJsb2NrZWQudGVzdA==",
+   "bloom_bits": 4096,
+   "bloom_hashes": 3,
+   "suffix_b64": "U1dHU1VGMQABAAYAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAABAAAAANAAEAHQAAAA0AAQAqAAAADAABADYAAAANAAEAQwAAAA0AAQBkZWRpY2F0ZWRjZG4uY29tZW5kZWRiYXNlLmNvbW1peGVkYmFzZS5jb21wZXJtYmFzZS5jb21zaGFyZWRjZG4uY29tdGltZWRiYXNlLmNvbQ==",
+   "version": 1
+  }
+ },
+ "cases": [
+  {
+   "bundle": "live",
+   "host": "x.timedbase.com",
+   "l1": [
+    "Allow",
+    "SuffixAllow"
+   ],
+   "now_ms": 1798200000000,
+   "patch": null,
+   "why": "live base before its end"
+  },
+  {
+   "bundle": "live",
+   "host": "x.timedbase.com",
+   "l1": [
+    "Allow",
+    "SuffixAllow"
+   ],
+   "now_ms": 1798203599999,
+   "patch": null,
+   "why": "one ms before its end"
+  },
+  {
+   "bundle": "live",
+   "host": "x.timedbase.com",
+   "l1": [
+    "Miss",
+    "Miss"
+   ],
+   "now_ms": 1798203600000,
+   "patch": null,
+   "why": "at its end"
+  },
+  {
+   "bundle": "live",
+   "host": "x.timedbase.com",
+   "l1": [
+    "Miss",
+    "Miss"
+   ],
+   "now_ms": 1798203600001,
+   "patch": null,
+   "why": "after its end"
+  },
+  {
+   "bundle": "live",
+   "host": "deep.a.timedbase.com",
+   "l1": [
+    "Miss",
+    "Miss"
+   ],
+   "now_ms": 1798290000000,
+   "patch": null,
+   "why": "a day after its end, no build since"
+  },
+  {
+   "bundle": "live",
+   "host": "X.TimedBase.COM:443",
+   "l1": [
+    "Allow",
+    "SuffixAllow"
+   ],
+   "now_ms": 1798203599999,
+   "patch": null,
+   "why": "case and port, before"
+  },
+  {
+   "bundle": "live",
+   "host": "X.TimedBase.COM:443",
+   "l1": [
+    "Miss",
+    "Miss"
+   ],
+   "now_ms": 1798203600000,
+   "patch": null,
+   "why": "case and port, at the end"
+  },
+  {
+   "bundle": "live",
+   "host": "timedbase.com",
+   "l1": [
+    "Miss",
+    "Miss"
+   ],
+   "now_ms": 1798200000000,
+   "patch": null,
+   "why": "the apex is not under *.timedbase.com (never a suffix allow)"
+  },
+  {
+   "bundle": "live",
+   "host": "x.timedbase.com.",
+   "l1": [
+    "Miss",
+    "Miss"
+   ],
+   "now_ms": 1798200000000,
+   "patch": null,
+   "why": "trailing dot: no suffix match today (BE-W07), the sidecar decides"
+  },
+  {
+   "bundle": "live",
+   "host": "x.permbase.com",
+   "l1": [
+    "Allow",
+    "SuffixAllow"
+   ],
+   "now_ms": 2113560000000,
+   "patch": null,
+   "why": "untimed base: no entry, permanent"
+  },
+  {
+   "bundle": "live",
+   "host": "x.dedicatedcdn.com",
+   "l1": [
+    "Allow",
+    "SuffixAllow"
+   ],
+   "now_ms": 1798203600001,
+   "patch": null,
+   "why": "a dedicated suffix: no entry, never timed"
+  },
+  {
+   "bundle": "live",
+   "host": "x.sharedcdn.com",
+   "l1": [
+    "Allow",
+    "SuffixAllow"
+   ],
+   "now_ms": 1798207199999,
+   "patch": null,
+   "why": "on the shared list too: a tenant allow, timed"
+  },
+  {
+   "bundle": "live",
+   "host": "x.sharedcdn.com",
+   "l1": [
+    "Miss",
+    "Miss"
+   ],
+   "now_ms": 1798207200000,
+   "patch": null,
+   "why": "on the shared list too: ended"
+  },
+  {
+   "bundle": "live",
+   "host": "x.endedbase.com",
+   "l1": [
+    "Miss",
+    "Miss"
+   ],
+   "now_ms": 1798200000000,
+   "patch": null,
+   "why": "ended before the build: not in the table"
+  },
+  {
+   "bundle": "live",
+   "host": "x.mixedbase.com",
+   "l1": [
+    "Miss",
+    "Miss"
+   ],
+   "now_ms": 1798200000000,
+   "patch": null,
+   "why": "two expiry fields: the earlier, ended one counts"
+  },
+  {
+   "bundle": "live",
+   "host": "listed.test",
+   "l1": [
+    "Allow",
+    "AllowExact"
+   ],
+   "now_ms": 1798200000000,
+   "patch": null,
+   "why": "a timed exact allow: allow_expires, unchanged"
+  },
+  {
+   "bundle": "live",
+   "host": "listed.test",
+   "l1": [
+    "Miss",
+    "Miss"
+   ],
+   "now_ms": 1798286400000,
+   "patch": null,
+   "why": "a timed exact allow: ended"
+  },
+  {
+   "bundle": "untimed",
+   "host": "x.timedbase.com",
+   "l1": [
+    "Allow",
+    "SuffixAllow"
+   ],
+   "now_ms": 1798290000000,
+   "patch": null,
+   "why": "no field (an older builder): permanent, as before"
+  },
+  {
+   "bundle": "untimed",
+   "host": "x.endedbase.com",
+   "l1": [
+    "Allow",
+    "SuffixAllow"
+   ],
+   "now_ms": 1798200000000,
+   "patch": null,
+   "why": "no field (an older builder): in the table, as before"
+  },
+  {
+   "bundle": "live",
+   "host": "x.timedbase.com",
+   "l1": [
+    "Miss",
+    "Miss"
+   ],
+   "now_ms": 1798200000000,
+   "patch": {
+    "suffix_allow_expires": {
+     "timedbase.com": "soon"
+    }
+   },
+   "why": "malformed: a word"
+  },
+  {
+   "bundle": "live",
+   "host": "x.timedbase.com",
+   "l1": [
+    "Miss",
+    "Miss"
+   ],
+   "now_ms": 1798200000000,
+   "patch": {
+    "suffix_allow_expires": {
+     "timedbase.com": null
+    }
+   },
+   "why": "malformed: null"
+  },
+  {
+   "bundle": "live",
+   "host": "x.timedbase.com",
+   "l1": [
+    "Miss",
+    "Miss"
+   ],
+   "now_ms": 1798200000000,
+   "patch": {
+    "suffix_allow_expires": {
+     "timedbase.com": -1
+    }
+   },
+   "why": "malformed: negative"
+  },
+  {
+   "bundle": "live",
+   "host": "x.timedbase.com",
+   "l1": [
+    "Miss",
+    "Miss"
+   ],
+   "now_ms": 1798200000000,
+   "patch": {
+    "suffix_allow_expires": {
+     "timedbase.com": {}
+    }
+   },
+   "why": "malformed: an object"
+  },
+  {
+   "bundle": "live",
+   "host": "x.timedbase.com",
+   "l1": [
+    "Miss",
+    "Miss"
+   ],
+   "now_ms": 1798200000000,
+   "patch": {
+    "suffix_allow_expires": {
+     "timedbase.com": ""
+    }
+   },
+   "why": "malformed: empty"
+  },
+  {
+   "bundle": "live",
+   "host": "x.timedbase.com",
+   "l1": [
+    "Allow",
+    "SuffixAllow"
+   ],
+   "now_ms": 1798203599999,
+   "patch": {
+    "suffix_allow_expires": {
+     "timedbase.com": "1798203600000"
+    }
+   },
+   "why": "a numeric string is read as ms: before"
+  },
+  {
+   "bundle": "live",
+   "host": "x.timedbase.com",
+   "l1": [
+    "Miss",
+    "Miss"
+   ],
+   "now_ms": 1798203600000,
+   "patch": {
+    "suffix_allow_expires": {
+     "timedbase.com": "1798203600000"
+    }
+   },
+   "why": "a numeric string is read as ms: at the end"
+  },
+  {
+   "bundle": "live",
+   "host": "x.timedbase.com",
+   "l1": [
+    "Allow",
+    "SuffixAllow"
+   ],
+   "now_ms": 1798203599999,
+   "patch": {
+    "suffix_allow_expires": {
+     "TimedBase.COM.": 1798203600000
+    }
+   },
+   "why": "key case and dot"
+  },
+  {
+   "bundle": "live",
+   "host": "x.timedbase.com",
+   "l1": [
+    "Miss",
+    "Miss"
+   ],
+   "now_ms": 1798203600000,
+   "patch": {
+    "suffix_allow_expires": {
+     "TimedBase.COM.": 1798203600000
+    }
+   },
+   "why": "key case and dot: ended"
+  },
+  {
+   "bundle": "live",
+   "host": "x.timedbase.com",
+   "l1": [
+    "Allow",
+    "SuffixAllow"
+   ],
+   "now_ms": 1798290000000,
+   "patch": {
+    "suffix_allow_expires": {}
+   },
+   "why": "an empty object: as absent"
+  },
+  {
+   "bundle": "inner_ended",
+   "host": "x.inner.outer.com",
+   "l1": [
+    "Allow",
+    "SuffixAllow"
+   ],
+   "now_ms": 1798203599999,
+   "patch": null,
+   "why": "longer base, before its end"
+  },
+  {
+   "bundle": "inner_ended",
+   "host": "x.inner.outer.com",
+   "l1": [
+    "Miss",
+    "Miss"
+   ],
+   "now_ms": 1798203600000,
+   "patch": null,
+   "why": "longer base ended: the shorter, untimed one does not stand in"
+  },
+  {
+   "bundle": "inner_ended",
+   "host": "x.outer.com",
+   "l1": [
+    "Allow",
+    "SuffixAllow"
+   ],
+   "now_ms": 1798203600000,
+   "patch": null,
+   "why": "the shorter base is untimed"
+  },
+  {
+   "bundle": "outer_ended",
+   "host": "x.inner.outer.com",
+   "l1": [
+    "Allow",
+    "SuffixAllow"
+   ],
+   "now_ms": 1798203600000,
+   "patch": null,
+   "why": "the longer base is untimed: the shorter one's end is not its"
+  },
+  {
+   "bundle": "outer_ended",
+   "host": "x.outer.com",
+   "l1": [
+    "Miss",
+    "Miss"
+   ],
+   "now_ms": 1798203600000,
+   "patch": null,
+   "why": "the shorter base ended"
+  },
+  {
+   "bundle": "outer_ended",
+   "host": "inner.outer.com",
+   "l1": [
+    "Miss",
+    "Miss"
+   ],
+   "now_ms": 1798203600000,
+   "patch": null,
+   "why": "inner.outer.com itself matches outer.com"
+  }
+ ],
+ "lists": {
+  "allow": [
+   "listed.test"
+  ],
+  "block": [
+   "blocked.test"
+  ],
+  "dedicated": [
+   "dedicatedcdn.com"
+  ],
+  "shared": [
+   "sharedcdn.com"
+  ]
+ },
+ "refused": [
+  {
+   "bundle": "live",
+   "patch": {
+    "suffix_allow_expires": "timedbase.com"
+   },
+   "why": "a string"
+  },
+  {
+   "bundle": "live",
+   "patch": {
+    "suffix_allow_expires": []
+   },
+   "why": "an array"
+  },
+  {
+   "bundle": "live",
+   "patch": {
+    "suffix_allow_expires": [
+     {
+      "timedbase.com": 1798203600000
+     }
+    ]
+   },
+   "why": "an array of objects"
+  },
+  {
+   "bundle": "live",
+   "patch": {
+    "suffix_allow_expires": 5
+   },
+   "why": "a number"
+  },
+  {
+   "bundle": "live",
+   "patch": {
+    "suffix_allow_expires": true
+   },
+   "why": "a boolean"
+  },
+  {
+   "bundle": "live",
+   "patch": {
+    "suffix_allow_expires": null
+   },
+   "why": "null"
+  }
+ ],
+ "rule_expiry": {
+  "allow:listed.test": "2026-12-26T12:00:00+00:00",
+  "wildcard:*.dedicatedcdn.com": "2026-12-25T13:00:00+00:00",
+  "wildcard:*.endedbase.com": "2026-12-25T11:00:00+00:00",
+  "wildcard:*.mixedbase.com": "2026-12-25T11:55:00+00:00",
+  "wildcard:*.sharedcdn.com": "2026-12-25T14:00:00+00:00",
+  "wildcard:*.timedbase.com": "2026-12-25T15:00:00+02:00",
+  "wildcard:mixedbase.com": "2026-12-25T15:00:00+00:00"
+ },
+ "wildcard_bases": [
+  "dedicatedcdn.com",
+  "endedbase.com",
+  "mixedbase.com",
+  "permbase.com",
+  "sharedcdn.com",
+  "timedbase.com"
+ ]
+}

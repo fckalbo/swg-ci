@@ -37,6 +37,8 @@ class SuffixMatch:
     verdict: int
     cdn_class: int
     suffix_len: int
+    # W11 s07a round 2: the suffix that matched (a tenant base's end time is read by it).
+    suffix: str = ""
 
 
 class SuffixTable:
@@ -110,7 +112,7 @@ class SuffixTable:
             _offset, length, verdict, cdn_class, _flags = struct.unpack_from("<IBBBB", self._data, base)
             if length > best_len:
                 best_len = length
-                best = SuffixMatch(verdict=verdict, cdn_class=cdn_class, suffix_len=length)
+                best = SuffixMatch(verdict=verdict, cdn_class=cdn_class, suffix_len=length, suffix=candidate)
         return best
 
 
@@ -177,17 +179,24 @@ def get_table() -> SuffixTable | None:
         return _loaded
 
 
-def lookup_allow(hostname: str) -> bool:
-    """True when hostname matches an allow rule with DEDICATED or TENANT class."""
+def lookup_allow_match(hostname: str) -> SuffixMatch | None:
+    """The DEDICATED or TENANT allow rule hostname matches (longest suffix, with the base), else None.
+
+    W11 s07a round 2: a TENANT match is an operator's wildcard base; the caller checks that base's own end time
+    (``policy.repository.tenant_suffix_allow_state``) and, when it has ended, does not allow (never a shorter base).
+    """
     table = get_table()
     if table is None:
-        return False
+        return None
     match = table.lookup(hostname)
-    if match is None:
-        return False
-    if match.verdict != VERDICT_ALLOW:
-        return False
-    return match.cdn_class in (CDN_CLASS_DEDICATED, CDN_CLASS_TENANT)
+    if match is None or match.verdict != VERDICT_ALLOW:
+        return None
+    return match if match.cdn_class in (CDN_CLASS_DEDICATED, CDN_CLASS_TENANT) else None
+
+
+def lookup_allow(hostname: str) -> bool:
+    """True when hostname matches an allow rule with DEDICATED or TENANT class."""
+    return lookup_allow_match(hostname) is not None
 
 
 def lookup_block(hostname: str) -> bool:

@@ -1,0 +1,22 @@
+{
+ "_comment": "W11 round 2 (FINDING W11-EDGE-AUTHORITY-LEAK, CTO ruling W11 HEADS): the Activity edge record the filter queues for a refused authority it cannot parse. A fixed placeholder host (reserved TLD, RFC 6761), the parse-error class in response_flags, port 0, and no part of the refused bytes. Read by my-wasm-filter/src/edge_authority_tests.rs (the queued record) and by sidecar/tests/test_w11_edge_unparseable_authority.py (the /audit/edge-decisions ingest takes it). Hand-written: change both sides together.",
+ "placeholder_host": "unparseable-authority.invalid",
+ "class_flag": "unparseable_authority",
+ "classes": ["control_char", "empty_userinfo", "empty_host", "percent", "bad_ipv6", "bad_port", "bad_utf8"],
+ "connect_record": {
+  "client_ip": "192.0.2.50",
+  "method": "CONNECT",
+  "host": "unparseable-authority.invalid",
+  "port": 0,
+  "scheme": "https",
+  "path_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "path_hash_keyed": false,
+  "verdict": "block",
+  "decided_by": "port_refused",
+  "status": 0,
+  "response_flags": "unparseable_authority=percent",
+  "bytes_out": 0,
+  "request_id": ""
+ },
+ "activity_url": "https://unparseable-authority.invalid"
+}

@@ -360,7 +360,9 @@ def _setup_case_suffix_allow(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     monkeypatch.setattr(classifier, "is_blocklisted", AsyncMock(return_value=False))
     monkeypatch.setattr(classifier, "is_whitelisted", AsyncMock(return_value=False))
     monkeypatch.setattr(classifier, "get_override", AsyncMock(return_value=None))
-    monkeypatch.setattr(suffix_table, "lookup_allow", lambda _h: True)
+    # W11 s07a round 2: the classify suffix branch reads the match (base and class); a dedicated one reads no end time.
+    monkeypatch.setattr(suffix_table, "lookup_allow_match", lambda _h: suffix_table.SuffixMatch(
+        verdict=0, cdn_class=0, suffix_len=len("googlevideo.com"), suffix="googlevideo.com"))
     monkeypatch.setattr(suffix_table, "lookup_block", lambda _h: False)
     return {"url": "https://cdn.googlevideo.com/", "expect_outcome": PolicyOutcome.ALLOW, "expect_hit": "suffix_allow"}
 
@@ -667,7 +669,7 @@ async def test_live_block_json_omits_spurious_ai_used(
         monkeypatch.setattr(classifier, "is_blocklisted", AsyncMock(return_value=False))
         monkeypatch.setattr(classifier, "is_whitelisted", AsyncMock(return_value=False))
         monkeypatch.setattr(classifier, "get_override", AsyncMock(return_value=None))
-        monkeypatch.setattr(suffix_table, "lookup_allow", lambda _h: False)
+        monkeypatch.setattr(suffix_table, "lookup_allow_match", lambda _h: None)
         monkeypatch.setattr(suffix_table, "lookup_block", lambda _h: True)
         case = {"url": "https://blocked.suffix.test/", "expect_hit": "suffix_block"}
     else:

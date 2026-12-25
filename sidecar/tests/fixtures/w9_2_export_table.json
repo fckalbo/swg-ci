@@ -252,6 +252,7 @@
    "swg_dlp_mime_skip_total",
    "swg_dlp_scan_duration_seconds_bucket",
    "swg_dlp_signature_blocks_total",
+   "swg_edge_bundle_trimmed_allows",
    "swg_edge_snapshot_age_seconds",
    "swg_edge_snapshot_change_lag_seconds",
    "swg_email_duplicates_skipped_total",
@@ -335,6 +336,7 @@
    "swg_dlp_mime_skip_total",
    "swg_dlp_scan_duration_seconds_bucket",
    "swg_dlp_signature_blocks_total",
+   "swg_edge_bundle_trimmed_allows",
    "swg_edge_snapshot_age_seconds",
    "swg_edge_snapshot_change_lag_seconds",
    "swg_email_duplicates_skipped_total",
@@ -1275,6 +1277,18 @@
    "pull": true,
    "source": "sidecar"
   },
+  "swg_edge_bundle_trimmed_allows": {
+   "family": "swg_edge_bundle_trimmed_allows",
+   "labels": [
+    "instance",
+    "job"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": true,
+   "source": "sidecar"
+  },
   "swg_edge_snapshot_age_seconds": {
    "family": "swg_edge_snapshot_age_seconds",
    "labels": [
@@ -1930,13 +1944,39 @@
    "labels": [],
    "type": "counter"
   },
+  "swg_edge_bundle_bytes": {
+   "labels": [],
+   "type": "gauge"
+  },
+  "swg_edge_bundle_over_limit": {
+   "labels": [],
+   "type": "counter"
+  },
+  "swg_edge_bundle_trimmed": {
+   "labels": [],
+   "type": "counter"
+  },
+  "swg_edge_bundle_trimmed_allows": {
+   "labels": [],
+   "type": "gauge"
+  },
   "swg_edge_decision_rejected": {
    "labels": [
     "reason"
    ],
    "type": "counter"
   },
+  "swg_edge_rule_expiry_unparseable": {
+   "labels": [
+    "kind"
+   ],
+   "type": "counter"
+  },
   "swg_edge_rule_expiry_unreadable": {
+   "labels": [],
+   "type": "counter"
+  },
+  "swg_edge_scoped_set_unreadable": {
    "labels": [],
    "type": "counter"
   },
@@ -2065,6 +2105,12 @@
   "swg_request_duration_seconds": {
    "labels": [],
    "type": "histogram"
+  },
+  "swg_rule_expiry_unparseable": {
+   "labels": [
+    "kind"
+   ],
+   "type": "counter"
   },
   "swg_shadow_apps_discovered": {
    "labels": [

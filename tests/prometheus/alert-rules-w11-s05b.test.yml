@@ -1,0 +1,42 @@
+# promtool unit tests for W11 s05b EdgePolicyBundleTrimmed (allow entries left out of the edge bundle).
+# Run by tests/scripts/test_alert_rules_promtool_live.py (or: promtool test rules this-file).
+rule_files: [alert-rules.yml]
+evaluation_interval: 1m
+tests:
+  - name: allow entries left out for 10 minutes fires, with the count
+    interval: 1m
+    input_series:
+      - series: 'swg_edge_bundle_trimmed_allows{instance="sidecar-a:8010",job="sidecar"}'
+        values: '716x15'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: EdgePolicyBundleTrimmed
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: EdgePolicyBundleTrimmed
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              instance: sidecar-a:8010
+              job: sidecar
+            exp_annotations:
+              summary: "716 allow entries are left out of the edge bundle; the appliance checks those sites"
+              description: "The allow and block lists are too large for the proxy's policy bundle, so Amastan left 716 allow entries out of it (allows without an end time first). The appliance checks those sites; if that check is down, they are blocked until it is back (the gateway fails closed by default). No block is ever left out. Remove allow entries you no longer need."
+  - name: a whole bundle stays quiet
+    interval: 1m
+    input_series:
+      - series: 'swg_edge_bundle_trimmed_allows{instance="sidecar-a:8010",job="sidecar"}'
+        values: '0x15'
+    alert_rule_test:
+      - eval_time: 11m
+        alertname: EdgePolicyBundleTrimmed
+        exp_alerts: []
+  - name: a trim that clears within 10 minutes does not fire
+    interval: 1m
+    input_series:
+      - series: 'swg_edge_bundle_trimmed_allows{instance="sidecar-a:8010",job="sidecar"}'
+        values: '716x5 0x10'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: EdgePolicyBundleTrimmed
+        exp_alerts: []
