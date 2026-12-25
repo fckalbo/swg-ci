@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Nagios / Centreon / Icinga check for an Amastan AI-SWG appliance (W9-3).
+"""Nagios-style check for an Amastan AI-SWG appliance (W9-3).
 
 Reads the Health page (GET /api/dashboard/system-health) and, with --with-alerts, the active
 alerts (GET /admin/notifications, read from Alertmanager by the appliance) over the management

@@ -277,7 +277,7 @@
     "honestyDetail": "Ce journal est une preuve. Les lignes ne peuvent pas être supprimées ici.",
     "historyUnavailableTitle": "Historique indisponible",
     "historyUnavailableDetail": "Le filtrage continue ; les requêtes pendant une panne peuvent manquer ensuite.",
-    "noSignIn": "{{pc}} · Personne connectée",
+    "noSignIn": "{{pc}} · Personne n'est connecté",
     "personBannerTitle": "Dossier ouvert",
     "why": {
       "allowList": "Votre liste d’autorisation",

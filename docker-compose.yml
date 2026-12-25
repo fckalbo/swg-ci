@@ -1170,6 +1170,8 @@ services:
       - EDGE_BLOCK_AT=${EDGE_BLOCK_AT:-0.998}
       - DEV_MODE=${DEV_MODE:-false}
       - ENVIRONMENT=${ENVIRONMENT:-production}
+      # CTO RULING #13 COMPOSE: /metrics behind auth by default, as on sidecar-a/b.
+      - METRICS_REQUIRE_AUTH=${METRICS_REQUIRE_AUTH:-true}
       # W3-K-F1: classify-relevant Setup/SKU non-secrets (no ADMIN_* / rotator secrets).
       - SWG_SKU=${SWG_SKU:-sku-25}
       - SWG_PACK_TYPE=${SWG_PACK_TYPE:-oss}
@@ -1248,6 +1250,8 @@ services:
       - EDGE_BLOCK_AT=${EDGE_BLOCK_AT:-0.998}
       - DEV_MODE=${DEV_MODE:-false}
       - ENVIRONMENT=${ENVIRONMENT:-production}
+      # CTO RULING #13 COMPOSE: /metrics behind auth by default, as on sidecar-a/b.
+      - METRICS_REQUIRE_AUTH=${METRICS_REQUIRE_AUTH:-true}
       # W3-K-F1: classify-relevant Setup/SKU non-secrets (no ADMIN_* / rotator secrets).
       - SWG_SKU=${SWG_SKU:-sku-25}
       - SWG_PACK_TYPE=${SWG_PACK_TYPE:-oss}
