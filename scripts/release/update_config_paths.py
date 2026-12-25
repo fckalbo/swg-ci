@@ -15,7 +15,8 @@ UPDATE_CONFIG_PATHS block, and both the build and the tests stop when the two di
   ENTRYPOINT): then that file and what it imports.
 * ``prepare``: ``amastan-stack-up`` (``amastan-stack.service``'s ExecStart) and every file it
   sources or runs, read as path literals, Python imports and sibling helpers, transitively (the
-  prepare library and its helpers, the compose builders, the SKU templates, the gateway reserve).
+  prepare library and its helpers, the compose builders, the SKU templates, the gateway reserve,
+  and the Envoy templates the renderer builds from its CONFIGS: ``envoy_templates``).
 * ``units``: the host files the update refresh installs or runs in place
   (``appliance-cli/cmd/amastan-priv/update_host_units.go``) and the files the image build copies
   from /opt/amastan into the host (``packaging/image/scripts/01-install-amastan-host.sh``,
@@ -127,6 +128,102 @@ _PY_IMPORT = re.compile(r"^\s*import\s+([A-Za-z_][\w.]*(?:\s*,\s*[A-Za-z_][\w.]*
 _READER_SUFFIXES = {"", ".sh", ".py", ".service", ".timer", ".path", ".conf", ".yaml", ".yml", ".json"}
 _EXEC = re.compile(r"^\s*Exec[A-Za-z]*=[-@+!:]*(/opt/amastan/\S+)", re.M)
 
+# W9 bundle fix (RULINGS (CTO) W9 BUNDLE FIX, 2026-12-25): the Envoy renderer builds its template
+# paths at run time (config_dir / f"{name}.tmpl" over its CONFIGS), so no path literal names them.
+# Its CONFIGS is read from the renderer itself (parsed, never copied here), and the build of the
+# path is checked in its code (P2 W9-BUNDLE-PATH-BUILD-SUBSTRING: never its text, so a comment or
+# a string that keeps the old lines counts for nothing): a renderer that builds it another way
+# stops the derivation.
+ENVOY_RENDERER = "scripts/runtime/render-envoy-configs.py"
+
+
+def _envoy_template_build_problem(tree) -> str:  # noqa: ANN001
+    """'' when the renderer's render(root, ...) binds config_dir once, to root / "config", then, in its
+    one `for name in CONFIGS` loop, binds template_path once, to config_dir / f"{name}.tmpl", and
+    reads no other file there (every read_text / read_bytes / open in the loop is template_path's);
+    root, CONFIGS and name are never rebound. Else what differs."""
+    import ast
+
+    def name(n, ident: str) -> bool:  # noqa: ANN001
+        return isinstance(n, ast.Name) and n.id == ident
+
+    def stores(fn, ident: str) -> list:  # noqa: ANN001
+        return [n for n in ast.walk(fn) if isinstance(n, ast.Name) and n.id == ident and isinstance(n.ctx, ast.Store)]
+
+    def single_assign(stmts, ident: str) -> list:  # noqa: ANN001
+        return [s for s in stmts if isinstance(s, ast.Assign) and len(s.targets) == 1 and name(s.targets[0], ident)]
+
+    fns = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "render"]
+    if len(fns) != 1:
+        return "no single top-level render()"
+    fn = fns[0]
+    params = [a.arg for a in fn.args.posonlyargs + fn.args.args]
+    if not params or params[0] != "root" or {"config_dir", "CONFIGS", "name", "template_path"} & set(params + [a.arg for a in fn.args.kwonlyargs]):
+        return "render() does not take root first, or takes a name the build uses"
+    if stores(fn, "root") or stores(fn, "CONFIGS"):
+        return "render() rebinds root or CONFIGS"
+    if any(isinstance(n, (ast.Global, ast.Nonlocal)) for n in ast.walk(fn)):
+        return "render() declares a global or nonlocal name"
+    binds = single_assign(fn.body, "config_dir")
+    value = binds[0].value if len(binds) == 1 else None
+    if not (len(stores(fn, "config_dir")) == 1 and isinstance(value, ast.BinOp) and isinstance(value.op, ast.Div)
+            and name(value.left, "root") and isinstance(value.right, ast.Constant) and value.right.value == "config"):  # fmt: skip
+        return 'config_dir is not bound once, to root / "config"'
+    loops = [s for s in fn.body if isinstance(s, ast.For) and name(s.iter, "CONFIGS")]
+    if len(loops) != 1 or not name(loops[0].target, "name") or len(stores(fn, "name")) != 1:
+        return "no single `for name in CONFIGS` loop in render() (or name is rebound)"
+    loop = loops[0]
+    if fn.body.index(loop) < fn.body.index(binds[0]):
+        return "the loop runs before config_dir is bound"
+    tp = single_assign(loop.body, "template_path")
+    value = tp[0].value if len(tp) == 1 else None
+    fstr = value.right if isinstance(value, ast.BinOp) else None
+    if not (len(stores(fn, "template_path")) == 1 and isinstance(value, ast.BinOp) and isinstance(value.op, ast.Div)
+            and name(value.left, "config_dir") and isinstance(fstr, ast.JoinedStr) and len(fstr.values) == 2
+            and isinstance(fstr.values[0], ast.FormattedValue) and name(fstr.values[0].value, "name")
+            and fstr.values[0].conversion == -1 and fstr.values[0].format_spec is None
+            and isinstance(fstr.values[1], ast.Constant) and fstr.values[1].value == ".tmpl"):  # fmt: skip
+        return 'template_path is not bound once, in the loop, to config_dir / f"{name}.tmpl"'
+    reads = 0
+    for n in ast.walk(loop):
+        if not isinstance(n, ast.Call):
+            continue
+        if name(n.func, "open"):
+            return "the loop opens a file with open()"
+        if isinstance(n.func, ast.Attribute) and n.func.attr in ("read_text", "read_bytes", "open"):
+            if not name(n.func.value, "template_path"):
+                return "the loop reads a file other than template_path"
+            reads += 1
+    return "" if reads else "the loop does not read template_path"
+
+
+def envoy_templates(root: Path, rel: str = ENVOY_RENDERER) -> list[str]:
+    """The install-root templates the Envoy renderer reads: config/<name>.tmpl for each name of its CONFIGS."""
+    import ast
+
+    text = _text(root, rel)
+    try:
+        tree = ast.parse(text)
+    except SyntaxError as exc:
+        raise SystemExit(f"update_config_paths: {rel}: cannot parse it ({exc}); read its templates again") from None
+    names = None
+    for node in tree.body:
+        targets = node.targets if isinstance(node, ast.Assign) else [node.target] if isinstance(node, ast.AnnAssign) else []
+        if any(isinstance(t, ast.Name) and t.id == "CONFIGS" for t in targets) and node.value is not None:
+            try:
+                names = ast.literal_eval(node.value)
+            except ValueError:
+                names = None
+    if not (isinstance(names, (tuple, list)) and names and all(isinstance(n, str) and re.fullmatch(r"[A-Za-z0-9_.-]+", n) for n in names)):
+        raise SystemExit(f"update_config_paths: {rel}: no literal CONFIGS tuple of template names; read its templates again")
+    problem = _envoy_template_build_problem(tree)
+    if problem:
+        raise SystemExit(
+            f'update_config_paths: {rel}: the template path is no longer built as config_dir / f"{{name}}.tmpl" over CONFIGS '
+            f"({problem}); read its templates again"
+        )
+    return [f"config/{n}.tmpl" for n in names]
+
 
 def _glob_re(pattern: str) -> re.Pattern[str]:
     out, i = "", 0
@@ -154,6 +251,28 @@ def classify(rel: str) -> tuple[str, str, str]:
 
 def box_local(rel: str) -> bool:
     return classify(rel)[0] == "box-local"
+
+
+# W9 bundle fix (RULINGS (CTO) W9 BUNDLE FIX, 2026-12-25): the bundle guard watches config/ and
+# scripts/runtime/. A file there the image ships, that changed since the base and that the update
+# does not ship, is named here, one reason each with its reader evidence (file:line), or the build
+# stops (update_config_path_missing). An entry is stale, and stops the build too
+# (update_config_path_not_on_box_stale), when its file is gone, the image no longer ships it, it is
+# box-local, or a reader the derivation sees now reads it from the install root (then ship it).
+NOT_ON_BOX: dict[str, str] = {
+    "config/my_wasm_filter.wasm": "read on the box (docker-compose.yml:545 mounts it), but shipped as the bundle's wasm/ member, not under config/ (scripts/release/build-update-bundle.sh:494-498)",
+    "config/oss.env.example": "an operator template for the OSS stack: only scripts/ops/up-oss-stack.sh:30 (scripts/ops is not on the image allowlist) and a test (sidecar/tests/test_w3_r1_block_appeal_rbi.py:148) read it",
+    "config/packs/connection-ceilings.json": "test data: only tests/scripts/test_w3_p_capacity_memory.py:26 reads it",
+    "config/packs/memory-limits.json": "no code reads it: a comment names it (compose/packs/community-pack.yml:33) and tests read it (tests/scripts/test_w3_p_capacity_memory.py:25); the box reads the gateway reserve generated from compose instead (it ships)",
+    "config/pilot.env.example": "a lab template: only a comment (config/pilot.production.env.example:2) and a test (sidecar/tests/test_w3_r1_block_appeal_rbi.py:146) name it",
+    "config/pilot.local-prod-test.env.example": "an operator template copied by hand (config/pilot.local-prod-test.env.example:4); only a test reads it (sidecar/tests/test_w3_r1_block_appeal_rbi.py:147)",
+    "config/sku/community-standard.env": "build-time: the image export reads it (scripts/productization/image/build-qcow2.sh:56, scripts/release/verify-image-digests.sh:48); on the box the stack start reads config/sku/community.env (scripts/appliance/stack-prepare/lib-stack-prepare.sh:678), which ships",
+    "config/systemd/amastan-selftest.service": "the lab unit, installed only on test VMs (scripts/runtime/install-amastan-selftest-systemd.sh:52); the image installs packaging/image/files/amastan-selftest.service instead (packaging/image/scripts/01-install-amastan-host.sh:332), which ships",
+    "scripts/runtime/bootstrap-policy-lists.sh": "a dev helper: only Makefile:62 runs it (the Makefile is not on the image allowlist)",
+    "scripts/runtime/bootstrap_appliance_tls.py": "lab and repair only: scripts/appliance/ensure-appliance-tls-certs.sh:32 runs it (not on the image allowlist); image boxes use scripts/appliance/stack-prepare/tls-bootstrap.py, which names it in a comment only (scripts/appliance/stack-prepare/tls-bootstrap.py:130)",
+    "scripts/runtime/install-amastan-selftest-systemd.sh": "test VMs only (scripts/runtime/install-amastan-selftest-systemd.sh:2); its callers are CI (scripts/ci/verify-amastan-selftest-systemd.sh:5) and a comment (config/tmpfiles.d/amastan-ai-swg-run.conf:2)",
+    "scripts/runtime/reload-envoy-listeners.sh": "operator tools only: scripts/ops/p0-pilot-gate.sh:108, scripts/appliance/repair-dataplane-envoy-proxy.sh:19 and scripts/appliance/verify-dlp-tap-modulo.sh:24, none on the image allowlist (packaging/image/amastan-source-paths.txt:264-268 ships from scripts/appliance only lib-*, resolve_modules.py and stack-prepare/)",
+}
 
 
 # ---------- the tree ----------
@@ -472,6 +591,9 @@ def _reach(root: Path, shipped: set[str], start: dict[str, str]) -> tuple[dict[s
         code = _code(text, rel)
         for p in literal_paths(code, shipped) | sibling_paths(code, rel, shipped):
             add(p, rel, rel)
+        if rel == ENVOY_RENDERER:
+            for p in envoy_templates(root, rel):
+                add(p, rel + " (CONFIGS)", rel)
         if suffix in ("", ".sh", ".py"):
             for p in python_imports(text, rel, shipped):
                 add(p, rel + " (import)", rel)
@@ -629,6 +751,40 @@ def check(root: Path, paths: list[str], base: str, exact: bool) -> list[str]:
     if exact:
         problems += [f"update_config_path_overlisted:{p} (the derivation does not ship it)" for p in paths if p not in want]
     return problems
+
+
+def not_on_box_problems(root: Path, paths: list[str], d: Derivation | None = None) -> list[str]:
+    """Stale NOT_ON_BOX entries: gone from the tree, no longer shipped by the image, box-local
+    (never bundled anyway), in the list it ships, or read from the install root by a reader the
+    derivation sees (a product-owned read: it ships when touched)."""
+    d = d if d is not None else derive(root)
+    shipped = shipped_files(root)
+    out = []
+    for rel in sorted(NOT_ON_BOX):
+        stale = ""
+        if not (root / rel).is_file():
+            stale = "no longer in the tree"
+        elif rel not in shipped:
+            stale = "the image no longer ships it"
+        elif box_local(rel):
+            stale = f"box-local ({classify(rel)[2]}): never in a bundle, nothing to name"
+        elif rel in paths:
+            stale = "the update ships it (it is in the list)"
+        elif rel in d.reads and decide(d, rel, {rel})[0] == "ship":
+            stale = f"read on the box from the install root ({d.reads[rel].via}): ship it"
+        if stale:
+            out.append(f"update_config_path_not_on_box_stale:{rel} ({stale})")
+    return out
+
+
+def unaccounted(paths: list[str]) -> tuple[list[str], list[str]]:
+    """Of the watched files the guard found changed and unlisted: (the ones it stops on, the
+    box-local ones: never bundled, reported). Not stopped on: a NOT_ON_BOX entry, a box-local file,
+    and a host file named in REFRESH_NOT_NEEDED or FRESH_IMAGES_ONLY (the units check decides it:
+    a touched "unchanged" one stops the build there, update_host_file_not_needed_changed)."""
+    ruled = set(NOT_ON_BOX) | set(REFRESH_NOT_NEEDED) | set(FRESH_IMAGES_ONLY)
+    missing = [p for p in paths if p not in ruled and not box_local(p)]
+    return missing, [p for p in paths if p not in ruled and box_local(p)]
 
 
 def write_block(root: Path, base: str = "") -> bool:
@@ -1169,6 +1325,8 @@ def main(argv: list[str] | None = None) -> int:
     g.add_argument("--modes", nargs="*", metavar="PATH", help="the fresh-image mode of each path and its directories (JSON)")
     g.add_argument("--lite-missing", action="store_true", help="files a Lite box reads, touched since the base(s), the frozen Lite list lacks")
     g.add_argument("--units-check", action="store_true", help="Q-UNITS: host files refreshed or named not needed, none touched")
+    g.add_argument("--unaccounted", nargs="*", metavar="PATH",
+                   help="of the changed, unlisted watched files the guard found: print the ones neither on NOT_ON_BOX nor box-local")
     ap.add_argument("--exact", action="store_true", help="with --check-paths: also refuse a path the derivation does not ship")
     ap.add_argument("--superset", action="store_true", help="with --check-paths: refuse box-local and missing derived paths (the default)")
     ap.add_argument("--box-local-only", action="store_true", help="with --check-paths: only refuse box-local paths")
@@ -1199,6 +1357,11 @@ def main(argv: list[str] | None = None) -> int:
         for line in problems:
             print(line, file=sys.stderr)
         return 1 if problems else 0
+    elif args.unaccounted is not None:
+        missing, local = unaccounted(args.unaccounted)
+        for p in local:
+            print(f"update_box_local_changed:{p} (changed since the base; {classify(p)[2]}: never in a bundle)", file=sys.stderr)
+        print("\n".join(missing))
     elif args.write:
         print("UPDATE_CONFIG_PATHS rewritten" if write_block(root, args.base_ref) else "UPDATE_CONFIG_PATHS already derived")
     else:
@@ -1207,6 +1370,7 @@ def main(argv: list[str] | None = None) -> int:
             problems = [f"update_config_path_box_local:{p} ({classify(p)[2]}: never in a bundle)" for p in paths if box_local(p)]
         else:
             problems = check(root, paths, args.base_ref, exact=args.check or args.exact)
+        problems += not_on_box_problems(root, paths)
         for line in problems:
             print(line, file=sys.stderr)
         return 1 if problems else 0

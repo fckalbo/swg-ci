@@ -53,7 +53,11 @@ UPDATE_CONFIG_PATHS=(
   compose/packs/community-pack.yml
   compose/packs/lite-ml-pin.yml
   compose/packs/lite-pack.yml
+  config/envoy-a.yaml.tmpl
+  config/envoy-b.yaml.tmpl
   config/envoy-sds-leaf.yaml
+  config/envoy-standard.yaml.tmpl
+  config/envoy.yaml.tmpl
   config/envoy/lua/pr15_response_scan.lua
   config/haproxy.cfg
   config/haproxy/haproxy-standard.cfg
@@ -258,7 +262,11 @@ fi
 
 # W9 UPDATE-COMPOSE condition 3: nothing forgotten. Runs before anything is copied.
 # Watched: what starts the stack (compose files, the prepare library and its helpers, the compose
-# builders) and the host units the update refreshes. A case pattern's * also matches "/".
+# builders), the host units the update refreshes, and (W9 bundle fix; Community, Lite ships its
+# frozen list) everything under config/ and scripts/runtime/: there a changed file the update does
+# not ship is named in NOT_ON_BOX (update_config_paths.py, with its reader evidence) or stops the
+# build. A box-local one there is never bundled and is reported (update_box_local_changed).
+# A case pattern's * also matches "/".
 update_config_path_watched() {
   case $1 in
     docker-compose*.yml | compose/* | scripts/appliance/stack-prepare/* | scripts/appliance/lib-*.sh \
@@ -268,14 +276,15 @@ update_config_path_watched() {
       | packaging/image/files/amastan-token-renew | packaging/image/files/amastan-ca-activated \
       | packaging/image/files/amastan-data-disk-boot | packaging/image/files/amastan-data-disk-enrol \
       | packaging/image/files/amastan-grow-later | packaging/image/files/amastan-grow-root \
-      | scripts/productization/amastan-test-env.sh)
+      | scripts/productization/amastan-test-env.sh | config/* | scripts/runtime/*)
       return 0 ;;
   esac
   return 1
 }
 update_config_paths_guard() {
   local base commit allow_base allow f st rel entry shipped listed problems=0
-  local -a allow_paths=()
+  local derive=$REPO_ROOT/scripts/release/update_config_paths.py
+  local -a allow_paths=() unlisted=() unshipped=()
   base=$BASE_REF
   if [[ -z $base && -f $REPO_ROOT/scripts/release/update-base-ref ]]; then
     base="$(sed -n '1{s/[[:space:]]//g;p;}' "$REPO_ROOT/scripts/release/update-base-ref")"
@@ -327,18 +336,40 @@ update_config_paths_guard() {
     for rel in "${UPDATE_CONFIG_PATHS[@]}"; do
       [[ $rel == "$f" ]] && { listed=1; break; }
     done
-    if ((!listed)); then
-      log "update_config_path_missing:$f (changed since $base; add it to UPDATE_CONFIG_PATHS)"
-      problems=1
-    fi
+    ((listed)) && continue
+    case $f in
+      # Lite ships its frozen list (as before the W9 bundle fix): what a Lite box reads here is
+      # the Q-LITE check's below (lite_frozen_incomplete).
+      config/* | scripts/runtime/*) [[ $UPDATE_CONFIG_PATHS_EDITION == lite ]] || unlisted+=("$f") ;;
+      *) unshipped+=("$f") ;;
+    esac
   done <<<"$changes"
+  # W9 bundle fix: under config/ and scripts/runtime/, an unlisted file named in NOT_ON_BOX is not
+  # read on the box (its entry says why), a box-local one is never bundled, and a host file named in
+  # REFRESH_NOT_NEEDED or FRESH_IMAGES_ONLY is decided by the units check below. Without the
+  # derivation every unlisted file is missing (and the build stops below for it anyway).
+  if ((${#unlisted[@]})); then
+    if [[ -f $derive ]]; then
+      local accounted
+      accounted="$(python3 "$derive" --root "$REPO_ROOT" --unaccounted "${unlisted[@]}")" \
+        || die "update_config_paths: cannot read NOT_ON_BOX from $derive"
+      [[ -z $accounted ]] || mapfile -t -O "${#unshipped[@]}" unshipped <<<"$accounted"
+    else
+      unshipped+=("${unlisted[@]}")
+    fi
+  fi
+  for f in "${unshipped[@]}"; do
+    log "update_config_path_missing:$f (changed since $base; add it to UPDATE_CONFIG_PATHS, or to NOT_ON_BOX in update_config_paths.py with its reader evidence)"
+    problems=1
+  done
   ((problems == 0)) || die "update_config_paths: the update would leave the box on a stale compose set (see above)"
   # W9 item 7: the list is the derivation (update_config_paths.py). Every edition: no box-local
-  # path (update_config_path_box_local). Community: every file the box reads and the release line
+  # path (update_config_path_box_local), and no stale NOT_ON_BOX entry
+  # (update_config_path_not_on_box_stale). Community: every file the box reads and the release line
   # touched since this base is listed (update_config_path_underived); against the pinned base
   # (scripts/release/update-base-ref) nothing else is (update_config_path_overlisted). Lite: its
   # list is frozen, so only box-local paths are refused here (the Q-LITE check follows).
-  local derive=$REPO_ROOT/scripts/release/update_config_paths.py pinned="" mode
+  local pinned="" mode
   [[ -f $derive ]] || die "update_config_paths: missing $derive (the derivation of UPDATE_CONFIG_PATHS)"
   if [[ -f $REPO_ROOT/scripts/release/update-base-ref ]]; then
     pinned="$(sed -n '1{s/[[:space:]]//g;p;}' "$REPO_ROOT/scripts/release/update-base-ref")"
