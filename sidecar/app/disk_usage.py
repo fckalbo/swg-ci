@@ -1,4 +1,4 @@
-"""W4-HW-d: System › Health disk card (volumes, what fills them, 80/90% alerts).
+"""W4-HW-d: System › Service status disk card (volumes, what fills them, 80/90% alerts).
 
 The appliance's disks are measured on the host by amastan-agent (``GET /v1/disk/usage``,
 ``appliance-cli/internal/diskusage``). The sidecar never measures them itself: its filesystem
@@ -8,7 +8,7 @@ instead of showing a number.
 
 There is no "keep logs/activity within X% of the disk" cap: nothing on the appliance enforced
 RETENTION_DISK_PERCENT, so the card no longer reports one. Old data is removed by age only
-(activity janitor and Mongo TTL indexes; Admin UI › Settings › Retention).
+(activity janitor and Mongo TTL indexes; System › Settings › Retention).
 """
 
 from __future__ import annotations

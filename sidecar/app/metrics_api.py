@@ -3479,10 +3479,10 @@ async def _siem_export_path_health() -> dict[str, Any]:
 
 _GRAFANA_NOT_IN_EDITION_HONESTY = (
     "The extra charts tool (Grafana) is not part of this edition: not a problem. "
-    "Health and alerts keep working."
+    "Service status and alerts keep working."
 )
 _OFF_BY_CHOICE_HONESTY = (
-    "Off by your choice: you use your own monitoring. Health and alerts on the appliance keep working."
+    "Off by your choice: you use your own monitoring. Service status and alerts on the appliance keep working."
 )
 
 

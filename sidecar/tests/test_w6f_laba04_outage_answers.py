@@ -56,7 +56,7 @@ def test_health_without_a_copy_fails_fast_in_plain_words(env, monkeypatch: pytes
         detail = h.json()["detail"]
         assert isinstance(detail, str)
         low = detail.lower()
-        assert "health" in low and "database" in low and "not answering" in low, detail
+        assert "service status" in low and "database" in low and "not answering" in low, detail  # the page by its new name (RULING (CTO) W8 SWEEP EXTENSION)
         assert "try again" in low, detail
         for leak in ("mongo", "redis", "exception", "timeout", "traceback"):
             assert leak not in low, (leak, detail)

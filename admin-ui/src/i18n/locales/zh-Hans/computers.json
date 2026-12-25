@@ -32,6 +32,7 @@
     "legendNoInstall": "电脑尚未报告安装进度。",
     "directoryUnavailable": "目录未配置或无法访问。仅显示已注册与被拒绝的电脑 — 目录中缺失的电脑不会被视为已注册。",
     "directoryUnavailableTitle": "目录不可用",
+    "directoryPolicyUnreadable": "无法从数据库读取目录同步设置。仅显示已注册与被拒绝的电脑 — 目录中缺失的电脑不会被视为已注册。请在“Service status”中检查数据库。",
     "loadError": "无法加载部署视图",
     "emptyTitle": "此部署视图中没有电脑",
     "emptyBody": "已注册的电脑与被拒绝的注册会出现在这里。目录可达时会显示目录中的电脑。",

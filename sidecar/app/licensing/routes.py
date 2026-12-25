@@ -461,7 +461,7 @@ async def _announce_clock_reset(details: dict[str, Any], principal: Identity) ->
 
     who = str(getattr(principal, "user_id", "") or "admin")
     if details["via"] == "console":
-        path = "the console (Licence page)"
+        path = "the console (System › Settings › Licence and billing)"
     elif details["via"] == "cli":
         path = "the command line (swg-admin license clock-reset"
         if details.get("os_user"):

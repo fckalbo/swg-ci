@@ -35,7 +35,7 @@ PW_KEY = "MONGODB_SIEM_EXPORTER_PASSWORD"
 #   :1417, and admin_audit_checkpoints (R3 item 1, choice (b));
 # - siem_dead_letter: insert_one (:958-972);
 # - notifications_inbox is also written: the gap path calls notifications.inbox.upsert_firing
-#   (:1152), which is find_one + update_one(upsert=True) (inbox.py:409-436): find, insert, update.
+#   (:1152), which is find_one + update_one(upsert=True) (inbox.py:413-440): find, insert, update.
 WATCHED = (
     "admin_audit",
     "admin_audit_checkpoints",

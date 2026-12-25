@@ -32,6 +32,7 @@
     "legendNoInstall": "O progresso da instalação ainda não é reportado pelo PC.",
     "directoryUnavailable": "O diretório não está configurado ou está inacessível. Mostrando apenas inscritos e recusados — computadores ausentes do diretório não são tratados como inscritos.",
     "directoryUnavailableTitle": "Diretório indisponível",
+    "directoryPolicyUnreadable": "Não foi possível ler as configurações de sincronização do diretório no banco de dados. Mostrando apenas inscritos e recusados — computadores ausentes do diretório não são tratados como inscritos. Verifique o banco de dados em “Service status”.",
     "loadError": "Não foi possível carregar a implantação",
     "emptyTitle": "Nenhum computador nesta vista de implantação",
     "emptyBody": "PCs inscritos e recusas de inscrição aparecem aqui. Computadores do diretório aparecem quando o diretório está acessível.",

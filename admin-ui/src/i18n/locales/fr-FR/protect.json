@@ -199,7 +199,7 @@
     "notAppliedChip": "Pas encore appliqué",
     "notAppliedTitle": "Enregistré, mais pas encore appliqué par les passerelles",
     "notAppliedBody": "Les passerelles utilisent encore l’ancien réglage pour : {{domains}}. Il faut d’abord corriger la configuration des passerelles sur l’appliance (détail ci-dessous). Ensuite, la prochaine modification « Ne pas inspecter » enregistrée sans erreur les appliquera toutes.",
-    "notAppliedAction": "Ouvrir l’état des services",
+    "notAppliedAction": "Ouvrir « État des services »",
     "notAppliedToast": "Enregistré, mais les passerelles ne l’ont pas encore appliqué.",
     "sniSuffixRiskTitle": "Suffixe d'hébergement mutualisé",
     "sniSuffixRiskBody": "Valeur par défaut : {{defaultValue}}",

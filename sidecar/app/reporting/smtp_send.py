@@ -53,7 +53,7 @@ def smtp_status() -> dict[str, Any]:
             "configured": True,
             "status": "ready",
             "via": "mail-engine",
-            "honesty": "Report email goes through the mail engine (Settings › Email); each send is in Recent emails.",
+            "honesty": "Report email goes through the mail engine (System › Settings › Email); each send is in Recent emails.",
         }
     host = (getattr(config, "REPORT_SMTP_HOST", None) or "").strip()
     if not host:

@@ -1071,7 +1071,7 @@ async def logout(request: Request, response: Response):
 # Kept at the end of the file so the line cites above stay valid.
 CLOCK_NOT_SYNCHRONISED_HINT = (
     "This appliance's clock is not synchronised, so a correct code from your authenticator app can be "
-    "refused. Ask whoever looks after the appliance to fix the time (Health shows the clock), or use a "
+    "refused. Ask whoever looks after the appliance to fix the time (Service status shows the clock), or use a "
     "recovery code."
 )
 

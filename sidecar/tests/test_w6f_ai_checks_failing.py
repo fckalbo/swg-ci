@@ -202,7 +202,7 @@ def test_the_bell_explains_it_as_a_system_alert_of_the_ai_module() -> None:
     title, todo = inbox.GUIDANCE[ALERT]
     assert title and todo
     assert "blocked" in todo.lower(), "say what people see: unknown sites are blocked"
-    assert "Health" in todo
+    assert "System › Service status" in todo  # the page by its new name (RULING (CTO) W8 SWEEP EXTENSION)
     assert category_for(ALERT, "critical") == "system"
     assert inbox.alert_module_id(ALERT, {}) == "ai-edge"
 

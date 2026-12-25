@@ -1623,7 +1623,7 @@
     "switchIsOn": "L'interrupteur est activé.",
     "switchIsOff": "L'interrupteur est désactivé.",
     "keepsOn": "Prometheus et les alertes restent actifs.",
-    "keepsHelp": "La santé, Prometheus et Alertmanager continuent de tourner, quel que soit votre choix.",
+    "keepsHelp": "« État des services », Prometheus et Alertmanager continuent de tourner, quel que soit votre choix.",
     "stopsTitle": "Ce qu'il arrête",
     "stopsEmpty": "Rien à arrêter dans cette édition.",
     "changedBy": "Modifié par {{who}} le {{when}}",
@@ -1692,7 +1692,7 @@
     "probeNever": "Pas encore vérifié",
     "health": {
       "offByChoice": "Désactivé par votre choix",
-      "offByChoiceNote": "Vous utilisez votre propre supervision. La santé et les alertes continuent de fonctionner.",
+      "offByChoiceNote": "Vous utilisez votre propre supervision. « État des services » et les alertes continuent de fonctionner.",
       "notApplied": "Tourne encore : Utiliser ma supervision n'est pas encore appliqué",
       "open": "Ouvrir Utiliser ma supervision"
     },
@@ -1705,7 +1705,7 @@
       "title": "Grafana (graphiques)",
       "subtitle": "L'outil de graphiques supplémentaire de ce boîtier.",
       "offTitle": "Grafana est désactivé par votre choix",
-      "offBody": "Vous utilisez votre propre supervision : Grafana ne tourne donc pas sur ce boîtier et sa page ne s'ouvrirait pas. Prometheus et les alertes restent actifs, et la santé continue de fonctionner.",
+      "offBody": "Vous utilisez votre propre supervision : Grafana ne tourne donc pas sur ce boîtier et sa page ne s'ouvrirait pas. Prometheus et les alertes restent actifs, et « État des services » continue de fonctionner.",
       "offTodo": "Ouvrez votre propre outil de supervision, ou désactivez Utiliser ma supervision pour retrouver Grafana.",
       "notOffTitle": "Grafana n'est pas désactivé par votre choix",
       "notOffBody": "La console ne voit pas Grafana comme arrêté en ce moment. Si Grafana ne s'ouvre pas, ouvrez État des services.",

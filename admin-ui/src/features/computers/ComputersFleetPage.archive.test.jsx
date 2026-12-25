@@ -36,10 +36,15 @@ vi.mock('@/shared/lib/api.js', () => ({
   },
 }))
 
+/** Roots mounted by renderFleet, unmounted after each test so the page's search debounce timer is cleared
+ * before the environment is torn down (it fired after teardown under a loaded full run: "window is not defined"). */
+const mounted = []
+
 function renderFleet(path = '/computers') {
   const container = document.createElement('div')
   document.body.appendChild(container)
   const root = createRoot(container)
+  mounted.push(root)
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   act(() => {
     root.render(
@@ -69,6 +74,9 @@ describe('ComputersFleetPage archive confirmations', () => {
   })
 
   afterEach(() => {
+    act(() => {
+      for (const root of mounted.splice(0)) root.unmount()
+    })
     document.body.innerHTML = ''
   })
 

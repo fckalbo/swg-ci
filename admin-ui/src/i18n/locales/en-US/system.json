@@ -1613,7 +1613,7 @@
     "switchIsOn": "The switch is on.",
     "switchIsOff": "The switch is off.",
     "keepsOn": "Prometheus and alerts stay on.",
-    "keepsHelp": "Health, Prometheus and Alertmanager keep running whatever you choose.",
+    "keepsHelp": "Service status, Prometheus and Alertmanager keep running whatever you choose.",
     "stopsTitle": "What it switches off",
     "stopsEmpty": "Nothing to switch off on this edition.",
     "changedBy": "Changed by {{who}} on {{when}}",
@@ -1682,7 +1682,7 @@
     "probeNever": "Not checked yet",
     "health": {
       "offByChoice": "Off by your choice",
-      "offByChoiceNote": "You use your own monitoring. Health and alerts keep working.",
+      "offByChoiceNote": "You use your own monitoring. Service status and alerts keep working.",
       "notApplied": "Still running: Use my monitoring is not applied yet",
       "open": "Open Use my monitoring"
     },
@@ -1695,7 +1695,7 @@
       "title": "Grafana",
       "subtitle": "The extra charts tool on this appliance.",
       "offTitle": "Grafana is off by your choice",
-      "offBody": "You use your own monitoring, so Grafana does not run on this appliance and its page would not open. Prometheus and alerts stay on, and Health keeps working.",
+      "offBody": "You use your own monitoring, so Grafana does not run on this appliance and its page would not open. Prometheus and alerts stay on, and Service status keeps working.",
       "offTodo": "Open your own monitoring tool, or turn Use my monitoring off to bring Grafana back.",
       "notOffTitle": "Grafana is not off by your choice",
       "notOffBody": "The console does not see Grafana as switched off right now. If Grafana does not open, open Service status.",
