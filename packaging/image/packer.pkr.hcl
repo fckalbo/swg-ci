@@ -46,8 +46,8 @@ variable "breakglass_pubkey_file" {
 
 variable "disk_size" {
   type        = string
-  description = "Virtual disk of the image; at most the edition minimum (Lite 80G, Community 120G) so a minimum-size VM can use it. The root grows on first boot."
-  default     = "120G"
+  description = "Virtual disk of the image. Community is built at Setup's 150G disk floor (GlobalMinDiskGiB) so a minimum-size VM needs no resize; Lite passes its own size. The root grows on first boot."
+  default     = "150G"
 }
 
 variable "community_token_file" {

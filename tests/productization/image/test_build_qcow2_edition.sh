@@ -22,7 +22,7 @@ edition() { # edition EDITION TOKEN WEIGHTS DEV PRINT -> prints "pack sku disk"
     resolve_edition; echo \"\$EXPORT_PACK \$EXPORT_SKU_FILE \$DISK_SIZE\""
 }
 [[ $(edition lite "" "" 0 0) == "lite community-lite.env 80G" ]] || die "lite must render the lite pack on an 80G disk"
-[[ $(edition community tok w 0 0) == "community community-standard.env 120G" ]] || die "community must render the community pack on a 120G disk"
+[[ $(edition community tok w 0 0) == "community community-standard.env 150G" ]] || die "community must render the community pack on a 150G disk"
 edition lite tok "" 0 0 2>/dev/null && die "lite with a licence token must fail"
 edition lite "" w 0 0 2>/dev/null && die "lite with AI weights must fail"
 edition "" tok w 0 0 2>/dev/null && die "release build without --edition must fail"
