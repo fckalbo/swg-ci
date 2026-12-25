@@ -9,6 +9,15 @@ volumes:
 services:
   # One shot: the directory 10005 (sidecar):65534 (Alertmanager's nobody group), 2750, so the key
   # file (0640) inherits the group and nobody else can read it. Same pinned image as Alertmanager.
+  # W9-5b (ruling R-B, Fix A): stack prepare gives this volume to the sidecar uid (chown -R
+  # 10005:10005), so every start re-owns the files too. Root here has CHOWN and FOWNER only: it
+  # cannot list a 2750 directory it does not own (no DAC_READ_SEARCH), and a chmod 2750 on a
+  # directory whose group it is not in drops setgid without an error (no FSETID). So: take the
+  # directory (0:0 0700), re-own and re-mode each regular file (10005:65534 0640; links and
+  # subdirectories are left alone; any failure stops the init), set 2750 while the group is
+  # root's, then give the directory to 10005:65534 (a chown keeps a directory's setgid).
+  # A glob on this one flat directory: busybox find is in the image, but its -exec ... ';' hides a
+  # failed chown from the exit code.
   alertmanager-pagerduty-init:
     profiles: ["single", "appliance", "obs-lite"]
     image: prom/alertmanager:v0.27.0@sha256:e13b6ed5cb929eeaee733479dce55e10eb3bc2e9c4586c705a4e8da41e5eacf5
@@ -16,7 +25,13 @@ services:
     network_mode: none
     read_only: true
     entrypoint: ["/bin/sh", "-c"]
-    command: ["chown 10005:65534 /pagerduty && chmod 2750 /pagerduty"]
+    command:
+      - >-
+        chown 0:0 /pagerduty && chmod 0700 /pagerduty &&
+        for f in /pagerduty/* /pagerduty/.[!.]* /pagerduty/..?*; do
+        if [ -f "$$f" ] && [ ! -L "$$f" ]; then chown 10005:65534 "$$f" && chmod 0640 "$$f" || exit 1; fi;
+        done &&
+        chmod 2750 /pagerduty && chown 10005:65534 /pagerduty
     cap_drop:
       - ALL
     cap_add:
@@ -40,3 +55,9 @@ services:
   sidecar-a:
     volumes:
       - alertmanager_pagerduty:/var/lib/swg/alertmanager-pagerduty
+
+  # W9-5b (CTO Q3, ruling R-A): the mail engine sends the PagerDuty test page with the saved key, so
+  # the key never travels in a request. Read-only; it runs the sidecar image as uid 10005, the owner.
+  mail-engine:
+    volumes:
+      - alertmanager_pagerduty:/var/lib/swg/alertmanager-pagerduty:ro

@@ -6,7 +6,8 @@
 * Community standard (the Community pack argv, lab ``standard``) and HA (lab ``ha``): sidecar-a
   writes the key into the ``alertmanager_pagerduty`` volume; Alertmanager mounts it read-only with
   the PagerDuty template; a one-shot init owns the volume (no network, capabilities dropped but
-  CHOWN/FOWNER); no published port is added; no other sidecar or service gets the volume.
+  CHOWN/FOWNER); no published port is added; the mail engine (W9-5b, CTO Q3: it sends the PagerDuty
+  test page) mounts it read-only; no other sidecar or service gets the volume.
 * Lite (the Lite pack argv and lab ``lite``) renders none of it.
 * Lite identity (rulings W9-5 P3-FOLD, LITE-PIN): the rendered Lite compose (the Lite pack argv and
   lab ``lite``) is byte for byte the base's, both rendered in this run with the same compose binary
@@ -18,6 +19,16 @@
   the live start paths after their host-firewall check) the mail engine's default route is the
   management egress bridge, with no egress state mount (W9-1: only the exporter reads it); without
   it the mail engine is off the bridge; the Lite pack with the overlay still has no mail engine.
+* W9-5b (ruling R-A): the PagerDuty test page is sent by the mail engine, which mounts the key
+  read-only and, with the overlay, leaves by the management egress; sidecar-a (the writer) does not.
+* W9-5b (ruling R-B, Fix A): after the real ``prep_nonroot_volume_ownership`` (which gives the volume
+  to the sidecar uid, ``chown -R 10005:10005``) and then the rendered init command, run as root with
+  only CHOWN and FOWNER (the init's ``cap_drop: ALL`` + ``cap_add``), a saved ``routing.key`` is
+  ``10005:65534 0640`` in a ``10005:65534 2750`` directory, so Alertmanager reads it again, and the
+  next file the sidecar saves gets group 65534 (setgid kept: the init's root has no CAP_FSETID and is
+  not in group 65534, so a chmod 2750 after the chown to 65534 silently drops setgid). This runs for
+  real in an unprivileged user namespace (``unshare --map-auto``, ``setpriv``) with the init's
+  commands as busybox applets; a host without them fails, it never skips.
 * CTO Q13: the mail engine gets the box's own plane addresses (``SWG_MGMT_IP``, ``SWG_DATA_IP``) so its
   address check refuses them as destinations; Lite runs no mail engine.
 """
@@ -119,9 +130,12 @@ def test_community_standard_and_ha_wire_the_key_volume(renders, name: str) -> No
     merged = renders[name]
     services = merged["services"]
     users = _users_of(merged)
-    assert set(users) == {"sidecar-a", "alertmanager", INIT}, sorted(users)
+    assert set(users) == {"sidecar-a", "alertmanager", INIT, "mail-engine"}, sorted(users)
     (sc,) = users["sidecar-a"]
     assert sc["target"] == SIDECAR_DIR and not sc.get("read_only")
+    (me,) = users["mail-engine"]
+    assert me["target"] == SIDECAR_DIR and me.get("read_only") is True
+    assert "user" not in services["mail-engine"], "the mail engine reads the key as the sidecar image's uid"
     (am,) = users["alertmanager"]
     assert am["target"] == AM_DIR and am.get("read_only") is True
     tpl = [m for m in _mounts(services["alertmanager"]) if m.get("target") == AM_TPL]
@@ -301,3 +315,133 @@ def test_without_the_overlay_the_mail_engine_is_off_the_bridge(renders, name: st
 
 def test_the_lite_pack_with_the_overlay_has_no_mail_engine(egress_renders) -> None:
     assert "mail-engine" not in egress_renders["lite"]["services"]
+
+
+# ---------- W9-5b ruling R-A: the test page leaves from the management side ----------
+
+
+@pytest.mark.parametrize("name", ["community", "lab-standard", "lab-ha"])
+def test_the_pagerduty_test_sender_reads_the_key_and_leaves_by_the_management_egress(egress_renders, name: str) -> None:
+    services = egress_renders[name]["services"]
+    users = _users_of(egress_renders[name])
+    (me,) = users.get("mail-engine") or [{}]
+    assert me.get("target") == SIDECAR_DIR and me.get("read_only") is True, "the sender cannot read the key"
+    prio = {n: int(v.get("gw_priority") or 0) for n, v in _nets(services["mail-engine"]).items()}
+    assert prio.get(EGRESS_NET, -1) > max([p for n, p in prio.items() if n != EGRESS_NET], default=-1), prio
+    for writer in ("sidecar-a",):
+        assert EGRESS_NET not in _nets(services[writer]), f"{writer} joined the management egress"
+    senders = [s for s in users if s not in ("alertmanager", INIT, "sidecar-a")]
+    assert senders == ["mail-engine"], senders
+
+
+# ---------- W9-5b ruling R-B (Fix A): the key file after stack prepare and the init ----------
+
+LIB = ROOT / "scripts/appliance/stack-prepare/lib-stack-prepare.sh"
+SIDECAR_UID, AM_UID, AM_GID = 10005, 65534, 65534
+
+_FAKE_DOCKER = r"""#!/bin/sh
+# Answers only what prep_named_volume_ownership asks: the volume, its driver, its data folder, the root.
+case "$1 $2" in
+  "volume inspect")
+    if [ "$3" = "-f" ]; then name=$5; else name=$3; fi
+    [ "$name" = "$FAKE_VOLUME" ] || exit 1
+    [ "$3" = "-f" ] && printf 'local|null|%s\n' "$FAKE_ROOT/volumes/$FAKE_VOLUME/_data"
+    exit 0 ;;
+  "info -f") printf '%s\n' "$FAKE_ROOT"; exit 0 ;;
+esac
+exit 2
+"""
+
+_RUN = r"""
+set -u
+ROOT=$1 MODEL=$2 MP=$3 INIT_CMD=$4
+cleanup() { rm -rf "$FAKE_ROOT"; }
+trap cleanup EXIT
+log() { printf 'LOG %s\n' "$*" >&2; }
+die() { printf 'DIE %s\n' "$*" >&2; exit 1; }
+# The volume as W9-5 leaves it after a save: the init's directory, the sidecar's 0640 files.
+mkdir -p "$MP"
+printf 'W95bKEYfixture000000000001' > "$MP/routing.key"; printf 'us' > "$MP/region"
+chown 10005:65534 "$MP" "$MP/routing.key" "$MP/region"; chmod 2750 "$MP"; chmod 0640 "$MP/routing.key" "$MP/region"
+source "$ROOT/scripts/appliance/stack-prepare/lib-stack-prepare.sh"
+prep_compose_model() { cat "$MODEL"; }
+prep_nonroot_volume_ownership || { echo "PREP_FAILED"; exit 0; }
+echo "AFTER_PREP $(stat -c '%u:%g:%a' "$MP/routing.key")"
+# The init: the image's root (uid 0, gid 0, groups root+wheel per its /etc/group) with only CHOWN and
+# FOWNER, as cap_drop ALL + cap_add renders it, running busybox applets as the image does.
+env -i PATH="$BB" "$SETPRIV" --reuid 0 --regid 0 --groups 0,10 --inh-caps=-all --bounding-set=-all,+chown,+fowner \
+  "$BB/sh" -c "$INIT_CMD"
+echo "INIT_RC $?"
+for f in "$MP" "$MP/routing.key" "$MP/region"; do echo "STAT $(basename "$f") $(stat -c '%u:%g:%a' "$f")"; done
+# From here, paths are relative to the volume folder, so only the volume's own bits decide (the
+# test's temp folders above it are private to the test user).
+cd "$(dirname "$MP")" || exit 1
+D=$(basename "$MP")
+# The next save: the sidecar image's uid 10005 (no passwd entry, gid 0) writes a new file there.
+"$SETPRIV" --reuid 10005 --regid 0 --clear-groups --inh-caps=-all --bounding-set=-all \
+  sh -c 'umask 027; printf x > "$1/next.tmp"' sh "$D" && echo "NEXT $(stat -c '%u:%g' "$D/next.tmp")"
+for who in "10005 0" "65534 65534" "10004 10004" "1000 1000"; do
+  set -- $who
+  if setpriv --reuid "$1" --regid "$2" --clear-groups --inh-caps=-all --bounding-set=-all \
+      cat "$D/routing.key" >/dev/null 2>&1; then echo "READ $1 yes"; else echo "READ $1 no"; fi
+done
+"""
+
+
+def _userns_ok(tmp: Path) -> bool:
+    """Root of a user namespace that maps the uids the stack uses (chown to 10005:65534 works)."""
+    if not (shutil.which("unshare") and shutil.which("setpriv")):
+        return False
+    probe = tmp / "userns-probe"
+    probe.write_text("", encoding="utf-8")
+    proc = subprocess.run(["unshare", "--map-auto", "--map-root-user", "sh", "-c",
+                           f"chown 10005:65534 '{probe}' && stat -c %u:%g '{probe}' && rm -f '{probe}'"],
+                          capture_output=True, text=True, timeout=30)
+    return proc.returncode == 0 and proc.stdout.strip() == "10005:65534"
+
+
+@pytest.mark.parametrize("name", ["community", "lab-standard", "lab-ha"])
+def test_a_saved_key_is_readable_by_alertmanager_after_prepare_and_init(renders, name: str, tmp_path: Path) -> None:
+    busybox, setpriv = shutil.which("busybox"), shutil.which("setpriv")
+    assert busybox and setpriv, "the init's busybox applets and setpriv are needed to run it for real"
+    assert _userns_ok(tmp_path), ("this check needs an unprivileged user namespace (unshare --map-auto, setpriv) "
+                          "to run chown for real; it cannot verify without one")
+    merged = renders[name]
+    init = merged["services"][INIT]
+    vol = str((merged.get("volumes") or {}).get(VOLUME, {}).get("name") or "")
+    assert vol.endswith(VOLUME), vol
+    argv = [*(init.get("entrypoint") or []), *(init.get("command") or [])]
+    assert argv[:2] == ["/bin/sh", "-c"] and len(argv) == 3, argv
+    (target,) = [m["target"] for m in _mounts(init) if m.get("source") == VOLUME]
+    fake_root = tmp_path / "docker-root"
+    mp = fake_root / "volumes" / vol / "_data"
+    # The render keeps compose's "$$" escape; compose hands the container a single "$".
+    init_cmd = argv[2].replace("$$", "$").replace(target, str(mp))
+    model = tmp_path / "model.json"
+    model.write_text(json.dumps(merged), encoding="utf-8")
+    bindir, bb = tmp_path / "bin", tmp_path / "busybox-bin"
+    bindir.mkdir()
+    bb.mkdir()
+    for applet in ("sh", "chown", "chmod", "find", "test", "["):  # hard links to busybox in the image
+        (bb / applet).symlink_to(busybox)
+    (bindir / "docker").write_text(_FAKE_DOCKER, encoding="utf-8")
+    (bindir / "docker").chmod(0o755)
+    env = {"PATH": f"{bindir}:/usr/local/bin:/usr/bin:/bin", "HOME": str(tmp_path), "DOCKER": str(bindir / "docker"),
+           "FAKE_ROOT": str(fake_root), "FAKE_VOLUME": vol, "STACK_PREP_PYTHON": sys.executable, "LANG": "C.UTF-8",
+           "BB": str(bb), "SETPRIV": setpriv}
+    proc = subprocess.run(["unshare", "--map-auto", "--map-root-user", "bash", "-c", _RUN, "bash", str(ROOT),
+                           str(model), str(mp), init_cmd], capture_output=True, text=True, env=env, timeout=120)
+    out = proc.stdout
+    assert proc.returncode == 0 and "PREP_FAILED" not in out, (proc.returncode, out, proc.stderr[-2000:])
+    assert f"AFTER_PREP {SIDECAR_UID}:{SIDECAR_UID}:640" in out, ("prepare no longer re-owns the volume: "
+                                                                  "re-check this finding", out)
+    assert "INIT_RC 0" in out, ("the init fails with only CHOWN and FOWNER, so Alertmanager never starts", out,
+                                proc.stderr[-1500:])
+    stats = dict(line.split()[1:3] for line in out.splitlines() if line.startswith("STAT "))
+    assert stats.get("_data") == f"{SIDECAR_UID}:{AM_GID}:2750", stats
+    assert stats.get("routing.key") == f"{SIDECAR_UID}:{AM_GID}:640", stats
+    assert stats.get("region") == f"{SIDECAR_UID}:{AM_GID}:640", stats
+    assert f"NEXT {SIDECAR_UID}:{AM_GID}" in out, ("the next key the sidecar saves does not get "
+                                                   "Alertmanager's group (setgid lost)", out)
+    reads = dict(line.split()[1:3] for line in out.splitlines() if line.startswith("READ "))
+    assert reads == {"10005": "yes", "65534": "yes", "10004": "no", "1000": "no"}, reads

@@ -41,6 +41,30 @@ class ChatChannelBody(BaseModel):
     routing_key: str | None = Field(default=None, max_length=128)
     region: str | None = Field(default=None, max_length=8)
     url: str | None = Field(default=None, max_length=2048)
+    # W9-5b (CTO Q2): the channel's clear name (not secret; checked by chat.check_name).
+    name: str | None = Field(default=None, max_length=256)
+
+
+_LINK_FIELDS = ("type", "webhook_url", "bot_token", "chat_id", "routing_key", "region", "url")
+
+
+def _clear_name(value: str | None) -> str | None:
+    """The engine's own name rule, run before the trail row so a refused value (perhaps a pasted
+    link) is never written there. 422 with the named code; the value is not repeated."""
+    if value is None:
+        return None
+    from ..mail_engine import chat as chat_rules
+
+    try:
+        return chat_rules.check_name(value)
+    except chat_rules.ChannelRefused as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+class ReplaceChatChannelBody(ChatChannelBody):
+    """W9-5b (CTO Q1): a new link for the channel at ``{index}``; ``id`` is the row the console showed."""
+
+    id: str = Field(..., min_length=1, max_length=64)
 
 
 class PagerDutyKeyBody(BaseModel):
@@ -84,11 +108,16 @@ async def _guarded(
     )
 
 
-async def _engine(method: str, path: str, **kw):
+async def _engine(method: str, path: str, *, keep: tuple[int, ...] = (), **kw):
+    """Engine refusals answer 422, except the statuses in ``keep``, passed on as the engine said them."""
     try:
         return await client.call(method, path, **kw)
     except client.MailEngineUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except client.MailEngineAnswer as exc:
+        if exc.status_code in keep:
+            raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
@@ -149,13 +178,16 @@ async def chat_add(request: Request, body: ChatChannelBody,
                    principal: Identity = Depends(require_role("superadmin"))):
     user = _actor(principal)
     form = body.model_dump(exclude_none=True)
+    name = _clear_name(body.name)
+    named = {"name": name} if name is not None else {}
 
     def done(out: dict) -> dict:
         rows = out.get("channels") or []
-        return {"count": len(rows), "index": len(rows) - 1, "type": rows[-1].get("type") if rows else None}
+        return {"count": len(rows), "index": len(rows) - 1, "type": rows[-1].get("type") if rows else None,
+                **named}
 
     return await _guarded(
-        request, principal, "mail.chat_channel_added", {"type": str(form.get("type") or "url")[:32]},
+        request, principal, "mail.chat_channel_added", {"type": str(form.get("type") or "url")[:32], **named},
         lambda: _engine("POST", "/v1/chat", json=form, actor=user),
         done,
     )
@@ -168,6 +200,43 @@ async def chat_remove(request: Request, index: int, principal: Identity = Depend
         request, principal, "mail.chat_channel_removed", {"index": int(index)},
         lambda: _engine("DELETE", f"/v1/chat/{int(index)}", actor=user),
         lambda out: {"count": len(out.get("channels") or [])},
+    )
+
+
+@router.put("/chat/{index}")
+async def chat_replace(request: Request, index: int, body: ReplaceChatChannelBody,
+                       principal: Identity = Depends(require_role("superadmin"))):
+    """W9-5b (CTO Q1, Q2): a new link for one channel, through the add path's checks, and/or a new
+    name. A new link is a new destination: same id, no last-sent / last-error, names off. A name alone
+    is a rename (the link is not re-checked). Unknown index 404, another id 409."""
+    user = _actor(principal)
+    form = body.model_dump(exclude_none=True)
+    name = _clear_name(body.name)
+    named = {"name": name} if name is not None else {}
+    if not any(k in form for k in _LINK_FIELDS):
+        if name is None:
+            raise HTTPException(status_code=422, detail="refused (nothing_to_change): give a new link, a new name, or both")
+
+        def renamed(out: dict) -> dict:
+            changed = out.get("changed") or {}
+            return {k: changed.get(k) for k in ("index", "id", "type", "name", "previous_name")}
+
+        return await _guarded(
+            request, principal, "mail.chat_channel_renamed", {"index": int(index), "id": body.id, **named},
+            lambda: _engine("PUT", f"/v1/chat/{int(index)}", json=form, actor=user, keep=(404, 409)),
+            renamed,
+        )
+
+    def done(out: dict) -> dict:
+        changed = out.get("changed") or {}
+        return {k: changed.get(k) for k in ("index", "id", "type", "previous_type", "previous_refused_reason",
+                                             "names_reset", "name")}
+
+    return await _guarded(
+        request, principal, "mail.chat_channel_replaced",
+        {"index": int(index), "id": body.id, "type": str(form.get("type") or "url")[:32], **named},
+        lambda: _engine("PUT", f"/v1/chat/{int(index)}", json=form, actor=user, keep=(404, 409)),
+        done,
     )
 
 
@@ -316,6 +385,34 @@ async def pagerduty_save(request: Request, body: PagerDutyKeyBody,
         request, principal, "mail.pagerduty_key_saved", {"replaces": pagerduty.key_saved(), "region": body.region},
         _pd_local(lambda: pagerduty.save_key(body.routing_key, body.region)),
         lambda out: {"state": out.get("state"), "region": out.get("region")},
+    )
+
+
+# CTO Q3: what a test page proves, said with every answer.
+PAGERDUTY_TEST_NOTE = ("This proves the key and the region; it does not prove that the alert service has "
+                       "loaded the key.")
+
+
+@router.post("/pagerduty/test")
+async def pagerduty_test(request: Request, principal: Identity = Depends(require_role("superadmin"))):
+    """W9-5b (CTO Q3): one test page (a trigger, then a resolve), sent by the mail engine with the saved
+    key through its pinned egress. The key never travels in a request and is never answered, logged or
+    audited. 409 not_available (no key volume) or not_configured (no key)."""
+    user = _actor(principal)
+
+    async def perform() -> dict[str, Any]:
+        for state, ready in (("not_available", pagerduty.KEY_DIR.is_dir), ("not_configured", pagerduty.key_saved)):
+            if not ready():
+                raise HTTPException(status_code=409, detail={"state": state, "message": pagerduty.MESSAGES[state]})
+        sent = await _engine("POST", "/v1/pagerduty/test", actor=user, timeout=60.0, keep=(409,))
+        return {**sent, "alert_service": await pagerduty.status(), "note": PAGERDUTY_TEST_NOTE}
+
+    return await _guarded(
+        request, principal, "mail.pagerduty_test_sent",
+        {"region": pagerduty.saved_region() if pagerduty.key_saved() else None},
+        perform,
+        lambda out: {"result": out.get("result"), "reason": out.get("reason"),
+                     "resolve": (out.get("resolve") or {}).get("result"), "region": out.get("region")},
     )
 
 

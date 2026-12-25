@@ -92,6 +92,20 @@ class ChannelRefused(ValueError):
         super().__init__(f"refused ({code}): {detail}")
 
 
+class ChannelNotFound(LookupError):
+    """W9-5b: no channel at this index (404)."""
+
+    def __init__(self) -> None:
+        super().__init__("no_such_channel: there is no channel at this index")
+
+
+class ChannelMoved(LookupError):
+    """W9-5b: the channel at this index is not the one the console showed (409): nothing changed."""
+
+    def __init__(self) -> None:
+        super().__init__("channel_moved: the channel at this index is another one; read the list again")
+
+
 def _coll():
     if database.mongo_collection is None:
         return None
@@ -285,6 +299,28 @@ def build_url(body: dict[str, Any]) -> str:
     return url
 
 
+# --- names (W9-5b, CTO Q2) ------------------------------------------------------------------------
+
+NAME_MAX = 64
+
+
+def check_name(value: Any) -> str:
+    """A channel's clear name (not secret), trimmed. The refusal never repeats the value: a pasted
+    link must not reach a log or the trail through its error."""
+    if not isinstance(value, str):
+        raise ChannelRefused("name_not_text", "the name must be text")
+    name = value.strip()
+    if not name:
+        raise ChannelRefused("name_empty", "the name is empty")
+    if len(name) > NAME_MAX:
+        raise ChannelRefused("name_too_long", f"the name is longer than {NAME_MAX} characters")
+    if not name.isprintable():
+        raise ChannelRefused("name_not_printable", "the name holds a control or invisible character")
+    if "://" in name:
+        raise ChannelRefused("name_looks_like_link", "this looks like a link; a link is never stored as a name")
+    return name
+
+
 # --- storage --------------------------------------------------------------------------------------
 
 
@@ -328,6 +364,7 @@ async def channels() -> list[dict[str, Any]]:
         rows.append({
             "index": i, "id": cid, "url": url, "type": kind, "refused": refused,
             "include_names": m.get("include_names") is True, "status": dict(status.get(cid) or {}),
+            "name": m.get("name") if isinstance(m.get("name"), str) else None,
         })
     return rows
 
@@ -338,6 +375,7 @@ def _public_row(r: dict[str, Any]) -> dict[str, Any]:
         "index": r["index"], "id": r["id"], "type": r["type"],
         "service": TYPES[r["type"]].service if r["type"] else None,
         "label": label(r["url"]),
+        "name": r.get("name"),
         "status": "refused" if refused else "ok",
         "refused_reason": refused.code if refused else None,
         "refused_message": str(refused) if refused else None,
@@ -351,25 +389,27 @@ async def public() -> dict[str, Any]:
     return {"channels": [_public_row(r) for r in await channels()]}
 
 
-async def _write(rows: list[dict[str, Any]], *, actor: str) -> None:
+async def _write(rows: list[dict[str, Any]], *, actor: str, links: bool = True) -> None:
+    """Save the list. ``links=False`` (a rename) leaves the stored links and the MongoDB-down copy as they are."""
     coll = _coll()
     if coll is None:
         raise RuntimeError("Mongo unavailable: channels not saved")
     ids = [uuid.uuid4().hex[:12] if r["id"].startswith("legacy-") else r["id"] for r in rows]
-    meta = [{"id": cid, "type": r["type"], "include_names": r["include_names"] is True} for cid, r in zip(ids, rows)]
+    meta = [{"id": cid, "type": r["type"], "include_names": r["include_names"] is True, "name": r.get("name")}
+            for cid, r in zip(ids, rows)]
     status = {cid: r["status"] for cid, r in zip(ids, rows) if r["status"]}
     urls = [r["url"] for r in rows]
-    await coll.update_one(
-        {"_id": _DOC_ID},
-        {"$set": {"urls_enc": mail_settings.encrypt(json.dumps(urls)), "meta": meta, "status": status,
-                  "updated_at": datetime.now(UTC), "updated_by": actor}},
-        upsert=True,
-    )
-    direct_alerts.remember_channels(urls)
+    fields: dict[str, Any] = {"meta": meta, "status": status, "updated_at": datetime.now(UTC), "updated_by": actor}
+    if links:
+        fields["urls_enc"] = mail_settings.encrypt(json.dumps(urls))
+    await coll.update_one({"_id": _DOC_ID}, {"$set": fields}, upsert=True)
+    if links:
+        direct_alerts.remember_channels(urls)
 
 
-def _new_row(url: str, kind: str) -> dict[str, Any]:
-    return {"id": uuid.uuid4().hex[:12], "url": url, "type": kind, "include_names": False, "status": {}}
+def _new_row(url: str, kind: str, name: str | None = None) -> dict[str, Any]:
+    return {"id": uuid.uuid4().hex[:12], "url": url, "type": kind, "include_names": False, "status": {},
+            "name": name}
 
 
 async def save(urls: list[str], *, actor: str) -> dict[str, Any]:
@@ -381,18 +421,57 @@ async def save(urls: list[str], *, actor: str) -> dict[str, Any]:
 
 
 async def add_channel(body: dict[str, Any], *, actor: str) -> dict[str, Any]:
-    """One channel from its form. Names start off; only the audited privacy switch turns them on."""
-    url = build_url({k: v for k, v in (body or {}).items() if v is not None})
+    """One channel from its form (and an optional clear name, W9-5b). Names start off; only the
+    audited privacy switch turns them on."""
+    form = {k: v for k, v in (body or {}).items() if v is not None}
+    name = check_name(form.pop("name")) if "name" in form else None
+    url = build_url(form)
     kind = await check_destination(url)
     rows = await channels()
     if len(rows) >= MAX_CHANNELS:
         raise ValueError(f"at most {MAX_CHANNELS} channels")
-    await _write([*rows, _new_row(url, kind)], actor=actor)
+    await _write([*rows, _new_row(url, kind, name)], actor=actor)
     return await public()
 
 
 async def add(url: str, *, actor: str) -> dict[str, Any]:
     return await add_channel({"url": url}, actor=actor)
+
+
+async def replace_channel(index: int, body: dict[str, Any], *, actor: str) -> dict[str, Any]:
+    """W9-5b (CTO Q1, Q2): a new link and/or a new name for the row at ``index`` whose id is
+    ``body["id"]``. A new link is checked by the add path's own functions and is a new destination:
+    the row keeps its id (and its name unless a new one is given), its status is dropped and names go
+    back off. A name alone is a rename: the link is not re-checked or rewritten, status and names are
+    kept. A stored refused row may be replaced or renamed."""
+    form = {k: v for k, v in (body or {}).items() if v is not None}
+    cid = str(form.pop("id", "") or "")
+    name = check_name(form.pop("name")) if "name" in form else None
+    if not form and name is None:
+        raise ChannelRefused("nothing_to_change", "give a new link, a new name, or both")
+    rows = await channels()
+    if not 0 <= index < len(rows):
+        raise ChannelNotFound()
+    old = rows[index]
+    if not cid or old["id"] != cid:
+        raise ChannelMoved()
+    if not form:  # a rename
+        rows[index] = {**old, "name": name}
+        await _write(rows, actor=actor, links=False)
+        out = await public()
+        out["changed"] = {"index": index, "id": out["channels"][index]["id"], "type": old["type"],
+                          "name": name, "previous_name": old["name"], "renamed": True}
+        return out
+    url = build_url(form)
+    kind = await check_destination(url)
+    rows[index] = {**_new_row(url, kind, name if name is not None else old["name"]), "id": old["id"]}
+    await _write(rows, actor=actor)
+    out = await public()
+    out["changed"] = {"index": index, "id": out["channels"][index]["id"], "type": kind,
+                      "previous_type": old["type"],
+                      "previous_refused_reason": old["refused"].code if old["refused"] else None,
+                      "names_reset": True, "name": rows[index]["name"]}
+    return out
 
 
 async def remove(index: int, *, actor: str) -> dict[str, Any]:

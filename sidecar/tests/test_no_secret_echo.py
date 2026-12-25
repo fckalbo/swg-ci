@@ -51,6 +51,8 @@ SECRET_ROUTES: list[tuple[str, str, tuple[str, ...]]] = [
     ("PUT", "/admin/integrations/log-export", ("syslog_client_key_pem",)),
     # W9-5: a chat channel's link, bot token or routing key (test_w9_5_routes_audit: response, trail, log).
     ("POST", "/admin/mail/chat", ("webhook_url", "bot_token", "routing_key", "url")),
+    # W9-5b (CTO Q1): replacing a channel's link takes the same secret fields (test_w9_5b_chat_replace).
+    ("PUT", "/admin/mail/chat/{index}", ("webhook_url", "bot_token", "routing_key", "url")),
     # W9-5 (CTO Q2, Q7): the PagerDuty routing key Alertmanager reads (test_w9_5_pagerduty_console).
     ("PUT", "/admin/mail/pagerduty", ("routing_key",)),
     ("PUT", "/admin/identity/broker", ("client_secret",)),
