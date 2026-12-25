@@ -1,0 +1,722 @@
+{
+ "_comment": "W11-S05 contract fixture T-C-01/T-C-02. Written by sidecar/tests/test_w11_s05_scoped_set.py (UPDATE_CONTRACT_FIXTURES=1) from the real snapshot builder; read by my-wasm-filter/src/scoped_tests.rs. Do not edit by hand. A malformed entry with suffix_count n sets scoped_suffix to s0.example .. s{n-1}.example over its patch.",
+ "bundle": {
+  "allow_bloom_b64": "AEKBAAIAEAA=",
+  "allow_exact_b64": "U1dHRVhDVDEBAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAAAAAwAAAAXAAAAYWxsb3dlZC50ZXN0YWxsb3dsaXN0ZWQtc2NvcGVkLnRlc3Q=",
+  "block_bloom_b64": "wDYAAAAAAAA=",
+  "block_exact_b64": "U1dHRVhDVDEBAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAAAAAwAAAAXAAAAYmxvY2tlZC50ZXN0YmxvY2tsaXN0ZWQtc2NvcGVkLnRlc3Q=",
+  "bloom_bits": 64,
+  "bloom_hashes": 3,
+  "scoped_exact_b64": "U1dHRVhDVDEBAA8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFwAAABcAAAAXAAAALgAAAA0AAAA7AAAADQAAAEgAAAAIAAAAUAAAAAsAAABbAAAAEAAAAGsAAAAbAAAAhgAAABsAAAChAAAAEQAAALIAAAARAAAAwwAAAA8AAADSAAAAFAAAAOYAAAAZAAAA/wAAABUAAABhbGxvd2xpc3RlZC1zY29wZWQudGVzdGJsb2NrbGlzdGVkLXNjb3BlZC50ZXN0ZmItYWxsb3cudGVzdGZiLWJsb2NrLnRlc3RpbnRyYW5ldHNjb3BlZC50ZXN0c2hvcC5leGFtcGxlLmNvbXd3dy5hbGxvd2xpc3RlZC1zY29wZWQudGVzdHd3dy5ibG9ja2xpc3RlZC1zY29wZWQudGVzdHd3dy5mYi1hbGxvdy50ZXN0d3d3LmZiLWJsb2NrLnRlc3R3d3cuc2NvcGVkLnRlc3R3d3cuc2hvcC5leGFtcGxlLmNvbXd3dy54bi0tYmNoZXIta3ZhLmV4YW1wbGV4bi0tYmNoZXIta3ZhLmV4YW1wbGU=",
+  "scoped_fallback": {
+   "blocklisted-scoped.test": "allow",
+   "example.org": "allow",
+   "fb-allow.test": "allow",
+   "fb-block.test": "block"
+  },
+  "scoped_rev": 7,
+  "scoped_suffix": [
+   "corp.test",
+   "example.org"
+  ],
+  "suffix_b64": "U1dHU1VGMQABAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACwAAAGV4YW1wbGUub3Jn",
+  "version": 2
+ },
+ "cases": [
+  {
+   "content_length": null,
+   "enforce": true,
+   "fallback": "degraded",
+   "host": "scoped.test",
+   "l2": null,
+   "l2_static": null,
+   "method": "GET",
+   "path": "/",
+   "plan": "classify",
+   "scoped": true,
+   "unscoped_plan": "classify",
+   "why": "exact"
+  },
+  {
+   "content_length": null,
+   "enforce": true,
+   "fallback": "degraded",
+   "host": "scoped.test",
+   "l2": "allow",
+   "l2_static": null,
+   "method": "GET",
+   "path": "/",
+   "plan": "classify",
+   "scoped": true,
+   "unscoped_plan": "l2_allow",
+   "why": "exact: cached allow not read"
+  },
+  {
+   "content_length": null,
+   "enforce": true,
+   "fallback": "degraded",
+   "host": "scoped.test",
+   "l2": "block",
+   "l2_static": null,
+   "method": "GET",
+   "path": "/",
+   "plan": "classify",
+   "scoped": true,
+   "unscoped_plan": "l2_block",
+   "why": "exact: cached block not read"
+  },
+  {
+   "content_length": null,
+   "enforce": true,
+   "fallback": "degraded",
+   "host": "www.scoped.test",
+   "l2": "allow",
+   "l2_static": null,
+   "method": "GET",
+   "path": "/",
+   "plan": "classify",
+   "scoped": true,
+   "unscoped_plan": "l2_allow",
+   "why": "www sibling added by builder"
+  },
+  {
+   "content_length": null,
+   "enforce": true,
+   "fallback": "degraded",
+   "host": "SCOPED.TEST:80",
+   "l2": "allow",
+   "l2_static": null,
+   "method": "GET",
+   "path": "/",
+   "plan": "classify",
+   "scoped": true,
+   "unscoped_plan": "l2_allow",
+   "why": "case and port"
+  },
+  {
+   "content_length": null,
+   "enforce": true,
+   "fallback": "degraded",
+   "host": "scoped.test.",
+   "l2": "allow",
+   "l2_static": null,
+   "method": "GET",
+   "path": "/",
+   "plan": "classify",
+   "scoped": true,
+   "unscoped_plan": "l2_allow",
+   "why": "trailing dot"
+  },
+  {
+   "content_length": null,
+   "enforce": true,
+   "fallback": "degraded",
+   "host": "alice@scoped.test",
+   "l2": "allow",
+   "l2_static": null,
+   "method": "GET",
+   "path": "/",
+   "plan": "classify",
+   "scoped": true,
+   "unscoped_plan": "classify",
+   "why": "userinfo is not the host; never decided at the edge (F2)"
+  },
+  {
+   "content_length": null,
+   "enforce": true,
+   "fallback": "degraded",
+   "host": "sub.scoped.test",
+   "l2": "allow",
+   "l2_static": null,
+   "method": "GET",
+   "path": "/",
+   "plan": "l2_allow",
+   "scoped": false,
+   "unscoped_plan": "l2_allow",
+   "why": "exact is not a suffix"
+  },
+  {
+   "content_length": null,
+   "enforce": true,
+   "fallback": "degraded",
+   "host": "evilscoped.test",
+   "l2": "allow",
+   "l2_static": null,
+   "method": "GET",
+   "path": "/",
+   "plan": "l2_allow",
+   "scoped": false,
+   "unscoped_plan": "l2_allow",
+   "why": "not a label boundary"
+  },
+  {
+   "content_length": null,
+   "enforce": true,
+   "fallback": "degraded",
+   "host": "scoped.test.evil.test",
+   "l2": "allow",
+   "l2_static": null,
+   "method": "GET",
+   "path": "/",
+   "plan": "l2_allow",
+   "scoped": false,
+   "unscoped_plan": "l2_allow",
+   "why": "prefix is not a match"
+  },
+  {
+   "content_length": null,
+   "enforce": true,
+   "fallback": "degraded",
+   "host": "corp.test",
+   "l2": "allow",
+   "l2_static": null,
+   "method": "GET",
+   "path": "/",
+   "plan": "classify",
+   "scoped": true,
+   "unscoped_plan": "l2_allow",
+   "why": "suffix covers its apex"
+  },
+  {
+   "content_length": null,
+   "enforce": true,
+   "fallback": "degraded",
+   "host": "a.corp.test",
+   "l2": "allow",
+   "l2_static": null,
+   "method": "GET",
+   "path": "/",
+   "plan": "classify",
+   "scoped": true,
+   "unscoped_plan": "l2_allow",
+   "why": "suffix one label down"
+  },
+  {
+   "content_length": null,
+   "enforce": true,
+   "fallback": "degraded",
+   "host": "deep.x.y.corp.test",
+   "l2": null,
+   "l2_static": null,
+   "method": "GET",
+   "path": "/",
+   "plan": "classify",
+   "scoped": true,
+   "unscoped_plan": "classify",
+   "why": "suffix several labels down"
+  },
+  {
+   "content_length": null,
+   "enforce": true,
+   "fallback": "degraded",
+   "host": "a.corp.test",
+   "l2": null,
+   "l2_static": "allow",
+   "method": "GET",
+   "path": "/app.js",
+   "plan": "classify",
+   "scoped": true,
+   "unscoped_plan": "l2_allow",
+   "why": "static shortcut skipped"
+  },
+  {
+   "content_length": null,
+   "enforce": true,
+   "fallback": "degraded",
+   "host": "evilcorp.test",
+   "l2": "allow",
+   "l2_static": null,
+   "method": "GET",
+   "path": "/",
+   "plan": "l2_allow",
+   "scoped": false,
+   "unscoped_plan": "l2_allow",
+   "why": "suffix label boundary"
+  },
+  {
+   "content_length": null,
+   "enforce": true,
+   "fallback": "degraded",
+   "host": "corp.test.evil.test",
+   "l2": "allow",
+   "l2_static": null,
+   "method": "GET",
+   "path": "/",
+   "plan": "l2_allow",
+   "scoped": false,
+   "unscoped_plan": "l2_allow",
+   "why": "suffix is at the end"
+  },
+  {
+   "content_length": null,
+   "enforce": true,
+   "fallback": "degraded",
+   "host": "shop.example.com",
+   "l2": "allow",
+   "l2_static": null,
+   "method": "GET",
+   "path": "/",
+   "plan": "classify",
+   "scoped": true,
+   "unscoped_plan": "l2_allow",
+   "why": "exact subdomain"
+  },
+  {
+   "content_length": null,
+   "enforce": true,
+   "fallback": "degraded",
+   "host": "example.com",
+   "l2": "allow",
+   "l2_static": null,
+   "method": "GET",
+   "path": "/",
+   "plan": "l2_allow",
+   "scoped": false,
+   "unscoped_plan": "l2_allow",
+   "why": "parent of an exact host"
+  },
+  {
+   "content_length": null,
+   "enforce": true,
+   "fallback": "degraded",
+   "host": "bücher.example",
+   "l2": null,
+   "l2_static": null,
+   "method": "GET",
+   "path": "/",
+   "plan": "classify",
+   "scoped": true,
+   "unscoped_plan": "classify",
+   "why": "IDN host, Unicode"
+  },
+  {
+   "content_length": null,
+   "enforce": true,
+   "fallback": "degraded",
+   "host": "xn--bcher-kva.example",
+   "l2": "allow",
+   "l2_static": null,
+   "method": "GET",
+   "path": "/",
+   "plan": "classify",
+   "scoped": true,
+   "unscoped_plan": "l2_allow",
+   "why": "IDN host, punycode"
+  },
+  {
+   "content_length": null,
+   "enforce": true,
+   "fallback": "degraded",
+   "host": "XN--BCHER-KVA.EXAMPLE",
+   "l2": null,
+   "l2_static": null,
+   "method": "GET",
+   "path": "/",
+   "plan": "classify",
+   "scoped": true,
+   "unscoped_plan": "classify",
+   "why": "IDN host, upper case"
+  },
+  {
+   "content_length": null,
+   "enforce": true,
+   "fallback": "degraded",
+   "host": "allowlisted-scoped.test",
+   "l2": null,
+   "l2_static": null,
+   "method": "GET",
+   "path": "/",
+   "plan": "classify",
+   "scoped": true,
+   "unscoped_plan": "l1_allow",
+   "why": "L1 allow + scoped"
+  },
+  {
+   "content_length": null,
+   "enforce": true,
+   "fallback": "degraded",
+   "host": "allowed.test",
+   "l2": null,
+   "l2_static": null,
+   "method": "GET",
+   "path": "/",
+   "plan": "l1_allow",
+   "scoped": false,
+   "unscoped_plan": "l1_allow",
+   "why": "L1 allow, not scoped"
+  },
+  {
+   "content_length": null,
+   "enforce": false,
+   "fallback": "degraded",
+   "host": "blocklisted-scoped.test",
+   "l2": null,
+   "l2_static": null,
+   "method": "GET",
+   "path": "/",
+   "plan": "classify",
+   "scoped": true,
+   "unscoped_plan": "l1_block",
+   "why": "L1 block + scoped, enforce off: the sidecar decides (F1); fallback allow never opens the block"
+  },
+  {
+   "content_length": null,
+   "enforce": true,
+   "fallback": "degraded",
+   "host": "blocklisted-scoped.test",
+   "l2": "block",
+   "l2_static": null,
+   "method": "GET",
+   "path": "/",
+   "plan": "classify",
+   "scoped": true,
+   "unscoped_plan": "l2_block",
+   "why": "L1 block + scoped, enforce on: sidecar"
+  },
+  {
+   "content_length": null,
+   "enforce": false,
+   "fallback": "degraded",
+   "host": "blocked.test",
+   "l2": null,
+   "l2_static": null,
+   "method": "GET",
+   "path": "/",
+   "plan": "l1_block",
+   "scoped": false,
+   "unscoped_plan": "l1_block",
+   "why": "L1 block, not scoped"
+  },
+  {
+   "content_length": null,
+   "enforce": true,
+   "fallback": "allow",
+   "host": "fb-allow.test",
+   "l2": null,
+   "l2_static": null,
+   "method": "GET",
+   "path": "/",
+   "plan": "classify",
+   "scoped": true,
+   "unscoped_plan": "classify",
+   "why": "fallback allow"
+  },
+  {
+   "content_length": null,
+   "enforce": true,
+   "fallback": "allow",
+   "host": "FB-Allow.test:80",
+   "l2": null,
+   "l2_static": null,
+   "method": "GET",
+   "path": "/",
+   "plan": "classify",
+   "scoped": true,
+   "unscoped_plan": "classify",
+   "why": "fallback host normalised"
+  },
+  {
+   "content_length": null,
+   "enforce": true,
+   "fallback": "block",
+   "host": "fb-block.test",
+   "l2": "allow",
+   "l2_static": null,
+   "method": "GET",
+   "path": "/",
+   "plan": "classify",
+   "scoped": true,
+   "unscoped_plan": "l2_allow",
+   "why": "fallback block"
+  },
+  {
+   "content_length": null,
+   "enforce": true,
+   "fallback": "allow",
+   "host": "example.org",
+   "l2": "allow",
+   "l2_static": null,
+   "method": "GET",
+   "path": "/",
+   "plan": "classify",
+   "scoped": true,
+   "unscoped_plan": "l2_allow",
+   "why": "suffix apex with its own fallback"
+  },
+  {
+   "content_length": null,
+   "enforce": true,
+   "fallback": "degraded",
+   "host": "www.example.org",
+   "l2": null,
+   "l2_static": null,
+   "method": "GET",
+   "path": "/",
+   "plan": "classify",
+   "scoped": true,
+   "unscoped_plan": "l1_allow",
+   "why": "L1 suffix allow + scoped suffix; no fallback of its own"
+  },
+  {
+   "content_length": null,
+   "enforce": true,
+   "fallback": "degraded",
+   "host": "intranet",
+   "l2": "allow",
+   "l2_static": null,
+   "method": "GET",
+   "path": "/",
+   "plan": "classify",
+   "scoped": true,
+   "unscoped_plan": "l2_allow",
+   "why": "single-label host"
+  },
+  {
+   "content_length": null,
+   "enforce": true,
+   "fallback": "degraded",
+   "host": "intranet:8080",
+   "l2": null,
+   "l2_static": null,
+   "method": "GET",
+   "path": "/",
+   "plan": "refuse_port",
+   "scoped": true,
+   "unscoped_plan": "refuse_port",
+   "why": "refused port comes first"
+  },
+  {
+   "content_length": "71680",
+   "enforce": true,
+   "fallback": "degraded",
+   "host": "scoped.test",
+   "l2": null,
+   "l2_static": null,
+   "method": "POST",
+   "path": "/",
+   "plan": "classify_upload",
+   "scoped": true,
+   "unscoped_plan": "classify_upload",
+   "why": "large upload keeps its path"
+  },
+  {
+   "content_length": null,
+   "enforce": true,
+   "fallback": "degraded",
+   "host": "198.51.100.7",
+   "l2": "allow",
+   "l2_static": null,
+   "method": "GET",
+   "path": "/",
+   "plan": "l2_allow",
+   "scoped": false,
+   "unscoped_plan": "l2_allow",
+   "why": "IP literal"
+  },
+  {
+   "content_length": null,
+   "enforce": true,
+   "fallback": "degraded",
+   "host": "unlisted.test",
+   "l2": "allow",
+   "l2_static": null,
+   "method": "GET",
+   "path": "/",
+   "plan": "l2_allow",
+   "scoped": false,
+   "unscoped_plan": "l2_allow",
+   "why": "control"
+  },
+  {
+   "content_length": null,
+   "enforce": false,
+   "fallback": "degraded",
+   "host": "x:y@blocked.test",
+   "l2": "allow",
+   "l2_static": null,
+   "method": "GET",
+   "path": "/",
+   "plan": "classify",
+   "scoped": false,
+   "unscoped_plan": "classify",
+   "why": "userinfo over an L1 block: the sidecar decides on the true host (F2)"
+  },
+  {
+   "content_length": null,
+   "enforce": true,
+   "fallback": "degraded",
+   "host": "x:y@allowed.test",
+   "l2": null,
+   "l2_static": null,
+   "method": "GET",
+   "path": "/",
+   "plan": "classify",
+   "scoped": false,
+   "unscoped_plan": "classify",
+   "why": "userinfo over an L1 allow: never L1 allow (F2)"
+  },
+  {
+   "content_length": null,
+   "enforce": true,
+   "fallback": "degraded",
+   "host": "@scoped.test",
+   "l2": "allow",
+   "l2_static": null,
+   "method": "GET",
+   "path": "/",
+   "plan": "refuse_port",
+   "scoped": true,
+   "unscoped_plan": "refuse_port",
+   "why": "unparseable: empty userinfo is refused at the edge (F2)"
+  },
+  {
+   "content_length": null,
+   "enforce": true,
+   "fallback": "degraded",
+   "host": "scoped.test:99999",
+   "l2": null,
+   "l2_static": null,
+   "method": "GET",
+   "path": "/",
+   "plan": "refuse_port",
+   "scoped": true,
+   "unscoped_plan": "refuse_port",
+   "why": "bad port: refused"
+  },
+  {
+   "content_length": null,
+   "enforce": true,
+   "fallback": "degraded",
+   "host": "x%3Ay@scoped.test",
+   "l2": "allow",
+   "l2_static": null,
+   "method": "GET",
+   "path": "/",
+   "plan": "classify",
+   "scoped": true,
+   "unscoped_plan": "classify",
+   "why": "percent in the userinfo is not decoded: true host after the last @, never cached (F2)"
+  }
+ ],
+ "lists": {
+  "allow": [
+   "allowed.test",
+   "allowlisted-scoped.test"
+  ],
+  "block": [
+   "blocked.test",
+   "blocklisted-scoped.test"
+  ],
+  "suffix_allow_dedicated": [
+   "example.org"
+  ]
+ },
+ "malformed": [
+  {
+   "patch": {
+    "scoped_exact_b64": "%%%not base64%%%"
+   },
+   "reason": "scoped_exact_b64",
+   "why": "bad base64"
+  },
+  {
+   "patch": {
+    "scoped_exact_b64": "U1dHRVhDVDEBAA=="
+   },
+   "reason": "scoped_exact_b64",
+   "why": "truncated swg-exact-v1"
+  },
+  {
+   "patch": {
+    "scoped_exact_b64": 12
+   },
+   "reason": "scoped_exact_b64",
+   "why": "wrong type"
+  },
+  {
+   "patch": {
+    "scoped_suffix": "corp.test"
+   },
+   "reason": "scoped_suffix",
+   "why": "not an array"
+  },
+  {
+   "patch": {
+    "scoped_suffix": [
+     "*.corp.test"
+    ]
+   },
+   "reason": "scoped_suffix",
+   "why": "wildcard is not a name"
+  },
+  {
+   "patch": {},
+   "reason": "scoped_suffix",
+   "suffix_count": 10001,
+   "why": "over the 10 000 cap"
+  },
+  {
+   "patch": {
+    "scoped_rev": "7"
+   },
+   "reason": "scoped_rev",
+   "why": "revision as a string"
+  },
+  {
+   "patch": {
+    "scoped_rev": -7
+   },
+   "reason": "scoped_rev",
+   "why": "negative revision"
+  },
+  {
+   "patch": {
+    "scoped_rev": null
+   },
+   "reason": "scoped_rev",
+   "why": "hosts without a revision"
+  },
+  {
+   "patch": {
+    "scoped_fallback": {
+     "fb-allow.test": "maybe"
+    }
+   },
+   "reason": "scoped_fallback",
+   "why": "unknown fallback verdict"
+  }
+ ],
+ "old_bundle": {
+  "allow_bloom_b64": "AEKBAAIAEAA=",
+  "allow_exact_b64": "U1dHRVhDVDEBAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAAAAAwAAAAXAAAAYWxsb3dlZC50ZXN0YWxsb3dsaXN0ZWQtc2NvcGVkLnRlc3Q=",
+  "block_bloom_b64": "wDYAAAAAAAA=",
+  "block_exact_b64": "U1dHRVhDVDEBAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAAAAAwAAAAXAAAAYmxvY2tlZC50ZXN0YmxvY2tsaXN0ZWQtc2NvcGVkLnRlc3Q=",
+  "bloom_bits": 64,
+  "bloom_hashes": 3,
+  "suffix_b64": "U1dHU1VGMQABAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACwAAAGV4YW1wbGUub3Jn",
+  "version": 1
+ },
+ "provider": {
+  "exact": [
+   "Bücher.example",
+   "allowlisted-scoped.test",
+   "blocklisted-scoped.test",
+   "fb-allow.test",
+   "fb-block.test",
+   "intranet",
+   "scoped.test",
+   "shop.example.com"
+  ],
+  "fallback": {
+   "blocklisted-scoped.test": "allow",
+   "example.org": "allow",
+   "fb-allow.test": "allow",
+   "fb-block.test": "block"
+  },
+  "rev": 7,
+  "suffixes": [
+   "corp.test",
+   "example.org"
+  ]
+ }
+}

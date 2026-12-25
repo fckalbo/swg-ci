@@ -25,8 +25,13 @@ def compute_policy_content_hash(
     tenant_wildcard_bases: set[str],
     category_licensed: bool,
     override_hosts: set[str] | None = None,
+    scoped: dict[str, Any] | None = None,
 ) -> str:
-    """SHA-256 of canonical policy inputs (stable across rebuilds with same data)."""
+    """SHA-256 of canonical policy inputs (stable across rebuilds with same data).
+
+    ``scoped``: the W11-S05 bundle fields (``scoped_set.scoped_bundle_fields``). Hashed only when non-empty, so
+    an empty scoped set leaves the hash, the version and the bundle exactly as before.
+    """
     payload: dict[str, Any] = {
         "tenant_id": tenant_id,
         "allow_bloom": sorted(allow_bloom_domains),
@@ -43,6 +48,8 @@ def compute_policy_content_hash(
         "fail_open": config.fail_open_on_degraded(wasm=True),
         "snapshot_format_version": SNAPSHOT_FORMAT_VERSION,
     }
+    if scoped:
+        payload["scoped"] = scoped
     raw = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return hashlib.sha256(raw).hexdigest()
 

@@ -17,6 +17,10 @@ static CACHE_INSERTS: std::sync::atomic::AtomicUsize = std::sync::atomic::Atomic
 /// `port`: always for CONNECT (a cached allow for `:443` must never open `:22`, W2-A review P3-2);
 /// for plain HTTP only when it is not the scheme default (`request_plan::l2_key_port`).
 pub fn cache_key(host: &str, port: Option<u16>, method: &str, ja3_hash: &str, policy_version: u64) -> String {
+    key_in(host, port, method, ja3_hash, &format!("v{}", policy_version))
+}
+
+fn key_in(host: &str, port: Option<u16>, method: &str, ja3_hash: &str, namespace: &str) -> String {
     let host = host.trim().trim_end_matches('.').to_ascii_lowercase();
     let authority = match port {
         Some(p) => format!("{}:{}", host, p),
@@ -24,10 +28,57 @@ pub fn cache_key(host: &str, port: Option<u16>, method: &str, ja3_hash: &str, po
     };
     let method = method.trim().to_ascii_uppercase();
     let ja3_prefix: String = ja3_hash.chars().take(8).collect();
-    format!(
-        "{}{}:{}:{}:v{}",
-        CACHE_PREFIX, authority, method, ja3_prefix, policy_version
-    )
+    format!("{}{}:{}:{}:{}", CACHE_PREFIX, authority, method, ja3_prefix, namespace)
+}
+
+/// `cache_key` plus the scoped set's revision (W11-S05, CTO ruling Q4): a bundle with another `scoped_rev` reads
+/// and writes another key space, so a verdict cached before a person or group rule existed never answers after it.
+/// Revision 0 (no scoped set) is exactly today's key.
+pub fn cache_key_at(
+    host: &str,
+    port: Option<u16>,
+    method: &str,
+    ja3_hash: &str,
+    policy_version: u64,
+    scoped_rev: u64,
+) -> String {
+    let key = cache_key(host, port, method, ja3_hash, policy_version);
+    with_scoped_rev(key, scoped_rev)
+}
+
+fn with_scoped_rev(key: String, scoped_rev: u64) -> String {
+    if scoped_rev == 0 {
+        key
+    } else {
+        format!("{}:s{}", key, scoped_rev)
+    }
+}
+
+/// The L2 key the filter reads and writes (W11-S05 round 2, F3). A loaded bundle's version keeps exactly
+/// `cache_key_at`'s key. Version 0 (no bundle yet, or after an LDS reload) uses `unloaded_ns`, which
+/// `Root::on_configure` draws fresh each time: an entry cached in one unloaded window is never read in another
+/// (the shared `v0` namespace is gone), and within a window the cache still works.
+pub fn cache_key_for(
+    host: &str,
+    port: Option<u16>,
+    method: &str,
+    ja3_hash: &str,
+    policy_version: u64,
+    unloaded_ns: &str,
+    scoped_rev: u64,
+) -> String {
+    if policy_version > 0 {
+        return cache_key_at(host, port, method, ja3_hash, policy_version, scoped_rev);
+    }
+    with_scoped_rev(key_in(host, port, method, ja3_hash, unloaded_ns), scoped_rev)
+}
+
+static UNLOADED_WINDOWS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// A namespace no other unloaded window of this filter used: `u<host time ns, hex>.<counter>`. Never `v<n>`.
+pub fn next_unloaded_namespace(now_ns: u128) -> String {
+    let n = UNLOADED_WINDOWS.fetch_add(1, Ordering::Relaxed);
+    format!("u{:x}.{}", now_ns, n)
 }
 
 pub fn now_ms() -> u64 {

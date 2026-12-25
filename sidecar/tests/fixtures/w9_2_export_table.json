@@ -1923,6 +1923,14 @@
    "labels": [],
    "type": "counter"
   },
+  "swg_edge_bundle_bytes": {
+   "labels": [],
+   "type": "gauge"
+  },
+  "swg_edge_bundle_over_limit": {
+   "labels": [],
+   "type": "counter"
+  },
   "swg_edge_decision_rejected": {
    "labels": [
     "reason"
@@ -1930,6 +1938,10 @@
    "type": "counter"
   },
   "swg_edge_rule_expiry_unreadable": {
+   "labels": [],
+   "type": "counter"
+  },
+  "swg_edge_scoped_set_unreadable": {
    "labels": [],
    "type": "counter"
   },

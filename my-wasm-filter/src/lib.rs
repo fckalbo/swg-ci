@@ -17,10 +17,13 @@ mod cached_from_tests;
 #[cfg(test)]
 mod refresh_record_tests;
 #[cfg(test)]
+mod scoped_tests;
+#[cfg(test)]
 mod w3_w_tests;
 mod edge_decisions;
 mod policy_snapshot;
 mod request_plan;
+mod scoped_hosts;
 mod tap_content;
 mod verdict_cache;
 
@@ -45,17 +48,18 @@ use edge_decisions::{
     ConnectLocalPath, DecisionBatch, DropReason, EdgeDecisionRecord, PushOutcome, RecordIdGen,
     SurvivingChannel, TransportOutcome, TunnelAuditOutcome, BUNDLE_FETCH_INITIAL_MS,
     BUNDLE_FETCH_STEADY_MS, DECIDED_BY_BLOCK_LIST, DECIDED_BY_DEFAULT_BLOCK, DECIDED_BY_DEGRADED,
-    DECIDED_BY_L2, DECIDED_BY_SIDECAR, DROP_TOTAL_METRIC, EDGE_DECISIONS_PATH, EDGE_DECISIONS_QUEUE,
+    DECIDED_BY_L2, DECIDED_BY_PORT, DECIDED_BY_SIDECAR, DROP_TOTAL_METRIC, EDGE_DECISIONS_PATH,
+    EDGE_DECISIONS_QUEUE,
 };
 
 #[cfg(target_arch = "wasm32")]
 use edge_decisions::BATCH_TICK_MS;
 use log::{info, warn};
 use policy_snapshot::{
-    appeal_tls_connect_bypass, build_classify_url, clamp_bundle_fetch_body_size,
+    appeal_tls_connect_bypass, build_classify_url, bundle_body_over_limit, clamp_bundle_fetch_body_size,
     clamp_classify_body_size, classify_verdict_action, classify_verdict_to_local,
     honour_cached_verdict, host_matches_saas_rbi, is_bump_host, is_subdomain_connect_noise,
-    l1_hit_kind_metric_label, l2_cache_verdict, local_verdict_header, normalize_host,
+    l1_hit_kind_metric_label, l2_cache_verdict_for, local_verdict_header, normalize_host,
     parse_license_fault_html, parse_plugin_config, timed_allow_expires_ms, ClassifyVerdictAction,
     L1HitKind, LocalVerdict, PolicySnapshot,
 };
@@ -64,11 +68,16 @@ use proxy_wasm::traits::*;
 use proxy_wasm::types::MetricType;
 use proxy_wasm::types::*;
 use request_plan::{
-    authority_port, body_action, connect_port, connect_ports_from_shared, is_large_upload,
+    authority_port, authority_shape, authority_without_userinfo, body_action, connect_port,
+    connect_l1_block_is_local, connect_l2_port, connect_ports_from_shared, connect_reads_l2, is_large_upload,
     l2_key_port, l2_static_method, parse_connect_ports, parse_http_ports, plan_plain_request,
-    port_allowed, ports_from_shared, ports_to_shared, Decision, EdgePolicy, PlainRequest,
-    DEFAULT_CONNECT_PORTS, DEFAULT_HTTP_PORTS, MAX_BUNDLE_PORT_LIST_ENTRIES, PORT_NOT_ALLOWED,
+    plain_l2_write_key, plan_sni_mismatch, port_allowed, ports_from_shared, ports_to_shared, Decision,
+    EdgePolicy, PlainRequest,
+    AuthorityShape, DEFAULT_CONNECT_PORTS, DEFAULT_HTTP_PORTS, MAX_BUNDLE_PORT_LIST_ENTRIES, PORT_NOT_ALLOWED,
     PORT_REFUSED_HTML,
+};
+use scoped_hosts::{
+    bundle_carries_scoped_fields, sidecar_failure_verdict, FailureVerdict, ScopedMatch, ScopedUnreadable,
 };
 use serde::{Deserialize, Serialize};
 use std::cell::{Cell, RefCell};
@@ -106,6 +115,86 @@ struct WasmMetrics {
     policy_applied_version: u32,
     /// Test-visible shadow of the gauge (host record_metric is a no-op off wasm32).
     policy_applied_shadow: Cell<u64>,
+    /// W11-S05 scoped-set capability and state gauges.
+    scoped: ScopedGauges,
+    /// W11-S05 round 2 (F5): `swg_wasm_bundle_over_limit`.
+    bundle_over_limit: BundleLimitGauge,
+}
+
+/// W11-S05 round 2 (F5): `swg_wasm_bundle_over_limit` is 1 from a bundle answer longer than
+/// `MAX_BUNDLE_FETCH_BODY` (not read; the last bundle is kept) until a well-formed answer is read; a transport
+/// error (no answer, empty body) or a broken body does not change it. Read per gateway by
+/// `edge_policy/applied.py` (`bundle_over_limit`).
+#[derive(Default)]
+struct BundleLimitGauge {
+    id: u32,
+    shadow: Cell<u64>,
+}
+
+impl BundleLimitGauge {
+    fn register() -> Self {
+        Self {
+            id: define_gauge("swg_wasm_bundle_over_limit"),
+            shadow: Cell::new(0),
+        }
+    }
+
+    fn set(&self, over: bool) {
+        let value = u64::from(over);
+        self.shadow.set(value);
+        #[cfg(target_arch = "wasm32")]
+        if self.id != 0 {
+            let _ = hostcalls::record_metric(self.id, value);
+        }
+    }
+
+    #[cfg(test)]
+    fn for_test(&self) -> u64 {
+        self.shadow.get()
+    }
+}
+
+/// W11-S05: `swg_wasm_scoped_supported` (1: this filter keeps scoped hosts away from L1 allow, L2 and the static
+/// shortcuts), `swg_wasm_scoped_rev` (the applied scoped set's revision) and `swg_wasm_scoped_unreadable` (0, or
+/// `ScopedUnreadable::code` while the filter fails closed). Read per gateway by `edge_policy/applied.py`.
+#[derive(Default)]
+struct ScopedGauges {
+    supported: u32,
+    rev: u32,
+    unreadable: u32,
+    /// Test-visible shadow of (supported, rev, unreadable) (host record_metric is a no-op off wasm32).
+    shadow: Cell<(u64, u64, u64)>,
+}
+
+impl ScopedGauges {
+    fn register() -> Self {
+        Self {
+            supported: define_gauge("swg_wasm_scoped_supported"),
+            rev: define_gauge("swg_wasm_scoped_rev"),
+            unreadable: define_gauge("swg_wasm_scoped_unreadable"),
+            shadow: Cell::new((0, 0, 0)),
+        }
+    }
+
+    fn record(&self, snapshot: &PolicySnapshot) {
+        let values = (
+            1,
+            snapshot.scoped_rev(),
+            snapshot.scoped_unreadable().map(ScopedUnreadable::code).unwrap_or(0),
+        );
+        self.shadow.set(values);
+        #[cfg(target_arch = "wasm32")]
+        for (id, value) in [(self.supported, values.0), (self.rev, values.1), (self.unreadable, values.2)] {
+            if id != 0 {
+                let _ = hostcalls::record_metric(id, value);
+            }
+        }
+    }
+
+    #[cfg(test)]
+    fn for_test(&self) -> (u64, u64, u64) {
+        self.shadow.get()
+    }
 }
 
 impl WasmMetrics {
@@ -130,6 +219,8 @@ impl WasmMetrics {
             edge_drop_per_client_cap: define_counter(drop_reason_metric(DropReason::PerClientCap)),
             policy_applied_version: define_gauge("amastan_policy_applied_version"),
             policy_applied_shadow: Cell::new(0),
+            scoped: ScopedGauges::register(),
+            bundle_over_limit: BundleLimitGauge::register(),
         }
     }
 
@@ -254,6 +345,8 @@ struct Root {
     /// W2-PF4: texts of the filter's own page (`block_texts`, static plugin config only).
     block_texts: Rc<BlockTexts>,
     snapshot: Rc<PolicySnapshot>,
+    /// W11-S05 round 2 (F3): the L2 namespace while no bundle is loaded (version 0), drawn in `on_configure`.
+    l2_unloaded_ns: Rc<str>,
     /// Ports a plain request (or an upgrade) may use: 80, 443 and the admin's list, from the bundle.
     http_ports: Rc<Vec<u16>>,
     /// CONNECT may use 443 and the admin list only (no implicit 80, review P4-1).
@@ -314,6 +407,8 @@ struct MyFilter {
     /// Host (no port) bound to ``l2_cache_key`` for timed-allow expiry on cache write (W4-H).
     l2_cache_domain: String,
     snapshot: Rc<PolicySnapshot>,
+    /// W11-S05 round 2 (F3): this configure's L2 namespace while no bundle is loaded.
+    l2_unloaded_ns: Rc<str>,
     http_ports: Rc<Vec<u16>>,
     connect_ports: Rc<Vec<u16>>,
     shadow: bool,
@@ -354,6 +449,8 @@ struct MyFilter {
     stream_record_id: String,
     /// Trusted cap identity after client `x-amastan-*` strip (F-160); empty when none.
     client_identity: String,
+    /// W11-S05: this request's scoped lookup (its answer never enters L2; sidecar failure may fall back).
+    scoped: ScopedMatch,
 }
 
 #[derive(Serialize)]
@@ -472,6 +569,7 @@ pub fn _start() {
             drill_key: None,
             block_texts: Rc::new(BlockTexts::builtin()),
             snapshot: Rc::new(PolicySnapshot::empty()),
+            l2_unloaded_ns: Rc::from(verdict_cache::next_unloaded_namespace(0)),
             http_ports: Rc::new(DEFAULT_HTTP_PORTS.to_vec()),
             connect_ports: Rc::new(DEFAULT_CONNECT_PORTS.to_vec()),
             metrics: Rc::new(WasmMetrics::register()),
@@ -530,6 +628,9 @@ impl Context for Root {
         if self.bundle_fetch_token != Some(token_id) {
             return;
         }
+        if self.note_bundle_body_size(body_size) {
+            return;
+        }
         let size = clamp_bundle_fetch_body_size(body_size);
         if let Some(body) = self.get_http_call_response_body(0, size) {
             if self.apply_fetched_bundle(&body) {
@@ -555,6 +656,50 @@ impl Context for Root {
 }
 
 impl Root {
+    /// W11-S05 round 2 (F3): a fresh L2 namespace for this configure (used while the bundle version is 0), so an
+    /// entry cached in one unloaded window (before the first bundle, after an LDS reload) is never read in the next.
+    fn begin_unloaded_l2_window(&mut self) {
+        self.l2_unloaded_ns = Rc::from(verdict_cache::next_unloaded_namespace(Self::host_time_ns()));
+    }
+
+    fn host_time_ns() -> u128 {
+        #[cfg(target_arch = "wasm32")]
+        {
+            hostcalls::get_current_time()
+                .ok()
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        }
+    }
+
+    /// W11-S05 round 2 (F5): a bundle answer longer than `MAX_BUNDLE_FETCH_BODY` is not read (it would be cut
+    /// and fail to parse like a broken body): the last bundle is kept, said once per answer, and
+    /// `swg_wasm_bundle_over_limit` goes to 1 until a well-formed answer is read. True when over.
+    fn note_bundle_body_size(&mut self, body_size: usize) -> bool {
+        if !bundle_body_over_limit(body_size) {
+            return false;
+        }
+        self.bundle_fetch_inflight = false;
+        self.bundle_fetch_token = None;
+        self.metrics.bundle_over_limit.set(true);
+        warn!(
+            "swg_wasm_bundle_over_limit: bundle answer is {} bytes, over the {} byte limit; kept bundle v{} \
+             (not a transport error)",
+            body_size,
+            policy_snapshot::MAX_BUNDLE_FETCH_BODY,
+            self.bundle_version
+        );
+        true
+    }
+
     /// Wall clock for batching / back-off. Host unit tests must not link Proxy-Wasm time ABI.
     fn edge_now_ms() -> u64 {
         #[cfg(target_arch = "wasm32")]
@@ -745,6 +890,8 @@ impl Root {
         };
         // CTO: 404 quiet window lifts on the next well-formed bundle answer (after the 60 s floor).
         self.edge_batch.on_bundle_answer(Self::edge_now_ms());
+        // W11-S05 round 2 (F5): a well-formed answer was read whole, so the served bundle is within the limit again.
+        self.metrics.bundle_over_limit.set(false);
         let remote_version = parsed.version.unwrap_or(0);
         // F-106 / HA lag: stale outer versions ignore snapshot and port payload, but still count as a fetch.
         if remote_version > 0 && self.bundle_version > 0 && remote_version < self.bundle_version {
@@ -832,10 +979,19 @@ impl Root {
                     );
                     self.metrics.record_bundle_version_regressed();
                 } else {
+                    let old_scoped_rev = self.snapshot.scoped_rev();
                     self.bundle_version = new_v;
                     self.snapshot = Rc::new(snap);
                     // W4-OBS B08: gauge only after a successful parse+swap (never on failure).
                     self.metrics.set_policy_applied_version(new_v);
+                    if self.snapshot.scoped_rev() != old_scoped_rev {
+                        info!(
+                            "swg_wasm_scoped_rev {} -> {}: L2 verdict cache dropped (its key carries the scoped rev)",
+                            old_scoped_rev,
+                            self.snapshot.scoped_rev()
+                        );
+                    }
+                    self.metrics.scoped.record(&self.snapshot);
                     info!(
                         "Wasm policy bundle refreshed via HTTP v{} hash={:?}",
                         self.bundle_version, parsed.content_hash
@@ -843,7 +999,20 @@ impl Root {
                 }
             }
             Ok(_) => warn!("Wasm policy bundle snapshot payload did not load"),
-            Err(e) => warn!("Wasm policy bundle apply failed: {}", e),
+            Err(e) => {
+                warn!("Wasm policy bundle apply failed: {}", e);
+                // W11-S05: the last good L1 stays (as before), but a rejected bundle that carried a scoped set
+                // leaves the scoped set unknown: fail closed until a bundle applies.
+                if bundle_carries_scoped_fields(bundle_body)
+                    && self.snapshot.scoped_unreadable() != Some(ScopedUnreadable::BundleRejected)
+                {
+                    self.snapshot = Rc::new(
+                        self.snapshot
+                            .with_scoped_unreadable(ScopedUnreadable::BundleRejected),
+                    );
+                    self.metrics.scoped.record(&self.snapshot);
+                }
+            }
         }
         self.bundle_fetch_accepted();
         true
@@ -913,6 +1082,8 @@ impl RootContext for Root {
 
         self.snapshot = Rc::new(snap);
         self.bundle_version = self.snapshot.version();
+        self.metrics.scoped.record(&self.snapshot);
+        self.begin_unloaded_l2_window();
         // A reconfigured plugin starts with the last bundle's port list; a fresh Envoy has none until
         // its first refresh, so plain HTTP and upgrades get 80 and 443 only until then (fail closed).
         if let (Some(raw), _) = self.get_shared_data(HTTP_PORTS_SHARED_KEY) {
@@ -994,6 +1165,7 @@ impl RootContext for Root {
             l2_cache_key: String::new(),
             l2_cache_domain: String::new(),
             snapshot: Rc::clone(&self.snapshot),
+            l2_unloaded_ns: Rc::clone(&self.l2_unloaded_ns),
             http_ports: Rc::clone(&self.http_ports),
             connect_ports: Rc::clone(&self.connect_ports),
             shadow: self.shadow,
@@ -1031,6 +1203,7 @@ impl RootContext for Root {
             record_ids: Rc::clone(&self.record_ids),
             stream_record_id: String::new(),
             client_identity: String::new(),
+            scoped: ScopedMatch::NotScoped,
         }))
     }
 }
@@ -1048,105 +1221,143 @@ impl MyFilter {
         self.send_local_block(LocalPage::Unavailable);
     }
 
-    fn handle_sidecar_failure(&mut self, reason: &str) {
-        if let Some(ctx) = self.pending_connect.take() {
-            // CONNECT fail: try tunnel audit; if it cannot land, edge `degraded` (round 2).
-            if self.fail_open {
-                info!(
-                    "Sidecar failure on CONNECT ({}); fail_open=true — allowing tunnel",
-                    reason
-                );
-                self.metrics.record_fail_open();
+    /// W11-S05 round 2 (F1): the failure rule for this request (L1 block, then the scoped fallback, then
+    /// `fail_open`).
+    fn failure_verdict(&self, authority: &str) -> FailureVerdict {
+        sidecar_failure_verdict(
+            self.scoped,
+            self.snapshot.scoped_fallback(authority),
+            self.local_verdict == LocalVerdict::Block,
+            self.fail_open,
+        )
+    }
+
+    /// A CONNECT the sidecar could not answer. An L1-blocked host only gets here when it was scoped, the scoped
+    /// set unreadable, or the authority carried userinfo (otherwise it was blocked locally): it stays blocked.
+    fn connect_sidecar_failure(
+        &mut self,
+        reason: &str,
+        host: &str,
+        url: &str,
+        jwt_token: &str,
+        traceparent: &str,
+        tracestate: &str,
+        resume: bool,
+    ) {
+        let verdict = self.failure_verdict(host);
+        info!(
+            "Sidecar failure on CONNECT ({}) host={} scoped={:?} fail_open={} -> {:?}",
+            reason,
+            normalize_host(host),
+            self.scoped,
+            self.fail_open,
+            verdict
+        );
+        match verdict {
+            FailureVerdict::FailOpen | FailureVerdict::FallbackAllow => {
+                if verdict == FailureVerdict::FailOpen {
+                    self.metrics.record_fail_open();
+                }
                 self.finish_connect_tunnel(
-                    &ctx.host,
-                    &ctx.url,
-                    &ctx.jwt_token,
-                    &ctx.traceparent,
-                    &ctx.tracestate,
+                    host,
+                    url,
+                    jwt_token,
+                    traceparent,
+                    tracestate,
                     "allow",
-                    true,
+                    resume,
                     ConnectLocalPath::SidecarFailOpen,
                     DECIDED_BY_DEGRADED,
                 );
-            } else {
-                info!(
-                    "Sidecar failure on CONNECT ({}); fail_open=false — blocking tunnel",
-                    reason
-                );
+            }
+            FailureVerdict::L1Block | FailureVerdict::FallbackBlock | FailureVerdict::FailClosed => {
                 self.finish_connect_tunnel(
-                    &ctx.host,
-                    &ctx.url,
-                    &ctx.jwt_token,
-                    &ctx.traceparent,
-                    &ctx.tracestate,
+                    host,
+                    url,
+                    jwt_token,
+                    traceparent,
+                    tracestate,
                     "block",
                     false,
                     ConnectLocalPath::SidecarFailClosed,
                     DECIDED_BY_DEGRADED,
                 );
-                self.on_degraded_block();
+                if verdict == FailureVerdict::FailClosed {
+                    self.on_degraded_block();
+                } else {
+                    self.send_local_block(LocalPage::Blocked);
+                }
             }
+        }
+    }
+
+    fn handle_sidecar_failure(&mut self, reason: &str) {
+        if let Some(ctx) = self.pending_connect.take() {
+            // CONNECT fail: try tunnel audit; if it cannot land, edge `degraded` (round 2).
+            self.connect_sidecar_failure(
+                reason,
+                &ctx.host,
+                &ctx.url,
+                &ctx.jwt_token,
+                &ctx.traceparent,
+                &ctx.tracestate,
+                true,
+            );
             return;
         }
-        // A host on the filter's own block list is blocked whatever the fail mode: the local block page
-        // (403), not "check unavailable" (W2-PF4; with fail_open=false this was the 503 page).
-        if self.fail_open || self.local_verdict == LocalVerdict::Block {
-            if self.local_verdict == LocalVerdict::Block {
+        let authority = self
+            .get_http_request_header(":authority")
+            .unwrap_or_default();
+        let method = self
+            .get_http_request_header(":method")
+            .unwrap_or_else(|| "GET".into());
+        let path = self.get_http_request_header(":path").unwrap_or_default();
+        let scheme = self.get_http_request_header(":scheme");
+        let verdict = self.failure_verdict(&authority);
+        match verdict {
+            // A host on the filter's own block list is blocked whatever the fail mode or a scoped fallback: the
+            // local block page (403), not "check unavailable" (W2-PF4; W11-S05 round 2 F1).
+            FailureVerdict::L1Block => {
                 info!(
                     "Sidecar failure ({}); L1 block (fail_open={}) — local block page",
                     reason, self.fail_open
                 );
-                self.stage_edge_raw(
-                    DECIDED_BY_DEGRADED,
-                    "block",
-                    &self
-                        .get_http_request_header(":method")
-                        .unwrap_or_else(|| "GET".into()),
-                    &self
-                        .get_http_request_header(":authority")
-                        .unwrap_or_default(),
-                    &self.get_http_request_header(":path").unwrap_or_default(),
-                    self.get_http_request_header(":scheme").as_deref(),
-                );
+                self.stage_edge_raw(DECIDED_BY_DEGRADED, "block", &method, &authority, &path, scheme.as_deref());
                 self.send_local_block(LocalPage::Blocked);
-                return;
             }
-            info!(
-                "Sidecar failure ({}); fail_open=true — allowing request",
-                reason
-            );
-            self.metrics.record_fail_open();
-            self.stage_edge_raw(
-                DECIDED_BY_DEGRADED,
-                "allow",
-                &self
-                    .get_http_request_header(":method")
-                    .unwrap_or_else(|| "GET".into()),
-                &self
-                    .get_http_request_header(":authority")
-                    .unwrap_or_default(),
-                &self.get_http_request_header(":path").unwrap_or_default(),
-                self.get_http_request_header(":scheme").as_deref(),
-            );
-            self.on_degraded_allow();
-        } else {
-            info!(
-                "Sidecar failure ({}); fail_open=false — blocking with 503",
-                reason
-            );
-            self.stage_edge_raw(
-                DECIDED_BY_DEGRADED,
-                "block",
-                &self
-                    .get_http_request_header(":method")
-                    .unwrap_or_else(|| "GET".into()),
-                &self
-                    .get_http_request_header(":authority")
-                    .unwrap_or_default(),
-                &self.get_http_request_header(":path").unwrap_or_default(),
-                self.get_http_request_header(":scheme").as_deref(),
-            );
-            self.on_degraded_block();
+            FailureVerdict::FallbackAllow | FailureVerdict::FallbackBlock => {
+                let allow = verdict == FailureVerdict::FallbackAllow;
+                let word = if allow { "allow" } else { "block" };
+                info!(
+                    "Sidecar failure ({}) on scoped host={}; scoped_fallback={}",
+                    reason,
+                    normalize_host(&authority),
+                    word
+                );
+                self.stage_edge_raw(DECIDED_BY_DEGRADED, word, &method, &authority, &path, scheme.as_deref());
+                if allow {
+                    self.on_degraded_allow();
+                } else {
+                    self.send_local_block(LocalPage::Blocked);
+                }
+            }
+            FailureVerdict::FailOpen => {
+                info!(
+                    "Sidecar failure ({}); fail_open=true — allowing request",
+                    reason
+                );
+                self.metrics.record_fail_open();
+                self.stage_edge_raw(DECIDED_BY_DEGRADED, "allow", &method, &authority, &path, scheme.as_deref());
+                self.on_degraded_allow();
+            }
+            FailureVerdict::FailClosed => {
+                info!(
+                    "Sidecar failure ({}); fail_open=false — blocking with 503",
+                    reason
+                );
+                self.stage_edge_raw(DECIDED_BY_DEGRADED, "block", &method, &authority, &path, scheme.as_deref());
+                self.on_degraded_block();
+            }
         }
     }
 
@@ -1470,7 +1681,8 @@ impl MyFilter {
             return;
         }
         if let Ok(resp) = serde_json::from_slice::<ClassifyResponse>(body) {
-            let local = l2_cache_verdict(&resp.verdict, resp.cacheable);
+            // W11-S05: a scoped host's answer (or any answer while the scoped set is unreadable) is never cached.
+            let local = l2_cache_verdict_for(&resp.verdict, resp.cacheable, self.scoped);
             // The reason only: the page belongs to the request that got it (F-010).
             let reason = verdict_cache::reason_to_keep(local, resp.decided_by.as_deref());
             // W4-H: when this Allow was produced under a timed allow, the cache entry carries
@@ -2219,33 +2431,7 @@ impl MyFilter {
         traceparent: &str,
         tracestate: &str,
     ) {
-        if self.fail_open {
-            self.metrics.record_fail_open();
-            self.finish_connect_tunnel(
-                host,
-                url,
-                jwt_token,
-                traceparent,
-                tracestate,
-                "allow",
-                false,
-                ConnectLocalPath::SidecarFailOpen,
-                DECIDED_BY_DEGRADED,
-            );
-        } else {
-            self.finish_connect_tunnel(
-                host,
-                url,
-                jwt_token,
-                traceparent,
-                tracestate,
-                "block",
-                false,
-                ConnectLocalPath::SidecarFailClosed,
-                DECIDED_BY_DEGRADED,
-            );
-            self.on_degraded_block();
-        }
+        self.connect_sidecar_failure("dispatch failed", host, url, jwt_token, traceparent, tracestate, false);
     }
 
     /// Identity the filter trusts for the per-client cap (F-160). See
@@ -2418,11 +2604,23 @@ impl MyFilter {
         tracestate: &str,
     ) -> Action {
         let domain = normalize_host(host);
+        // W11-S05: a scoped host (or any host while the scoped set is unreadable) never reads or writes L2.
+        self.scoped = self.snapshot.scoped_match(&domain);
         // Only this filter may choose the bump route.
         self.set_http_request_header(BUMP_HEADER, None);
+        // W11-S05 round 2 (F2): an authority the edge cannot parse is refused here (the port-refusal answer); one
+        // with userinfo is never decided here (no bypass, no local L1 block, no L2): the sidecar decides.
+        let shape = authority_shape(host);
+        if shape == AuthorityShape::Unparseable {
+            info!("CONNECT refused before classification: unparseable authority {:?}", host);
+            self.stage_connect_edge(DECIDED_BY_PORT, "block", host);
+            self.send_port_refused();
+            return Action::Continue;
+        }
+        let userinfo = shape == AuthorityShape::Userinfo;
         // W3-R1 r5/r8: CONNECT to the data TLS listener (SWG_DATA_IP / appeal_tls_connect_ip :8443)
         // for appeals / Preparing — tunnel, never inspect / bump. APPEAL_BYPASS_HOST is path-only.
-        if appeal_tls_connect_bypass(host, &self.appeal_tls_connect_ip) {
+        if !userinfo && appeal_tls_connect_bypass(host, &self.appeal_tls_connect_ip) {
             info!(
                 "CONNECT appeal TLS listener bypass host={} port=8443",
                 domain
@@ -2444,7 +2642,18 @@ impl MyFilter {
             let (local, hit_kind) = self.snapshot.lookup_l1_at(&domain, verdict_cache::now_ms());
             self.metrics.record_l1_hit(hit_kind);
             self.local_verdict = local;
-            if local == LocalVerdict::Block {
+            if local == LocalVerdict::Block && !connect_l1_block_is_local(shape, self.scoped) {
+                // W11-S05 round 2 (F1): a group allow may lift an everyone block, so the sidecar decides (floor
+                // first); if it cannot, the failure path still blocks (`FailureVerdict::L1Block`).
+                info!(
+                    "CONNECT L1 block deferred to sidecar host={} hit={:?} scoped={:?} userinfo={} snapshot_v={}",
+                    domain,
+                    hit_kind,
+                    self.scoped,
+                    userinfo,
+                    self.snapshot.version()
+                );
+            } else if local == LocalVerdict::Block {
                 info!(
                     "CONNECT blocked by L1 policy host={} hit={:?} snapshot_v={}",
                     domain,
@@ -2509,21 +2718,32 @@ impl MyFilter {
         // unparseable port is the sidecar's to refuse; nothing is cached for it.
         let port = connect_port(host);
         self.l2_cache_domain = domain.clone();
-        self.l2_cache_key = match port {
-            Some(p) => verdict_cache::cache_key(
+        // W11-S05 round 2 (F2): a userinfo authority reads and writes no L2 key.
+        self.l2_cache_key = match connect_l2_port(host) {
+            Some(p) => verdict_cache::cache_key_for(
                 &domain,
                 Some(p),
                 "CONNECT",
                 &ja3_hash,
                 self.snapshot.version(),
+                &self.l2_unloaded_ns,
+                self.snapshot.scoped_rev(),
             ),
             None => String::new(),
         };
         let client_ip = self.downstream_client_ip();
+        if self.scoped.asks_sidecar() {
+            info!(
+                "CONNECT scoped host deferred to sidecar host={} scoped={:?} scoped_rev={}",
+                domain,
+                self.scoped,
+                self.snapshot.scoped_rev()
+            );
+        }
 
         // With inspection on, the sidecar decides per CONNECT whether to inspect.
         // W4-H: CONNECT-deferred Allow cached under a timed allow must miss past allow_expires.
-        let l2 = if self.tls_inspect || self.l2_cache_key.is_empty() {
+        let l2 = if !connect_reads_l2(self.tls_inspect, self.l2_cache_key.is_empty(), self.scoped) {
             None
         } else {
             verdict_cache::get(&self.l2_cache_key).and_then(|v| {
@@ -2729,21 +2949,27 @@ impl HttpContext for MyFilter {
             .unwrap_or_default();
 
         let scheme = self.get_http_request_header(":scheme");
-        let url = build_classify_url(scheme.as_deref(), &method, &host, &path);
+        // W11-S05 round 2 (F2): the sidecar decides on the true host; userinfo never goes into the URL (or a log).
+        let url = build_classify_url(scheme.as_deref(), &method, authority_without_userinfo(&host), &path);
 
         if method == "CONNECT" {
             return self.handle_connect(&host, &url, jwt_token, &traceparent, &tracestate);
         }
 
-        if self.host_fronting_mismatch(&host) {
+        // W11-S05 round 2 (CTO addition 3): with enforce on, a mismatch is planned by `plan_sni_mismatch` (the
+        // sidecar decides on the authority the upstream uses; never an L1 allow, never cached; either name on the
+        // block list: blocked). The shipped listeners terminate no TLS in Envoy, so the SNI property is empty there
+        // (the TLS bump refuses a Host that differs from its SNI with 421 before Envoy sees the request).
+        let mismatch_sni = self.host_fronting_mismatch(&host).then(|| self.tls_sni_host());
+        if let Some(sni) = mismatch_sni.as_deref() {
             info!(
-                "Host/SNI mismatch authority={} sni={} enforce={}",
-                host,
-                self.tls_sni_host(),
+                "Host/SNI mismatch authority={:?} sni={} enforce={}",
+                authority_without_userinfo(&host),
+                sni,
                 self.enforce
             );
             if self.enforce {
-                // FA-063: fall through to sidecar classify for signed appeal block_html.
+                // FA-063: the sidecar answers with its signed appeal block_html (plan_sni_mismatch below).
             } else {
                 self.stage_edge_raw(
                     DECIDED_BY_DEFAULT_BLOCK,
@@ -2761,19 +2987,23 @@ impl HttpContext for MyFilter {
         // asset, then the sidecar with the request held).
         let domain = normalize_host(&host);
         let ja3_hash = self.extract_ja3_hash();
-        let l2_static_key = verdict_cache::cache_key(
+        let l2_static_key = verdict_cache::cache_key_for(
             &domain,
             l2_key_port(&host, scheme.as_deref()),
             &l2_static_method(&method),
             &ja3_hash,
             self.snapshot.version(),
+            &self.l2_unloaded_ns,
+            self.snapshot.scoped_rev(),
         );
-        let l2_key = verdict_cache::cache_key(
+        let l2_key = verdict_cache::cache_key_for(
             &domain,
             l2_key_port(&host, scheme.as_deref()),
             &method,
             &ja3_hash,
             self.snapshot.version(),
+            &self.l2_unloaded_ns,
+            self.snapshot.scoped_rev(),
         );
         let upgrade = !self
             .get_http_request_header("upgrade")
@@ -2799,20 +3029,23 @@ impl HttpContext for MyFilter {
             saas_rbi_hosts: &self.saas_rbi_hosts,
             now_ms: verdict_cache::now_ms(),
         };
-        let plan = plan_plain_request(
-            &request,
-            &edge,
-            || {
-                verdict_cache::get(&l2_key).and_then(|v| {
-                    honour_cached_verdict(v, &domain, &self.snapshot.allow_expires, edge.now_ms)
-                })
-            },
-            || {
-                verdict_cache::get(&l2_static_key).and_then(|v| {
-                    honour_cached_verdict(v, &domain, &self.snapshot.allow_expires, edge.now_ms)
-                })
-            },
-        );
+        let plan = match mismatch_sni.as_deref() {
+            Some(sni) => plan_sni_mismatch(&request, &edge, sni),
+            None => plan_plain_request(
+                &request,
+                &edge,
+                || {
+                    verdict_cache::get(&l2_key).and_then(|v| {
+                        honour_cached_verdict(v, &domain, &self.snapshot.allow_expires, edge.now_ms)
+                    })
+                },
+                || {
+                    verdict_cache::get(&l2_static_key).and_then(|v| {
+                        honour_cached_verdict(v, &domain, &self.snapshot.allow_expires, edge.now_ms)
+                    })
+                },
+            ),
+        };
         // Why a cached verdict was cached (W2-PF4 for the block page; W2-PF10 for the Activity row).
         let l2_cached = match plan.decision {
             Decision::L2Block => Some(LocalVerdict::Block),
@@ -2826,18 +3059,18 @@ impl HttpContext for MyFilter {
             })
         });
         let l2_block_reason = if plan.decision == Decision::L2Block { l2_reason.clone() } else { None };
+        self.scoped = plan.scoped;
+        if plan.scoped.asks_sidecar() {
+            info!(
+                "Scoped host held for the sidecar host={} scoped={:?} scoped_rev={}",
+                domain,
+                plan.scoped,
+                self.snapshot.scoped_rev()
+            );
+        }
         self.l2_cache_domain = domain.clone();
-        self.l2_cache_key = if matches!(
-            plan.decision,
-            Decision::Classify {
-                static_policy: true,
-                ..
-            }
-        ) {
-            l2_static_key
-        } else {
-            l2_key
-        };
+        // W11-S05 round 2 (F2): a userinfo authority writes no L2 key (and the plan read none).
+        self.l2_cache_key = plain_l2_write_key(&plan, l2_key, l2_static_key);
         self.note_l1(&domain, plan.l1, plan.decision);
         self.stage_plain_edge(
             plan.decision,
@@ -2858,7 +3091,7 @@ impl HttpContext for MyFilter {
             }
             Decision::RefusePort => {
                 info!(
-                    "Refused before classification ({}): {} {}",
+                    "Refused before classification ({}): {} {:?}",
                     PORT_NOT_ALLOWED, method, url
                 );
                 self.send_port_refused();
@@ -3017,6 +3250,7 @@ mod bundle_response_tests {
             drill_key,
             block_texts: Rc::new(BlockTexts::builtin()),
             snapshot: Rc::new(PolicySnapshot::empty()),
+            l2_unloaded_ns: Rc::from("u0.0"),
             http_ports: Rc::new(DEFAULT_HTTP_PORTS.to_vec()),
             connect_ports: Rc::new(DEFAULT_CONNECT_PORTS.to_vec()),
             metrics: Rc::new(WasmMetrics {
@@ -3039,6 +3273,8 @@ mod bundle_response_tests {
                 edge_drop_per_client_cap: 0,
                 policy_applied_version: 0,
                 policy_applied_shadow: Cell::new(0),
+                scoped: ScopedGauges::default(),
+                bundle_over_limit: BundleLimitGauge::default(),
             }),
             bundle_fetch_token: None,
             bundle_version: 0,
@@ -3259,5 +3495,172 @@ mod bundle_response_tests {
     fn bundle_connect_port_lists_reject_more_than_64_entries() {
         let many: Vec<u64> = (1..=65).collect();
         assert!(parse_connect_ports(&serde_json::json!(many)).is_none());
+    }
+
+    // ---- W11-S05: the scoped set through apply_fetched_bundle (gauges, revision, rejected bundles).
+
+    fn scoped_bundle(version: u64, extra: serde_json::Value) -> String {
+        let inner: serde_json::Value =
+            serde_json::from_str(&minimal_policy_bundle_json(version, &["evil.test"])).unwrap();
+        let inner = crate::scoped_tests::merged(&inner, &extra);
+        format!(r#"{{"version":{version},"bundle":{inner}}}"#)
+    }
+
+    fn scoped_extra(rev: u64) -> serde_json::Value {
+        serde_json::json!({
+            "scoped_exact_b64": crate::scoped_tests::exact_b64(&["scoped.test"]),
+            "scoped_suffix": ["corp.test"],
+            "scoped_rev": rev,
+            "scoped_fallback": {"scoped.test": "allow"},
+        })
+    }
+
+    fn scoped(root: &Root, host: &str) -> ScopedMatch {
+        root.snapshot.scoped_match(&normalize_host(host))
+    }
+
+    #[test]
+    fn a_bundle_with_a_scoped_set_reports_the_capability_and_its_revision() {
+        let mut root = bare_root(None);
+        assert!(root.apply_fetched_bundle(scoped_bundle(10, scoped_extra(7)).as_bytes()));
+        assert_eq!(root.bundle_version, 10);
+        assert_eq!(scoped(&root, "scoped.test"), ScopedMatch::Scoped);
+        assert_eq!(scoped(&root, "a.corp.test"), ScopedMatch::Scoped);
+        assert_eq!(root.metrics.scoped.for_test(), (1, 7, 0), "supported, scoped_rev, unreadable");
+        // A bundle without scoped fields: supported, revision 0, readable.
+        let mut plain = bare_root(None);
+        assert!(plain.apply_fetched_bundle(scoped_bundle(10, serde_json::json!({})).as_bytes()));
+        assert_eq!(plain.metrics.scoped.for_test(), (1, 0, 0));
+    }
+
+    #[test]
+    fn a_new_scoped_rev_moves_the_l2_key_space() {
+        let mut root = bare_root(None);
+        assert!(root.apply_fetched_bundle(scoped_bundle(10, scoped_extra(7)).as_bytes()));
+        let key = |r: &Root| {
+            verdict_cache::cache_key_at("unlisted.test", None, "GET", "", r.snapshot.version(), r.snapshot.scoped_rev())
+        };
+        let before = key(&root);
+        assert!(root.apply_fetched_bundle(scoped_bundle(11, scoped_extra(8)).as_bytes()));
+        assert_eq!(root.snapshot.scoped_rev(), 8);
+        assert_ne!(key(&root), before);
+        assert_eq!(root.metrics.scoped.for_test(), (1, 8, 0));
+    }
+
+    #[test]
+    fn a_malformed_scoped_field_applies_the_lists_and_fails_the_scoped_set_closed() {
+        let mut root = bare_root(None);
+        let bad = serde_json::json!({"scoped_suffix": ["corp.test"], "scoped_rev": "7"});
+        assert!(root.apply_fetched_bundle(scoped_bundle(10, bad).as_bytes()));
+        assert_eq!(root.bundle_version, 10, "the bundle applies, as a bad exact_b64 does today");
+        assert_eq!(root.snapshot.lookup_l1("evil.test").0, LocalVerdict::Block);
+        assert_eq!(root.snapshot.scoped_unreadable(), Some(ScopedUnreadable::Rev));
+        assert_eq!(scoped(&root, "unlisted.test"), ScopedMatch::Unreadable);
+        assert_eq!(root.metrics.scoped.for_test(), (1, 0, ScopedUnreadable::Rev.code()));
+    }
+
+    #[test]
+    fn a_rejected_bundle_with_a_scoped_set_keeps_the_last_l1_and_fails_the_scoped_set_closed() {
+        let mut root = bare_root(None);
+        assert!(root.apply_fetched_bundle(scoped_bundle(10, scoped_extra(7)).as_bytes()));
+        // No suffix_b64: rejected as a whole (today), the last good L1 stays...
+        let rejected = format!(
+            r#"{{"version":11,"bundle":{}}}"#,
+            serde_json::json!({"version": 11, "block_exact": ["new.test"], "scoped_rev": 8, "scoped_suffix": ["x.test"]})
+        );
+        assert!(root.apply_fetched_bundle(rejected.as_bytes()));
+        assert_eq!(root.bundle_version, 10);
+        assert_eq!(root.snapshot.lookup_l1("evil.test").0, LocalVerdict::Block);
+        assert_eq!(root.snapshot.lookup_l1("new.test").0, LocalVerdict::Miss);
+        // ...but its scoped set is unknown: every host goes to the sidecar.
+        assert_eq!(root.snapshot.scoped_unreadable(), Some(ScopedUnreadable::BundleRejected));
+        assert_eq!(scoped(&root, "unlisted.test"), ScopedMatch::Unreadable);
+        assert_eq!(root.metrics.scoped.for_test(), (1, 0, ScopedUnreadable::BundleRejected.code()));
+        // The same rejected bundle again changes nothing; the next good bundle reads again.
+        assert!(root.apply_fetched_bundle(rejected.as_bytes()));
+        assert_eq!(root.snapshot.scoped_unreadable(), Some(ScopedUnreadable::BundleRejected));
+        assert!(root.apply_fetched_bundle(scoped_bundle(12, scoped_extra(9)).as_bytes()));
+        assert_eq!(root.snapshot.scoped_unreadable(), None);
+        assert_eq!(root.metrics.scoped.for_test(), (1, 9, 0));
+    }
+
+    #[test]
+    fn a_rejected_bundle_without_a_scoped_set_is_handled_as_today() {
+        let mut root = bare_root(None);
+        assert!(root.apply_fetched_bundle(scoped_bundle(10, scoped_extra(7)).as_bytes()));
+        let rejected = format!(
+            r#"{{"version":11,"bundle":{}}}"#,
+            serde_json::json!({"version": 11, "block_exact": ["new.test"]})
+        );
+        assert!(root.apply_fetched_bundle(rejected.as_bytes()));
+        assert_eq!(root.bundle_version, 10);
+        assert_eq!(root.snapshot.scoped_unreadable(), None);
+        assert_eq!(root.snapshot.scoped_rev(), 7, "the last good scoped set stays with the last good L1");
+        assert_eq!(scoped(&root, "scoped.test"), ScopedMatch::Scoped);
+    }
+
+    // W11-S05 round 2 (F3): each configure draws its own L2 namespace for the unloaded window.
+    #[test]
+    fn each_unloaded_window_has_its_own_l2_namespace_and_a_loaded_bundle_keeps_todays_key() {
+        let mut root = bare_root(None);
+        let key = |r: &Root| {
+            verdict_cache::cache_key_for(
+                "unlisted.test",
+                None,
+                "GET",
+                "",
+                r.snapshot.version(),
+                &r.l2_unloaded_ns,
+                r.snapshot.scoped_rev(),
+            )
+        };
+        root.begin_unloaded_l2_window();
+        let first = key(&root);
+        assert_eq!(key(&root), first, "the same within a window");
+        assert!(!first.ends_with(":v0"), "never the shared v0 namespace: {first}");
+        // An LDS reload is a new configure: a new window, so the first window's entries are not read.
+        root.begin_unloaded_l2_window();
+        assert_ne!(key(&root), first);
+        // A loaded bundle's key is exactly today's, whatever the window.
+        assert!(root.apply_fetched_bundle(scoped_bundle(10, serde_json::json!({})).as_bytes()));
+        assert_eq!(key(&root), verdict_cache::cache_key("unlisted.test", None, "GET", "", 10));
+        root.begin_unloaded_l2_window();
+        assert_eq!(key(&root), verdict_cache::cache_key("unlisted.test", None, "GET", "", 10));
+    }
+
+    // W11-S05 round 2 (F5): a bundle answer over the fetch limit is told apart from a transport error.
+    #[test]
+    fn a_bundle_answer_over_the_limit_is_not_read_and_raises_the_gauge_until_a_good_answer() {
+        use crate::policy_snapshot::{bundle_body_over_limit, MAX_BUNDLE_FETCH_BODY};
+        assert!(!bundle_body_over_limit(MAX_BUNDLE_FETCH_BODY));
+        assert!(bundle_body_over_limit(MAX_BUNDLE_FETCH_BODY + 1));
+        let mut root = bare_root(None);
+        assert!(root.apply_fetched_bundle(scoped_bundle(10, scoped_extra(7)).as_bytes()));
+        assert_eq!(root.metrics.bundle_over_limit.for_test(), 0);
+        let in_flight = |r: &mut Root| {
+            r.bundle_fetch_inflight = true;
+            r.bundle_fetch_token = Some(3);
+        };
+        // At the limit, and an empty answer (the transport-error path): read as today, no gauge.
+        for size in [MAX_BUNDLE_FETCH_BODY, 0] {
+            in_flight(&mut root);
+            assert!(!root.note_bundle_body_size(size), "{size}");
+            assert_eq!(root.metrics.bundle_over_limit.for_test(), 0, "{size}");
+            assert!(root.bundle_fetch_inflight, "{size}: the answer is still read");
+        }
+        // Over: not read; the last bundle stays; the gauge is 1; the fetch slot is free for the next tick.
+        in_flight(&mut root);
+        assert!(root.note_bundle_body_size(MAX_BUNDLE_FETCH_BODY + 1));
+        assert_eq!(root.metrics.bundle_over_limit.for_test(), 1);
+        assert_eq!((root.bundle_version, root.snapshot.scoped_rev()), (10, 7));
+        assert_eq!((root.bundle_fetch_inflight, root.bundle_fetch_token), (false, None));
+        assert!(root.note_bundle_body_size(usize::MAX));
+        // A broken answer (cut or bad JSON) is a different failure and does not clear it...
+        assert!(!root.apply_fetched_bundle(br#"{"version":11,"bundle":{"suffix_b64""#));
+        assert_eq!(root.metrics.bundle_over_limit.for_test(), 1);
+        // ...a well-formed answer, read whole, does.
+        assert!(root.apply_fetched_bundle(scoped_bundle(11, scoped_extra(8)).as_bytes()));
+        assert_eq!(root.metrics.bundle_over_limit.for_test(), 0);
+        assert_eq!(root.bundle_version, 11);
     }
 }

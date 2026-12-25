@@ -1,5 +1,8 @@
 //! Load edge-policy snapshot files (exact domain sets + bloom filters + suffix table) for local allow/block lookup.
 
+use crate::scoped_hosts::{
+    bundle_carries_scoped_fields, ScopedFallback, ScopedFields, ScopedHosts, ScopedMatch, ScopedUnreadable,
+};
 use base64::{engine::general_purpose::STANDARD as BASE64_STANDARD, Engine as _};
 use log::{info, warn};
 use serde::Deserialize;
@@ -297,6 +300,21 @@ impl ExactDomainSet {
         self.count
     }
 
+    /// True when every entry sorts strictly after the one before it (byte order, what `contains` searches).
+    pub fn entries_strictly_ascending(&self) -> bool {
+        let mut prev: Option<&[u8]> = None;
+        for i in 0..self.count as usize {
+            let Some(bytes) = self.read_entry(i).and_then(|(offset, len)| self.domain_bytes_at(offset, len)) else {
+                return false;
+            };
+            if prev.is_some_and(|p| p >= bytes) {
+                return false;
+            }
+            prev = Some(bytes);
+        }
+        true
+    }
+
     fn index_slice(&self) -> &[u8] {
         &self.raw[self.index_off..self.payload_off]
     }
@@ -495,6 +513,8 @@ pub struct PolicySnapshot {
     suffix: Option<SuffixTable>,
     /// Domain → optional unix-ms expiry (W4-H timed allows; host clock).
     pub(crate) allow_expires: AllowExpiresMap,
+    /// W11-S05: hosts with a person or group rule; the edge never answers them itself (`scoped_hosts.rs`).
+    pub(crate) scoped: ScopedHosts,
     version: u64,
     loaded: bool,
 }
@@ -538,6 +558,19 @@ pub struct PluginPolicyBundle {
     /// even when the sidecar cannot rebuild the snapshot.
     #[serde(default)]
     pub allow_expires: Option<HashMap<String, serde_json::Value>>,
+    /// W11-S05 scoped hosts (`scoped_hosts.rs`): base64 ``swg-exact-v1``. The four scoped fields are read as
+    /// JSON values so a wrong type fails the scoped part closed instead of rejecting the bundle.
+    #[serde(default)]
+    pub scoped_exact_b64: Option<serde_json::Value>,
+    /// Host suffixes (the name and its subdomains), at most ``MAX_SCOPED_SUFFIXES``.
+    #[serde(default)]
+    pub scoped_suffix: Option<serde_json::Value>,
+    /// Revision of the scoped set (u64); part of the L2 key.
+    #[serde(default)]
+    pub scoped_rev: Option<serde_json::Value>,
+    /// Host → ``allow`` / ``block``: the everyone verdict when the sidecar cannot answer.
+    #[serde(default)]
+    pub scoped_fallback: Option<serde_json::Value>,
 }
 
 #[derive(Deserialize)]
@@ -785,6 +818,7 @@ impl PolicySnapshot {
             override_exact: None,
             suffix: None,
             allow_expires: AllowExpiresMap::new(),
+            scoped: ScopedHosts::default(),
             version: 0,
             loaded: false,
         }
@@ -800,7 +834,14 @@ impl PolicySnapshot {
             Ok(snap) => snap,
             Err(e) => {
                 warn!("plugin policy load failed, using empty L1 (L2 only): {}", e);
-                Self::empty()
+                let empty = Self::empty();
+                // W11-S05: a rejected bundle that carried a scoped set is not "no scoped hosts".
+                match serde_json::from_slice::<serde_json::Value>(bytes) {
+                    Ok(v) if bundle_carries_scoped_fields(&v) => {
+                        empty.with_scoped_unreadable(ScopedUnreadable::BundleRejected)
+                    }
+                    _ => empty,
+                }
             }
         }
     }
@@ -858,9 +899,16 @@ impl PolicySnapshot {
                 .and_then(|domains| ExactDomainSet::compile_from_domains(domains))
         });
         let allow_expires = parse_allow_expires_map(bundle.allow_expires.as_ref());
+        let scoped = ScopedHosts::parse(ScopedFields {
+            exact_b64: bundle.scoped_exact_b64.as_ref(),
+            suffix: bundle.scoped_suffix.as_ref(),
+            rev: bundle.scoped_rev.as_ref(),
+            fallback: bundle.scoped_fallback.as_ref(),
+        });
+        let (scoped_exact, scoped_suffix, scoped_fallback) = scoped.counts();
 
         info!(
-            "Loaded plugin policy bundle v{} suffix_rules={} allow_exact={} block_exact={} override_exact={} allow_bloom={} block_bloom={} allow_expires={}",
+            "Loaded plugin policy bundle v{} suffix_rules={} allow_exact={} block_exact={} override_exact={} allow_bloom={} block_bloom={} allow_expires={} scoped_rev={} scoped_exact={} scoped_suffix={} scoped_fallback={} scoped_unreadable={}",
             version,
             suffix.entry_count(),
             allow_exact.as_ref().map(ExactDomainSet::entry_count).unwrap_or(0),
@@ -869,6 +917,11 @@ impl PolicySnapshot {
             allow_bloom.is_some(),
             block_bloom.is_some(),
             allow_expires.len(),
+            scoped.rev(),
+            scoped_exact,
+            scoped_suffix,
+            scoped_fallback,
+            scoped.unreadable().map(ScopedUnreadable::label).unwrap_or("no"),
         );
 
         Ok(PolicySnapshot {
@@ -879,6 +932,7 @@ impl PolicySnapshot {
             override_exact,
             suffix: Some(suffix),
             allow_expires,
+            scoped,
             version,
             loaded: true,
         })
@@ -1018,6 +1072,8 @@ impl PolicySnapshot {
             override_exact,
             suffix,
             allow_expires,
+            // The disk snapshot carries no scoped set (the plugin bundle does): empty, as today.
+            scoped: ScopedHosts::default(),
             version: manifest.version,
             loaded: true,
         };
@@ -1123,6 +1179,38 @@ impl PolicySnapshot {
     pub fn version(&self) -> u64 {
         self.version
     }
+
+    /// W11-S05: is this request's host scoped? `domain` is `normalize_host(authority)` (the same host as the L1
+    /// lookup and the L2 key, round 2 F2).
+    pub fn scoped_match(&self, domain: &str) -> ScopedMatch {
+        self.scoped.matches(domain)
+    }
+
+    /// The bundle's fallback for this exact scoped host (E-29), when the scoped set is readable.
+    pub fn scoped_fallback(&self, authority: &str) -> Option<ScopedFallback> {
+        self.scoped.fallback(authority)
+    }
+
+    /// The scoped set's revision (0: none, or unreadable). Part of every L2 key.
+    pub fn scoped_rev(&self) -> u64 {
+        self.scoped.rev()
+    }
+
+    pub fn scoped_unreadable(&self) -> Option<ScopedUnreadable> {
+        self.scoped.unreadable()
+    }
+
+    /// The same snapshot with its scoped part unreadable: every host goes to the sidecar (fail closed).
+    pub fn with_scoped_unreadable(&self, reason: ScopedUnreadable) -> Self {
+        warn!(
+            "swg_wasm_scoped_unreadable reason={}: every host goes to the sidecar (no L1 allow, no L2, no static \
+             shortcut, no fallback) until a readable bundle",
+            reason.label()
+        );
+        let mut snap = self.clone();
+        snap.scoped = ScopedHosts::Unreadable(reason);
+        snap
+    }
 }
 
 fn decode_bloom_b64(b64: &str, bits: usize, hashes: usize) -> Option<BloomFilter> {
@@ -1165,7 +1253,7 @@ fn decode_exact_b64(b64: Option<&str>) -> Option<ExactDomainSet> {
     })
 }
 
-fn normalize_label(label: &str) -> String {
+pub(crate) fn normalize_label(label: &str) -> String {
     let trimmed = label.trim();
     if trimmed.is_empty() {
         return String::new();
@@ -1374,6 +1462,9 @@ pub fn is_bump_host(host: &str) -> bool {
 }
 
 pub fn normalize_host(authority: &str) -> String {
+    // W11-S05 round 2 (CTO ruling W11 S5, F2): the host is what follows the last `@`; userinfo is never the host
+    // (`alice:pw@host` was `alice`, so two hosts shared one L1 answer and one L2 key).
+    let authority = authority.rsplit_once('@').map_or(authority, |(_, host)| host);
     let host = authority
         .split(':')
         .next()
@@ -1433,6 +1524,15 @@ pub fn l2_cache_verdict(verdict: &str, cacheable: Option<bool>) -> LocalVerdict 
     classify_verdict_to_local(verdict)
 }
 
+/// W11-S05 (T-W-04): the verdict to store for this request's host. An answer for a scoped host (or with the
+/// scoped set unreadable) never enters L2, whatever `cacheable` says; otherwise `l2_cache_verdict`.
+pub fn l2_cache_verdict_for(verdict: &str, cacheable: Option<bool>, scoped: ScopedMatch) -> LocalVerdict {
+    if scoped.asks_sidecar() {
+        return LocalVerdict::Miss;
+    }
+    l2_cache_verdict(verdict, cacheable)
+}
+
 pub fn local_verdict_header(v: LocalVerdict) -> &'static str {
     match v {
         LocalVerdict::Allow => "allow",
@@ -1448,6 +1548,11 @@ pub const MAX_BUNDLE_FETCH_BODY: usize = 10 * 1024 * 1024;
 
 pub fn clamp_classify_body_size(body_size: usize) -> usize {
     body_size.min(MAX_CLASSIFY_BODY)
+}
+
+/// W11-S05 round 2 (F5): a bundle answer this long cannot be read whole (`clamp_bundle_fetch_body_size`).
+pub fn bundle_body_over_limit(body_size: usize) -> bool {
+    body_size > MAX_BUNDLE_FETCH_BODY
 }
 
 pub fn clamp_bundle_fetch_body_size(body_size: usize) -> usize {

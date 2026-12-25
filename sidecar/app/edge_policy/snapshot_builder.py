@@ -24,7 +24,7 @@ from ..licensing.guard import feature_entitled, get_license_context
 from ..licensing.schema import Feature
 from ..redis_call import redis_call, redis_call_or_none
 from ..rule_expiry import RuleExpiryUnreadable
-from . import suffix_table
+from . import scoped_set, suffix_table, wasm_bundle
 from .content_hash import compute_policy_content_hash
 from .version_rule import publish_new_version
 from .suffix_compiler import compile_l1_wasm_payload, compile_suffix_rules
@@ -55,6 +55,23 @@ swg_edge_snapshot_change_lag_seconds = Gauge(
 swg_edge_rule_expiry_unreadable_total = Counter(
     "swg_edge_rule_expiry_unreadable_total",
     "Edge snapshot builds skipped because swg:rule_expiry could not be read",
+)
+
+# W11-S05: skipped publishes when the scoped-host set cannot be read or carried (scoped_set.py).
+swg_edge_scoped_set_unreadable_total = Counter(
+    "swg_edge_scoped_set_unreadable_total",
+    "Edge snapshot builds skipped because the scoped-host set could not be read or carried",
+)
+
+# W11-S05 round 2 (F5): the bundle the filter reads, against its fetch limit (wasm_bundle.MAX_BUNDLE_FETCH_BODY).
+swg_edge_bundle_bytes = Gauge(
+    "swg_edge_bundle_bytes",
+    "Bytes of the last built edge policy bundle as the Wasm filter fetches it (envelope reserve included)",
+    multiprocess_mode="livemax",
+)
+swg_edge_bundle_over_limit_total = Counter(
+    "swg_edge_bundle_over_limit_total",
+    "Edge snapshot builds not published because the bundle was over the Wasm filter's fetch limit",
 )
 
 # Short retry when expiry meta is unreadable during the expiry-driven waiter
@@ -1219,6 +1236,47 @@ def _read_live_manifest_unlocked(out_dir: Path) -> dict[str, Any]:
         return {}
 
 
+def _bundle_size_skip(tid: str, version: int, bundle_bytes: int) -> dict[str, Any] | None:
+    """W11-S05 round 2 (F5): the skip answer for a bundle over the filter's fetch limit, else None.
+
+    Like every skipped build (counter, error log), the previous snapshot stays live; the change it carried stays
+    uncovered, so ``swg_edge_snapshot_change_lag_seconds`` rises and EdgePolicyChangeLag reaches the inbox. From
+    ``BUNDLE_SIZE_WARN_FRACTION`` of the limit on, a warning names the margin left.
+    """
+    limit = wasm_bundle.MAX_BUNDLE_FETCH_BODY
+    swg_edge_bundle_bytes.set(bundle_bytes)
+    if bundle_bytes > limit:
+        swg_edge_bundle_over_limit_total.inc()
+        status = read_snapshot_status(tid)
+        logger.error(
+            "Skipping edge snapshot publish — bundle_over_limit: %s bytes, over the Wasm filter's %s byte fetch "
+            "limit (tenant=%s v%s); the previous snapshot stays live",
+            bundle_bytes,
+            limit,
+            tid,
+            version,
+        )
+        return {
+            "skipped": True,
+            "reason": "bundle_over_limit",
+            "version": version,
+            "previous_version": status.get("version"),
+            "bundle_bytes": bundle_bytes,
+            "limit_bytes": limit,
+        }
+    if bundle_bytes >= wasm_bundle.BUNDLE_SIZE_WARN_FRACTION * limit:
+        logger.warning(
+            "Edge snapshot bundle is %s bytes, %.1f%% of the Wasm filter's %s byte fetch limit (tenant=%s v%s); "
+            "builds over the limit are not published",
+            bundle_bytes,
+            100.0 * bundle_bytes / limit,
+            limit,
+            tid,
+            version,
+        )
+    return None
+
+
 def _try_publish_live_snapshot_files(
     out_dir: Path,
     *,
@@ -1228,6 +1286,7 @@ def _try_publish_live_snapshot_files(
     l1_payload: Any,
     generation: int | None,
     allow_expires: dict[str, int] | None = None,
+    scoped_fields: dict[str, Any] | None = None,
 ) -> tuple[bool, dict[str, Any] | None]:
     """Publish live pointers under the dir lock; refuse if disk already outranks us."""
     with _snapshot_dir_lock(out_dir):
@@ -1241,6 +1300,7 @@ def _try_publish_live_snapshot_files(
             content_hash=content_hash,
             l1_payload=l1_payload,
             allow_expires=allow_expires,
+            scoped_fields=scoped_fields,
         )
         return True, live
 
@@ -1514,6 +1574,7 @@ def _publish_live_snapshot_files(
     content_hash: str,
     l1_payload: Any,
     allow_expires: dict[str, int] | None = None,
+    scoped_fields: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Write the live pointers ``current.json`` / ``wasm_plugin_config.json`` (fence already held)."""
     live = {k: v for k, v in manifest.items() if not str(k).startswith("_")}
@@ -1526,6 +1587,7 @@ def _publish_live_snapshot_files(
         content_hash=content_hash,
         policy_generation=live.get("policy_generation"),
         allow_expires=allow_expires,
+        scoped_fields=scoped_fields,
     )
     live["wasm_plugin_config"] = "wasm_plugin_config.json"
     suffix_table.reload_from_disk()
@@ -1737,6 +1799,24 @@ async def build_edge_policy_snapshot(tenant_id: str = "global") -> dict[str, Any
                         for b in tenant_bases
                         if not _wildcard_base_expired(wc_expiry, b, now=wc_now)
                     }
+            # W11-S05: hosts with a person or group rule. Unreadable is never "none": skip, the previous
+            # snapshot (and its scoped set) stays live, as for unreadable overrides.
+            try:
+                scoped_fields = await scoped_set.load_scoped_bundle_fields(tid)
+            except scoped_set.ScopedSetUnreadable as exc:
+                status = read_snapshot_status(tid)
+                swg_edge_scoped_set_unreadable_total.inc()
+                logger.error(
+                    "Skipping edge snapshot rebuild — scoped-host set unreadable (tenant=%s): %s",
+                    tid,
+                    exc,
+                )
+                return {
+                    "skipped": True,
+                    "reason": "scoped_set_unreadable",
+                    "previous_version": status.get("version"),
+                    "error": str(exc)[:200],
+                }
             content_hash = compute_policy_content_hash(
                 tenant_id=tid,
                 allow_bloom_domains=allow_bloom_domains,
@@ -1746,6 +1826,7 @@ async def build_edge_policy_snapshot(tenant_id: str = "global") -> dict[str, Any
                 tenant_wildcard_bases=tenant_bases,
                 category_licensed=category_licensed,
                 override_hosts=override_hosts,
+                scoped=scoped_fields or None,
             )
             previous = read_snapshot_status(tid)
             if not publish_new_version(previous, content_hash, policy_generation):
@@ -1866,6 +1947,17 @@ async def build_edge_policy_snapshot(tenant_id: str = "global") -> dict[str, Any
             published_allow_expires = compiled.pop("_allow_expires", None) or allow_expires
             if l1_payload is None:
                 return {"skipped": True, "reason": "compile_incomplete", "version": version}
+            # W11-S05 round 2 (F5): never publish a bundle the filter cannot read whole.
+            bundle_bytes = await run_blocking(
+                wasm_bundle.served_bundle_bytes_for_l1_payload,
+                l1_payload,
+                version=version,
+                allow_expires=published_allow_expires,
+                scoped_fields=scoped_fields,
+            )
+            over_limit = _bundle_size_skip(tid, version, bundle_bytes)
+            if over_limit is not None:
+                return over_limit
             published, manifest = await run_blocking(
                 _try_publish_live_snapshot_files,
                 out_dir,
@@ -1875,6 +1967,7 @@ async def build_edge_policy_snapshot(tenant_id: str = "global") -> dict[str, Any
                 l1_payload=l1_payload,
                 generation=policy_generation,
                 allow_expires=published_allow_expires,
+                scoped_fields=scoped_fields,
             )
             if not published or manifest is None:
                 logger.warning(
