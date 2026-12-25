@@ -193,6 +193,9 @@ pilot-connector/internal/tray/tray_windows.go
 pilot-connector/main.go
 scripts/pilot/package-swg-agent-windows.sh
 scripts/pilot/build-swg-agent-msi.sh
+# W9-SEC1: both packagers source the version library, which reads pilot-connector/VERSION.
+scripts/pilot/lib-swg-agent-version.sh
+pilot-connector/VERSION
 scripts/pilot/Install-SWG-Agent.bat
 scripts/pilot/Setup-SWG-Agent.bat
 scripts/pilot/Uninstall-SWG-Agent.bat

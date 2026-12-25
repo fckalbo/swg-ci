@@ -29,9 +29,11 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
-_PRIV_BIN = os.environ.get("AMASTAN_PRIV_BIN", "/usr/local/sbin/amastan-priv")
+# W9-SEC1: the installed amastan-priv, never a program named by the environment (nothing set it).
+_PRIV_BIN = "/usr/local/sbin/amastan-priv"
 STAGING_DIR = Path("/run/amastan/keycloak-broker")
-MGMT_EGRESS_STATE = Path(os.environ.get("AMASTAN_MGMT_EGRESS_STATE", "/run/amastan/egress/mgmt-egress.json"))
+# W9-SEC1: the file amastan-host-firewall.sh writes, never a path named by the environment.
+MGMT_EGRESS_STATE = Path("/run/amastan/egress/mgmt-egress.json")
 # Below the sidecar's own limits (150 s / 120 s): the helper is stopped before the caller gives up.
 APPLY_TIMEOUT_SECONDS = 120.0
 TEST_TIMEOUT_SECONDS = 90.0

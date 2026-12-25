@@ -127,19 +127,19 @@ func runLiveVerb(verb string, args []string) error {
 }
 
 func growLaterScriptPath() string {
-	if p := strings.TrimSpace(os.Getenv("AMASTAN_GROW_LATER_SCRIPT")); p != "" {
-		return p
-	}
+	// W9-SEC1 R3: a test script only under the disposable-VM marker; otherwise the installed one.
 	candidates := []string{
 		"/usr/lib/amastan/amastan-grow-later",
 		"/usr/local/lib/amastan/amastan-grow-later",
 	}
+	installed := candidates[0]
 	for _, c := range candidates {
 		if st, err := os.Stat(c); err == nil && !st.IsDir() {
-			return c
+			installed = c
+			break
 		}
 	}
-	return candidates[0]
+	return diskencrypt.ResolveTestPath("AMASTAN_GROW_LATER_SCRIPT", installed, "amastan-priv")
 }
 
 func liveGrowRoot() error {
@@ -154,19 +154,19 @@ func liveGrowRoot() error {
 }
 
 func dataDiskEnrolScriptPath() string {
-	if p := strings.TrimSpace(os.Getenv("AMASTAN_DATA_DISK_ENROL_SCRIPT")); p != "" {
-		return p
-	}
+	// W9-SEC1 R3: a test script only under the disposable-VM marker; otherwise the installed one.
 	candidates := []string{
 		"/usr/lib/amastan/amastan-data-disk-enrol",
 		"/usr/local/lib/amastan/amastan-data-disk-enrol",
 	}
+	installed := candidates[0]
 	for _, c := range candidates {
 		if st, err := os.Stat(c); err == nil && !st.IsDir() {
-			return c
+			installed = c
+			break
 		}
 	}
-	return candidates[0]
+	return diskencrypt.ResolveTestPath("AMASTAN_DATA_DISK_ENROL_SCRIPT", installed, "amastan-priv")
 }
 
 func liveDataDiskEnrol(dev string) error {

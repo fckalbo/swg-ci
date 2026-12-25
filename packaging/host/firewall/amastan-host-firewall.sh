@@ -62,10 +62,6 @@
 # amastan-egress-state-write (0644 in a 0755 directory, atomic) by apply and refresh.
 set -euo pipefail
 
-RUNTIME_ENV=${AMASTAN_RUNTIME_ENV:-/etc/amastan/runtime.env}
-SETUP_DONE=${AMASTAN_SETUP_DONE:-/etc/amastan/setup.done}
-STATE_DIR=${AMASTAN_HOST_FIREWALL_STATE_DIR:-/run/amastan}
-LAB_MARKER=${AMASTAN_LAB_MARKER:-/etc/amastan/lab-appliance}
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 EGRESS_BRIDGE=amastan-mgmt0
 EGRESS_TABLE=amastan-mgmt
@@ -97,6 +93,15 @@ fw_test_gated_path() {
 EGRESS_STATE_FILE=$(fw_test_gated_path AMASTAN_MGMT_EGRESS_STATE /run/amastan/egress/mgmt-egress.json)
 EGRESS_STATE_WRITER=$(fw_test_gated_path AMASTAN_MGMT_EGRESS_STATE_WRITER "$SCRIPT_DIR/amastan-egress-state-write")
 EGRESS_CHECKER=$(fw_test_gated_path AMASTAN_MGMT_EGRESS_CHECKER "$SCRIPT_DIR/../../../scripts/integrations/check_mgmt_egress_subnet.py")
+# W9-SEC1: the runtime env, setup.done, the state directory, the lab marker (refuse_lab) and the
+# systemctl the recovery step runs are test-gated the same way.
+RUNTIME_ENV=$(fw_test_gated_path AMASTAN_RUNTIME_ENV /etc/amastan/runtime.env)
+SETUP_DONE=$(fw_test_gated_path AMASTAN_SETUP_DONE /etc/amastan/setup.done)
+STATE_DIR=$(fw_test_gated_path AMASTAN_HOST_FIREWALL_STATE_DIR /run/amastan)
+LAB_MARKER=$(fw_test_gated_path AMASTAN_LAB_MARKER /etc/amastan/lab-appliance)
+SYSTEMCTL_FIXED=systemctl
+SYSTEMCTL=$(fw_test_gated_path AMASTAN_FW_SYSTEMCTL "$SYSTEMCTL_FIXED")
+readonly RUNTIME_ENV SETUP_DONE STATE_DIR LAB_MARKER SYSTEMCTL_FIXED SYSTEMCTL
 CHAIN_SNAT=AMASTAN-SNAT
 
 CHAIN_IN=AMASTAN-IN
@@ -593,7 +598,6 @@ wait_for_planes() {
 
 # --- recovery after a missing baseline (W1-J) ---------------------------------------------------
 
-SYSTEMCTL=${AMASTAN_FW_SYSTEMCTL:-systemctl}
 RECOVER_UNITS=(docker.socket docker.service amastan-stack.service goblin-session-firewall.service)
 RECOVER_LIMIT=3   # recoveries per boot (the count lives on /run, cleared at boot)
 
@@ -610,10 +614,11 @@ egress_drop_live() {
   iptables -S "$CHAIN_FWD" 2>/dev/null | grep -qxE -- "-A $CHAIN_FWD -i $EGRESS_BRIDGE( ! -o [^ ]+)? -j DROP"
 }
 
-# Only on a real systemd host as the real root, or with a test systemctl: never from an
-# unprivileged user namespace, where systemctl would reach the host's systemd.
+# Only on a real systemd host as the real root, or with a test systemctl (honoured only under the
+# disposable-VM marker, W9-SEC1): never from an unprivileged user namespace, where systemctl would
+# reach the host's systemd.
 recovery_allowed() {
-  [[ -n ${AMASTAN_FW_SYSTEMCTL:-} ]] && return 0
+  [[ $SYSTEMCTL != "$SYSTEMCTL_FIXED" ]] && return 0
   [[ -d /run/systemd/system ]] || return 1
   local inside outside
   read -r inside outside _ </proc/self/uid_map || return 1

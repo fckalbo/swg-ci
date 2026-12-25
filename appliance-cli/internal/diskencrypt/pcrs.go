@@ -39,7 +39,7 @@ func ResolvePCRsRoot(root string) []string {
 			return r
 		}, extra)
 	}
-	if v := strings.TrimSpace(os.Getenv("AMASTAN_TPM_EXTRA_PCRS")); v != "" {
+	if v := strings.TrimSpace(TestEnvValue("AMASTAN_TPM_EXTRA_PCRS")); v != "" { // W9-SEC1 R4: marker only
 		extra = v
 	}
 	if extra == "" {

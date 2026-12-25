@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net"
-	"os"
 	"os/exec"
 	"strings"
 	"time"
@@ -95,6 +94,8 @@ func pingHost(ctx context.Context, host string) bool {
 	return true
 }
 
+// updateServerHost is the update server the probe pings: none is configured on the appliance
+// (W9-SEC1 R4: AMASTAN_UPDATE_PROBE_HOST removed, nothing set it).
 func updateServerHost() string {
-	return strings.TrimSpace(os.Getenv("AMASTAN_UPDATE_PROBE_HOST"))
+	return ""
 }

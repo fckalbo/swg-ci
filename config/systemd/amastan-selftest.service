@@ -13,12 +13,12 @@ User=swg
 Group=swg
 WorkingDirectory=/home/swg/swg-project
 Environment=HOME=/home/swg
-Environment=AMASTAN_ROOT=/home/swg/swg-project
 EnvironmentFile=-/etc/amastan/runtime.env
 StateDirectory=amastan/selftest
 StateDirectoryMode=0750
 ExecStartPre=-/home/swg/swg-project/scripts/appliance/wait-ready-m2.sh
-ExecStart=/usr/local/bin/amastan selftest --json --state-dir /var/lib/amastan/selftest
+# The root is on the command line (amastan takes it from its environment only on a disposable test VM).
+ExecStart=/usr/local/bin/amastan selftest --json --root /home/swg/swg-project --state-dir /var/lib/amastan/selftest
 ExecStopPost=-/bin/rm -f /run/ai-swg/selftest.request
 StandardOutput=journal
 StandardError=journal

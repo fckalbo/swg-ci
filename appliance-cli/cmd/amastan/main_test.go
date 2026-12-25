@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/diskencrypt"
 )
 
 func TestCLIHelperProcess(t *testing.T) {
@@ -18,6 +20,11 @@ func TestCLIHelperProcess(t *testing.T) {
 	var args []string
 	if err := json.Unmarshal([]byte(os.Getenv("AMASTAN_CLI_ARGS")), &args); err != nil {
 		os.Exit(125)
+	}
+	// W9-SEC1 R4: the test values the helper is given (AMASTAN_ROOT, AMASTAN_SELFTEST_DISK_USED_PCT)
+	// are honoured only under the disposable-VM marker.
+	if m := os.Getenv("AMASTAN_CLI_HELPER_MARKER"); m != "" {
+		diskencrypt.SetDisposableMarkerPathForTest(m)
 	}
 	os.Args = append([]string{"amastan"}, args...)
 	main()
@@ -172,8 +179,13 @@ esac
 	writeCommand(t, binDir, "cryptsetup", "#!/bin/sh\nif [ \"$1\" = \"luksDump\" ] && [ \"$2\" = \"--dump-json-metadata\" ]; then printf '{\"keyslots\":{}}\\n'; exit 0; fi\nexit 1\n")
 
 	cmd := exec.Command(executable, "-test.run=^TestCLIHelperProcess$")
+	marker := filepath.Join(t.TempDir(), "disposable-vm-test")
+	if err := os.WriteFile(marker, []byte("1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	cmd.Env = []string{
 		"AMASTAN_CLI_HELPER=1",
+		"AMASTAN_CLI_HELPER_MARKER=" + marker,
 		"AMASTAN_CLI_ARGS=" + string(testArgs),
 		"AMASTAN_TEST_DOCKER_STATE=" + dockerState,
 		"AMASTAN_SELFTEST_DISK_USED_PCT=42",

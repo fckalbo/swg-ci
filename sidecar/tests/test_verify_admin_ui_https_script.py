@@ -6,6 +6,9 @@ import textwrap
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+# W9-SEC1 R2: AMASTAN_RUNTIME_ENV_FORCE is test-gated in lib-runtime-env.sh: honoured only under the
+# disposable-VM marker, so the script runs under it.
+WITH_MARKER = ROOT / "tests/productization/with_disposable_marker.sh"
 
 
 def _fake_openssl_sh(tmp_path: Path) -> Path:
@@ -174,7 +177,7 @@ def test_verify_admin_ui_https_script_pass_with_fake_curl(tmp_path: Path, monkey
     for key in ("ADMIN_UI_SCHEME", "SWG_MGMT_IP", "SWG_DATA_IP", "SWG_ADMIN_FQDN"):
         env.pop(key, None)
     result = subprocess.run(
-        ["bash", str(ROOT / "scripts/appliance/verify-admin-ui-https.sh")],
+        [str(WITH_MARKER), "bash", str(ROOT / "scripts/appliance/verify-admin-ui-https.sh")],
         cwd=ROOT,
         env=env,
         text=True,
@@ -199,7 +202,7 @@ def test_verify_admin_ui_https_script_fails_without_mgmt_ip(tmp_path: Path, monk
     for key in ("ADMIN_UI_SCHEME", "SWG_MGMT_IP", "SWG_DATA_IP", "SWG_ADMIN_FQDN"):
         env.pop(key, None)
     result = subprocess.run(
-        ["bash", str(ROOT / "scripts/appliance/verify-admin-ui-https.sh")],
+        [str(WITH_MARKER), "bash", str(ROOT / "scripts/appliance/verify-admin-ui-https.sh")],
         cwd=ROOT,
         env=env,
         text=True,
@@ -228,7 +231,7 @@ def _run_https_verify(tmp_path: Path, monkeypatch, grafana_gate: str) -> subproc
     for key in ("ADMIN_UI_SCHEME", "SWG_MGMT_IP", "SWG_DATA_IP", "SWG_ADMIN_FQDN"):
         env.pop(key, None)
     return subprocess.run(
-        ["bash", str(ROOT / "scripts/appliance/verify-admin-ui-https.sh")],
+        [str(WITH_MARKER), "bash", str(ROOT / "scripts/appliance/verify-admin-ui-https.sh")],
         cwd=ROOT, env=env, text=True, capture_output=True, check=False,
     )
 

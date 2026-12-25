@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import ast
 import re
 from pathlib import Path
 
@@ -110,8 +111,37 @@ def test_the_warning_does_not_look_in_the_sidecars_own_certs_folder() -> None:
 def test_the_certificate_manager_reports_the_folder_in_its_status() -> None:
     api = (ROOT / "scripts/runtime/certmgmt/http_api.py").read_text(encoding="utf-8")
     assert 'status["envoy_files"] = envoy_directory_report(ca_cert.parent)' in api
-    # The read stays behind the certificate manager's token.
-    assert '_TOKEN_GATED_GETS = frozenset({"/v1/certs/status"' in api
+    # The read stays behind the certificate manager's token. RULING (CTO) W9-SEC1 R1: read with ast
+    # (the set's layout is free), and the GET handler still refuses an unauthorized path of that set.
+    tree = ast.parse(api)
+    gated = [n.value for n in tree.body if isinstance(n, ast.Assign)
+             and any(isinstance(t, ast.Name) and t.id == "_TOKEN_GATED_GETS" for t in n.targets)]
+    assert len(gated) == 1, "one top-level _TOKEN_GATED_GETS assignment"
+    call = gated[0]
+    assert isinstance(call, ast.Call) and isinstance(call.func, ast.Name) and call.func.id == "frozenset" \
+        and len(call.args) == 1 and isinstance(call.args[0], ast.Set), ast.dump(call)
+    members = {e.value for e in call.args[0].elts if isinstance(e, ast.Constant) and isinstance(e.value, str)}
+    assert "/v1/certs/status" in members, members
+    handlers = [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "_do_GET"]
+    assert len(handlers) == 1, "one _do_GET handler"
+
+    def _gate(node: ast.AST) -> bool:
+        # if path in _TOKEN_GATED_GETS and not self._authorized(): return
+        t = node.test if isinstance(node, ast.If) else None
+        if not (isinstance(t, ast.BoolOp) and isinstance(t.op, ast.And) and len(t.values) == 2):
+            return False
+        member, refused = t.values
+        return (isinstance(member, ast.Compare) and isinstance(member.left, ast.Name) and member.left.id == "path"
+                and len(member.ops) == 1 and isinstance(member.ops[0], ast.In)
+                and isinstance(member.comparators[0], ast.Name) and member.comparators[0].id == "_TOKEN_GATED_GETS"
+                and isinstance(refused, ast.UnaryOp) and isinstance(refused.op, ast.Not)
+                and isinstance(refused.operand, ast.Call) and isinstance(refused.operand.func, ast.Attribute)
+                and refused.operand.func.attr == "_authorized"
+                and len(node.body) == 1 and isinstance(node.body[0], ast.Return))
+
+    first = handlers[0].body
+    stmts = [s for s in first if not (isinstance(s, ast.Expr) and isinstance(s.value, ast.Constant))]
+    assert len(stmts) >= 2 and _gate(stmts[1]), "_do_GET's first check after the path is the token gate on that set"
 
 
 def test_keycloak_is_alerted_on_only_behind_the_sso_switch_and_never_scraped() -> None:

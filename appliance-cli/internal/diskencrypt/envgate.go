@@ -1,6 +1,7 @@
 package diskencrypt
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -51,6 +52,29 @@ func ResolveTestEnv(key string) (string, bool) {
 	}
 	v, ok := os.LookupEnv(key)
 	return v, ok
+}
+
+// TestEnvValue is key's value when test overrides are active, "" otherwise (ResolveTestEnv).
+func TestEnvValue(key string) string {
+	v, _ := ResolveTestEnv(key)
+	return v
+}
+
+// ResolveTestPath returns key's value when test overrides are active and it is set (not blank);
+// otherwise fixed. A value the gate drops is named on stderr as ignored, as the shell starts do
+// (W9-SEC1 R3); tag names the caller.
+func ResolveTestPath(key, fixed, tag string) string {
+	if p, ok := ResolveTestEnv(key); ok && strings.TrimSpace(p) != "" {
+		return strings.TrimSpace(p)
+	}
+	if v, set := os.LookupEnv(key); set && strings.TrimSpace(v) != "" && strings.TrimSpace(v) != fixed {
+		using := fixed
+		if using == "" {
+			using = "none"
+		}
+		fmt.Fprintf(os.Stderr, "%s: %s from the environment ignored (no disposable-VM marker): using %s\n", tag, key, using)
+	}
+	return fixed
 }
 
 // StripTestGatedEnv unsets test-gated variables when the marker is not valid.

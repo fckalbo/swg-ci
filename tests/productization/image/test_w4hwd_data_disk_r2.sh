@@ -3,6 +3,10 @@
 # Fakes only — never touches a real disk.
 set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+# W9-SEC1 R2: the step's test values (staging root, sysfs, keys, passphrase, PCRs) are test-gated:
+# every run of the step is under the disposable-VM marker (the harness first: the test PATH's fakes
+# are for the step, not for the harness).
+MARK="$REPO_ROOT/tests/productization/with_disposable_marker.sh"
 ENROL="$REPO_ROOT/packaging/image/files/amastan-data-disk-enrol"
 BOOT="$REPO_ROOT/packaging/image/files/amastan-data-disk-boot"
 ME=test_w4hwd_data_disk_r2
@@ -28,7 +32,7 @@ export CALL_LOG="$tmp/calls"
 
 # --- Enrol refuses without Go approval stamp ---
 set +e
-err=$(AMASTAN_DATA_DISK_ROOT="$tmp/root" PATH="$tmp/bin:$PATH" bash "$ENROL" /dev/sdb 2>&1)
+err=$("$MARK" env AMASTAN_DATA_DISK_ROOT="$tmp/root" PATH="$tmp/bin:$PATH" bash "$ENROL" /dev/sdb 2>&1)
 rc=$?
 set -e
 [[ $rc -ne 0 ]] || die "enrol must refuse when no approval stamp is present"
@@ -39,14 +43,14 @@ pass "enrol refuses without approval stamp"
 mkdir -p "$tmp/root/run/amastan"
 printf '%s\n' '/dev/sdb' >"$tmp/root/run/amastan/data-disk-approved"
 set +e
-err=$(AMASTAN_DATA_DISK_ROOT="$tmp/root" PATH="$tmp/bin:$PATH" bash "$ENROL" '/dev/../sda' 2>&1)
+err=$("$MARK" env AMASTAN_DATA_DISK_ROOT="$tmp/root" PATH="$tmp/bin:$PATH" bash "$ENROL" '/dev/../sda' 2>&1)
 rc=$?
 set -e
 [[ $rc -ne 0 ]] || die "enrol must refuse /dev/../sda"
 pass "enrol refuses /dev/../sda"
 
 set +e
-err=$(AMASTAN_DATA_DISK_ROOT="$tmp/root" PATH="$tmp/bin:$PATH" bash "$ENROL" /dev/mapper/cryptroot 2>&1)
+err=$("$MARK" env AMASTAN_DATA_DISK_ROOT="$tmp/root" PATH="$tmp/bin:$PATH" bash "$ENROL" /dev/mapper/cryptroot 2>&1)
 rc=$?
 set -e
 [[ $rc -ne 0 ]] || die "enrol must refuse mapper"
@@ -71,7 +75,7 @@ pass "no key material logged"
 mkdir -p "$tmp/bootroot/etc/amastan" "$tmp/bootroot/run/amastan"
 printf '%s\n' '/dev/disk/by-id/FAKE-MISSING' >"$tmp/bootroot/etc/amastan/data-disk.device"
 set +e
-out=$(AMASTAN_DATA_DISK_ROOT="$tmp/bootroot" PATH="$tmp/bin:$PATH" bash "$BOOT" 2>&1)
+out=$("$MARK" env AMASTAN_DATA_DISK_ROOT="$tmp/bootroot" PATH="$tmp/bin:$PATH" bash "$BOOT" 2>&1)
 rc=$?
 set -e
 echo "$out" | grep -qi 'data disk missing' || die "boot must say data disk missing, got: $out"

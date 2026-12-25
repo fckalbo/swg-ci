@@ -3,7 +3,6 @@ package setup
 import (
 	"context"
 	"net"
-	"os"
 	"strings"
 	"time"
 )
@@ -61,10 +60,8 @@ func ProbeDNSServer(server, qname string) DNSProbeResult {
 	return DNSProbeResult{OK: true, Detail: "DNS OK", ReachOK: true}
 }
 
+// probeDNSName is fixed (W9-SEC1 R4: AMASTAN_PROBE_DNS_NAME removed, nothing set it).
 func probeDNSName() string {
-	if n := strings.TrimSpace(os.Getenv("AMASTAN_PROBE_DNS_NAME")); n != "" {
-		return n
-	}
 	return defaultProbeDNSName
 }
 

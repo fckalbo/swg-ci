@@ -59,9 +59,18 @@ done
 if [[ ! -r $ENROL_TEST_ENV_LIST ]]; then
   die "missing $ENROL_TEST_ENV_LIST"
 fi
+# W9-SEC1 R5: the extra PCRs go through the shared marker-only gate before the strip, so an inherited
+# value is named as ignored; they are honoured only with --i-am-a-disposable-vm as well.
+TPM_EXTRA_PCRS_TEST=$(amastan_test_gated_path AMASTAN_TPM_EXTRA_PCRS "" first-boot-enrol)
 if ! amastan_disposable_vm_active "$DISPOSABLE_VM"; then
+  if [[ -n $TPM_EXTRA_PCRS_TEST ]]; then
+    printf 'first-boot-enrol: %s from the environment ignored (no --i-am-a-disposable-vm): using none\n' \
+      AMASTAN_TPM_EXTRA_PCRS >&2
+  fi
+  TPM_EXTRA_PCRS_TEST=""
   amastan_strip_test_gated_env "$ENROL_TEST_ENV_LIST"
 fi
+readonly TPM_EXTRA_PCRS_TEST
 
 LUKS_MAPPER="${AMASTAN_DISK_MAPPER:-cryptroot}"
 CALL_LOG="${AMASTAN_DISK_CALL_LOG:-}"
@@ -769,8 +778,8 @@ tpm_is_present() {
 
 # tpm_pcr_ids — Clevis pcr_ids string. Default is PCR 7 only (upgrade-safe).
 # New installs may opt into an expanded set by writing comma-separated PCR
-# numbers (e.g. 4,9) to /etc/amastan/tpm-extra-pcrs. AMASTAN_TPM_EXTRA_PCRS is
-# the test-gated override (stripped on production boxes). Existing PCR7-only
+# numbers (e.g. 4,9) to /etc/amastan/tpm-extra-pcrs. TPM_EXTRA_PCRS_TEST is the
+# test-gated override (resolved once at the start). Existing PCR7-only
 # Clevis tokens still unlock after this change when extra PCRs stay OFF.
 tpm_pcr_ids() {
   local extra="" cleaned conf
@@ -778,8 +787,8 @@ tpm_pcr_ids() {
   if [[ -f $conf && -r $conf ]]; then
     extra=$(tr -d ' \n\r' <"$conf" || true)
   fi
-  if [[ -n ${AMASTAN_TPM_EXTRA_PCRS:-} ]]; then
-    extra=$AMASTAN_TPM_EXTRA_PCRS
+  if [[ -n $TPM_EXTRA_PCRS_TEST ]]; then
+    extra=$TPM_EXTRA_PCRS_TEST
   fi
   extra=${extra// /}
   if [[ -z $extra ]]; then

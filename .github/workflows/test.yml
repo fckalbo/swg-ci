@@ -995,3 +995,36 @@ jobs:
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY"
           exit 0
+
+  # W9-SEC1 item 7: every tests/scripts test in one job (most ran in no job; the image-ships-sourced-
+  # libraries test among them). test_goblin_compose_locks.py runs only through
+  # scripts/goblin/test-compose-locks.sh, which the compose-validate job already runs (its rendered
+  # fixture env); it is ignored here so it is not run twice or bare. Live tests skip without their
+  # images (AMASTAN_REQUIRE_LIVE unset), as in the jobs that run them live.
+  scripts-pytest:
+    name: tests/scripts pytest (all)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+
+      - name: Install dev JWT keys for pytest
+        run: |
+          cp config/jwt/private.pem.example config/jwt/private.pem
+          cp config/jwt/public.pem.example config/jwt/public.pem
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
+        with:
+          python-version: "3.12"
+
+      # tests/scripts imports pytest, PyYAML, cryptography, jinja2 and the sidecar package.
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r sidecar/requirements-dev.txt
+
+      - name: tests/scripts (all but the compose-lock file)
+        env:
+          PYTHONPATH: ${{ github.workspace }}
+        run: python -m pytest tests/scripts --ignore=tests/scripts/test_goblin_compose_locks.py -q -p no:cacheprovider -o addopts= --durations=15

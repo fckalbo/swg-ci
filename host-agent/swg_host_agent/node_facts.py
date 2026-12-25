@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -125,7 +124,7 @@ def collect_node_facts() -> dict[str, Any]:
 
 
 def _product_version_from_release_env() -> str | None:
-    path = Path(os.getenv("AMASTAN_RELEASE_ENV", "/etc/amastan/release.env"))
+    path = Path("/etc/amastan/release.env")  # W9-SEC1 R2: fixed (no AMASTAN_RELEASE_ENV from the environment)
     try:
         text = path.read_text(encoding="utf-8")
     except OSError:

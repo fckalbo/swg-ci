@@ -39,7 +39,8 @@ func withRunner(t *testing.T, r *recRunner, tty bool, stdin string) {
 }
 
 func community() *recRunner {
-	return &recRunner{get: map[string]string{"SWG_COMPOSE_CMD": "docker compose compose/packs/community-pack.yml"}}
+	// W9-SEC1 R5: Setup always writes the scheme; http is what the builder guessed before (setup only).
+	return &recRunner{get: map[string]string{"SWG_COMPOSE_CMD": "docker compose compose/packs/community-pack.yml", "ADMIN_UI_SCHEME": "http"}}
 }
 
 func TestModulesWithoutYesOnNonTTYChangesNothing(t *testing.T) {
@@ -81,7 +82,7 @@ func TestModulesYesSkipsPromptAndRefusalsExitTwo(t *testing.T) {
 		strings.TrimSpace(errb.String()) != "Only ai_guard can be switched here; use Setup for other modules." {
 		t.Fatalf("code=%d %q", code, errb.String())
 	}
-	lite := &recRunner{get: map[string]string{"SWG_COMPOSE_CMD": "docker compose compose/packs/lite-pack.yml"}}
+	lite := &recRunner{get: map[string]string{"SWG_COMPOSE_CMD": "docker compose compose/packs/lite-pack.yml", "ADMIN_UI_SCHEME": "http"}}
 	withRunner(t, lite, true, "y\n")
 	errb.Reset()
 	if code := runModules(modulesRepoRoot(t), "off", "ai_guard", false, &out, &errb); code != 2 ||

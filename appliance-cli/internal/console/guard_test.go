@@ -33,6 +33,7 @@ func guardRunner(pack, mods string) *fakeModules {
 	return &fakeModules{get: map[string]string{
 		"SWG_COMPOSE_CMD":           "docker compose compose/packs/" + pack + "-pack.yml",
 		"AMASTAN_COMMUNITY_MODULES": mods,
+		"ADMIN_UI_SCHEME":           "http", // W9-SEC1 R5: Setup always writes the scheme; http is what the builder guessed before (setup only).
 	}}
 }
 

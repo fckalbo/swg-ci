@@ -44,9 +44,8 @@ SERVICE = "metrics-push"
 BODY_KEYS = frozenset({"enabled", "destinations"})
 DEST_KEYS = frozenset({"name", "url", "profile", "ca_pem", "token"})
 MAX_DESTINATIONS = 16
-APPLY_CMD = os.getenv(
-    "AMASTAN_METRICS_PUSH_APPLY_CMD", "/home/swg/swg-project/scripts/appliance/apply-metrics-push.sh"
-)
+# W9-SEC1 R2: the program this root agent runs is fixed (no AMASTAN_* value from the environment).
+APPLY_CMD = "/home/swg/swg-project/scripts/appliance/apply-metrics-push.sh"
 APPLY_TIMEOUT_S = 120.0
 
 _NAME = re.compile(NAME_RULE)

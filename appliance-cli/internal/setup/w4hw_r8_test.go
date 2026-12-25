@@ -16,6 +16,8 @@ import (
 // include the same compose path more than once.
 
 func TestComposeArgvNoDuplicateFiles(t *testing.T) {
+	// W9-SEC1 R5: Setup always writes the scheme; http is what the builder guessed before (setup only).
+	t.Setenv("ADMIN_UI_SCHEME", "http")
 	repo, err := stackenv.FindRepoRoot()
 	if err != nil {
 		t.Fatal(err)

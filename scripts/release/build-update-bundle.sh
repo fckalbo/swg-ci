@@ -33,6 +33,10 @@ MAKE_TAR=0
 # runs it from the install root), compose/modules/own-monitoring-env.yml (lib-modules.sh appends
 # it), lib-modules.sh and lib-community-compose.sh: the last two are already listed.
 # W9-4 (ruling LITE) needs compose/modules/keycloak-broker.yml (lib-modules.sh appends it).
+# W9-SEC1 gates the environment reads of amastan-wait-online (made 0755 by the update restart) and
+# puts the selftest root on amastan-selftest.service's command line: both are listed. W9-SEC1 R5
+# (review A P1): the gated root scripts systemd runs from /usr/local/sbin (the update restart
+# reinstalls them) and the gate helper they source from /opt/amastan are listed and watched.
 UPDATE_CONFIG_PATHS=(
   docker-compose.yml
   docker-compose.appliance-data.yml
@@ -73,6 +77,7 @@ UPDATE_CONFIG_PATHS=(
   scripts/release/lib-verify-preloaded-images.sh
   packaging/host/firewall/amastan-host-firewall.sh
   packaging/host/firewall/amastan-egress-state-write
+  packaging/host/firewall/amastan-wait-online
   packaging/host/firewall/amastan-host-firewall-check.service
   packaging/host/firewall/amastan-host-firewall-check.timer
   packaging/host/firewall/docker.service.d-amastan-host-firewall.conf
@@ -84,6 +89,14 @@ UPDATE_CONFIG_PATHS=(
   packaging/image/files/amastan-ca-activated.service
   packaging/image/files/amastan-data-disk-boot.service
   packaging/image/files/amastan-token-renew.service
+  packaging/image/files/amastan-selftest.service
+  packaging/image/files/amastan-token-renew
+  packaging/image/files/amastan-ca-activated
+  packaging/image/files/amastan-data-disk-boot
+  packaging/image/files/amastan-data-disk-enrol
+  packaging/image/files/amastan-grow-later
+  packaging/image/files/amastan-grow-root
+  scripts/productization/amastan-test-env.sh
 )
 
 usage() {
@@ -133,7 +146,11 @@ update_config_path_watched() {
     docker-compose*.yml | compose/* | scripts/appliance/stack-prepare/* | scripts/appliance/lib-*.sh \
       | scripts/appliance/resolve_modules.py | scripts/release/lib-community-compose.sh \
       | scripts/release/lib-verify-preloaded-images.sh | packaging/image/files/amastan-stack-up \
-      | packaging/host/firewall/* | packaging/image/files/amastan-*.service)
+      | packaging/host/firewall/* | packaging/image/files/amastan-*.service \
+      | packaging/image/files/amastan-token-renew | packaging/image/files/amastan-ca-activated \
+      | packaging/image/files/amastan-data-disk-boot | packaging/image/files/amastan-data-disk-enrol \
+      | packaging/image/files/amastan-grow-later | packaging/image/files/amastan-grow-root \
+      | scripts/productization/amastan-test-env.sh)
       return 0 ;;
   esac
   return 1

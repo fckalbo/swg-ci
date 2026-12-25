@@ -160,8 +160,8 @@ def test_the_bash_writer_makes_the_file_owner_only_for_10005(tmp_path: Path) -> 
     (root / ".env").write_text(DOTENV, encoding="utf-8")
     prelude = tmp_path / "prelude.py"
     prelude.write_text(PRELUDE, encoding="utf-8")
-    # Ruling W9-1 GATE-EXEC: AMASTAN_STACK_PYTHON is test-gated; the fixed interpreter is python3
-    # from PATH, so the loose-umask wrapper is that python3.
+    # Ruling W9-1 GATE-EXEC: AMASTAN_STACK_PYTHON is test-gated, and (W9-SEC1) the fixed interpreter
+    # is /usr/bin/python3, no PATH lookup: the loose-umask wrapper is the fixed one of a library copy.
     fake = tmp_path / "loose-umask-bin" / "python3"
     fake.parent.mkdir()
     fake.write_text(
@@ -171,9 +171,14 @@ def test_the_bash_writer_makes_the_file_owner_only_for_10005(tmp_path: Path) -> 
         encoding="utf-8",
     )
     fake.chmod(0o755)
+    fixed = "STACK_PREP_PYTHON=$(prep_test_gated_path AMASTAN_STACK_PYTHON /usr/bin/python3)"
+    text = LIB.read_text(encoding="utf-8")
+    assert text.count(fixed) == 1, "the library's fixed interpreter moved: update this test"
+    lib_copy = tmp_path / "lib-stack-prepare.sh"
+    lib_copy.write_text(text.replace(fixed, f"STACK_PREP_PYTHON=$(prep_test_gated_path AMASTAN_STACK_PYTHON {fake})"), encoding="utf-8")
     proc = subprocess.run(
         ["bash", "-c", 'set -euo pipefail; umask 0; ROOT=$1; log() { :; }; die() { echo "die: $*" >&2; exit 1; }; '
-         'source "$2"; prep_write_service_secrets', "bash", str(root), str(LIB)],
+         'source "$2"; prep_write_service_secrets', "bash", str(root), str(lib_copy)],
         env={**os.environ, "PATH": f"{fake.parent}:{os.environ.get('PATH', '')}"}, capture_output=True, text=True, timeout=60,
     )  # fmt: skip
     assert proc.returncode == 0, proc.stderr[-2000:]

@@ -5,7 +5,8 @@
 # deletes the approval (single-use) on success or failure.
 # Unlock model (same as root): TPM2 Clevis bind (same PCR policy) + recovery/passphrase
 # keyslot. No key-only-in-/run. Passphrase-mode boxes use the same passphrase path as root.
-# Fakes: AMASTAN_DATA_DISK_ROOT (staging prefix).
+# Fakes (test-gated): AMASTAN_DATA_DISK_ROOT (staging prefix), AMASTAN_DISK_PASSPHRASE_FILE,
+# AMASTAN_RECOVERY_PENDING, AMASTAN_TPM_EXTRA_PCRS.
 set -euo pipefail
 ME=amastan-data-disk-enrol
 die() { printf '%s: %s\n' "$ME" "$*" >&2; exit 1; }
@@ -20,7 +21,31 @@ case $DEV in
   /dev/loop*|/dev/dm-*|/dev/ram*) die "refused: loop/dm/ram devices are not allowed" ;;
 esac
 
-ROOT=${AMASTAN_DATA_DISK_ROOT:-}
+# W9-SEC1 R2 (RULING (CTO) W9-SEC1 R1): the staging prefix, a test passphrase file, recovery file and extra PCRs are test-gated (amastan-test-env-vars.list):
+# honoured only under a valid disposable-VM marker (the helper's switch, from the fixed install root,
+# else this script's own tree), resolved here before anything runs and readonly; otherwise the
+# fixed value, and an ignored value is named on stderr.
+_DISK_SELF_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+disk_test_gated_path() { # VAR FIXED
+  local helper
+  [[ -n ${!1:-} && ${!1} != "$2" ]] || { printf '%s' "$2"; return 0; }
+  for helper in /opt/amastan/scripts/productization/amastan-test-env.sh \
+    "$_DISK_SELF_DIR/../../../scripts/productization/amastan-test-env.sh"; do
+    if [[ -f $helper ]]; then
+      # shellcheck source=scripts/productization/amastan-test-env.sh
+      (source "$helper" && amastan_test_gated_path "$1" "$2" amastan-data-disk-enrol)
+      return
+    fi
+  done
+  printf 'amastan-data-disk-enrol: %s from the environment ignored (no test-env helper): using %s\n' "$1" "$2" >&2
+  printf '%s' "$2"
+}
+readonly -f disk_test_gated_path
+ROOT=$(disk_test_gated_path AMASTAN_DATA_DISK_ROOT "")
+TEST_PASSPHRASE_FILE=$(disk_test_gated_path AMASTAN_DISK_PASSPHRASE_FILE "")
+TEST_RECOVERY_PENDING=$(disk_test_gated_path AMASTAN_RECOVERY_PENDING "")
+TEST_EXTRA_PCRS=$(disk_test_gated_path AMASTAN_TPM_EXTRA_PCRS "")
+readonly _DISK_SELF_DIR ROOT TEST_PASSPHRASE_FILE TEST_RECOVERY_PENDING TEST_EXTRA_PCRS
 prefix() {
   if [[ -n $ROOT ]]; then
     printf '%s/%s' "$ROOT" "${1#/}"
@@ -365,11 +390,11 @@ fi
 # Passphrase / recovery material (never logged). Same paths as root enrol.
 RECOVERY_PENDING=$(prefix /run/amastan/disk-recovery-pending)
 PASSPHRASE_FILE=$(prefix /run/amastan/disk-passphrase)
-if [[ -n ${AMASTAN_DISK_PASSPHRASE_FILE:-} && -r ${AMASTAN_DISK_PASSPHRASE_FILE} ]]; then
-  PASSPHRASE_FILE=$AMASTAN_DISK_PASSPHRASE_FILE
+if [[ -n $TEST_PASSPHRASE_FILE && -r $TEST_PASSPHRASE_FILE ]]; then
+  PASSPHRASE_FILE=$TEST_PASSPHRASE_FILE
 fi
-if [[ -n ${AMASTAN_RECOVERY_PENDING:-} && -r ${AMASTAN_RECOVERY_PENDING} ]]; then
-  RECOVERY_PENDING=$AMASTAN_RECOVERY_PENDING
+if [[ -n $TEST_RECOVERY_PENDING && -r $TEST_RECOVERY_PENDING ]]; then
+  RECOVERY_PENDING=$TEST_RECOVERY_PENDING
 fi
 
 passphrase_file() {
@@ -402,8 +427,8 @@ fi
 tpm_pcr_ids() {
   local extra="" conf
   conf=$(prefix /etc/amastan/tpm-extra-pcrs)
-  if [[ -n ${AMASTAN_TPM_EXTRA_PCRS:-} ]]; then
-    extra=$AMASTAN_TPM_EXTRA_PCRS
+  if [[ -n $TEST_EXTRA_PCRS ]]; then
+    extra=$TEST_EXTRA_PCRS
   elif [[ -r $conf ]]; then
     extra=$(tr -d ' \n\r\t' <"$conf")
   fi

@@ -62,7 +62,7 @@ install_unit() {
     -e "s|Group=swg|Group=${SWG_USER}|g" \
     -e "s|WorkingDirectory=/home/swg/swg-project|WorkingDirectory=${PROJECT}|g" \
     -e "s|Environment=HOME=/home/swg|Environment=HOME=${SWG_HOME:-/home/swg}|g" \
-    -e "s|Environment=AMASTAN_ROOT=/home/swg/swg-project|Environment=AMASTAN_ROOT=${PROJECT}|g" \
+    -e "s|--root /home/swg/swg-project|--root ${PROJECT}|g" \
     -e "s|ExecStartPre=-/home/swg/swg-project/scripts/appliance/wait-ready-m2.sh|ExecStartPre=-${WAIT_READY}|g" \
     -e "s|ExecStart=/usr/local/bin/amastan|ExecStart=${AMASTAN_BIN}|g" \
     "${ROOT}/config/systemd/${src_name}" >"${dst}"

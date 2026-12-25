@@ -27,15 +27,22 @@ if ! amastan_compose_from_runtime; then
   exit 1
 fi
 
-# Persist the switch (only this key; .env is not sourced).
+# Persist the switch (only this key; .env is not sourced). W9-SEC1: the file holds the stack's
+# secrets, so the new copy is 0600 before anything is written to it and gets the old file's owner
+# (this runs as root; mktemp's file would be root's). When either fails nothing is replaced, the
+# temporary copy is removed and the script stops before compose runs.
 set_flag() {
   local env_file="${REMOTE_DIR:-${ROOT}}/.env" tmp
   [[ -f "${env_file}" ]] || return 0
-  tmp="$(mktemp "${env_file}.XXXXXX")"
+  tmp="$(mktemp "${env_file}.XXXXXX")" || exit 1
+  if ! chmod 600 "${tmp}" || ! chown --reference="${env_file}" "${tmp}"; then
+    rm -f "${tmp}"
+    echo "ERROR: could not make the new ${env_file} 0600 with its owner; the saved switch is unchanged" >&2
+    exit 1
+  fi
   grep -v '^SWG_METRICS_PUSH_ENABLED=' "${env_file}" >"${tmp}" || true
   printf 'SWG_METRICS_PUSH_ENABLED=%s\n' "$1" >>"${tmp}"
-  chmod --reference="${env_file}" "${tmp}" 2>/dev/null || chmod 600 "${tmp}"
-  mv -f "${tmp}" "${env_file}"
+  mv -f "${tmp}" "${env_file}" || { rm -f "${tmp}"; exit 1; }
 }
 
 case "${VERB}" in

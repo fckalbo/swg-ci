@@ -17,6 +17,7 @@ func TestResolvePCRsDefaultOff(t *testing.T) {
 }
 
 func TestResolvePCRsOptIn(t *testing.T) {
+	r4Marker(t, true) // W9-SEC1 R4: AMASTAN_TPM_EXTRA_PCRS is honoured only under the marker
 	t.Setenv("AMASTAN_TPM_EXTRA_PCRS", "4,9")
 	got := ResolvePCRs()
 	if ClevisPCRIDs(got) != "7,4,9" {

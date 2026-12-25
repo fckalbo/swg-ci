@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"net"
 	"net/mail"
-	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -374,7 +373,7 @@ func validateStorage(s StorageDraft, pack PackID) []StepIssue {
 func diskEnrolmentComplete() bool {
 	stateRoot := ""
 	if diskencrypt.TestOverridesActive() {
-		stateRoot = os.Getenv("AMASTAN_DISK_ENCRYPT_ROOT")
+		stateRoot = diskencrypt.TestEnvValue("AMASTAN_DISK_ENCRYPT_ROOT")
 	}
 	st, err := diskencrypt.LoadState(stateRoot)
 	return err == nil && st.StepDone(diskencrypt.StepFinalize) && st.SetupDone

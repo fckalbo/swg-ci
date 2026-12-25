@@ -2,6 +2,10 @@
 # amastan-grow-root (first boot): partition -> LUKS mapping -> ext4, never blocks boot.
 set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+# W9-SEC1 R2: the step's test values (staging root, sysfs, keys, passphrase, PCRs) are test-gated:
+# every run of the step is under the disposable-VM marker (the harness first: the test PATH's fakes
+# are for the step, not for the harness).
+MARK="$REPO_ROOT/tests/productization/with_disposable_marker.sh"
 SCRIPT="$REPO_ROOT/packaging/image/files/amastan-grow-root"
 die() { printf 'test_amastan_grow_root: %s\n' "$*" >&2; exit 1; }
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/grow.XXXXXX"); trap 'rm -rf "$tmp"' EXIT
@@ -24,7 +28,7 @@ echo "cryptsetup $*" >>"'"$tmp"'/calls"; exit ${CS_RC:-0}'
 stub resize2fs 'echo "resize2fs $*" >>"'"$tmp"'/calls"'
 stub df 'echo Size; echo 120G'
 echo k >"$tmp/key"
-run() { env PATH="$tmp/bin:$PATH" AMASTAN_SYSFS="$tmp/sys" AMASTAN_BOOTSTRAP_KEY_STAGED="$tmp/key" "$@" bash "$SCRIPT"; }
+run() { "$MARK" env PATH="$tmp/bin:$PATH" AMASTAN_SYSFS="$tmp/sys" AMASTAN_BOOTSTRAP_KEY_STAGED="$tmp/key" "$@" bash "$SCRIPT"; }
 
 : >"$tmp/calls"; run >/dev/null || die "grow failed"
 grep -qx 'growpart /dev/vda 3' "$tmp/calls" || die "growpart not called on /dev/vda 3: $(cat "$tmp/calls")"

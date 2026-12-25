@@ -11,8 +11,34 @@ from pathlib import Path
 from typing import Any
 
 from .. import config
+from ..mail_engine import egress_pin
 
 logger = logging.getLogger(__name__)
+
+REPORT_SMTP_TIMEOUT_S = 30
+
+
+def _pinned_client(host: str, port: int, *, use_ssl: bool, context: ssl.SSLContext) -> smtplib.SMTP:
+    """W9-SEC1 Q14: report mail sent straight to REPORT_SMTP_HOST gets the mail engine's destination
+    check and pinned connect (W9-5 egress_pin): one bounded lookup, every address checked (SIEM rule
+    plus this box's own addresses), only a checked address dialled. smtplib keeps the name as _host,
+    so implicit TLS and STARTTLS check the certificate against the name, not the address."""
+    client: smtplib.SMTP = (smtplib.SMTP_SSL(timeout=REPORT_SMTP_TIMEOUT_S, context=context) if use_ssl
+                            else smtplib.SMTP(timeout=REPORT_SMTP_TIMEOUT_S))
+
+    def _get_socket(h: str, p: int, timeout: float) -> Any:
+        sock = egress_pin.connect(h, p, timeout)
+        return context.wrap_socket(sock, server_hostname=h) if use_ssl else sock
+
+    client._get_socket = _get_socket  # type: ignore[method-assign]
+    # smtplib sets _host only in __init__, which would connect at once without the pin.
+    client._host = host
+    try:
+        client.connect(host, port)
+    except BaseException:
+        client.close()
+        raise
+    return client
 
 
 def smtp_configured() -> bool:
@@ -96,14 +122,14 @@ def _send_sync(
             )
 
     try:
+        context = ssl.create_default_context()
         if use_ssl:
-            context = ssl.create_default_context()
-            with smtplib.SMTP_SSL(host, port, timeout=30, context=context) as smtp:
+            with _pinned_client(host, port, use_ssl=True, context=context) as smtp:
                 if user:
                     smtp.login(user, password)
                 smtp.send_message(msg)
         else:
-            with smtplib.SMTP(host, port, timeout=30) as smtp:
+            with _pinned_client(host, port, use_ssl=False, context=context) as smtp:
                 smtp.ehlo()
                 if starttls:
                     try:
@@ -115,6 +141,10 @@ def _send_sync(
                 if user:
                     smtp.login(user, password)
                 smtp.send_message(msg)
+    except egress_pin.AddressRefused as exc:
+        # Nothing was dialled; the reason is a fixed code (never the address the name resolved to).
+        logger.warning("report SMTP send refused host=%s: %s", host, exc.code)
+        return {"ok": False, "error": exc.code, "status": "refused"}
     except Exception as exc:
         logger.exception("report SMTP send failed host=%s", host)
         return {"ok": False, "error": str(exc)[:200], "status": "smtp_error"}

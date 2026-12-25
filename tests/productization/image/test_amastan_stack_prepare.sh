@@ -216,16 +216,33 @@ run_stack() { # run_stack NAME [env...]
   # this harness needs a non-root caller (no namespace). So the tree is the fixed root of a copy,
   # as test_amastan_stack_up_preload_stamp.sh does it. Ruling W9-1 GATE-BEFORE-SOURCE: the same for
   # the runtime and docker (the verify library is the fixed root's).
+  # W9-SEC1: the preload's state directory (manifest, stamp, bundles) too: $R/state, empty unless
+  # the case puts a manifest there (run_checked).
   sed -e "s|^_STACK_FIXED_ROOT=/opt/amastan\$|_STACK_FIXED_ROOT=$R/opt/amastan|" \
     -e "s|^_STACK_FIXED_RUNTIME=/etc/amastan/runtime.env\$|_STACK_FIXED_RUNTIME=$R/etc/amastan/runtime.env|" \
-    -e "s|^_STACK_FIXED_DOCKER=docker\$|_STACK_FIXED_DOCKER=$R/bin/docker|" "$STACK_SRC" >"$R/stack-up"
+    -e "s|^_STACK_FIXED_DOCKER=/usr/bin/docker\$|_STACK_FIXED_DOCKER=$R/bin/docker|" \
+    -e "s|^_STACK_FIXED_STATE=/var/lib/amastan\$|_STACK_FIXED_STATE=$R/state|" "$STACK_SRC" >"$R/stack-up"
   local want
-  for want in "_STACK_FIXED_ROOT=$R/opt/amastan" "_STACK_FIXED_RUNTIME=$R/etc/amastan/runtime.env" "_STACK_FIXED_DOCKER=$R/bin/docker"; do
+  for want in "_STACK_FIXED_ROOT=$R/opt/amastan" "_STACK_FIXED_RUNTIME=$R/etc/amastan/runtime.env" "_STACK_FIXED_DOCKER=$R/bin/docker" \
+    "_STACK_FIXED_STATE=$R/state"; do
     grep -qxF "$want" "$R/stack-up" || fail "the stack-up copy was not rewritten to $want"
   done
+  # W9-SEC1: the library's waits are test-gated as well; the copy's fixed values are the case's
+  # (AMASTAN_STACK_WASM_TIMEOUT=N / AMASTAN_STACK_POLL_SECONDS=N in the arguments), else the shipped ones.
+  local wasm=600 poll=5 a lib=$R/opt/amastan/scripts/appliance/stack-prepare/lib-stack-prepare.sh
+  for a in "$@"; do
+    case $a in
+      AMASTAN_STACK_WASM_TIMEOUT=*) wasm=${a#*=} ;;
+      AMASTAN_STACK_POLL_SECONDS=*) poll=${a#*=} ;;
+    esac
+  done
+  sed -i -E -e "s/^(STACK_PREP_WASM_TIMEOUT=.*AMASTAN_STACK_WASM_TIMEOUT )[0-9]+\)\$/\1$wasm)/" \
+    -e "s/^(STACK_PREP_POLL=.*AMASTAN_STACK_POLL_SECONDS )[0-9]+\)\$/\1$poll)/" "$lib"
+  grep -qxF "STACK_PREP_WASM_TIMEOUT=\$(prep_test_gated_path AMASTAN_STACK_WASM_TIMEOUT $wasm)" "$lib" &&
+    grep -qxF "STACK_PREP_POLL=\$(prep_test_gated_path AMASTAN_STACK_POLL_SECONDS $poll)" "$lib" ||
+    fail "the library copy was not rewritten to the case's waits ($wasm s, poll $poll s)"
   env PATH="$R/bin:$PATH" AMASTAN_STACK_ROOT="$R/opt/amastan" AMASTAN_STACK_RUNTIME="$R/etc/amastan/runtime.env" \
-    AMASTAN_STACK_MANIFEST="$R/none.json" AMASTAN_STACK_LIB_VERIFY="$R/none.sh" \
-    AMASTAN_STACK_DOCKER="$R/bin/docker" "$@" bash "$R/stack-up"
+    AMASTAN_STACK_LIB_VERIFY="$R/none.sh" AMASTAN_STACK_DOCKER="$R/bin/docker" "$@" bash "$R/stack-up"
 }
 
 # 1. Fresh tree, snapshot available: everything produced, staged order respected.
@@ -626,15 +643,15 @@ echo "PASS: SSO: on means the sso profile in every compose call of the start"
 VERIFY_LIB="$REPO_ROOT/scripts/release/lib-verify-preloaded-images.sh"
 run_checked() { # run_checked NAME: like run_stack, with the image checks on
   local R=$W/$1
-  mkdir -p "$R/images"
-  [[ -f $R/manifest.json ]] || echo '{"images":[]}' >"$R/manifest.json"
-  date -u +%Y-%m-%dT%H:%M:%SZ >"$R/preload-done"
+  # W9-SEC1: the manifest, stamp and bundles are at the copy's fixed state directory ($R/state).
+  mkdir -p "$R/state/images"
+  [[ -f $R/state/preloaded-images-manifest.json ]] || echo '{"images":[]}' >"$R/state/preloaded-images-manifest.json"
+  date -u +%Y-%m-%dT%H:%M:%SZ >"$R/state/images/.preload-done"
   # Ruling W9-1 GATE-BEFORE-SOURCE: the verify library is the fixed root's (test-gated), with the
   # bundle library it sources from its own directory.
   install -D -m 0644 "$VERIFY_LIB" "$R/opt/amastan/scripts/release/lib-verify-preloaded-images.sh"
   install -m 0644 "$REPO_ROOT/scripts/release/lib-docker-image-bundle.sh" "$R/opt/amastan/scripts/release/"
-  run_stack "$1" AMASTAN_STACK_MANIFEST="$R/manifest.json" \
-    AMASTAN_STACK_LOADED_STAMP="$R/preload-done" AMASTAN_STACK_IMAGES_DIR="$R/images"
+  run_stack "$1"
 }
 line_of() { grep -n -m1 -E -- "$2" "$W/$1/calls.log" | cut -d: -f1; }
 # 12a. The upgrade: a box set up before the per-service files existed (setup.done, runtime.env,

@@ -3,6 +3,10 @@
 # Fakes only — never touches a real disk.
 set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+# W9-SEC1 R2: the step's test values (staging root, sysfs, keys, passphrase, PCRs) are test-gated:
+# every run of the step is under the disposable-VM marker (the harness first: the test PATH's fakes
+# are for the step, not for the harness).
+MARK="$REPO_ROOT/tests/productization/with_disposable_marker.sh"
 ENROL="$REPO_ROOT/packaging/image/files/amastan-data-disk-enrol"
 BOOT="$REPO_ROOT/packaging/image/files/amastan-data-disk-boot"
 STACK="$REPO_ROOT/packaging/image/files/amastan-stack.service"
@@ -93,7 +97,7 @@ chmod 0600 "$KEY"
 # --- Plaintext stamp (legacy) must not unlock enrol ---
 printf '%s\n' '/dev/sdb' >"$tmp/root/run/amastan/data-disk-approved"
 set +e
-err=$(AMASTAN_DATA_DISK_ROOT="$tmp/root" PATH="$tmp/bin:$PATH" bash "$ENROL" /dev/sdb 2>&1)
+err=$("$MARK" env AMASTAN_DATA_DISK_ROOT="$tmp/root" PATH="$tmp/bin:$PATH" bash "$ENROL" /dev/sdb 2>&1)
 rc=$?
 set -e
 [[ $rc -ne 0 ]] || die "plaintext approval stamp must be refused"
@@ -105,7 +109,7 @@ pass "plaintext stamp refused"
 printf 'v1|/dev/sdb|wwn-FAKE|64424509440|9999999999|deadbeef|0000000000000000000000000000000000000000000000000000000000000000\n' \
   >"$tmp/root/run/amastan/data-disk-approved"
 set +e
-err=$(AMASTAN_DATA_DISK_ROOT="$tmp/root" PATH="$tmp/bin:$PATH" bash "$ENROL" /dev/sdb 2>&1)
+err=$("$MARK" env AMASTAN_DATA_DISK_ROOT="$tmp/root" PATH="$tmp/bin:$PATH" bash "$ENROL" /dev/sdb 2>&1)
 rc=$?
 set -e
 [[ $rc -ne 0 ]] || die "forged HMAC approval must be refused"
@@ -136,7 +140,7 @@ exit 1
 STUB
 chmod +x "$tmp/bin/wipefs"
 set +e
-err=$(AMASTAN_DATA_DISK_ROOT="$tmp/root" PATH="$tmp/bin:$PATH" bash "$ENROL" /dev/sdb 2>&1)
+err=$("$MARK" env AMASTAN_DATA_DISK_ROOT="$tmp/root" PATH="$tmp/bin:$PATH" bash "$ENROL" /dev/sdb 2>&1)
 rc=$?
 set -e
 [[ $rc -ne 0 ]] || die "signed device must still refuse when wipefs re-check fails"

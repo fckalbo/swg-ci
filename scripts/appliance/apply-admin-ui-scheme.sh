@@ -10,7 +10,9 @@ source "${ROOT}/scripts/appliance/lib-runtime-env.sh"
 SCHEME=""
 HATCH_UNTIL=""
 CLEAR_HATCH=0
-SKIP_COMPOSE="${AMASTAN_ADMIN_UI_SKIP_COMPOSE:-0}"
+# W9-SEC1 R3: compose is skipped only with --skip-compose (no AMASTAN_ADMIN_UI_SKIP_COMPOSE: the root
+# host agent no longer passes it, nothing else sets it).
+SKIP_COMPOSE=0
 
 usage() {
   cat <<'EOF'

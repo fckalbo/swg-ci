@@ -4,9 +4,29 @@
 # /etc/amastan/runtime.env, and the networkd files netplan generates before networkd starts
 # (/run/systemd/network/*.network: [Match] Name=<if>, [Network] Address=<ip>/<len>).
 set -euo pipefail
-RUNTIME_ENV=${AMASTAN_RUNTIME_ENV:-/etc/amastan/runtime.env}
-NETWORKD_DIR=${AMASTAN_NETWORKD_DIR:-/run/systemd/network}
-WAIT_ONLINE=${AMASTAN_WAIT_ONLINE_BIN:-/usr/lib/systemd/systemd-networkd-wait-online}
+# W9-SEC1: the three test paths (amastan-test-env-vars.list) are honoured only under a valid
+# disposable-VM marker: the helper's switch, from the fixed install root, else this script's own
+# tree; otherwise the fixed value, and an ignored value is named on stderr. Prints the value.
+_WO_SELF_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+wo_test_gated_path() { # VAR FIXED
+  local helper
+  [[ -n ${!1:-} && ${!1} != "$2" ]] || { printf '%s' "$2"; return 0; }
+  for helper in /opt/amastan/scripts/productization/amastan-test-env.sh \
+    "$_WO_SELF_DIR/../../../scripts/productization/amastan-test-env.sh"; do
+    if [[ -f $helper ]]; then
+      # shellcheck source=scripts/productization/amastan-test-env.sh
+      (source "$helper" && amastan_test_gated_path "$1" "$2" amastan-wait-online)
+      return
+    fi
+  done
+  printf 'amastan-wait-online: %s from the environment ignored (no test-env helper): using %s\n' "$1" "$2" >&2
+  printf '%s' "$2"
+}
+readonly -f wo_test_gated_path
+RUNTIME_ENV=$(wo_test_gated_path AMASTAN_RUNTIME_ENV /etc/amastan/runtime.env)
+NETWORKD_DIR=$(wo_test_gated_path AMASTAN_NETWORKD_DIR /run/systemd/network)
+WAIT_ONLINE=$(wo_test_gated_path AMASTAN_WAIT_ONLINE_BIN /usr/lib/systemd/systemd-networkd-wait-online)
+readonly RUNTIME_ENV NETWORKD_DIR WAIT_ONLINE
 MGMT_TIMEOUT=30
 
 mgmt=""

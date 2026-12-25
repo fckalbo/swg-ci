@@ -176,10 +176,11 @@ func FullApply(d Draft, cur plan.Current, cfg ApplyConfig) (ApplyResult, error) 
 	// (OfferAIParts used to treat "never run" as AI allowed).
 	d.Preflight = RunPreflight()
 
-	// An operator-named module list (AMASTAN_COMMUNITY_MODULES) is written to runtime.env with the
-	// resolved list, so the stack and the overlay see what Setup used. No override: the pack defaults.
+	// A test module list (AMASTAN_COMMUNITY_MODULES, honoured only under the disposable-VM marker:
+	// W9-SEC1 R4) is written to runtime.env with the resolved list, so the stack and the overlay see
+	// what Setup used. No override: the pack defaults.
 	// Without AVX/SSE4.2, force a module list that never starts Triton (or other AI services).
-	envModules := strings.TrimSpace(os.Getenv("AMASTAN_COMMUNITY_MODULES"))
+	envModules := stackenv.CommunityModulesFromTestEnv()
 	stackPlan := PlanApplyStack(d, envModules)
 	moduleOverride := envModules
 	if stackPlan.AIBlocked {

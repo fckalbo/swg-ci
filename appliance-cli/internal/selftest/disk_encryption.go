@@ -24,7 +24,7 @@ func diskEncryptionRequired(root string) bool {
 	if root != "" && fileExists(filepath.Join(root, "etc/amastan/disk-encryption-required")) {
 		return true
 	}
-	return os.Getenv("AMASTAN_DISK_ENCRYPTION_REQUIRED") == "1"
+	return diskencrypt.TestEnvValue("AMASTAN_DISK_ENCRYPTION_REQUIRED") == "1" // W9-SEC1 R4: marker only
 }
 
 // DiskEncryption is ST-19: LUKS enrolment health (host).

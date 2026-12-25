@@ -103,6 +103,8 @@ func ensureComposeSecretStubFiles(t *testing.T, installRoot string) {
 }
 
 func TestComposeConfigSWGMLDisabledLiteCommunityAndHA(t *testing.T) {
+	// W9-SEC1 R5: Setup always writes the scheme; http is what the builder guessed before (setup only).
+	t.Setenv("ADMIN_UI_SCHEME", "http")
 	if !dockerComposeAvailable() {
 		if os.Getenv("AMASTAN_REQUIRE_LIVE") == "1" {
 			t.Fatal("AMASTAN_REQUIRE_LIVE=1 but docker compose is not available: cannot resolve effective SWG_ML_DISABLED")

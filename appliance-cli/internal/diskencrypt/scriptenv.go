@@ -105,7 +105,7 @@ func HostIsLabAppliance() bool {
 // ResolveScriptPath returns the enrol script for this invocation.
 func ResolveScriptPath(disposableVM, labAppliance bool) string {
 	if disposableVM && TestOverridesActive() && !labAppliance {
-		if p := strings.TrimSpace(os.Getenv("AMASTAN_DISK_ENROL_SCRIPT")); p != "" {
+		if p := strings.TrimSpace(TestEnvValue("AMASTAN_DISK_ENROL_SCRIPT")); p != "" {
 			return p
 		}
 	}
@@ -133,7 +133,7 @@ func ValidateProductionEnrolEnv(disposableVM, labAppliance bool) error {
 
 // PrivDryRunAllowed is true only with disposable marker file and in-process test mode.
 func PrivDryRunAllowed() bool {
-	if os.Getenv("AMASTAN_PRIV_IN_PROCESS") != "1" || os.Getenv("AMASTAN_PRIV_DRY") != "1" {
+	if TestEnvValue("AMASTAN_PRIV_IN_PROCESS") != "1" || TestEnvValue("AMASTAN_PRIV_DRY") != "1" {
 		return false
 	}
 	return TestOverridesActive()
@@ -141,7 +141,7 @@ func PrivDryRunAllowed() bool {
 
 // PrivInProcessAllowed allows wizard tests to call enrol steps without amastan-priv.
 func PrivInProcessAllowed() bool {
-	if os.Getenv("AMASTAN_PRIV_IN_PROCESS") != "1" {
+	if TestEnvValue("AMASTAN_PRIV_IN_PROCESS") != "1" {
 		return false
 	}
 	return TestOverridesActive()
@@ -152,5 +152,5 @@ func SelftestRootOverride() string {
 	if !TestOverridesActive() {
 		return ""
 	}
-	return filepath.Clean(strings.TrimSpace(os.Getenv("AMASTAN_DISK_ENCRYPT_ROOT")))
+	return filepath.Clean(strings.TrimSpace(TestEnvValue("AMASTAN_DISK_ENCRYPT_ROOT")))
 }

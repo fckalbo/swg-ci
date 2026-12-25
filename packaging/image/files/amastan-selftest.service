@@ -9,12 +9,12 @@ Type=oneshot
 RemainAfterExit=no
 WorkingDirectory=/opt/amastan
 Environment=HOME=/root
-Environment=AMASTAN_ROOT=/opt/amastan
 EnvironmentFile=-/etc/amastan/runtime.env
 StateDirectory=amastan/selftest
 StateDirectoryMode=0750
 # Exit status reflects the checks; the report is always written to last.json.
-ExecStart=/usr/local/bin/amastan selftest --json --state-dir /var/lib/amastan/selftest
+# The root is on the command line (amastan takes it from its environment only on a disposable test VM).
+ExecStart=/usr/local/bin/amastan selftest --json --root /opt/amastan --state-dir /var/lib/amastan/selftest
 StandardOutput=journal
 StandardError=journal
 TimeoutStartSec=600

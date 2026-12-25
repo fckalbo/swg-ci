@@ -4,6 +4,10 @@
 # Fakes only — never touches a real disk.
 set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+# W9-SEC1 R2: the step's test values (staging root, sysfs, keys, passphrase, PCRs) are test-gated:
+# every run of the step is under the disposable-VM marker (the harness first: the test PATH's fakes
+# are for the step, not for the harness).
+MARK="$REPO_ROOT/tests/productization/with_disposable_marker.sh"
 ENROL="$REPO_ROOT/packaging/image/files/amastan-data-disk-enrol"
 BOOT="$REPO_ROOT/packaging/image/files/amastan-data-disk-boot"
 DROP_STACK="$REPO_ROOT/packaging/image/files/amastan-stack.service.d-data-disk-mount.conf"
@@ -166,7 +170,7 @@ STUB
 chmod +x "$tmp/bin/lsblk"
 : >"$CALL_LOG"
 set +e
-err=$(AMASTAN_DATA_DISK_ROOT="$tmp/root" PATH="$tmp/bin:$PATH" bash "$ENROL" /dev/sdb 2>&1)
+err=$("$MARK" env AMASTAN_DATA_DISK_ROOT="$tmp/root" PATH="$tmp/bin:$PATH" bash "$ENROL" /dev/sdb 2>&1)
 rc=$?
 set -e
 [[ $rc -ne 0 ]] || die "lsblk NAME,TYPE error must refuse enrol (got rc=0)"
@@ -220,7 +224,7 @@ probe_refuse() {
   source "$hook"
   : >"$CALL_LOG"
   set +e
-  err=$(AMASTAN_DATA_DISK_ROOT="$tmp/root" PATH="$tmp/bin:$PATH" bash "$ENROL" /dev/sdb 2>&1)
+  err=$("$MARK" env AMASTAN_DATA_DISK_ROOT="$tmp/root" PATH="$tmp/bin:$PATH" bash "$ENROL" /dev/sdb 2>&1)
   rc=$?
   set -e
   [[ $rc -ne 0 ]] || die "$name: probe error must refuse"
@@ -418,7 +422,7 @@ STUB
 chmod +x "$tmp/bin/lsblk"
 : >"$CALL_LOG"
 set +e
-err=$(AMASTAN_DATA_DISK_ROOT="$tmp/root" PATH="$tmp/bin:$PATH" bash "$ENROL" /dev/sdb 2>&1)
+err=$("$MARK" env AMASTAN_DATA_DISK_ROOT="$tmp/root" PATH="$tmp/bin:$PATH" bash "$ENROL" /dev/sdb 2>&1)
 rc=$?
 set -e
 [[ $rc -ne 0 ]] || die "empty lsblk TYPE must refuse"
@@ -477,7 +481,7 @@ cp "$DROP_DOCKER" "$bootroot/usr/lib/amastan/docker.service.d-data-disk-mount.co
 # Use AMASTAN_DATA_DISK_ROOT; boot must also find templates under prefix/usr/lib/amastan OR we
 # install a wrapper. Product boot should search prefix + /usr/lib/amastan.
 set +e
-out=$(AMASTAN_DATA_DISK_ROOT="$bootroot" PATH="$tmp/bin:$PATH" bash "$BOOT" 2>&1)
+out=$("$MARK" env AMASTAN_DATA_DISK_ROOT="$bootroot" PATH="$tmp/bin:$PATH" bash "$BOOT" 2>&1)
 set -e
 echo "$out" | grep -qi 'data disk missing' || die "boot should still report missing disk, got: $out"
 [[ -f $bootroot/etc/systemd/system/docker.service.d/50-data-disk-mount.conf ]] || \
@@ -496,7 +500,7 @@ pass "boot installs mount drop-ins on upgrade when enrol record present"
 bootclean="$tmp/boot_clean"
 mkdir -p "$bootclean/etc/amastan" "$bootclean/run/amastan" "$bootclean/etc/systemd/system"
 set +e
-AMASTAN_DATA_DISK_ROOT="$bootclean" PATH="$tmp/bin:$PATH" bash "$BOOT" >/dev/null 2>&1
+"$MARK" env AMASTAN_DATA_DISK_ROOT="$bootclean" PATH="$tmp/bin:$PATH" bash "$BOOT" >/dev/null 2>&1
 set -e
 [[ ! -e $bootclean/etc/systemd/system/docker.service.d/50-data-disk-mount.conf ]] || \
   die "boot must not install docker drop-in when no enrol record"
@@ -534,7 +538,7 @@ ln -sfn /dev/sdb "$tmp/dev/disk/by-id/ata-OLD"
 sign_approval /dev/sdb "ata-OLD" "$SIZE"
 : >"$CALL_LOG"
 set +e
-err=$(AMASTAN_DATA_DISK_ROOT="$tmp/root" PATH="$tmp/bin:$PATH" bash "$ENROL" /dev/sdb 2>&1)
+err=$("$MARK" env AMASTAN_DATA_DISK_ROOT="$tmp/root" PATH="$tmp/bin:$PATH" bash "$ENROL" /dev/sdb 2>&1)
 rc=$?
 set -e
 [[ $rc -ne 0 ]] || die "approval id ata-OLD must mismatch when live identity prefers WWN"
@@ -556,7 +560,7 @@ exit 1
 STUB
 chmod +x "$tmp/bin/wipefs"
 set +e
-err=$(AMASTAN_DATA_DISK_ROOT="$tmp/root" PATH="$tmp/bin:$PATH" bash "$ENROL" /dev/sdb 2>&1)
+err=$("$MARK" env AMASTAN_DATA_DISK_ROOT="$tmp/root" PATH="$tmp/bin:$PATH" bash "$ENROL" /dev/sdb 2>&1)
 rc=$?
 set -e
 [[ $rc -ne 0 ]] || die "expected wipefs refuse after identity ok"

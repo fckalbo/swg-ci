@@ -38,7 +38,18 @@ func w9RefreshRoot(t *testing.T) (root string, calls *[]string) {
 			t.Fatal(err)
 		}
 	}
-	for _, rel := range []string{"packaging/host/firewall/amastan-host-firewall.sh", "packaging/host/firewall/amastan-egress-state-write"} {
+	// W9-SEC1 R5: the gated root scripts and the selftest unit are shipped too (setup only).
+	r5 := []string{w9sec1Selftest}
+	for src := range w9sec1RootScripts {
+		r5 = append(r5, src)
+	}
+	for _, src := range r5 {
+		if err := os.WriteFile(filepath.Join(opt, src), []byte("new "+src+"\n"), 0o640); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// W9-SEC1 R4: amastan-wait-online is shipped too (setup only).
+	for _, rel := range []string{"packaging/host/firewall/amastan-host-firewall.sh", "packaging/host/firewall/amastan-egress-state-write", "packaging/host/firewall/amastan-wait-online"} {
 		if err := os.WriteFile(filepath.Join(opt, rel), []byte("#!/bin/sh\n"), 0o640); err != nil {
 			t.Fatal(err)
 		}

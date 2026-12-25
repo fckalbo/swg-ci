@@ -109,7 +109,7 @@ func EnableDisposableVMForTest(t *testing.T) {
 func InstallFakeReleaseEnvForTest(t *testing.T) {
 	t.Helper()
 	EnableDisposableVMForTest(t)
-	tag := strings.TrimSpace(os.Getenv("AMASTAN_TEST_PRODUCT_IMAGE_TAG"))
+	tag := strings.TrimSpace(diskencrypt.TestEnvValue("AMASTAN_TEST_PRODUCT_IMAGE_TAG"))
 	if tag == "" {
 		tag = "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef"
 	}

@@ -33,10 +33,10 @@ type hostUnitFile struct {
 	mode os.FileMode
 }
 
-// liveRefreshHostUnits installs the shipped sources, gives the firewall script and the state
-// writer their exec bit back (the update writes config files 0640), reloads systemd and
-// try-restarts amastan-host-firewall.service. Any failure fails the update (its rollback puts
-// the previous sources back and runs this again).
+// liveRefreshHostUnits installs the shipped sources (units, stack-up and the gated root scripts),
+// gives the firewall script, the state writer and wait-online their exec bit back (the update
+// writes config files 0640), reloads systemd and try-restarts amastan-host-firewall.service. Any
+// failure fails the update (its rollback puts the previous sources back and runs this again).
 func liveRefreshHostUnits() error {
 	files := []hostUnitFile{
 		{"packaging/image/files/amastan-stack-up", "/usr/local/sbin/amastan-stack-up", 0o755},
@@ -46,6 +46,18 @@ func liveRefreshHostUnits() error {
 		{"packaging/host/firewall/amastan-host-firewall-check.timer", "/etc/systemd/system/amastan-host-firewall-check.timer", 0o644},
 		{"packaging/host/firewall/docker.service.d-amastan-host-firewall.conf", "/etc/systemd/system/docker.service.d/10-amastan-host-firewall.conf", 0o644},
 		{"packaging/host/firewall/amastan-stack.service.d-amastan-host-firewall.conf", "/etc/systemd/system/amastan-stack.service.d/10-amastan-host-firewall.conf", 0o644},
+		// W9-SEC1 R5 (review A P1): the gated root scripts systemd runs, where and as
+		// 01-install-amastan-host.sh installs them, so no pre-gate copy stays (it runs unscrubbed).
+		{"packaging/image/files/amastan-grow-root", "/usr/local/sbin/amastan-grow-root", 0o755},
+		{"packaging/image/files/amastan-grow-later", "/usr/local/sbin/amastan-grow-later", 0o755},
+		{"packaging/image/files/amastan-grow-later", "/usr/lib/amastan/amastan-grow-later", 0o755},
+		{"packaging/image/files/amastan-data-disk-enrol", "/usr/local/sbin/amastan-data-disk-enrol", 0o755},
+		{"packaging/image/files/amastan-data-disk-enrol", "/usr/lib/amastan/amastan-data-disk-enrol", 0o755},
+		{"packaging/image/files/amastan-data-disk-boot", "/usr/local/sbin/amastan-data-disk-boot", 0o755},
+		{"packaging/image/files/amastan-token-renew", "/usr/local/sbin/amastan-token-renew", 0o755},
+		{"packaging/image/files/amastan-ca-activated", "/usr/local/sbin/amastan-ca-activated", 0o755},
+		// W9-SEC1 R5 (review A P2): the selftest unit carries its root on the command line.
+		{"packaging/image/files/amastan-selftest.service", "/etc/systemd/system/amastan-selftest.service", 0o644},
 	}
 	root := update.InstallRoot()
 	for _, f := range files {
@@ -56,6 +68,8 @@ func liveRefreshHostUnits() error {
 	for _, rel := range []string{
 		"packaging/host/firewall/amastan-host-firewall.sh",
 		"packaging/host/firewall/amastan-egress-state-write",
+		// W9-SEC1 R4: run in place as systemd-networkd-wait-online's ExecStart (drop-in 90-amastan).
+		"packaging/host/firewall/amastan-wait-online",
 	} {
 		if err := os.Chmod(filepath.Join(root, rel), 0o755); err != nil {
 			return fmt.Errorf("chmod 0755 %s: %w", rel, err)

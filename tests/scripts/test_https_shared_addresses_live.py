@@ -182,7 +182,7 @@ CLIENT = r'''
 import json, socket, ssl, sys, time
 host = sys.argv[1]
 def once(name):
-    r = {"name": name, "connect": 0, "issuer": "", "inner": 0, "body": ""}
+    r = {"name": name, "connect": 0, "issuer": "", "inner": 0, "body": "", "tail": ""}
     try:
         s = socket.create_connection((host, 80), timeout=20)
         s.sendall(f"PROXY TCP4 10.213.86.99 {host} 40000 80\r\n".encode())
@@ -208,6 +208,7 @@ def once(name):
         hd, _, body = data.partition(b"\r\n\r\n")
         r["inner"] = int(hd.split(b" ")[1]) if hd.startswith(b"HTTP/") else 0
         r["body"] = body[:240].decode(errors="replace")
+        r["tail"] = body[-400:].decode(errors="replace")  # the page's reference line (response flags) is last
     except (OSError, ssl.SSLError) as e:
         r["body"] = f"<{type(e).__name__}: {e}>"
     return r
@@ -431,7 +432,11 @@ class SharedAddressesLiveTests(unittest.TestCase):
         for name in ("wrongcert.test", "nocert.test"):
             for x in (x for x in self.r if x["name"] == name):
                 self.assertEqual(x["inner"], 503, x)
-                self.assertIn("TLS_error:|268435581:SSL routines:", x["body"], x)   # CERTIFICATE_VERIFY_FAILED
+                # RULING (CTO) W9-SEC1 R1: since W6F LABA-05 the local_reply mapper answers a failed
+                # upstream connect (CERTIFICATE_VERIFY_FAILED is UF) with the cannot-reach page; its
+                # reference line carries the response flag.
+                self.assertIn("<title>This website cannot be reached right now</title>", x["body"], x)
+                self.assertRegex(x["tail"], r": UF</small>", x)
             self.assertEqual(self._host_stat(name, "rq_success"), 0, name)
             self.assertGreaterEqual(self._host_stat(name, "cx_connect_fail"), 1, name)
         reached = [x for x in self.site if x.get("event") == "request" and x["host"] in ("wrongcert.test", "nocert.test")]

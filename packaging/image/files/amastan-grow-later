@@ -1,13 +1,34 @@
 #!/usr/bin/env bash
 # W4-HW-d: re-run root grow after the hypervisor enlarged the disk (no reinstall, no reboot).
 # Partition → LUKS resize (TPM unlock or key file) → pvresize/lvextend (or ext4) online.
-# Fakes: AMASTAN_SYSFS, AMASTAN_GROW_KEY_FILE. Idempotent: a re-run finishes what an interrupted run
+# Fakes (test-gated): AMASTAN_SYSFS, AMASTAN_GROW_KEY_FILE. Idempotent: a re-run finishes what an interrupted run
 # (or a reboot) left; it says plainly when there is nothing to grow.
 set -uo pipefail
-SYSFS=${AMASTAN_SYSFS:-/sys}
-KEY_FILE=${AMASTAN_GROW_KEY_FILE:-}
-BOOTSTRAP_KEY=${AMASTAN_BOOTSTRAP_KEY_STAGED:-/run/amastan/bootstrap.key}
-GROW_LV=${AMASTAN_GROW_LV:-vg0/docker}
+# W9-SEC1 R2 (RULING (CTO) W9-SEC1 R1): sysfs, a test key file, the staged bootstrap key and the LV are test-gated (amastan-test-env-vars.list):
+# honoured only under a valid disposable-VM marker (the helper's switch, from the fixed install root,
+# else this script's own tree), resolved here before anything runs and readonly; otherwise the
+# fixed value, and an ignored value is named on stderr.
+_GROW_SELF_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+grow_test_gated_path() { # VAR FIXED
+  local helper
+  [[ -n ${!1:-} && ${!1} != "$2" ]] || { printf '%s' "$2"; return 0; }
+  for helper in /opt/amastan/scripts/productization/amastan-test-env.sh \
+    "$_GROW_SELF_DIR/../../../scripts/productization/amastan-test-env.sh"; do
+    if [[ -f $helper ]]; then
+      # shellcheck source=scripts/productization/amastan-test-env.sh
+      (source "$helper" && amastan_test_gated_path "$1" "$2" amastan-grow-later)
+      return
+    fi
+  done
+  printf 'amastan-grow-later: %s from the environment ignored (no test-env helper): using %s\n' "$1" "$2" >&2
+  printf '%s' "$2"
+}
+readonly -f grow_test_gated_path
+SYSFS=$(grow_test_gated_path AMASTAN_SYSFS /sys)
+KEY_FILE=$(grow_test_gated_path AMASTAN_GROW_KEY_FILE "")
+BOOTSTRAP_KEY=$(grow_test_gated_path AMASTAN_BOOTSTRAP_KEY_STAGED /run/amastan/bootstrap.key)
+GROW_LV=$(grow_test_gated_path AMASTAN_GROW_LV vg0/docker)
+readonly _GROW_SELF_DIR SYSFS KEY_FILE BOOTSTRAP_KEY GROW_LV
 log() { echo "amastan-grow-later: $*"; }
 die() { log "ERROR: $*"; exit 1; }
 

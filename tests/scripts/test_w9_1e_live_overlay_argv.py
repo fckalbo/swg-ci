@@ -28,6 +28,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -287,7 +288,9 @@ def test_runtime_env_never_stores_the_overlay_or_the_switch(tmp_path: Path) -> N
     dest = tmp_path / "runtime.env"
     argv = f"docker compose -p swg-project -f docker-compose.yml -f {OVERLAY} -f docker-compose.lab-appliance.yml --profile appliance -f {OVERLAY}"
     proc = subprocess.run(
-        ["bash", "-c", 'set -euo pipefail; source "$1"; amastan_write_runtime_env ha "$2"', "bash", str(RUNTIME_LIB), argv],
+        # W9-SEC1 R2: AMASTAN_RUNTIME_ENV_FORCE is test-gated: the write runs under the marker.
+        [str(WITH_MARKER), "bash", "-c", 'set -euo pipefail; source "$1"; amastan_write_runtime_env ha "$2"', "bash",
+         str(RUNTIME_LIB), argv],
         cwd=tmp_path,
         env={**os.environ, "AMASTAN_RUNTIME_ENV_FORCE": str(dest), "AMASTAN_MGMT_EGRESS": "on", "ADMIN_UI_SCHEME": "http"},
         capture_output=True, text=True, timeout=60,
@@ -360,6 +363,7 @@ def _stack_up(
     tmp_path: Path, *, baked: str | list[str] | None, verify_rc: int, runtime_switch: bool = False, overlay_body: str | None = None,
     disposable_marker: bool = True, decoy_root: bool = False, fixed_runtime: str | None = None,
     extra_env: dict[str, str] | None = None, drop_env: tuple[str, ...] = (), files: dict[str, str] | None = None,
+    fixed_tools: dict[str, Path] | None = None,
 ) -> tuple[subprocess.CompletedProcess[str], Path]:
     """``baked``: a form id of ``_forms`` (resolved against this box's root) or raw tokens.
     ``overlay_body``: replaces the shipped overlay's content (R4j: the gate reads the render).
@@ -369,7 +373,10 @@ def _stack_up(
     ``decoy_root``: AMASTAN_STACK_ROOT names another tree whose library and test-env helper (it
     says "overrides on") each leave a sentinel when used.
     ``extra_env`` / ``drop_env``: set / remove variables of the start's environment.
-    ``files``: written last (paths under tmp_path; ``{rt}`` is the test runtime's content)."""
+    ``files``: written last (paths under tmp_path; ``{rt}`` is the test runtime's content).
+    ``fixed_tools`` (without the marker): the copy's fixed docker, zstd and preload state directory
+    (W9-SEC1: absolute paths, no PATH lookup); by default the tree's fake docker, a zstd that does not
+    exist and an empty state directory, so no case reaches the host's Docker."""
     root = _project(tmp_path / "opt/amastan")
     _give_helper(root)
     if overlay_body is not None:
@@ -450,9 +457,29 @@ def _stack_up(
         fixed_rt = tmp_path / "fixed-runtime.env"
         body = rt.read_text(encoding="utf-8")
         fixed_rt.write_text(body if fixed_runtime is None else fixed_runtime.replace("{rt}", body), encoding="utf-8")
-        argv = [str(WITH_FIXED_ROOT), "--runtime", str(fixed_rt), str(root), "bash", str(STACK_UP)]
+        tools = fixed_tools or {"docker": bin_ / "docker", "zstd": bin_ / "no-zstd", "state": tmp_path / "fixed-state"}
+        argv = [str(WITH_FIXED_ROOT), "--runtime", str(fixed_rt), str(root), "bash", str(_stack_up_copy(tmp_path, tools))]
     proc = subprocess.run(argv, env=env, capture_output=True, text=True, timeout=120)
     return proc, state
+
+
+def _stack_up_copy(tmp_path: Path, tools: dict[str, Path]) -> Path:
+    """W9-SEC1: amastan-stack-up with its fixed docker, zstd and preload state rewritten to ``tools``;
+    its fixed root and runtime stay /opt/amastan and /etc/amastan/runtime.env (staged by
+    with_fixed_install_root.sh). Beside it, the test-env helper, as in a source checkout."""
+    text = STACK_UP.read_text(encoding="utf-8")
+    for var, fixed, key in (("_STACK_FIXED_DOCKER", "/usr/bin/docker", "docker"), ("_STACK_FIXED_ZSTD", "/usr/bin/zstd", "zstd"),
+                            ("_STACK_FIXED_STATE", "/var/lib/amastan", "state")):
+        line = f"\n{var}={fixed}\n"
+        assert text.count(line) == 1, f"amastan-stack-up no longer has {line.strip()!r}: update this test"
+        text = text.replace(line, f"\n{var}={tools[key]}\n")
+    copy = tmp_path / "su-copy/packaging/image/files/amastan-stack-up"
+    copy.parent.mkdir(parents=True, exist_ok=True)
+    copy.write_text(text, encoding="utf-8")
+    helper = tmp_path / "su-copy/scripts/productization/amastan-test-env.sh"
+    helper.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(ROOT / "scripts/productization/amastan-test-env.sh", helper)
+    return copy
 
 
 def test_stack_up_ignores_the_egress_test_paths_without_the_marker(tmp_path: Path) -> None:
@@ -657,7 +684,15 @@ def test_stack_up_ignores_test_tools_and_verify_library_without_the_marker(tmp_p
     ones without the marker, and each ignored value is named."""
     _host_can_test_without_marker()
     env, _ = _image_load(tmp_path)
-    proc, state = _stack_up(tmp_path, baked=None, verify_rc=0, disposable_marker=False, extra_env=env)
+    # W9-SEC1: the fixed tools are absolute paths and the preload's manifest and bundles are at the
+    # fixed state directory; the copy's are this test's fixed ones.
+    fixed_state = tmp_path / "fixed-state"
+    (fixed_state / "images").mkdir(parents=True)
+    shutil.copy2(tmp_path / "manifest.json", fixed_state / "preloaded-images-manifest.json")
+    shutil.copy2(tmp_path / "images/a.tar.zst", fixed_state / "images/a.tar.zst")
+    fixed_bin = tmp_path / "tools/fixed-bin"
+    proc, state = _stack_up(tmp_path, baked=None, verify_rc=0, disposable_marker=False, extra_env=env,
+                            fixed_tools={"docker": fixed_bin / "docker", "zstd": fixed_bin / "zstd", "state": fixed_state})
     for name in ("AMASTAN_STACK_LIB_VERIFY", "AMASTAN_STACK_ZSTD", "AMASTAN_STACK_DOCKER"):
         assert f"{name} from the environment ignored" in proc.stderr, proc.stderr[-2000:]
     for tool in ("verify-sourced", "zstd-ran", "docker-ran"):

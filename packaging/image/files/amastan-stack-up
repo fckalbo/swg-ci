@@ -11,10 +11,15 @@ log() { printf 'amastan-stack-up: %s\n' "$*" >&2; }
 # copy beside this script in a source tree (packaging/image/files): never from a path ROOT moves.
 _STACK_FIXED_ROOT=/opt/amastan
 _STACK_FIXED_RUNTIME=/etc/amastan/runtime.env
-_STACK_FIXED_DOCKER=docker
-_STACK_FIXED_ZSTD=zstd
+# W9-SEC1: the programs the start runs are absolute paths, never a PATH lookup: the files the
+# image's packages install (docker-ce-cli, zstd, the Ubuntu base's python3-minimal).
+_STACK_FIXED_DOCKER=/usr/bin/docker
+_STACK_FIXED_ZSTD=/usr/bin/zstd
+_STACK_FIXED_PYTHON=/usr/bin/python3
+_STACK_FIXED_STATE=/var/lib/amastan
 _STACK_SELF_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 readonly _STACK_FIXED_ROOT _STACK_FIXED_RUNTIME _STACK_FIXED_DOCKER _STACK_FIXED_ZSTD _STACK_SELF_DIR
+readonly _STACK_FIXED_PYTHON _STACK_FIXED_STATE
 stack_test_env_overrides_active() {
   local helper
   for helper in "$_STACK_FIXED_ROOT/scripts/productization/amastan-test-env.sh" \
@@ -49,12 +54,14 @@ readonly -f stack_test_env_overrides_active stack_test_gated_path
 # the runtime and the libraries sourced below can neither move one nor change the switch.
 ROOT=$(stack_test_gated_path AMASTAN_STACK_ROOT "$_STACK_FIXED_ROOT")
 RUNTIME=$(stack_test_gated_path AMASTAN_STACK_RUNTIME "$_STACK_FIXED_RUNTIME")
-MANIFEST=${AMASTAN_STACK_MANIFEST:-/var/lib/amastan/preloaded-images-manifest.json}
-LOADED_STAMP=${AMASTAN_STACK_LOADED_STAMP:-/var/lib/amastan/images/.preload-done}
-IMAGES_DIR=${AMASTAN_STACK_IMAGES_DIR:-/var/lib/amastan/images}
+# W9-SEC1: the preload's manifest, stamp and bundles (loaded into Docker, later run by compose).
+MANIFEST=$(stack_test_gated_path AMASTAN_STACK_MANIFEST "$_STACK_FIXED_STATE/preloaded-images-manifest.json")
+LOADED_STAMP=$(stack_test_gated_path AMASTAN_STACK_LOADED_STAMP "$_STACK_FIXED_STATE/images/.preload-done")
+IMAGES_DIR=$(stack_test_gated_path AMASTAN_STACK_IMAGES_DIR "$_STACK_FIXED_STATE/images")
 LIB_VERIFY=$(stack_test_gated_path AMASTAN_STACK_LIB_VERIFY "$_STACK_FIXED_ROOT/scripts/release/lib-verify-preloaded-images.sh")
 DOCKER=$(stack_test_gated_path AMASTAN_STACK_DOCKER "$_STACK_FIXED_DOCKER")
 ZSTD=$(stack_test_gated_path AMASTAN_STACK_ZSTD "$_STACK_FIXED_ZSTD")
+STACK_PYTHON=$(stack_test_gated_path AMASTAN_STACK_PYTHON "$_STACK_FIXED_PYTHON")
 [[ -f $LIB_VERIFY ]] || LIB_VERIFY=""
 # The prepare library holds the management egress gate (ruling W9-1 SHIPPED-ENV-OVERRIDES).
 PREPARE_LIB=$(stack_test_gated_path AMASTAN_STACK_PREPARE_LIB "$ROOT/scripts/appliance/stack-prepare/lib-stack-prepare.sh")
@@ -63,6 +70,10 @@ LIB_SSO=$(stack_test_gated_path AMASTAN_SSO_LIB "$ROOT/scripts/appliance/lib-sso
 _egress_dir=$(stack_test_gated_path AMASTAN_MGMT_EGRESS_DIR /run/amastan/egress)
 _egress_fw=$(stack_test_gated_path AMASTAN_HOST_FIREWALL_SCRIPT /opt/amastan/packaging/host/firewall/amastan-host-firewall.sh)
 readonly ROOT RUNTIME LIB_VERIFY DOCKER ZSTD PREPARE_LIB LIB_SSO _egress_dir _egress_fw
+readonly MANIFEST LOADED_STAMP IMAGES_DIR STACK_PYTHON
+# W9-SEC1 R2: the programs the verify library runs (a build host's PATH ones otherwise).
+VERIFY_PYTHON=$STACK_PYTHON VERIFY_DOCKER=$DOCKER
+readonly VERIFY_PYTHON VERIFY_DOCKER
 
 [[ -f $RUNTIME ]] || die "missing $RUNTIME — complete setup first"
 # shellcheck source=/dev/null
@@ -139,6 +150,12 @@ load_preloaded_images
 read -r -a COMPOSE <<<"$SWG_COMPOSE_CMD"
 [[ ${COMPOSE[0]:-} == docker || ${COMPOSE[0]:-} == */docker ]] && [[ ${COMPOSE[1]:-} == compose ]] ||
   die "SWG_COMPOSE_CMD must start with docker compose"
+# W9-SEC1: Setup stores a bare `docker` (ValidateComposeCmd); it is the fixed docker, not a PATH lookup.
+[[ ${COMPOSE[0]} != docker ]] || COMPOSE[0]=$DOCKER
+# W9-SEC1 R2: compose interpolates ${AMASTAN_STACK_ROOT:-/opt/amastan} (compose/modules/goblin.yml,
+# the seccomp profile Goblin's runner binds). It is this start's resolved readonly root, never a
+# value inherited from the environment (or set by runtime.env, sourced above).
+export AMASTAN_STACK_ROOT=$ROOT
 
 # Runtime files compose up needs (Mongo keyfile, TLS, Envoy render via a staged
 # sidecar-a start, scrape tokens). A real install tree always ships the library.
@@ -292,9 +309,9 @@ remove_keycloak_leftover() {
 # container attached); a failure is a warning, never a failed start. No prune, no wildcard.
 remove_ai_guard_leftover() {
   local json state project ids net vol
-  command -v python3 >/dev/null 2>&1 || return 0
+  command -v "$STACK_PYTHON" >/dev/null 2>&1 || return 0
   json=$("${COMPOSE[@]}" config --format json 2>/dev/null) || return 0
-  state=$(python3 -I -c '
+  state=$("$STACK_PYTHON" -I -c '
 import json, sys
 try:
     d = json.loads(sys.stdin.read())

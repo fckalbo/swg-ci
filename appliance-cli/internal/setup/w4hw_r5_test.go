@@ -61,6 +61,8 @@ func TestFullApplyLitePackNeverClearsSWGMLDisabled(t *testing.T) {
 }
 
 func TestComposeMergeLitePinSurvivesEmptyHostEnv(t *testing.T) {
+	// W9-SEC1 R5: Setup always writes the scheme; http is what the builder guessed before (setup only).
+	t.Setenv("ADMIN_UI_SCHEME", "http")
 	// Pure-Go/YAML merge of Setup's real -f order (no docker). Empty/unset host
 	// env must not empty Lite's pin; Community stays passthrough.
 	repo, err := stackenv.FindRepoRoot()

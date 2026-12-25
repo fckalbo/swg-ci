@@ -5,14 +5,17 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+
+	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/diskencrypt"
 )
 
-// DockerBinary returns the docker executable (override with AMASTAN_DOCKER_BIN in tests).
+// DockerFixedPath is the docker program the image's docker-ce package installs.
+const DockerFixedPath = "/usr/bin/docker"
+
+// DockerBinary returns the docker executable: AMASTAN_DOCKER_BIN only under the disposable-VM marker
+// (W9-SEC1 R4: the console does not scrub its environment), otherwise DockerFixedPath.
 func DockerBinary() string {
-	if p := strings.TrimSpace(os.Getenv("AMASTAN_DOCKER_BIN")); p != "" {
-		return p
-	}
-	return "docker"
+	return diskencrypt.ResolveTestPath("AMASTAN_DOCKER_BIN", DockerFixedPath, "amastan")
 }
 
 // ValidateComposeConfig runs docker compose config -q with the given env file and argv.
@@ -21,7 +24,7 @@ func ValidateComposeConfig(installRoot, composeCmd, envFile string) error {
 	if _, err := exec.LookPath(bin); err != nil {
 		return fmt.Errorf("docker not installed — skip compose validate on this host")
 	}
-	if os.Getenv("AMASTAN_DOCKER_BIN") == "" {
+	if bin == DockerFixedPath {
 		if err := exec.Command(bin, "compose", "version").Run(); err != nil {
 			return fmt.Errorf("docker compose not available — skip compose validate on this host")
 		}

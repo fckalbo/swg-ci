@@ -7,6 +7,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/diskencrypt"
 )
 
 const (
@@ -54,10 +56,18 @@ func HAComposeCmd(installRoot string) (string, error) {
 // CommunityComposeCmdForScheme builds the compose argv for an explicit Admin UI
 // scheme. Setup apply passes the same value it writes to .env and runtime.env,
 // so the HTTPS overlay is in the argv exactly when the appliance says https.
-// The module list comes from AMASTAN_COMMUNITY_MODULES in the process environment.
+// The module list comes from AMASTAN_COMMUNITY_MODULES only under the disposable-VM marker
+// (CommunityModulesFromTestEnv); otherwise the pack defaults.
 func CommunityComposeCmdForScheme(installRoot, wizardPack, scheme string) (string, error) {
-	cmd, _, err := CommunityComposeAndModules(installRoot, wizardPack, scheme, os.Getenv("AMASTAN_COMMUNITY_MODULES"))
+	cmd, _, err := CommunityComposeAndModules(installRoot, wizardPack, scheme, CommunityModulesFromTestEnv())
 	return cmd, err
+}
+
+// CommunityModulesFromTestEnv is a test module list (AMASTAN_COMMUNITY_MODULES) honoured only under the
+// disposable-VM marker (W9-SEC1 R4); "" (the pack defaults) otherwise. The operator's list is the
+// runtime.env key (internal/modules), not the console's environment.
+func CommunityModulesFromTestEnv() string {
+	return diskencrypt.ResolveTestPath("AMASTAN_COMMUNITY_MODULES", "", "amastan")
 }
 
 // CommunityComposeAndModules builds the compose argv and prints the resolved module list
@@ -78,16 +88,26 @@ func CommunityComposeAndModulesForSSO(installRoot, wizardPack, scheme, modulesCS
 }
 
 // CommunityComposeAndModulesStored is CommunityComposeAndModulesForSSO run with a scrubbed
-// environment (W9-1 R4i item 5): PATH, the install root as the stack root, and the given stored
-// inputs only. Nothing else of the caller's process environment (AMASTAN_MODULES_REGISTRY, a
-// pack or module list, a scheme) can change the argv. The update uses it to rebuild the argv a
-// box stored.
+// environment (W9-1 R4i item 5): PATH and the given stored inputs only (the helper reads its own
+// tree, the install root it runs in: W9-SEC1). Nothing else of the caller's process environment
+// (AMASTAN_MODULES_REGISTRY, a pack or module list, a scheme) can change the argv. The update uses
+// it to rebuild the argv a box stored.
 func CommunityComposeAndModulesStored(installRoot, wizardPack, scheme, modulesCSV, ssoEnabled string) (composeCmd, modulesEnabled string, err error) {
-	base := []string{"PATH=" + os.Getenv("PATH"), "AMASTAN_STACK_ROOT=" + installRoot}
+	base := []string{"PATH=" + os.Getenv("PATH")}
 	return communityComposeAndModules(installRoot, wizardPack, scheme, modulesCSV, &ssoEnabled, base)
 }
 
 func communityComposeAndModules(installRoot, wizardPack, scheme, modulesCSV string, ssoEnabled *string, baseEnv []string) (composeCmd, modulesEnabled string, err error) {
+	// W9-SEC1 R5 (ledger W9-6 REBASE + Q5): an empty scheme is refused, never guessed as http. An
+	// update rebuild or a module switch on a runtime.env that lost the key would otherwise drop the
+	// HTTPS overlay. Setup passes its constant.
+	scheme = strings.TrimSpace(scheme)
+	if scheme == "" {
+		return "", "", fmt.Errorf("community compose argv: ADMIN_UI_SCHEME is not set in runtime.env; Setup writes it")
+	}
+	if scheme != "http" && scheme != "https" {
+		return "", "", fmt.Errorf("community compose argv: ADMIN_UI_SCHEME must be http or https (got %q)", scheme)
+	}
 	script := filepath.Join(installRoot, communityComposeHelper)
 	if _, err := os.Stat(script); err != nil {
 		return "", "", fmt.Errorf("community compose helper missing at %s (image must ship %s)", script, communityComposeHelper)
@@ -97,13 +117,6 @@ func communityComposeAndModules(installRoot, wizardPack, scheme, modulesCSV stri
 	skuFile := filepath.Join(installRoot, skuRel)
 	cmd := exec.Command("bash", "-c", "source scripts/release/lib-community-compose.sh && amastan_community_compose_argv && printf '\\n' && amastan_community_modules_enabled") //nolint:gosec
 	cmd.Dir = installRoot
-	scheme = strings.TrimSpace(scheme)
-	if scheme == "" {
-		scheme = "http"
-	}
-	if scheme != "http" && scheme != "https" {
-		return "", "", fmt.Errorf("community compose argv: ADMIN_UI_SCHEME must be http or https (got %q)", scheme)
-	}
 	var env []string
 	for _, e := range baseEnv {
 		if strings.HasPrefix(e, "AMASTAN_COMMUNITY_MODULES=") {

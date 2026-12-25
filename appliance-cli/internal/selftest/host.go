@@ -12,6 +12,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/diskencrypt"
 )
 
 // Runner holds what host checks need; commands are injectable for tests.
@@ -43,7 +45,8 @@ func NewRunner(project, mgmtIP, dataIP string) *Runner {
 		}
 		return 100 * (total - free) / total, nil
 	}
-	if v := strings.TrimSpace(os.Getenv("AMASTAN_SELFTEST_DISK_USED_PCT")); v != "" {
+	// A test disk reading only under the disposable-VM marker (W9-SEC1 R4).
+	if v := strings.TrimSpace(diskencrypt.TestEnvValue("AMASTAN_SELFTEST_DISK_USED_PCT")); v != "" {
 		pct, err := strconv.ParseFloat(v, 64)
 		if err == nil {
 			statfs = func(string) (float64, error) { return pct, nil }

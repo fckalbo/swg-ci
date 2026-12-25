@@ -100,6 +100,7 @@ def test_both_agents_read_the_file_the_host_firewall_writes() -> None:
     path = written_state_path()
     go = re.search(r'DefaultMgmtEgressState\s*=\s*"([^"]+)"', (ROOT / "appliance-cli/internal/agent/broker.go").read_text(encoding="utf-8"))
     assert go and go.group(1) == path, f"Go agent reads {go and go.group(1)!r}, the host firewall writes {path!r}"
-    py = re.search(r'os\.environ\.get\("AMASTAN_MGMT_EGRESS_STATE", "([^"]+)"\)',
-                   (ROOT / "host-agent/swg_host_agent/broker_ops.py").read_text(encoding="utf-8"))
+    # W9-SEC1: a fixed path now (no environment read), found by its assignment.
+    py = re.search(r'^MGMT_EGRESS_STATE = Path\("([^"]+)"\)$',
+                   (ROOT / "host-agent/swg_host_agent/broker_ops.py").read_text(encoding="utf-8"), re.M)
     assert py and py.group(1) == path, f"Python agent reads {py and py.group(1)!r}, the host firewall writes {path!r}"

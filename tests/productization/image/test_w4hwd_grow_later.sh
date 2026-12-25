@@ -3,6 +3,10 @@
 # Fakes only — never touches a real disk.
 set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+# W9-SEC1 R2: the step's test values (staging root, sysfs, keys, passphrase, PCRs) are test-gated:
+# every run of the step is under the disposable-VM marker (the harness first: the test PATH's fakes
+# are for the step, not for the harness).
+MARK="$REPO_ROOT/tests/productization/with_disposable_marker.sh"
 SCRIPT="$REPO_ROOT/packaging/image/files/amastan-grow-later"
 ME=test_w4hwd_grow_later
 die() { printf '%s: FAIL: %s\n' "$ME" "$*" >&2; exit 1; }
@@ -31,7 +35,7 @@ echo "cryptsetup $* ${key:+stdin=$key}" >>"'"$tmp"'/calls"; exit ${CS_RC:-0}'
 stub resize2fs 'echo "resize2fs $*" >>"'"$tmp"'/calls"'
 stub df 'echo Size; echo 200G'
 
-run() { env PATH="$tmp/bin:$PATH" AMASTAN_SYSFS="$tmp/sys" AMASTAN_GROW_KEY_FILE="$tmp/key" bash "$SCRIPT"; }
+run() { "$MARK" env PATH="$tmp/bin:$PATH" AMASTAN_SYSFS="$tmp/sys" AMASTAN_GROW_KEY_FILE="$tmp/key" bash "$SCRIPT"; }
 echo k >"$tmp/key"
 
 : >"$tmp/calls"
@@ -58,7 +62,7 @@ stub clevis 'case "$1 $2" in
   "luks list") [[ -n ${CLEVIS_OK:-} ]] && echo "1: tpm2 '"'"'{\"pcr_ids\":\"7\"}'"'"'"; exit 0;;
   "luks pass") [[ -n ${CLEVIS_OK:-} ]] && { printf tpm-released-key; exit 0; }; exit 1;;
 esac; exit 1'
-run_nokey() { env PATH="$tmp/bin:$PATH" AMASTAN_SYSFS="$tmp/sys" AMASTAN_BOOTSTRAP_KEY_STAGED="$tmp/no-bootstrap.key" bash "$SCRIPT"; }
+run_nokey() { "$MARK" env PATH="$tmp/bin:$PATH" AMASTAN_SYSFS="$tmp/sys" AMASTAN_BOOTSTRAP_KEY_STAGED="$tmp/no-bootstrap.key" bash "$SCRIPT"; }
 
 : >"$tmp/calls"
 out=$(GROW_RC=1 CS_SIZE=338655199 CS_OFF=32768 run_nokey) || die "volume already full must finish without a key: $out"

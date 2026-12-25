@@ -20,6 +20,19 @@ def test_run_grow_root_ok(tmp_path: Path, monkeypatch):
     assert "grew" in out["stdout"]
 
 
+def test_the_grow_step_runs_the_installed_amastan_priv_whatever_the_environment(monkeypatch):
+    """W9-SEC1: AMASTAN_PRIV_BIN chose the program the grow step runs as root, with no disposable-VM
+    marker check. Nothing needs it (the tests patch _PRIV_BIN): the path is fixed."""
+    import importlib
+
+    monkeypatch.setenv("AMASTAN_PRIV_BIN", "/nonexistent/test-priv")
+    try:
+        assert importlib.reload(grow_ops)._PRIV_BIN == "/usr/local/sbin/amastan-priv"
+    finally:
+        monkeypatch.delenv("AMASTAN_PRIV_BIN")
+        importlib.reload(grow_ops)
+
+
 def test_run_grow_root_fails(tmp_path: Path, monkeypatch):
     script = tmp_path / "priv"
     script.write_text("#!/bin/sh\necho nothing to grow >&2\nexit 1\n", encoding="utf-8")

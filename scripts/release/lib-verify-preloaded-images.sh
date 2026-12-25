@@ -2,9 +2,12 @@
 # Verify manifest bundles and that docker has every image ref (post load).
 set -euo pipefail
 
-_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# shellcheck source=scripts/release/lib-docker-image-bundle.sh
-source "$_LIB_DIR/lib-docker-image-bundle.sh"
+# W9-SEC1 R2: the programs this library runs. amastan-stack-up sets both (readonly) to its fixed
+# absolute paths before it sources the library; a build host keeps python3 and docker from PATH.
+# Python is handed docker as VERIFY_DOCKER_BIN (a prefix assignment to the readonly name would fail).
+: "${VERIFY_PYTHON:=python3}" "${VERIFY_DOCKER:=docker}"
+# W9-SEC1 R3: lib-docker-image-bundle.sh (export helpers, docker by name) is not loaded: nothing here
+# calls it; export-images.sh sources it itself.
 
 amastan_verify_manifest_bundle_files() {
   local manifest=$1 images_dir=$2
@@ -12,7 +15,7 @@ amastan_verify_manifest_bundle_files() {
     printf 'lib-verify-preloaded-images: missing preload manifest (shipped on the image): %s\n' "$manifest" >&2
     return 1
   fi
-  MANIFEST_PATH="$manifest" IMAGES_DIR="$images_dir" python3 - <<'PY' || return 1
+  MANIFEST_PATH="$manifest" IMAGES_DIR="$images_dir" VERIFY_DOCKER_BIN="$VERIFY_DOCKER" "$VERIFY_PYTHON" - <<'PY' || return 1
 import glob
 import json
 import os
@@ -41,7 +44,7 @@ amastan_docker_restore_digest_refs_manifest() {
     printf 'lib-verify-preloaded-images: missing preload manifest (shipped on the image): %s\n' "$manifest" >&2
     return 1
   fi
-  MANIFEST_PATH="$manifest" python3 - <<'PY' || return 1
+  MANIFEST_PATH="$manifest" VERIFY_DOCKER_BIN="$VERIFY_DOCKER" "$VERIFY_PYTHON" - <<'PY' || return 1
 import json, os, subprocess, sys
 
 manifest = os.environ["MANIFEST_PATH"]
@@ -51,15 +54,15 @@ for row in doc.get("images") or []:
     ref = (row.get("image") or "").strip()
     if not ref or "@sha256:" not in ref:
         continue
-    if subprocess.run(["docker", "image", "inspect", ref], capture_output=True).returncode == 0:
+    if subprocess.run([os.environ["VERIFY_DOCKER_BIN"], "image", "inspect", ref], capture_output=True).returncode == 0:
         continue
     # containerd image store: register digest alias from locally loaded tag/layers
-    p = subprocess.run(["docker", "pull", ref], capture_output=True, text=True)
+    p = subprocess.run([os.environ["VERIFY_DOCKER_BIN"], "pull", ref], capture_output=True, text=True)
     if p.returncode != 0:
         tag = ref.split("@sha256:")[0]
         iid = (row.get("image_id") or "").strip()
         r = subprocess.run(
-            ["docker", "image", "inspect", "-f", "{{.Id}}", tag],
+            [os.environ["VERIFY_DOCKER_BIN"], "image", "inspect", "-f", "{{.Id}}", tag],
             capture_output=True,
             text=True,
         )
@@ -93,7 +96,7 @@ amastan_verify_docker_images_present() {
     printf 'lib-verify-preloaded-images: missing preload manifest (shipped on the image): %s\n' "$manifest" >&2
     return 1
   fi
-  MANIFEST_PATH="$manifest" python3 - <<'PY' || return 1
+  MANIFEST_PATH="$manifest" VERIFY_DOCKER_BIN="$VERIFY_DOCKER" "$VERIFY_PYTHON" - <<'PY' || return 1
 import json, os, subprocess, sys
 
 manifest = os.environ["MANIFEST_PATH"]
@@ -109,20 +112,20 @@ for row in doc.get("images") or []:
     if "@sha256:" in ref:
         digest = ref.split("@sha256:", 1)[1]
         digest = f"sha256:{digest}" if not digest.startswith("sha256:") else digest
-    if subprocess.run(["docker", "image", "inspect", ref], capture_output=True).returncode == 0:
+    if subprocess.run([os.environ["VERIFY_DOCKER_BIN"], "image", "inspect", ref], capture_output=True).returncode == 0:
         continue
     tag = ref.split("@sha256:")[0] if "@sha256:" in ref else ref
-    ok = subprocess.run(["docker", "image", "inspect", tag], capture_output=True).returncode == 0
+    ok = subprocess.run([os.environ["VERIFY_DOCKER_BIN"], "image", "inspect", tag], capture_output=True).returncode == 0
     if ok and iid:
         got = subprocess.run(
-            ["docker", "image", "inspect", "-f", "{{.Id}}", tag],
+            [os.environ["VERIFY_DOCKER_BIN"], "image", "inspect", "-f", "{{.Id}}", tag],
             capture_output=True,
             text=True,
         )
         ok = got.returncode == 0 and got.stdout.strip() == iid
     if ok and digest:
         rd = subprocess.run(
-            ["docker", "image", "inspect", "-f", "{{json .RepoDigests}}", tag],
+            [os.environ["VERIFY_DOCKER_BIN"], "image", "inspect", "-f", "{{json .RepoDigests}}", tag],
             capture_output=True,
             text=True,
         )
@@ -158,7 +161,7 @@ amastan_verify_compose_product_images_present() {
     return 2
   fi
   rm -f "$errf"
-  JSON_COMPOSE_CONFIG="$json" python3 - <<'PY' || return 1
+  JSON_COMPOSE_CONFIG="$json" VERIFY_DOCKER_BIN="$VERIFY_DOCKER" "$VERIFY_PYTHON" - <<'PY' || return 1
 import json, os, re, subprocess, sys
 
 doc = json.loads(os.environ["JSON_COMPOSE_CONFIG"])
@@ -169,7 +172,7 @@ for name, svc in sorted((doc.get("services") or {}).items()):
         continue
     if not (img.startswith("amastan/") or re.match(r"goblin-(control|runner):", img)):
         continue
-    r = subprocess.run(["docker", "image", "inspect", img], capture_output=True)
+    r = subprocess.run([os.environ["VERIFY_DOCKER_BIN"], "image", "inspect", img], capture_output=True)
     if r.returncode != 0:
         missing.append(f"{name}\t{img}")
 if missing:

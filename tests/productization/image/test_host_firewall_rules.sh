@@ -7,6 +7,9 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 FW="$ROOT/packaging/host/firewall/amastan-host-firewall.sh"
+# W9-SEC1: the firewall's runtime env, setup.done, state directory, lab marker and systemctl
+# (and wait-online's paths) are test-gated: every run with test paths is under the disposable-VM marker.
+MARK="$ROOT/tests/productization/with_disposable_marker.sh"
 # The developer shell may export lab addresses; the fixtures must be the only source.
 unset SWG_MGMT_IP SWG_DATA_IP ADMIN_UI_SCHEME SWG_ADMIN_FQDN
 
@@ -74,7 +77,7 @@ fwr() { # env-name [setup-done 0|1] -- args
   local sd="$work/setup.done.$name"
   rm -f "$sd"; [[ $done == 1 ]] && : >"$sd"
   PATH="$work/bin:$PATH" FAKE_IP_MAP="$work/ipmap" AMASTAN_RUNTIME_ENV="$work/$name.env" \
-    AMASTAN_SETUP_DONE="$sd" AMASTAN_HOST_FIREWALL_STATE_DIR="$work/state-$name" bash "$FW" "$@"
+    AMASTAN_SETUP_DONE="$sd" AMASTAN_HOST_FIREWALL_STATE_DIR="$work/state-$name" "$MARK" bash "$FW" "$@"
 }
 has() { grep -qxF -- "$2" <<<"$1"; }
 must() { local out=$1 line=$2 what=$3; has "$out" "$line" && pass "$what" || bad "$what: missing line: $line"; }
@@ -381,7 +384,7 @@ exit $rc
 EOF
   for layout in isolated linked; do
     mkdir -p "$work/ns-$layout"
-    if out=$(unshare -rn bash "$work/netns.sh" "$FW" "$work/ns-$layout" "$layout" 2>&1); then
+    if out=$("$MARK" unshare -rn bash "$work/netns.sh" "$FW" "$work/ns-$layout" "$layout" 2>&1); then
       printf '%s\n' "$out"
     else
       printf '%s\n' "$out"; bad "[$layout] netns apply/verify"
@@ -479,7 +482,7 @@ bash "$FW" verify --baseline >/dev/null 2>&1 && ko "verify --baseline missed INP
 exit $rc
 NETNS_BOOT
   mkdir -p "$work/ns-boot"
-  if out=$(unshare -rn bash "$work/netns-boot.sh" "$FW" "$work/ns-boot" 2>&1); then printf '%s\n' "$out"
+  if out=$("$MARK" unshare -rn bash "$work/netns-boot.sh" "$FW" "$work/ns-boot" 2>&1); then printf '%s\n' "$out"
   else printf '%s\n' "$out"; bad "[boot] netns boot fallback"; fi
 
 # --- 3c. W1-D review P3-4: packets, not rule text ---------------------------------------------
@@ -604,7 +607,7 @@ expect open land 10.0.3.15 443 "data link back: refresh opens the data plane aga
 exit $rc
 NETNS_PKT
   mkdir -p "$work/ns-pkt"
-  if out=$(unshare -rnm bash "$work/netns-packets.sh" "$FW" "$work/ns-pkt" 2>&1); then printf '%s\n' "$out"
+  if out=$("$MARK" unshare -rnm bash "$work/netns-packets.sh" "$FW" "$work/ns-pkt" 2>&1); then printf '%s\n' "$out"
   else printf '%s\n' "$out"; bad "[packets] netns packet checks"; fi
 fi
 

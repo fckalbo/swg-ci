@@ -64,10 +64,12 @@ EOF
 
 run_action() { # run_action NAME [args...]: the root-side step as amastan-ca-activated.service runs it
   local R=$W/$1; shift
+  # W9-SEC1: the step's root, runtime, docker and the library's CA followers' state directory are
+  # test-gated (honoured only under the disposable-VM marker): the step runs under it.
   env -i PATH="$R/bin:/usr/bin:/bin" HOME="$R" TMPDIR="$R" AMASTAN_STACK_ROOT="$R/opt/amastan" \
     AMASTAN_STACK_RUNTIME="$R/etc/amastan/runtime.env" AMASTAN_STACK_DOCKER="$R/bin/docker" \
     GOBLIN_PROD_DIR="$R/etc/amastan/goblin" AMASTAN_CA_FOLLOWERS_STATE_DIR="$R/run" \
-    bash "$ACTION" "$@"
+    "$REPO_ROOT/tests/productization/with_disposable_marker.sh" bash "$ACTION" "$@"
 }
 verifies() { openssl verify -CAfile "$2" "$1" >/dev/null 2>&1; }
 
