@@ -930,6 +930,25 @@ export async function previewChatChannel(type, includeNames = false) {
   return data
 }
 
+/**
+ * W9-5b §1, §2: a new link and/or a new name for the channel at `index` (super admin). `id` is the
+ * row the console showed: the server answers 409 when the row at that index is another one, 404 when
+ * there is none. A body with `id` and `name` only is a rename (the link is not sent or checked).
+ */
+export async function changeChatChannel(index, body) {
+  if (!body || typeof body.id !== 'string' || !body.id) {
+    throw new TypeError('changeChatChannel takes the row id ({id, name} or {id, type, url, name?})')
+  }
+  const { data } = await api.put(`/admin/mail/chat/${Number(index)}`, body)
+  return data
+}
+
+/** W9-5b §3: one PagerDuty test page with the saved key (super admin; no body; the server waits 60 s). */
+export async function testPagerDuty() {
+  const { data } = await api.post('/admin/mail/pagerduty/test', {}, { timeout: 75000 })
+  return data
+}
+
 /** W9-5 §6.3: PagerDuty through the alert service (state only, never the key). */
 export async function getPagerDuty() {
   const { data } = await api.get('/admin/mail/pagerduty')

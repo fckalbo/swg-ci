@@ -580,6 +580,87 @@
       "cancel": "Annuler",
       "counts": "Alertes tentées depuis le démarrage du service d’alertes : {{attempted}}, en échec : {{failed}}.",
       "noLastResult": "Le service d’alertes ne garde pas le résultat de la dernière alerte."
+    },
+    "chatChange": {
+      "noName": "Pas encore de nom",
+      "rename": "Renommer",
+      "renameTitle": "Nom de ce canal",
+      "nameField": "Nom du canal",
+      "nameHelp": "Un nom court de votre choix, par exemple Équipe sécurité : 64 caractères au plus. Le nom n'est pas secret.",
+      "renameSave": "Enregistrer le nom",
+      "renamed": "Nom enregistré.",
+      "addNameField": "Nom (facultatif)",
+      "replace": "Remplacer le lien",
+      "replaceTitle": "Donner un nouveau lien à ce canal",
+      "replaceUrlField": "Nouveau lien",
+      "replaceNameField": "Nouveau nom (facultatif)",
+      "replaceNameHelp": "Laissez vide pour garder le nom actuel.",
+      "replaceResets": "Un nouveau lien est une nouvelle destination : l'état du dernier envoi est effacé et l'envoi des noms des personnes repasse à non pour ce canal.",
+      "replaceSave": "Enregistrer le nouveau lien",
+      "replaced": "Nouveau lien enregistré. L'état du dernier envoi a été effacé et les noms des personnes ne sont plus envoyés à ce canal. Envoyez un message de test pour le vérifier.",
+      "refusedReplaceDo": "Ou donnez-lui un nouveau lien avec Remplacer le lien.",
+      "moved": "La liste des canaux a changé pendant que vous la modifiiez : rien n'a été enregistré. La liste a été relue : vérifiez le canal et réessayez.",
+      "gone": "Ce canal n'existe plus : rien n'a été enregistré. La liste a été relue."
+    },
+    "pdTest": {
+      "title": "Page de test",
+      "testHelp": "Envoie une page de test à PagerDuty avec la clé et la région enregistrées, puis la ferme. Rien ne change sur l'appliance.",
+      "send": "Envoyer une page de test",
+      "ask": "Envoyer une page de test à PagerDuty maintenant ? PagerDuty ouvre un incident de test sans action à faire, et l'appliance le ferme aussitôt.",
+      "confirm": "Oui, envoyer la page de test",
+      "cancel": "Annuler",
+      "sending": "Envoi de la page de test. Cela peut prendre jusqu'à une minute.",
+      "accepted": "PagerDuty a accepté la page de test.",
+      "notAccepted": "PagerDuty n'a pas accepté la page de test.",
+      "resolve": {
+        "accepted": "L'incident de test a été refermé.",
+        "not_accepted": "L'incident de test n'a pas pu être fermé. Fermez-le dans PagerDuty."
+      },
+      "reason": {
+        "invalid_key": "PagerDuty a refusé la clé. Vérifiez la clé d'intégration et la région, puis remplacez la clé.",
+        "rate_limited": "PagerDuty reçoit trop de pages en ce moment. Attendez quelques minutes, puis réessayez.",
+        "address_refused": "L'adresse de PagerDuty mène à une adresse vers laquelle cette appliance n'envoie pas. Rien n'a été envoyé.",
+        "cannot_resolve": "Le nom de PagerDuty n'a pas pu être résolu en 5 secondes. Vérifiez les serveurs de noms de l'appliance.",
+        "own_addresses_unknown": "L'appliance ne peut pas lire ses propres adresses : elle ne peut donc pas vérifier où irait la page. Rien n'a été envoyé.",
+        "timeout": "PagerDuty n'a pas répondu à temps. Vérifiez la sortie Internet de l'appliance, puis réessayez.",
+        "tls_failed": "Le certificat du destinataire n'a pas pu être vérifié ou a été refusé. Rien n'a été envoyé.",
+        "unreachable": "PagerDuty est injoignable (la sortie Internet de l'appliance est peut-être fermée).",
+        "unexpected_answer": "PagerDuty a donné une réponse inattendue. Réessayez plus tard ; si cela continue, contactez le support."
+      },
+      "reasonOther": "Non acceptée (code {{code}}).",
+      "httpStatus": "Code de réponse de PagerDuty : {{status}}.",
+      "region": "Envoyée vers la région {{region}}.",
+      "alertService": "Service d'alerte maintenant : {{state}}.",
+      "proves": "Cela prouve la clé et la région, pas que le service d'alerte a chargé la clé.",
+      "refused": {
+        "not_available": "Aucune page de test envoyée : PagerDuty par le service d'alerte n'est pas disponible sur cette appliance.",
+        "not_configured": "Aucune page de test envoyée : aucune clé n'est enregistrée. Enregistrez d'abord la clé.",
+        "key_unreadable": "Aucune page de test envoyée : la clé enregistrée n'a pas pu être lue. Remplacez la clé.",
+        "region_not_valid": "Aucune page de test envoyée : la région enregistrée n'est pas valide. Remplacez la clé et choisissez la région."
+      },
+      "superOnly": "Seul un super administrateur peut envoyer une page de test."
+    },
+    "pdPages": {
+      "title": "Pages non remises",
+      "failed": "Pages non remises depuis le démarrage du service d'alerte : {{count}}.",
+      "failed_one": "{{count}} page n'a pas pu être remise depuis le démarrage du service d'alerte.",
+      "failed_many": "{{count}} de pages n'ont pas pu être remises depuis le démarrage du service d'alerte.",
+      "failed_other": "{{count}} pages n'ont pas pu être remises depuis le démarrage du service d'alerte.",
+      "none": "Toutes les pages ont été remises depuis le démarrage du service d'alerte.",
+      "unknown": "Pages non remises depuis le démarrage du service d'alerte : inconnu.",
+      "unknownWhy": "Le service d'alerte ne répond pas ou n'a pas de connexion PagerDuty chargée : il n'y a pas de nombre à afficher.",
+      "tried": "Pages tentées depuis le démarrage du service d'alerte : {{count}}.",
+      "reasonsTitle": "Pourquoi elles n'ont pas été remises :",
+      "reason": {
+        "clientError": "PagerDuty a refusé la page (souvent une clé ou une région erronée)",
+        "serverError": "PagerDuty a eu un problème de son côté",
+        "other": "Autre problème, par exemple pas de connexion à PagerDuty",
+        "unknown": "Aucune raison donnée"
+      },
+      "reasonOther": "Autre raison ({{code}})",
+      "reasonCount": "{{reason}} : {{count}}",
+      "restart": "C'est un nombre depuis le dernier démarrage du service d'alerte : un redémarrage le remet à 0. Il ne dit pas si la dernière page est arrivée.",
+      "todo": "Vérifiez la clé et la région avec une page de test, puis regardez si ce nombre augmente."
     }
   },
   "healthPage": {
