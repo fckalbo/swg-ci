@@ -8,7 +8,7 @@
     "manual": "manual refresh",
     "refresh": "Refresh now",
     "manualNoticeTitle": "Auto-refresh is off",
-    "manualNoticeDetail": "Numbers stay as they were until you refresh or change the interval in Settings › Appearance.",
+    "manualNoticeDetail": "Numbers stay as they were until you refresh or change the interval in System › Settings › Appearance and language.",
     "deniedTitle": "This page is not allowed for your role",
     "deniedDetail": "Ask a super admin to grant auditor or policy editor access if you need the overview.",
     "deniedRedirectTitle": "That page is not allowed for your role",
@@ -29,9 +29,9 @@
     "certTitle": "Block-page certificate expires in {{days}} days",
     "certDetail": "Renew before browsers see a warning on the block page.",
     "certAction": "Renew certificate",
-    "appealsTitle": "{{count}} access requests waiting",
+    "appealsTitle": "{{count}} appeals waiting",
     "appealsDetail": "People asked to reach a blocked site.",
-    "appealsAction": "Review requests",
+    "appealsAction": "Review appeals",
     "licenceTitle": "{{used}} of {{max}} licence seats used",
     "licenceDetail": "Plan more seats before enrolments are refused.",
     "licenceAction": "Open licence",
@@ -44,8 +44,12 @@
       "inbox": "alerts",
       "licence": "licence",
       "cert": "certificates",
-      "appeals": "access requests"
-    }
+      "appeals": "appeals"
+    },
+    "alertsTitle_one": "{{count}} open alert",
+    "alertsTitle_other": "{{count}} open alerts",
+    "appealsTitle_one": "{{count}} appeal waiting",
+    "appealsTitle_other": "{{count}} appeals waiting"
   },
   "webPath": {
     "title": "Web path",
@@ -161,7 +165,9 @@
     "sev_info": "Info",
     "state_open": "Open",
     "state_acknowledged": "Acknowledged",
-    "state_resolved": "Resolved"
+    "state_resolved": "Resolved",
+    "bellOpen_one": "{{count}} open notification",
+    "bellOpen_other": "{{count}} open notifications"
   },
   "notifPrefs": {
     "title": "How often you hear about problems",
@@ -169,7 +175,7 @@
     "alwaysImmediate": "Always immediate",
     "whenTitle": "Where and when",
     "email": "Send to (email)",
-    "emailHint": "Mail goes out once the mail server is set up (Settings › Email).",
+    "emailHint": "Mail goes out once the mail server is set up (System › Settings › Email).",
     "dailyTime": "Daily summary at",
     "weeklyDay": "Weekly summary on",
     "quiet": "Quiet hours (System problems are still sent)",
@@ -276,7 +282,8 @@
         "security": "Security",
         "dlp": "Data leak",
         "licence": "Licence",
-        "devices": "PC agent"
+        "devices": "PC agent",
+        "rules": "Rules"
       },
       "category": {
         "system": "System",
@@ -285,7 +292,8 @@
         "licence": "Licence",
         "devices": "PC agent",
         "identity": "Directory",
-        "reports": "Reports"
+        "reports": "Reports",
+        "rules": "Rules"
       },
       "countChip": {
         "critical": "{{count}} critical",
@@ -348,7 +356,34 @@
         "notFoundTitle": "Alert not found",
         "notFoundBody": "This alert was not found, or it is not in your alert areas. It may have been removed, or your role does not see this kind of alert.",
         "showAll": "Show all alerts"
-      }
+      },
+      "alert": {
+        "identity_group_policy_degraded": {
+          "title": "Gateway {{gateway}} cannot apply group rules",
+          "body": "Group and person rules are on, but this gateway cannot apply them. Requests for sites with group or person rules take a slower path, and anyone the gateway cannot identify gets the rules for everyone. Update the gateway, then check System › Service status."
+        }
+      },
+      "moreThanGroup": {
+        "title": "{{person}} has more access than {{group}}",
+        "body": "{{group}}’s rule is stricter.",
+        "ack": "Acknowledge",
+        "acked": "Acknowledged. Recorded in Admin changes.",
+        "ended": "This exception ended before it was acknowledged. You can still acknowledge it; that is recorded in Admin changes.",
+        "bulk_one": "{{count}} imported rule gives a person more than their group. Open the list to acknowledge it.",
+        "bulk_other": "{{count}} imported rules give people more than their group. Open the list to acknowledge them.",
+        "endedInfo": "Ended on {{date}} · not acknowledged",
+        "source": {
+          "rule": "{{givenBy}} gave {{person}} their own rule on {{target}}.",
+          "timed_access": "{{givenBy}} gave {{person}} timed access to {{target}}.",
+          "approval": "{{givenBy}} gave {{person}} their own rule on {{target}}, approved from an access request.",
+          "import": "{{person}} got their own rule on {{target}} from a directory import."
+        },
+        "titleNoGroup": "{{person}} has more access than the rules for everyone",
+        "bodyNoGroup": "The rule for everyone is stricter.",
+        "madeByYou": "You made this exception. You can still acknowledge it; that is recorded in Admin changes too."
+      },
+      "titleOpen_one": "{{count}} open",
+      "titleOpen_other": "{{count}} open"
     },
     "dash": {
       "title": "Your dashboard",
@@ -420,7 +455,15 @@
       "forbidden": "Your role cannot read this. The appliance refused it.",
       "moduleOff": "This module is off on this appliance.",
       "notBuilt": "This console version does not draw this widget yet. Its page has the figures.",
-      "openPage": "Open the page"
+      "openPage": "Open the page",
+      "roleDefault": {
+        "title_one": "Default for {{role}}: {{count}} widget",
+        "title_other": "Default for {{role}}: {{count}} widgets",
+        "helpdesk": "PCs, alerts about PC agents, and health."
+      },
+      "notChangedYet": "Default for {{role}} · not changed yet",
+      "tabMine": "My dashboard",
+      "tabNew": "New dashboard"
     },
     "widget": {
       "kpi_requests": {
@@ -452,7 +495,7 @@
         "desc": "Not available yet."
       },
       "health_strip": {
-        "title": "Health",
+        "title": "Service status",
         "desc": "Gateways, AI check, Internet and more, each plane named."
       },
       "gauge_fleet": {
@@ -484,7 +527,7 @@
         "desc": "Open cases. The one-screen investigation is on the roadmap."
       },
       "appeals_pending": {
-        "title": "Access requests waiting",
+        "title": "Appeals waiting",
         "desc": "People asking to open a blocked site."
       },
       "system_resources": {
@@ -523,7 +566,8 @@
       "usersNone": "Measured: nobody was blocked in the last 24 h.",
       "usersUnattributed": "{{count}} blocks had no person attached.",
       "diskUsed": "disk used",
-      "cpuRamNotMeasured": "CPU and RAM are not measured yet."
+      "cpuRamNotMeasured": "CPU and RAM are not measured yet.",
+      "fleetAria": "{{onPath}} of {{total}} on the path"
     },
     "trend": {
       "series": {
@@ -564,7 +608,7 @@
         "critical": "Down",
         "not-measured": "Not measured",
         "not-set-up": "Check not set up",
-        "elsewhere": "On the Health page",
+        "elsewhere": "On the Service status page",
         "loading": "Checking…",
         "error": "Could not load"
       },
@@ -587,9 +631,9 @@
         "rbiSessions": "{{active}} of {{max}} sessions in use",
         "rbiActive": "{{active}} sessions in use",
         "rbiOff": "Not answering",
-        "seeHealth": "See the Health page"
+        "seeHealth": "See the Service status page"
       },
-      "openHealth": "Open Health"
+      "openHealth": "Open Service status"
     }
   }
 }

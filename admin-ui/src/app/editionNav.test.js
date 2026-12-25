@@ -54,24 +54,24 @@ describe('edition navigation', () => {
   it('Lite shows core and safe browser pages only; App access is Physical access only', () => {
     expect(rail(LITE)).toEqual([
       'Overview | Your dashboard | Role views | Wallboard',
-      'Protect web | Rules | Test a site | Access requests | Website categories | Sector packs | Phishing warnings | Readable rules',
-      'People & devices | Directory | Groups | Computers | Admins',
+      'Protect web | Rules | Test a site | Block appeals | Website categories | Sector packs | Phishing warnings | Readable rules',
+      'People & devices | Directory | Groups | Computers (Windows agent) | Admin users',
       'App access | Physical access',
       'Investigate | Activity | Safe browser sessions | Admin changes',
       'Reports | Reports | Audit evidence | Send to SIEM',
-      'System | Health | Tasks | Certificates | Network | Policy backup | Updates | Alerts | Settings | Logs | About this edition | Scripts | Threat intel | Proxy compliance | Runbooks',
+      'System | Service status | Tasks | Certificates | Network | Policy backup | Updates | Alerts | Settings | Logs | About this edition | Scripts | Threat intel feeds | Proxy compliance | Runbooks',
     ])
   })
 
   it('Community adds mail, file scanning, cloud apps, cases, data leaks and case webhooks', () => {
     expect(rail(COMMUNITY)).toEqual([
       'Overview | Your dashboard | Role views | Wallboard',
-      'Protect web | Rules | Test a site | Access requests | Website categories | Sector packs | Email links | File scanning | Phishing warnings | Readable rules | AI tools | AI rules | AI proof',
-      'People & devices | Directory | Groups | Computers | Admins',
+      'Protect web | Rules | Test a site | Block appeals | Website categories | Sector packs | Email links | File scanning | Phishing warnings | Readable rules | AI tools | AI rules | AI proof',
+      'People & devices | Directory | Groups | Computers (Windows agent) | Admin users',
       'App access | Cloud apps | Cloud app rules | Physical access',
-      'Investigate | Activity | Cases | Data leaks | Unapproved apps | Safe browser sessions | Admin changes',
+      'Investigate | Activity | Cases | Data leaks (DLP) | Unapproved apps | Safe browser sessions | Admin changes',
       'Reports | Reports | Audit evidence | Send to SIEM | Case webhooks',
-      'System | Health | Tasks | Certificates | Network | Policy backup | Updates | Alerts | Settings | Logs | About this edition | Scripts | Threat intel | Proxy compliance | Runbooks',
+      'System | Service status | Tasks | Certificates | Network | Policy backup | Updates | Alerts | Settings | Logs | About this edition | Scripts | Threat intel feeds | Proxy compliance | Runbooks',
     ])
   })
 

@@ -135,7 +135,8 @@ describe('Licence page: the appliance clock went back', () => {
     const text = container.textContent || ''
     expect(text).toContain('رجعت ساعة الجهاز إلى الوراء')
     expect(text).toContain(`وقت الترخيص المفقود: ${minutes('ar-SA', 20)}`)
-    expect(text).toContain('المدير الأعلى')
+    // superadmin = «مسؤول أعلى» (CTO term list; slice 14 ruled text)
+    expect(text).toContain('المسؤول الأعلى')
     cleanup()
   })
 
@@ -222,7 +223,8 @@ describe('Licence page: the licence cannot be verified right now', () => {
     const text = notice.textContent || ''
     expect(text).toContain('Licence cannot be verified right now')
     expect(text).toMatch(/licensed features are off/i)
-    expect(text).toContain('System › Health')
+    // CTO slice-14 terms (Q-1): the Health page is "Service status"; round 3 uses its menu path.
+    expect(text).toContain('System › Service status')
     expect(text).toContain('swg-admin license clock-reset')
     expect(text).not.toMatch(/invalid|tampered|expired/i)
     cleanup()

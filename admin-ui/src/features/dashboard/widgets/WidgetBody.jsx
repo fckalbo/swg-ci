@@ -187,7 +187,7 @@ function AlertsOpen() {
     return (
       <div className="space-y-1 text-sm">
         <p className="flex items-center gap-1.5 font-semibold text-ink">
-          <CircleCheckIcon className="size-4 text-allow" aria-hidden />
+          <CircleCheckIcon className="size-4 text-ink-slate" aria-hidden />
           {t('console.val.alertsAllClear')}
         </p>
         <p className="text-xs text-ink-slate">{t('console.bell.allClearAt', { time: formatTime(s.as_of, i18n.language) || '—' })}</p>

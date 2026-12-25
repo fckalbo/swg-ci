@@ -47,5 +47,6 @@ export function revokeBoundMessage(data, t) {
   if (bound.sync_held !== false) {
     return t('internal.revokeBoundUnknown')
   }
-  return t('internal.revokeBound', { minutes })
+  // count picks the plural form (en one/other, ar six forms); the text shows {{minutes}} (ruling P4).
+  return t('internal.revokeBound', { minutes, count: minutes })
 }

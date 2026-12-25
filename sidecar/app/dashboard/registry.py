@@ -499,8 +499,11 @@ ROLE_DEFAULTS: dict[str, list[list[str]]] = {
         ["alerts.open", "S"], ["kpi.requests", "S"], ["trend.traffic", "M"], ["certs.expiry", "S"],
         ["gauge.licence", "S"], ["health.strip", "L"],
     ],
+    # W10 A12 / plan §4.10 item 3: no Access requests (appeals.pending) in the helpdesk default.
+    # D10 has three widgets and its third was Access requests, so alerts.open takes that place (CTO
+    # ruling W8 PARITY); it is in the helpdesk catalog (the scoped inbox, require_role("console")).
     "helpdesk": [
-        ["gauge.fleet", "S"], ["appeals.pending", "S"], ["health.strip", "L"],
+        ["gauge.fleet", "S"], ["alerts.open", "S"], ["health.strip", "L"],
     ],
 }
 

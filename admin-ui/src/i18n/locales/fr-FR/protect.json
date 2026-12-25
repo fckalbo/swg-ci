@@ -1,14 +1,14 @@
 {
   "categories": {
     "notLicensedTitle": "402 Paiement requis : fonctionnalité sans licence",
-    "notLicensedDescription": "Les catégories de sites font partie de l'édition de cette boîte (Community Lite et Standard). Elles sont désactivées seulement si une licence signée omet category_blocking — voir Paramètres → Facturation.",
+    "notLicensedDescription": "Les catégories de sites font partie de l'édition de cette boîte (Community Lite et Standard). Elles sont désactivées seulement si une licence signée omet category_blocking — voir Système › Paramètres › Licence et facturation.",
     "appliesToEveryone": "Activer ou désactiver une catégorie s'applique à tous ceux qui utilisent cette passerelle.",
     "title": "Catégories de sites Web",
     "subtitle": "De courtes listes de départ que vous complétez et activez. Il n’y a pas de flux de catégories : une catégorie ne bloque que les sites qu’elle contient. Vos règles Toujours autoriser l’emportent toujours.",
     "syncComplete": "Synchronisation terminée",
     "syncSuccess": "Instantané compilé avec succès !",
     "licenseRequired": "Licence requise",
-    "licenseRequiredDetail": "La synchronisation périphérique des catégories est incluse dans l'édition de cette boîte. Elle n'est indisponible que si une licence signée omet category_blocking. Voir Paramètres → Facturation.",
+    "licenseRequiredDetail": "La synchronisation périphérique des catégories est incluse dans l'édition de cette boîte. Elle n'est indisponible que si une licence signée omet category_blocking. Voir Système › Paramètres › Licence et facturation.",
     "syncFailed": "La synchronisation a échoué",
     "updateFailed": "Échec de la mise à jour de la catégorie",
     "loadError": "Impossible de charger les catégories",
@@ -214,7 +214,104 @@
     "expiryDateHint": "Choisir une date de fin",
     "expiryDateLabel": "Date de fin",
     "expiryNever": "Jamais",
-    "expiryNeverHint": "Reste jusqu'à suppression manuelle"
+    "expiryNeverHint": "Reste jusqu'à suppression manuelle",
+    "watchBanner": "Les règles par groupe et par personne sont en observation seulement. L’Activité montre ce qu’elles feraient ; personne ne gagne ni ne perd d’accès pour l’instant.",
+    "oldConsole": {
+      "active_one": "{{count}} règle par personne ou par groupe s’applique toujours. Les règles par groupe exigent la nouvelle console, qui est désactivée. Un super administrateur peut réactiver la nouvelle console.",
+      "active_other": "{{count}} règles par personne et par groupe s’appliquent toujours. Les règles par groupe exigent la nouvelle console, qui est désactivée. Un super administrateur peut réactiver la nouvelle console.",
+      "watch_one": "{{count}} règle par personne ou par groupe est en observation seulement : elle ne change l’accès de personne. Les règles par groupe exigent la nouvelle console, qui est désactivée. Un super administrateur peut réactiver la nouvelle console.",
+      "watch_other": "{{count}} règles par personne et par groupe sont en observation seulement : elles ne changent l’accès de personne. Les règles par groupe exigent la nouvelle console, qui est désactivée. Un super administrateur peut réactiver la nouvelle console.",
+      "off_one": "{{count}} règle par personne ou par groupe est enregistrée mais désactivée. Les règles par groupe exigent la nouvelle console, qui est désactivée. Un super administrateur peut réactiver la nouvelle console.",
+      "off_other": "{{count}} règles par personne et par groupe sont enregistrées mais désactivées. Les règles par groupe exigent la nouvelle console, qui est désactivée. Un super administrateur peut réactiver la nouvelle console.",
+      "rowReadOnly": "Géré dans la nouvelle console",
+      "sectionTitle": "Règles par groupe et par personne",
+      "sectionNote": "Elles ne s’appliquent que quand la passerelle sait qui navigue.",
+      "filterChip": "Groupes et personnes {{count}}",
+      "colManaged": "Où elle est gérée"
+    },
+    "subtitleScoped": "Sites que tout le monde, un groupe ou une personne peut toujours atteindre ou jamais. Les changements arrivent sur chaque passerelle en quelques secondes.",
+    "colAppliesTo": "S’applique à",
+    "appliesTo": {
+      "everyone": "Tout le monde",
+      "groups": "Ces groupes",
+      "people": "Ces personnes"
+    },
+    "appliesToMore": "{{first}} +{{count}}",
+    "filterAppliesTo": "S’applique à : {{value}}",
+    "coverageTitle": "La passerelle savait qui naviguait pour {{known}} requêtes sur {{total}} aujourd’hui.",
+    "coverageBody": "Les règles par groupe et par personne ne s’appliquent qu’à celles-ci. Les {{unknown}} autres requêtes (Wi-Fi invité, PC sans agent, personne de connecté) ont suivi les règles pour tout le monde.",
+    "orderFooter": "La règle d’une personne passe avant celle de son groupe ; la règle d’un groupe passe avant la règle pour tout le monde.",
+    "siteHint": "Pas besoin de https://. Les sous-domaines sont inclus.",
+    "whatHappens": "Ce qui doit se passer",
+    "addGroup": "Ajouter un groupe…",
+    "addPerson": "Ajouter une personne…",
+    "affects": "Concerne {{people}} personnes de {{group}} · {{seen}} ont navigué cette semaine",
+    "showPeople": "Voir les personnes",
+    "whichWins": {
+      "title": "Quelle règle l’emporte",
+      "r1": "Une règle pour une personne passe avant toute règle de ses groupes.",
+      "r2": "La règle d’un groupe passe avant toute règle pour tout le monde.",
+      "r3": "Si deux groupes d’une personne ne sont pas d’accord, le blocage l’emporte.",
+      "r4": "Si aucune règle ne correspond, les catégories de sites puis le contrôle IA décident.",
+      "r0": "Les sites bloqués pour la sécurité restent bloqués. Aucune règle ne peut les ouvrir.",
+      "hereGroupAllow": "Ici : {{group}} peut atteindre {{site}}. Les autres restent bloqués par « {{rule}} ».",
+      "hereGroupBlock": "Ici : {{group}} ne peut pas atteindre {{site}}. Les personnes hors de {{group}} suivent les règles pour tout le monde.",
+      "herePerson": "Ici : cette règle décide pour {{person}} sur {{site}}, quelles que soient les règles de ses groupes.",
+      "hereEveryone": "Ici : tout le monde suit cette règle pour {{site}}, sauf si une règle par personne ou par groupe dit autre chose.",
+      "siteOverCategory": "À l’intérieur d’un même niveau (une personne, un groupe ou tout le monde), une règle pour un site passe avant une règle pour sa catégorie. Entre niveaux, c’est le niveau qui décide d’abord.",
+      "cardSubtitle": "Le niveau décide d’abord. C’est seulement à l’intérieur d’un niveau qu’une règle de site passe avant une règle de catégorie.",
+      "ladder": {
+        "security": "Sécurité",
+        "person": "Une personne",
+        "group": "Un groupe",
+        "noRule": "Aucune règle",
+        "then": "puis",
+        "siteBeatsCategory": "Le site passe avant la catégorie"
+      },
+      "examplesTitle": "Exemples tirés de vos règles",
+      "examplesNote": "Chaque ligne est vérifiée avec les règles actuelles des passerelles.",
+      "exampleTag": "{{who}} · {{target}} · {{verdict}}",
+      "tag": {
+        "site": "site",
+        "category": "catégorie"
+      }
+    },
+    "afterSave": "Après l’enregistrement",
+    "knownLabel": "Une personne de {{group}}",
+    "unknownLabel": "Une personne que la passerelle ne peut pas identifier",
+    "unknownBoxTitle": "Quand la passerelle ne sait pas qui navigue",
+    "unknownBoxBody": "Le Wi-Fi invité et les PC sans agent ne portent aucun nom. Seules les règles pour tout le monde s’y appliquent : l’autorisation de ce groupe ne s’ouvre jamais pour eux.",
+    "nameLabel": "Nom",
+    "nameHint": "(affiché dans l’Activité)",
+    "watchNote": "Les règles par groupe sont en observation seulement. Cette règle montrera dans l’Activité ce qu’elle ferait, sans changer l’accès de personne.",
+    "conflicts": {
+      "title": "Avant d’enregistrer",
+      "opensEveryoneBlock": "Cette autorisation ouvre {{site}} pour {{group}}. Les autres restent bloqués par « {{rule}} ».",
+      "groupsDisagree": "{{person}} est dans {{allowGroup}} (autorisé) et {{blockGroup}} (bloqué). Le blocage l’emporte : l’accès reste bloqué pour {{person}}.",
+      "personOverrides": "{{person}} a sa propre règle pour ce site, et elle passe avant cette règle de groupe.",
+      "siteBeatsCategory": "{{site}} a sa propre règle au même niveau (« {{siteRule}} ») : cette règle de catégorie ne s’y applique pas.",
+      "levelBeatsSite": "Cette règle pour {{group}} couvre aussi {{site}}, que nomme la règle pour tout le monde « {{siteRule}} ». La règle d’un groupe passe en premier : cette règle décide donc pour {{group}}."
+    },
+    "target": {
+      "label": "Règle pour",
+      "site": "Un site",
+      "category": "Une catégorie de sites"
+    },
+    "addSubtitleD12": "Un site ou une catégorie de sites entière, pour tout le monde, un groupe ou une personne.",
+    "categoryHint": "La passerelle range chaque site dans une catégorie au moment du contrôle. Si un site change de catégorie, la règle suit la nouvelle catégorie.",
+    "uncategorised": "Les sites sans catégorie ne sont pas concernés par une règle de catégorie.",
+    "securityRefused": {
+      "title": "Ce site est bloqué pour la sécurité",
+      "body": "{{site}} est bloqué car {{reason}}. Aucune règle par groupe ou par personne ne peut l’ouvrir. Si vous pensez que c’est une erreur, demandez à votre équipe sécurité de vérifier le site.",
+      "reason": {
+        "threat": "il figure sur une liste de menaces connues",
+        "securityCategory": "il est dans la catégorie de sécurité « {{category}} »",
+        "lookalike": "il imite le nom d’un autre site"
+      },
+      "categoryTitle": "Cette catégorie est bloquée pour la sécurité",
+      "categoryBody": "« {{category}} » est une catégorie de sécurité. Aucune règle par groupe ou par personne ne peut l’ouvrir. Si vous pensez qu’un site s’y trouve par erreur, demandez à votre équipe sécurité de vérifier ce site."
+    },
+    "floorRowNote": "Désormais bloqué pour la sécurité : cette règle n’ouvre plus {{site}}."
   },
   "import": {
     "title": "Importer une liste",
@@ -269,10 +366,43 @@
       "ai": "IA",
       "category": "Catégorie",
       "would_be_checked_by_ai": "serait vérifié par l’IA"
+    },
+    "subtitleW11": "Voyez ce qu’une personne obtiendrait pour un site et quelle règle décide. Rien n’est envoyé au site.",
+    "testAs": "Personne ou groupe (facultatif)",
+    "testAsHelp": "Laissez vide pour tester les règles pour tout le monde. Les règles d’une personne ou d’un groupe ne s’appliquent qu’aux personnes que la passerelle identifie ; les autres ont les règles pour tout le monde.",
+    "testAsEmpty": "Aucune personne ni aucun groupe choisi : affichage des règles pour tout le monde.",
+    "testAsNoMatch": "Aucune personne ni aucun groupe ne correspond à « {{query}} ».",
+    "resultGroup": "Une personne de {{group}} obtient : {{verdict}}",
+    "testAsUnknown": "Une personne non identifiée",
+    "result": "{{person}} obtient : {{verdict}}",
+    "resultGroups": "{{person}} est dans {{groups}}. Vérifié avec les règles actuelles des passerelles (version {{version}}).",
+    "decidesGroup": "La règle « {{rule}} » de {{group}} décide : la règle d’un groupe passe avant la règle pour tout le monde.",
+    "decidesPerson": "La règle propre à {{person}}, « {{rule}} », décide : la règle d’une personne passe avant celles de ses groupes.",
+    "decidesEveryone": "La règle pour tout le monde « {{rule}} » décide : {{person}} n’a aucune règle par personne ou par groupe pour ce site.",
+    "decidesSecurity": "Ce site est bloqué pour la sécurité. Aucune règle par groupe ou par personne ne peut l’ouvrir.",
+    "whoGetsWhat": "Qui obtient quoi pour ce site",
+    "whoGetsWhatSub": "Chaque règle qui nomme {{site}}, de la plus précise à tout le monde.",
+    "colWho": "Qui",
+    "colGets": "Obtient",
+    "everyoneElse": "Tous les autres",
+    "everyoneElseSub": "Pas dans {{groups}}",
+    "unknownSub": "Wi-Fi invité, PC sans agent",
+    "groupAllowsNeverApply": "les autorisations de groupe ne s’appliquent jamais",
+    "footer": "Le test lit les mêmes règles que les passerelles. Il ne change rien et ne prévient personne.",
+    "app": {
+      "sentence": "Est-ce que {{person}} peut atteindre {{app}} ?",
+      "ariaPerson": "Personne",
+      "ariaApp": "Appli ou site",
+      "yes": "Oui. {{person}} peut atteindre {{app}}.",
+      "allowedBy": "Autorisé par l’accès de {{group}}.",
+      "no": "Non. {{person}} ne peut pas atteindre {{app}}.",
+      "blockedBy": "{{group}} la bloque, et le blocage d’un groupe l’emporte sur une autorisation.",
+      "howToChange": "Pour lui ouvrir l’accès, retirez le blocage de {{group}} sur {{app}} dans Qui accède à quoi.",
+      "notInAnyGroup": "{{person}} n’est dans aucun groupe qui a accès à {{app}}."
     }
   },
   "access": {
-    "title": "Demandes d'accès",
+    "title": "Contestations de blocage",
     "subtitle": "Approuvez un site ou un motif, ou refusez.",
     "tabRequests": "Demandes ({{count}})",
     "tabSuggested": "Motifs suggérés",
@@ -287,7 +417,7 @@
     "noMessage": "Aucun message",
     "gates": "Pourquoi bloqué",
     "reasonGap": "Motif en clair",
-    "reasonGapDetail": "decided_by n'est pas renvoyé sur les demandes.",
+    "reasonGapDetail": "decided_by n'est pas encore renvoyé sur les contestations.",
     "approveSite": "Autoriser ce site",
     "approvePattern": "Autoriser le motif",
     "approvePatternShort": "Approuver",
@@ -448,7 +578,7 @@
     "plainHttpOnlyBody": "Cette appliance n'inspecte pas le HTTPS : les fichiers téléchargés en HTTPS passent sans analyse. Seuls les téléchargements en HTTP simple sont analysés.",
     "httpsUnknownBody": "Les téléchargements HTTPS ne sont analysés que là où l'inspection HTTPS est activée ; ailleurs, seuls les téléchargements en HTTP simple sont analysés.",
     "modeLockedInstallOff": "Verrouillé : l'analyse est désactivée à l'installation, l'enregistrement serait refusé. Définissez d'abord FF_FILE_SCAN_ENABLED=1 et redéployez.",
-    "openHealth": "Ouvrir Santé",
+    "openHealth": "Ouvrir « État des services »",
     "settingsTitle": "Paramètres",
     "settingsSubtitleAdmin": "S'applique à toutes les passerelles sous 15 secondes.",
     "settingsSubtitleView": "Seul un super admin peut modifier ces paramètres.",
@@ -566,5 +696,66 @@
     "applyGated": "L'application nécessite OPA activé et une confirmation explicite — pas encore disponible dans l'interface.",
     "statusErrorKeepsWorking": "Vous pouvez encore consulter et modifier les règles dans Règles.",
     "previewTruncated": "Affichage de 12 sur {{count}} — ouvrez Règles pour tout voir"
+  },
+  "timedAccess": {
+    "title": "Accès temporaire",
+    "subtitle": "Ouvrez un site pour un groupe ou une personne pendant une durée fixée. L’accès se termine tout seul.",
+    "endsByItself": "Se termine tout seul. Vous pouvez y mettre fin plus tôt.",
+    "unreadableEnd": "Si une passerelle ne peut pas lire l’heure de fin, elle arrête l’accès aussitôt plutôt que de le laisser ouvert.",
+    "openPagesNote": "Les pages déjà ouvertes peuvent continuer à fonctionner jusqu’à ce que le navigateur ferme la connexion.",
+    "colWho": "Qui",
+    "colTarget": "Site ou catégorie",
+    "colEnds": "Fin",
+    "colReason": "Motif",
+    "colGivenBy": "Accordé par",
+    "endsAt": "fin à {{time}} · reste {{left}}",
+    "announce15": "L’accès temporaire de {{who}} à {{target}} se termine dans 15 minutes.",
+    "announce5": "L’accès temporaire de {{who}} à {{target}} se termine dans 5 minutes.",
+    "announceEnded": "L’accès temporaire de {{who}} à {{target}} est terminé.",
+    "endNow": "Terminer maintenant",
+    "howItEnds": "Comment cela se termine",
+    "recentChanges": "Changements récents",
+    "give": {
+      "title": "Donner un accès temporaire",
+      "who": "Qui",
+      "reason": "Motif (obligatoire)",
+      "reasonMissing": "Indiquez pourquoi cet accès est nécessaire.",
+      "askedBy": "Demandé par",
+      "button": "Donner l’accès pour {{duration}}",
+      "previewCaption": "{{person}} · {{group}}"
+    },
+    "end": {
+      "title": "Terminer l’accès maintenant ?",
+      "body": "{{who}} perd l’accès à {{target}} à la prochaine requête. Pour le rendre, donnez à nouveau un accès temporaire.",
+      "reason": "Motif (facultatif)",
+      "keep": "Garder l’accès",
+      "confirm": "Terminer l’accès maintenant",
+      "toast": "Accès terminé. Inscrit dans Changements des administrateurs."
+    },
+    "empty": {
+      "title": "Aucun accès temporaire en cours",
+      "body": "Utilisez l’accès temporaire quand un groupe ou une personne a besoin d’un site peu de temps, par exemple IT sur video.example.com pendant 2 heures."
+    },
+    "requesterEnded": "Votre accès temporaire à {{target}} est terminé.",
+    "preset": {
+      "1h": "1 heure",
+      "2h": "2 heures",
+      "endOfDay": "Fin de journée ({{zone}})",
+      "7d": "7 jours",
+      "30d": "30 jours",
+      "90d": "90 jours",
+      "custom": "Personnalisé (90 jours au plus)",
+      "customEveryone": "Personnalisé (30 jours au plus)"
+    },
+    "maxHelp": {
+      "scoped": "Un groupe ou une personne peut obtenir jusqu’à 90 jours.",
+      "everyone": "L’accès pour tout le monde dure 30 jours au plus. Pour plus longtemps, donnez-le à un groupe ou à une personne."
+    },
+    "tooLong": {
+      "scoped": "Un accès temporaire pour un groupe ou une personne dure 90 jours au plus.",
+      "everyone": "Un accès temporaire pour tout le monde dure 30 jours au plus. Raccourcissez-le ou donnez-le à un groupe ou à une personne."
+    },
+    "categoryNeedsScope": "Une catégorie entière ne peut être ouverte que pour un groupe ou une personne. Pour tout le monde, choisissez un site.",
+    "endOfDayNote": "« Fin de journée » correspond à 23 h 59 ({{zone}}), fixé au moment où vous donnez l’accès."
   }
 }

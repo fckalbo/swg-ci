@@ -48,7 +48,7 @@
     "consoleUsers": "{{count}} utilisateurs console",
     "auditOk": "Chaîne d'audit intacte",
     "auditBroken": "Problème de chaîne d'audit",
-    "appeals": "{{count}} demandes en attente",
+    "appeals": "{{count}} contestations en attente",
     "seats": "{{active}} sièges sur {{max}}",
     "blocked": "{{count}} blocages (7 j)",
     "topBlocked": "{{count}} sites les plus bloqués",
@@ -58,7 +58,33 @@
     "pcsOnPath": "{{onPath}} PC sur {{total}} sur le chemin",
     "noPcs": "Aucun PC inscrit",
     "syncInProgress": "Synchronisation d’annuaire en cours",
-    "directorySsoOff": "SSO d’annuaire désactivé"
+    "directorySsoOff": "SSO d’annuaire désactivé",
+    "alertsOpen_one": "{{count}} alerte ouverte",
+    "alertsOpen_other": "{{count}} alertes ouvertes",
+    "alertsCritical_one": "{{count}} alerte critique",
+    "alertsCritical_other": "{{count}} alertes critiques",
+    "requests_one": "{{count}} requête (24 h)",
+    "requests_other": "{{count}} requêtes (24 h)",
+    "errors_one": "{{count}} compteur d'erreur",
+    "errors_other": "{{count}} compteurs d'erreur",
+    "cases_one": "{{count}} dossier",
+    "cases_other": "{{count}} dossiers",
+    "dlpFlags_one": "{{count}} signalement DLP (détection)",
+    "dlpFlags_other": "{{count}} signalements DLP (détection)",
+    "recentBlocks_one": "{{count}} blocage récent",
+    "recentBlocks_other": "{{count}} blocages récents",
+    "backups_one": "{{count}} sauvegarde sur l'appareil",
+    "backups_other": "{{count}} sauvegardes sur l'appareil",
+    "adminChanges_one": "{{count}} changement d'admin récent",
+    "adminChanges_other": "{{count}} changements d'admin récents",
+    "consoleUsers_one": "{{count}} utilisateur console",
+    "consoleUsers_other": "{{count}} utilisateurs console",
+    "appeals_one": "{{count}} contestation en attente",
+    "appeals_other": "{{count}} contestations en attente",
+    "topBlocked_one": "{{count}} site parmi les plus bloqués",
+    "topBlocked_other": "{{count}} sites les plus bloqués",
+    "blocked_one": "{{count}} blocage (7 j)",
+    "blocked_other": "{{count}} blocages (7 j)"
   },
   "views": {
     "noc": {
@@ -220,7 +246,7 @@
       "title": "État de l'agent"
     },
     "technician.appeals": {
-      "title": "Demandes assignées"
+      "title": "Contestations assignées"
     },
     "manager.licence": {
       "title": "Sièges de licence"

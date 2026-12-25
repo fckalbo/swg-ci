@@ -24,12 +24,12 @@ export function CatalogCard({ entry, added, full, onAdd }) {
         </p>
       </div>
       {entry.licence_needed ? (
-        <span className="inline-flex shrink-0 items-center gap-1 rounded-sm border border-dashed border-ink-faint px-2 py-1 text-xs text-ink-slate">
+        <span className="inline-flex shrink-0 items-center gap-1 rounded-sm border border-dashed border-not-measured-stroke px-2 py-1 text-xs text-ink-slate">
           <CircleDashedIcon className="size-3.5" aria-hidden />
           {t('console.dash.licenceNeeded')}
         </span>
       ) : added ? (
-        <span className="inline-flex shrink-0 items-center gap-1 rounded-sm border border-petrol bg-petrol-wash px-2 py-1 text-xs font-medium text-petrol">
+        <span className="inline-flex shrink-0 items-center gap-1 rounded-sm border border-[var(--chip-selected-edge)] bg-[var(--chip-selected-bg)] px-2 py-1 text-xs font-medium text-[var(--chip-selected-fg)]">
           <CheckIcon className="size-3.5" aria-hidden />
           {t('console.dash.added')}
         </span>

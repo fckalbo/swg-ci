@@ -1063,3 +1063,12 @@ def _w8_console_on_for_w8_tests(request: pytest.FixtureRequest, monkeypatch: pyt
     name = (getattr(module, "__name__", "") or "").rsplit(".", 1)[-1]
     if name in _W8_CONSOLE_ON_MODULES:
         monkeypatch.setenv("SWG_CONSOLE_W8", "1")
+        # W8 slice 2: the switch is a runtime setting in Redis that fails closed when Redis cannot be
+        # read. These tests have no Redis: say "readable, nothing stored", so the environment default
+        # above applies (the runtime setting itself is test_w8_switch_runtime.py).
+        from sidecar.app import console_switch
+
+        async def _none() -> None:
+            return None
+
+        monkeypatch.setattr(console_switch, "_get_stored", _none)

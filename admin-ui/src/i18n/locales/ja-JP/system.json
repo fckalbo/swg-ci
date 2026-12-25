@@ -114,9 +114,7 @@
     "noActiveLicense": "No active enterprise license",
     "expired": "Expired",
     "expiresInDays": "Expires in {{count}} day",
-    "expiresInDays_plural": "Expires in {{count}} days",
     "expiresInHours": "Expires in {{count}} hour",
-    "expiresInHours_plural": "Expires in {{count}} hours",
     "utilization": "Utilization",
     "utilizationHint": "Licensed seat allocation for this deployment.",
     "activeSeatsUnlicensed": "Active Seats: 0 / 0",
@@ -131,7 +129,11 @@
     "verifying": "Verifying…",
     "activateLicense": "Activate license",
     "noLicenceNeeded": "This pack needs no licence file",
-    "statusNotRequired": "Not required"
+    "statusNotRequired": "Not required",
+    "expiresInDays_one": "Expires in {{count}} days",
+    "expiresInDays_other": "Expires in {{count}} days",
+    "expiresInHours_one": "Expires in {{count}} hours",
+    "expiresInHours_other": "Expires in {{count}} hours"
   },
   "backup": {
     "title": "Policy backup",

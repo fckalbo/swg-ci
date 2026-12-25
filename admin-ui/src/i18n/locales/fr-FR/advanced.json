@@ -2,7 +2,7 @@
   "badge": "Avancé",
   "rail": {
     "hiddenTitle": "Les outils avancés sont masqués dans votre menu",
-    "hiddenBody": "Activez « Afficher les outils avancés » en bas du menu pour voir Portes d'honnêteté, Scripts, Veille sur les menaces, Conformité au proxy, Packs optionnels, Sites et Runbooks sous Système › Avancé."
+    "hiddenBody": "Activez « Afficher les outils avancés » en bas du menu de gauche. Les pages avancées apparaissent alors sous Système, dans le groupe Avancé."
   },
   "notAllowed": {
     "adminTitle": "Rôle administrateur requis",
@@ -14,7 +14,7 @@
     "roleAdmin": "administrateur",
     "roleAudit": "auditeur",
     "roleSuperadmin": "super administrateur",
-    "appearanceLink": "Paramètres › Apparence"
+    "appearanceLink": "Système › Paramètres › Apparence et langue"
   },
   "common": {
     "refresh": "Vérifier à nouveau",
@@ -132,8 +132,8 @@
     "honesty": "Rien n'est bloqué ici. Détecter et examiner seulement.",
     "configured": "À l'écoute",
     "notConfigured": "Non configuré",
-    "notConfiguredBody": "Activez la collecte conformité proxy, ou ouvrez Ordinateurs › Hors du chemin pour les problèmes d'inscription.",
-    "offPathLink": "Ordinateurs › Hors du chemin",
+    "notConfiguredBody": "Activez la collecte conformité proxy. Pour les problèmes d'inscription, ouvrez",
+    "offPathLink": "Personnes et appareils › Ordinateurs (agent Windows)",
     "listTitle": "DNS soupçonné non proxifié",
     "listEmpty": "Aucun événement dans la fenêtre.",
     "fixPc": "Ouvrir ce PC",

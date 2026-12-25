@@ -1,5 +1,5 @@
 import { useId, useState } from 'react'
-import { ServerIcon, TriangleAlertIcon } from 'lucide-react'
+import { CircleQuestionMarkIcon, ServerIcon, TriangleAlertIcon } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useEdition } from '@/app/EditionContext.jsx'
@@ -57,13 +57,53 @@ export default function GatewaySyncStatus({ variant = 'bar' }) {
   }
 
   if (query.isPending) {
-    return <span className="hidden items-center gap-1.5 text-xs text-ink-slate lg:inline-flex">{t('shell.gatewayChecking')}</span>
+    return (
+      <span className="hidden max-w-[16rem] shrink-0 items-center gap-1.5 whitespace-nowrap text-xs text-ink-slate xl:inline-flex" title={t('shell.gatewayChecking')}>
+        <span className="min-w-0 truncate">{t('shell.gatewayChecking')}</span>
+      </span>
+    )
   }
   if (query.isError || state.state === 'unknown') {
-    return <span className="hidden items-center gap-1.5 text-xs text-ink-slate lg:inline-flex">{t('shell.gatewayUnavailable')}</span>
+    const unavailable = t('shell.gatewayUnavailable')
+    // CTO (RULING W8 S12 FRAMES 2, B): a state we cannot verify must not look like silence,
+    // so "unavailable" keeps an icon from lg; the words show from xl. Only "checking" shows nothing.
+    return (
+      <span className="relative hidden max-w-[16rem] shrink-0 lg:inline-flex">
+        <button
+          type="button"
+          title={unavailable}
+          aria-label={unavailable}
+          className="inline-flex min-w-0 max-w-full shrink-0 items-center gap-1.5 whitespace-nowrap text-xs text-ink-slate"
+          aria-expanded={open}
+          aria-controls={popoverId}
+          onClick={() => setOpen((v) => !v)}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') setOpen(false)
+          }}
+        >
+          <CircleQuestionMarkIcon className="size-3.5 shrink-0 text-ink-slate" aria-hidden />
+          <span className="hidden min-w-0 truncate xl:inline">{unavailable}</span>
+        </button>
+        {open ? (
+          <div
+            id={popoverId}
+            role="dialog"
+            aria-label={unavailable}
+            className="absolute end-0 top-full z-40 mt-2 w-80 rounded-lg border border-seam bg-panel p-3 text-left shadow-md"
+          >
+            <p className="text-sm font-semibold text-ink">{unavailable}</p>
+            <Link to="/health" className="mt-2 inline-block text-xs font-medium text-ink underline" onClick={() => setOpen(false)}>
+              {t('shell.openHealth')}
+            </Link>
+          </div>
+        ) : null}
+      </span>
+    )
   }
 
   const healthy = state.state === 'sync'
+  // CTO: below xl the words are hidden, so a gateway that is not healthy keeps a warning icon from lg.
+  const showFromLg = !healthy || state.entryPointDown
   const label = state.entryPointDown
     ? t('shell.entryPointDown')
     : healthy
@@ -73,12 +113,22 @@ export default function GatewaySyncStatus({ variant = 'bar' }) {
   const appliedLabel = hasApplied
     ? ` · ${t('shell.policyApplied')} ${t('shell.policyAppliedOf', { applied: appliedCount, total: appliedTotal })}`
     : ''
+  // One string for the bar: shown truncated if it must be, always whole in the title and to screen readers.
+  const barText = `${label}${
+    healthy && !state.entryPointDown
+      ? ` · ${t('shell.gatewayBarOf', { up: state.up, total: state.total })}`
+      : !healthy && !state.entryPointDown
+        ? ` · ${t('shell.gatewayBarOfUp', { up: state.up, total: state.total })}`
+        : ''
+  }${appliedLabel}`
 
   return (
-    <span className="relative hidden lg:inline-flex">
+    <span className={`relative hidden max-w-[16rem] shrink-0 ${showFromLg ? 'lg:inline-flex' : 'xl:inline-flex'}`}>
       <button
         type="button"
-        className={`inline-flex items-center gap-1.5 text-xs ${healthy && !state.entryPointDown ? 'text-ink-slate' : 'text-safe'}`}
+        title={barText}
+        aria-label={barText}
+        className={`inline-flex min-w-0 max-w-full shrink-0 items-center gap-1.5 whitespace-nowrap text-xs ${healthy && !state.entryPointDown ? 'text-ink-slate' : 'text-safe'}`}
         aria-expanded={open}
         aria-controls={popoverId}
         onClick={() => setOpen((v) => !v)}
@@ -87,20 +137,11 @@ export default function GatewaySyncStatus({ variant = 'bar' }) {
         }}
       >
         {healthy && !state.entryPointDown ? (
-          <ServerIcon className="size-3.5 shrink-0 text-allow" aria-hidden />
+          <ServerIcon className="size-3.5 shrink-0 text-ink-slate" aria-hidden />
         ) : (
           <TriangleAlertIcon className="size-3.5 shrink-0 text-safe" aria-hidden />
         )}
-        <span>
-          {label}
-          {healthy && !state.entryPointDown
-            ? ` · ${t('shell.gatewayBarOf', { up: state.up, total: state.total })}`
-            : null}
-          {!healthy && !state.entryPointDown
-            ? ` · ${t('shell.gatewayBarOfUp', { up: state.up, total: state.total })}`
-            : null}
-          {appliedLabel}
-        </span>
+        <span className="hidden min-w-0 truncate xl:inline">{barText}</span>
       </button>
       {open ? (
         <div

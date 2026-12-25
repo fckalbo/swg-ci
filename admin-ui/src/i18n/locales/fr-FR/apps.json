@@ -85,7 +85,7 @@
   "matrix": {
     "title": "Qui accède à quoi",
     "subtitle": "Chaque équipe face à chaque appli cloud. Modifiez une case, vérifiez, puis appliquez.",
-    "honesty": "Les grants compilent vers Pomerium (interne) et les listes CASB (cloud). Observation seule tant que la moitié correspondante n’est pas appliquée. Les rôles console n’ouvrent pas les applis.",
+    "honesty": "Les accès donnés ici s’appliquent aux applis internes et aux applis cloud. Chaque côté reste en observation seulement tant qu’il n’est pas appliqué. Les rôles de la console n’ouvrent pas les applis.",
     "loadError": "Impossible de charger le tableau",
     "errorKeepsWorking": "Les passerelles gardent leurs règles. Personne ne gagne ni ne perd d'accès à cause de cette erreur.",
     "loading": "Chargement du tableau…",
@@ -94,7 +94,21 @@
     "counts": "{{groups}} équipes · {{apps}} applis · {{rules}} règles",
     "colTeam": "Équipe",
     "cloudApp": "Appli cloud",
-    "privateApp": "Appli interne"
+    "privateApp": "Appli interne",
+    "errorTestStillWorks": "La page Tester un site fonctionne toujours pour les applis et les sites.",
+    "subtitleW11": "Choisissez un groupe pour voir toutes les applis et tous les sites qu’il atteint, ou une appli pour voir qui peut l’atteindre.",
+    "tabByGroup": "Par groupe",
+    "tabByApp": "Par appli",
+    "tabWebsites": "Sites web",
+    "websitesNote": "Règles web de {{group}}. Modifiez-les sur la page Règles.",
+    "outside": "Dehors : applis cloud",
+    "inside": "Dedans : applis internes",
+    "insideTag": "Module d’accès",
+    "webAppsOnly": "Les applis internes ici sont uniquement des applis web. Partages de fichiers, bureau à distance et SSH ne sont pas couverts.",
+    "peopleTitle": "Personnes qui peuvent atteindre {{app}}",
+    "peopleNote": "Membres des groupes autorisés, sauf ceux d’un groupe qui la bloque.",
+    "errorTitle": "Pas de réponse après 10 secondes",
+    "giveAgain": "Accorder à nouveau"
   },
   "rules": {
     "title": "Règles des applis cloud",
@@ -169,7 +183,7 @@
     "modeToWatch": "Passer en observation",
     "modeConfirmEnforce": "Bloquer les personnes hors équipes autorisées ?",
     "modeConfirmWatch": "Arrêter de bloquer et seulement journaliser ?",
-    "modeConfirmHint": "S'applique en environ 30 secondes et est enregistré dans l'activité admin.",
+    "modeConfirmHint": "S'applique en environ 30 secondes et est enregistré dans « Changements des administrateurs ».",
     "aiTitle": "Applis d'IA",
     "aiOn": "Activé",
     "aiOff": "Désactivé",
@@ -194,13 +208,17 @@
     "statusEnforced": "Les applis internes sont appliquées — les groupes accordés n’atteignent que leurs applis après connexion.",
     "statusDomainAcl": "Une liste de domaines est présente — la console ne dira pas « appliqué » tant qu’elle n’est pas effacée.",
     "domainAclBody": "Les applis à groupes refusent une ACL allowed_domains large. Effacez la liste, accordez par groupe, puis compilez.",
-    "revokeBound": "Après retrait d’un groupe, Amastan met à jour la liste en environ {{minutes}} min (sync annuaire ; groupes locaux plus tôt). Une session ouverte peut continuer jusqu’à l’expiration du cookie Pomerium (1 h) ou une nouvelle connexion. La révocation instantanée partout n’est pas promise.",
+    "revokeBound": "Après retrait d’un groupe, Amastan met à jour la liste en environ {{minutes}} minutes (sync annuaire ; groupes locaux plus tôt). Une session ouverte peut continuer jusqu’à l’expiration de sa connexion (1 h) ou une nouvelle connexion. La révocation instantanée partout n’est pas promise.",
     "revokeBoundHeld": "La sync annuaire est en pause (protection anti-retrait massif). La révocation AD n’avance pas tant qu’un admin n’exécute pas Sync now. Les groupes locaux compilent toujours tout de suite. Caveat cookie (jusqu’à 1 h).",
     "matrixCta": "Qui peut atteindre quoi",
-    "revokeBoundUnknown": "L’état de pause de la sync annuaire n’est pas connu ; Amastan ne revendique donc pas de plafond de fenêtre de sync pour la révocation. Les groupes locaux compilent toujours immédiatement. Une session ouverte peut continuer jusqu’à l’expiration du cookie Pomerium (1 h) ou une nouvelle connexion."
+    "revokeBoundUnknown": "L’état de pause de la sync annuaire n’est pas connu ; Amastan ne revendique donc pas de plafond de fenêtre de sync pour la révocation. Les groupes locaux compilent toujours immédiatement. Une session ouverte peut continuer jusqu’à l’expiration du cookie Pomerium (1 h) ou une nouvelle connexion.",
+    "moduleOffTitle": "L’accès aux applis internes est désactivé sur cette appliance",
+    "moduleOffBody": "Un super administrateur peut activer le module d’accès pour ouvrir des applis web internes par groupe. Les règles web, l’accès temporaire et les applis cloud continuent de fonctionner.",
+    "revokeBound_one": "Après retrait d’un groupe, Amastan met à jour la liste en environ {{minutes}} minute (sync annuaire ; groupes locaux plus tôt). Une session ouverte peut continuer jusqu’à l’expiration de sa connexion (1 h) ou une nouvelle connexion. La révocation instantanée partout n’est pas promise.",
+    "revokeBound_other": "Après retrait d’un groupe, Amastan met à jour la liste en environ {{minutes}} minutes (sync annuaire ; groupes locaux plus tôt). Une session ouverte peut continuer jusqu’à l’expiration de sa connexion (1 h) ou une nouvelle connexion. La révocation instantanée partout n’est pas promise."
   },
   "dev": {
-    "previewNote": "Aperçu développeur — API réelle si le sidecar est joignable ; changez thème et langue dans Paramètres › Apparence."
+    "previewNote": "Aperçu développeur — API réelle si le sidecar est joignable ; changez thème et langue dans Système › Paramètres › Apparence et langue."
   },
   "security": {
     "casb": {
@@ -240,5 +258,15 @@
     "title": "Accès physique",
     "badge": "À venir",
     "body": "À venir : décider qui peut entrer dans quelle zone en connectant votre système de contrôle d’accès. Pas encore disponible — rien sur cette page ne commande une porte aujourd’hui."
+  },
+  "access": {
+    "addTitle": "Ajouter un accès",
+    "until": "Date de fin (facultatif)",
+    "note": "Remarque",
+    "addToChanges": "Ajouter aux changements",
+    "diffGain_one": "{{count}} personne obtient {{app}}",
+    "diffGain_other": "{{count}} personnes obtiennent {{app}}",
+    "diffLose_one": "{{count}} personne perd {{app}}",
+    "diffLose_other": "{{count}} personnes perdent {{app}}"
   }
 }

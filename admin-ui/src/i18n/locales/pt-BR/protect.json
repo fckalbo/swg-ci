@@ -15,8 +15,8 @@
     "openTabHint": "Abra esta guia para carregar a lista.",
     "rowsPerPage": "Linhas por página",
     "zeroEntries": "0 entradas",
-    "showingRange": "Mostrando {{início}}–{{fim}} de {{total}}",
-    "pageIndicator": "Página {{página}} / {{totalPages}}",
+    "showingRange": "Mostrando {{start}}–{{end}} de {{total}}",
+    "pageIndicator": "Página {{page}} / {{totalPages}}",
     "colDomain": "Domínio/IP",
     "colAddedBy": "Adicionado por",
     "colAddedDate": "Data adicionada",
@@ -80,7 +80,7 @@
     "loadError": "Não foi possível carregar a lista de permissões",
     "rowsPerPage": "Linhas por página",
     "zeroEntries": "0 entradas",
-    "showingRange": "Mostrando {{início}}–{{fim}} de {{total}}",
+    "showingRange": "Mostrando {{start}}–{{end}} de {{total}}",
     "colDomain": "Domínio",
     "emptyPage": "Não há linhas nesta página."
   },
@@ -264,7 +264,7 @@
     "rebuildSkipped": "Reconstrução ignorada: {{reason}}",
     "rebuildSuccess": "Instantâneo compilado com sucesso!",
     "rebuildRequestFailed": "Falha na solicitação de reconstrução",
-    "ariaAllowBlock": "Permitir {{permitir}}, bloquear {{bloquear}}"
+    "ariaAllowBlock": "Permitir {{allow}}, bloquear {{block}}"
   },
   "testSite": {
     "testAgain": "Test the site again",

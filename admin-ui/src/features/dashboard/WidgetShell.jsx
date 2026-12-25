@@ -129,7 +129,7 @@ export default function WidgetShell({ widgetId, size, title, meta, href, dashed 
                 onClick={() => editing.onResize(s)}
                 className={cn(
                   'inline-flex h-6 min-w-6 items-center justify-center rounded-sm border px-1 text-xs font-medium',
-                  size === s ? 'border-petrol bg-petrol-wash text-petrol' : 'border-transparent text-ink-slate hover:bg-panel-sunk',
+                  size === s ? 'border-[var(--chip-selected-edge)] bg-[var(--chip-selected-bg)] text-[var(--chip-selected-fg)]' : 'border-transparent text-ink-slate hover:bg-panel-sunk',
                   FOCUS_RING,
                 )}
               >

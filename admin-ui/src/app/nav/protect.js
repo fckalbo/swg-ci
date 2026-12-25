@@ -5,7 +5,7 @@ export const protectItems = [
   item('/rules', 'nav2.rules', 'Rules', policy),
   // W3-C1: Test a site needs policy_editor+ (POST /admin/classify/test), not every signed-in role.
   item('/test-site', 'nav2.testSite', 'Test a site', (a) => a.canPolicyEdit),
-  item('/access-requests', 'nav2.accessRequests', 'Access requests', appealsView),
+  item('/access-requests', 'nav2.accessRequests', 'Block appeals', appealsView),
   item('/categories', 'nav2.categories', 'Website categories', (a) => a.canPolicyEdit),
   item('/sector-packs', 'nav2.packs', 'Sector packs', policy),
   item('/email-links', 'nav2.emailLinks', 'Email links', admin, { module: 'mail' }),

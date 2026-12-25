@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { arPluralParity } from './arPluralParity.js'
 import en from './locales/en-US/people.json'
 import fr from './locales/fr-FR/people.json'
 import ar from './locales/ar-SA/people.json'
@@ -74,9 +75,9 @@ describe('people.json locale parity (People domain strings)', () => {
   const enWindowsKeys = Object.keys(enWindows).sort()
 
   it('has the same key set in en, fr, and ar', () => {
-    for (const { id, data } of FULL_PARITY) {
-      expect(Object.keys(subset(flat(data))).sort(), id).toEqual(enKeys)
-    }
+    expect(Object.keys(subset(flat(fr))).sort(), 'fr-FR').toEqual(enKeys)
+    // ar-SA has six plural forms where en has two (CTO ruling W8 SLICE 13 TEST CHANGES, P1).
+    expect(arPluralParity(enFlat, subset(flat(ar))), 'ar-SA keys').toEqual({ missing: [], extra: [] })
   })
 
   it('has the same identity.windowsLogin key set in all eight locales', () => {

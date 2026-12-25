@@ -31,7 +31,24 @@
       "saveOk": "Sélection d'import enregistrée.",
       "includeGroups": "Importer les groupes (groupes de sécurité AD, en option)",
       "groupsSynced": "Groupes synchronisés : {{count}}",
-      "lastGroupSync": "Dernière synchro des groupes : {{at}}"
+      "lastGroupSync": "Dernière synchro des groupes : {{at}}",
+      "pickGroups": "Choisir des groupes de sécurité un par un",
+      "pickGroupsHint": "Cochez une OU pour importer tous ses groupes, ou choisissez des groupes un par un. Seuls les groupes importés servent dans les règles.",
+      "preview": {
+        "title": "Si vous importez maintenant",
+        "counts": "{{people}} personnes · {{groups}} groupes · {{added}} ajouté(s), {{removed}} retiré(s)",
+        "nothingWritten": "Rien n’est enregistré avant « Enregistrer et importer ».",
+        "partial_one": "{{count}} groupe a plus de 5 000 membres. Ses autorisations ne s’appliquent à personne ; ses blocages s’appliquent aux membres connus.",
+        "partial_other": "{{count}} groupes ont plus de 5 000 membres. Leurs autorisations ne s’appliquent à personne ; leurs blocages s’appliquent aux membres connus."
+      },
+      "saveAndImport": "Enregistrer et importer",
+      "importFailed": "Impossible d’importer depuis l’annuaire. Le dernier import continue de fonctionner.",
+      "held": {
+        "title": "Import suspendu",
+        "body": "Cet import retirerait {{count}} personnes d’un coup : il a été suspendu. Les règles utilisent toujours le dernier bon import. Vérifiez l’annuaire, puis confirmez ou relancez l’import."
+      },
+      "selectedCount_one": "{{count}} OU sélectionnée",
+      "selectedCount_other": "{{count}} OU sélectionnées"
     },
     "users": "Utilisateurs",
     "ldap": {
@@ -204,11 +221,11 @@
     "subtitle": "Agents SWG inscrits (consommateurs de sièges). Sièges actifs : {{active}} / {{max}}{{licensed}}. Licence de l'appareil : {{status}}.",
     "licensedSuffix": "· {{count}} sous licence",
     "licenseModel": "Fonctionnement des sièges de licence",
-    "licenseModelHint": "Chaque ordinateur enrôlé utilise un siège tant qu’il continue de remonter. La licence reste sur cette appliance ; les ordinateurs ne font que la consulter. Pour rapprocher les ordinateurs d’Active Directory, voir Utilisateurs et appareils › Annuaire.",
+    "licenseModelHint": "Chaque ordinateur enrôlé utilise un siège tant qu’il continue de remonter. La licence reste sur cette appliance ; les ordinateurs ne font que la consulter. Pour rapprocher les ordinateurs d’Active Directory, voir Personnes et appareils › Annuaire.",
     "revoked": "Point de terminaison révoqué.",
     "copied": "Copié dans le presse-papiers.",
     "networkNotReady": "Le réseau d'appareils n'est pas prêt",
-    "networkNotReadyDetail": "Terminez le provisionnement du réseau de l’appliance (indiquez CONFIGURÉ) avant d’émettre des codes d’inscription. Ouvrez Paramètres → Réseau pour terminer la configuration.",
+    "networkNotReadyDetail": "Terminez le provisionnement du réseau de l’appliance (indiquez CONFIGURÉ) avant d’émettre des codes d’inscription. Ouvrez Système › Réseau pour terminer la configuration.",
     "enrollmentTitle": "Code d'inscription",
     "enrollmentHint": "Les codes expirent au bout de 30 minutes et sont à usage unique par défaut.",
     "generateCode": "Générer du code",
@@ -293,7 +310,7 @@
       "colAvailable": "Sur l'appliance",
       "colStatus": "État",
       "install": "Installer",
-      "assigned": "Assigné. L'agent installe au prochain heartbeat ou via Logiciels → Installer maintenant.",
+      "assigned": "Assigné. L’agent l’installe au prochain contact du PC avec l’appliance.",
       "empty": "Aucun navigateur signalé et aucun paquet en cache.",
       "present": "Installé",
       "cached": "En cache",
@@ -331,11 +348,17 @@
     "openEndpoints": "Enrollment codes",
     "hostPath": "Appliance path",
     "colFile": "File",
-    "colSize": "Size"
+    "colSize": "Size",
+    "wizard": {
+      "doneHint": "Installation terminée. Vérifiez le PC sur la page Ordinateurs et la passerelle dans « État des services ».",
+      "openHealth": "Ouvrir « État des services »"
+    },
+    "doneHint": "Installation terminée. Vérifiez le PC sur la page Ordinateurs et la passerelle dans « État des services ».",
+    "openHealth": "Ouvrir « État des services »"
   },
   "adminUsers": {
     "title": "Utilisateurs administrateurs",
-    "subtitle": "Opérateurs soutenus par Mongo (superadministrateur uniquement).",
+    "subtitle": "Comptes des opérateurs de la console (superadministrateur uniquement).",
     "addUser": "Ajouter un utilisateur",
     "newAdminTitle": "Nouvel administrateur",
     "newAdminDescription": "Nom d’utilisateur, mot de passe (12 caractères ou plus) et rôles.",
@@ -417,14 +440,14 @@
     "backupPermission": "Sauvegarde des politiques",
     "roleSocAnalyst": "Lit Activité, Journaux, Fuites de données, Dossiers et Historique du navigateur sécurisé ; peut annoter, assigner et clôturer des dossiers et marquer les journaux comme examinés ; ne modifie ni règles, listes, paramètres, utilisateurs ni clés.",
     "tabConsoleRoles": "Rôles console",
-    "roleHelpdesk": "Une recherche personne / PC / IP ; Activité limitée à cette recherche (pas d’export) ; pourquoi bloqué ; état de l’agent et ré-enrôlement ; demandes qui leur sont assignées. Pas de politique, listes, réglages, utilisateurs ni clés."
+    "roleHelpdesk": "Une recherche personne / PC / IP ; Activité limitée à cette recherche (pas d’export) ; pourquoi bloqué ; état de l’agent et ré-enrôlement ; contestations qui leur sont assignées. Pas de politique, listes, réglages, utilisateurs ni clés."
   },
   "access": {
     "groups": {
       "title": "Groupes",
       "subtitle": "Groupes de sécurité AD reflétés depuis la synchro Identité, plus groupes locaux Amastan.",
       "defaultHonesty": "Les groupes AD sont des miroirs en lecture seule. Les groupes locaux ne sont jamais écrits dans Active Directory.",
-      "directoryHint": "Activez l'import des groupes et la synchro sous Identité → Import.",
+      "directoryHint": "Activez « Importer les groupes » dans Personnes et appareils › Annuaire › Importation, puis synchronisez.",
       "importLink": "Ouvrir Import",
       "cardTitle": "Tous les groupes",
       "cardHint": "Les groupes AD et Keycloak sont en lecture seule. Les groupes locaux sont à créer et supprimer ici.",
@@ -470,7 +493,68 @@
       "authorGap": "L'auteur d'un groupe local n'est pas encore renvoyé par l'API.",
       "createdBy": "Créé ici par {{author}}",
       "deleteOk": "Groupe supprimé.",
-      "appsLinkHint": "Accordez l’accès aux applis cloud par équipe sous Accès aux applications › Applis cloud."
+      "appsLinkHint": "Accordez l’accès aux applications cloud par équipe sous Accès aux applications › Applications cloud.",
+      "subtitleW11": "Groupes de votre annuaire, plus les groupes locaux créés sur cette appliance.",
+      "colRulesAccess": "Règles et accès",
+      "managedInAd": "Géré dans l’AD",
+      "managedInAdBody": "Modifiez leurs membres dans Active Directory ; le prochain import apporte le changement ici. Les groupes locaux n’existent que sur cette appliance et ne sont jamais réécrits dans l’AD.",
+      "partial": "Partiel : {{known}} membres connus sur {{total}}",
+      "missing": "Absent de l’annuaire",
+      "missingBody": "Ce groupe a été retiré de l’annuaire. Ses règles ne s’appliquent à personne tant que le groupe n’est pas revenu ou que vous n’avez pas retiré les règles.",
+      "importOffTitle": "L’import des groupes est désactivé",
+      "importOffBody": "L’annuaire est connecté, mais les groupes ne sont pas importés. Activez « Importer les groupes » dans Personnes et appareils › Annuaire › Importation, puis « Enregistrer et importer ».",
+      "loading": "Chargement des groupes…",
+      "detail": {
+        "reachTitle": "Tout ce que {{group}} peut atteindre",
+        "tab": {
+          "members": "Membres",
+          "websites": "Sites web",
+          "timed": "Accès temporaire"
+        },
+        "memberLastSeen": "Vu sur {{pc}} · il y a {{ago}}",
+        "unknownPerson": "Ces règles s’appliquent seulement quand la passerelle sait que la personne est dans {{group}}. Si elle ne sait pas qui navigue, les règles pour tout le monde s’appliquent et les autorisations en plus de {{group}} ne s’ouvrent jamais.",
+        "consoleRole": {
+          "give": "Donner un rôle console",
+          "hint": "Super administrateur uniquement. Prend effet à la prochaine connexion de chaque membre."
+        },
+        "errorTitle": "Impossible de charger {{group}}",
+        "errorBody": "Vos passerelles gardent les règles qu’elles ont déjà : personne ne gagne ni ne perd d’accès. L’accès temporaire se termine toujours à l’heure.",
+        "viewOnly": "Lecture seule. Votre rôle peut voir ce groupe mais pas le modifier.",
+        "moreThanGroup": {
+          "title": "Personnes avec plus que leur groupe",
+          "body": "Ces personnes ont leur propre règle, qui leur donne plus que ce qu’obtient {{group}}. Chacune figure dans Changements des administrateurs et a été envoyée à la cloche pour qu’un administrateur la prenne en compte.",
+          "empty": "Personne dans {{group}} n’a plus que le groupe.",
+          "colAck": "Pris en compte",
+          "waiting": "En attente d’un administrateur",
+          "ackBy": "Pris en compte par {{admin}} le {{date}}",
+          "endedUnacked": "Terminé avant toute prise en compte",
+          "ackAfterEnd": "Pris en compte par {{admin}} le {{date}}, après la fin",
+          "ackRow": "Prendre en compte l’exception de {{person}}",
+          "selfAckTag": "Pris en compte par son auteur",
+          "filter": {
+            "selfAck": "Pris en compte par son auteur",
+            "all": "Toutes",
+            "allCount_one": "Toutes ({{count}})",
+            "allCount_other": "Toutes ({{count}})",
+            "waiting": "En attente",
+            "waitingCount_one": "{{count}} en attente",
+            "waitingCount_other": "{{count}} en attente",
+            "acknowledged": "Prises en compte",
+            "acknowledgedCount_one": "{{count}} prise en compte",
+            "acknowledgedCount_other": "{{count}} prises en compte",
+            "endedUnacked": "Terminées sans prise en compte",
+            "endedUnackedCount_one": "{{count}} terminée sans prise en compte",
+            "endedUnackedCount_other": "{{count}} terminées sans prise en compte",
+            "selfAckCount_one": "{{count}} exception prise en compte par son auteur",
+            "selfAckCount_other": "{{count}} exceptions prises en compte par leur auteur"
+          },
+          "ackSameAction": "Prendre en compte ici ou dans la cloche est la même action : cela efface les deux et inscrit une seule ligne dans Changements des administrateurs.",
+          "givenByImport": "Import de l’annuaire",
+          "endedOn": "Terminée le {{date}}"
+        },
+        "lede_one": "{{count}} membre · importé {{when}}",
+        "lede_other": "{{count}} membres · importés {{when}}"
+      }
     }
   },
   "signIn": {
@@ -532,7 +616,7 @@
     "secondStepUnavailable": "La deuxième étape ne peut pas être vérifiée sur cette appliance pour le moment. Demandez à quelqu’un ayant accès à l’appliance de réinitialiser la connexion en deux étapes pour votre compte.",
     "accountStoreUnavailable": "Le magasin de comptes n’est pas disponible pour le moment. Réessayez dans un instant.",
     "invalidCode": "Ce code à usage unique ou de récupération n’a pas été accepté.",
-    "invalidCodeClock": "Ce code n’a pas été accepté, et l’horloge de cette appliance n’est pas synchronisée : un code correct de votre application d’authentification peut être refusé quand l’heure est fausse. Demandez à la personne qui gère l’appliance de corriger l’heure (la page Santé affiche l’horloge), ou utilisez un code de récupération.",
+    "invalidCodeClock": "Ce code n’a pas été accepté, et l’horloge de cette appliance n’est pas synchronisée : un code correct de votre application d’authentification peut être refusé quand l’heure est fausse. Demandez à la personne qui gère l’appliance de corriger l’heure (la page « État des services » affiche l’horloge), ou utilisez un code de récupération.",
     "accountLocked": "Ce compte est verrouillé.",
     "usernameLabel": "Nom d’utilisateur",
     "ssoOwnsPassword": "Votre connexion d’entreprise gère votre mot de passe. Modifiez-le auprès de votre fournisseur d’identité, pas ici.",
@@ -658,7 +742,7 @@
       "scopeMetrics": "Métriques ({{profile}})",
       "onceBody": "Remettez ce jeton à votre équipe de supervision. Son Prometheus lit {{url}} avec ce jeton. Il ne lit que des métriques : il ne peut ni se connecter, ni modifier des réglages, ni appeler l’API de la console.",
       "instanceNote": "En pull, le libellé instance est le nom interne du conteneur de l’appliance et son port, pas une adresse joignable.",
-      "pullNeedsHttps": "Le pull exige la console HTTPS. Activez HTTPS dans Système > Paramètres > Accès distant, ou utilisez le push.",
+      "pullNeedsHttps": "Le pull exige la console HTTPS. Activez HTTPS dans Système › Paramètres › Accès distant, ou utilisez le push.",
       "sampleJob": "Tâche de collecte pour votre Prometheus",
       "copyJob": "Copier la tâche de collecte"
     }
@@ -692,6 +776,99 @@
     "colSource": "Connexion",
     "sourceDirectory": "Annuaire",
     "sourceProvider": "{{name}} (connexion d’entreprise)"
+  },
+  "report": {
+    "title": "Rapport par personne",
+    "subtitle": "Ce que les passerelles ont vu pour une personne sur une période. L’ouverture de cette page est inscrite dans Changements des administrateurs.",
+    "header": {
+      "pcs_one": "{{count}} PC",
+      "pcs_other": "{{count}} PC"
+    },
+    "auditNotice": "Votre nom, cette personne et la période ont été inscrits dans Changements des administrateurs.",
+    "period": {
+      "today": "Aujourd’hui",
+      "last30d": "30 derniers jours"
+    },
+    "section": {
+      "pcs": "PC",
+      "pcsNote": "PC utilisés par cette personne sur la période. Un PC ne garde que son utilisateur actuel : les plus anciens viennent de l’Activité.",
+      "pcRow": "{{pc}} · dernières nouvelles il y a {{ago}}",
+      "topSites": "Sites et catégories les plus visités",
+      "visits": "Bloqués et ouverts en sécurité",
+      "downloads": "Téléchargements analysés",
+      "downloadsNote": "Comparés aux empreintes de fichiers malveillants connus. Ce n’est pas un antivirus sur le PC.",
+      "groups": "Groupes et règles qui s’appliquent",
+      "groupsNote": "Les groupes viennent du dernier import de l’annuaire ({{when}})."
+    },
+    "visits": {
+      "colDecidedBy": "Décidé par",
+      "more": "Afficher les 50 suivants"
+    },
+    "unattributed_one": "{{count}} requête des PC de cette personne n’a été reliée à personne et n’est pas comptée ici.",
+    "unattributed_other": "{{count}} requêtes des PC de cette personne n’ont été reliées à personne et ne sont pas comptées ici.",
+    "sharedExcluded_one": "{{count}} requête depuis une adresse partagée est exclue : la passerelle ne pouvait pas savoir qui l’a faite.",
+    "sharedExcluded_other": "{{count}} requêtes depuis une adresse partagée sont exclues : la passerelle ne pouvait pas savoir qui les a faites.",
+    "openLink": "Ouvrir le rapport de la personne",
+    "fromDaily": "Les jours passés viennent de résumés quotidiens. Aujourd’hui est mis à jour toutes les 15 minutes.",
+    "clamped": "Cette appliance garde l’activité {{days}} jours : le rapport commence donc le {{date}}.",
+    "helpdeskScope": "Vue helpdesk : PC, visites bloquées ou ouvertes en sécurité des 7 derniers jours et groupes.",
+    "helpdeskSearch": "Cherchez une personne (au moins 3 caractères) pour ouvrir son rapport.",
+    "sectionHidden": "Non affiché pour votre rôle.",
+    "export": {
+      "pdf": "Exporter en PDF",
+      "large": "{{rows}} lignes : le fichier est préparé en arrière-plan. Cette page affiche un lien quand il est prêt.",
+      "denied": "Votre rôle ne peut pas exporter les rapports par personne.",
+      "menu": "Exporter",
+      "auditNote": "Chaque export est inscrit dans Changements des administrateurs avec son format et son nombre de lignes."
+    },
+    "reason": {
+      "label": "Motif de la consultation",
+      "hintOptional": "Facultatif. Inscrit dans Changements des administrateurs avec votre nom. 200 caractères au plus.",
+      "hintRequired": "Obligatoire sur cette appliance. Inscrit dans Changements des administrateurs avec votre nom. 200 caractères au plus.",
+      "open": "Ouvrir le rapport",
+      "tooLong": "200 caractères au plus.",
+      "missing": "Indiquez un motif pour ouvrir ce rapport."
+    },
+    "off": {
+      "title": "Désactivé sur cette appliance par votre administrateur",
+      "body": "Les rapports par personne sont désactivés. Un super administrateur peut les activer. Tant qu’ils sont désactivés, aucun résumé quotidien n’est gardé."
+    },
+    "notInDirectory": {
+      "title": "Cette personne n’est pas dans l’annuaire",
+      "body": "Un rapport par personne exige un compte dans l’annuaire. Cherchez plutôt par PC dans l’Activité."
+    },
+    "deletedOn": "Suppression dans l’annuaire le {{date}}. L’historique reste jusqu’à la limite de conservation.",
+    "deletedNoGroups": "{{person}} ne figure plus dans l’annuaire : cette personne n’a donc aucun groupe actuel.",
+    "loading": "Chargement du rapport…",
+    "loadError": "Impossible de charger ce rapport",
+    "loadErrorBody": "L’Activité continue d’enregistrer chaque requête. Réessayez.",
+    "auditFailed": "Cette consultation n’a pas pu être enregistrée : le rapport n’est donc pas affiché. Réessayez dans un instant.",
+    "empty": "Aucune requête de {{name}} sur cette période.",
+    "kpi": {
+      "requests": "Requêtes web"
+    },
+    "openGroup": "Ouvrir le groupe",
+    "dlpFlagged": "Signalé",
+    "caseRow": "Dossier {{id}} · {{status}} · ouvert le {{date}}",
+    "requestRow": "{{site}} · {{status}} · demandé le {{date}}",
+    "download": {
+      "noMatch": "Aucune correspondance avec un fichier malveillant connu",
+      "tooLarge": "Non vérifié : trop volumineux, laissé passer"
+    },
+    "more": "{{count}} de plus",
+    "signinHttpsNote": "Sur les sites HTTPS non inspectés, le navigateur affiche sa propre erreur à la place de la page de blocage. Les personnes peuvent se connecter depuis {{portal}}.",
+    "backToDirectory": "Retour à l’annuaire",
+    "dlpRow": "vers {{host}} · {{date}}",
+    "caseStatus": {
+      "open": "Ouvert"
+    },
+    "request": {
+      "kindAccess": "Demande d’accès",
+      "kindAppeal": "Contestation après un blocage",
+      "grantedFor_one": "Accordé pour {{count}} heure · {{admin}}",
+      "grantedFor_other": "Accordé pour {{count}} heures · {{admin}}",
+      "refused": "Refusé · {{admin}}"
+    }
   },
   "broker": {
     "title": "Connexion d’entreprise",

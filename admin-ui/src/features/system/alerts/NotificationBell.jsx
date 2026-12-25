@@ -49,8 +49,8 @@ export default function NotificationBell() {
       {open > 0 ? (
         <span
           className={cn(
-            'absolute -top-1 end-0 min-w-4 rounded-full px-1 text-center text-[10px] leading-4 font-semibold text-[var(--on-fill)]',
-            critical ? 'bg-block-fill' : 'bg-safe-fill',
+            'absolute -top-1 end-0 min-w-4 rounded-full px-1 text-center text-[10px] leading-4 font-semibold text-on-badge',
+            critical ? 'bg-badge-critical' : 'bg-badge-warning',
           )}
         >
           {open > 99 ? '99+' : open}

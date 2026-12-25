@@ -214,8 +214,8 @@
   },
   "pagination": {
     "rowsPerPage": "Filas por página",
-    "page": "Página {{página}}",
-    "pageOf": "Página {{página}} / {{total}}",
+    "page": "Página {{page}}",
+    "pageOf": "Página {{page}} / {{total}}",
     "showing": "Mostrando {{start}}–{{end}} de {{total}}",
     "zeroEntries": "0 entradas",
     "firstPage": "Primera página",

@@ -88,11 +88,24 @@ def _client(roles: list[str] | None, user: str = "ana") -> TestClient:
     return TestClient(app)
 
 
+def _no_stored_value(monkeypatch: pytest.MonkeyPatch) -> None:
+    """W8 slice 2: the runtime setting is readable and holds nothing, so the environment default applies
+    (test_w8_switch_runtime.py covers the stored value, Redis down and malformed values)."""
+    from sidecar.app import console_switch
+
+    async def _none() -> None:
+        return None
+
+    monkeypatch.setattr(console_switch, "_get_stored", _none)
+
+
 def _off(monkeypatch: pytest.MonkeyPatch) -> None:
+    _no_stored_value(monkeypatch)
     monkeypatch.delenv(FLAG, raising=False)
 
 
 def _on(monkeypatch: pytest.MonkeyPatch) -> None:
+    _no_stored_value(monkeypatch)
     monkeypatch.setenv(FLAG, "1")
 
 
@@ -466,3 +479,18 @@ def test_gate_paths_are_exactly_the_switched_routes() -> None:
     from sidecar.app import console_switch
 
     assert sorted(console_switch.W8_ONLY_PATHS) == sorted({mounted for _m, mounted, _p, _b in SWITCHED})
+
+
+def test_stored_size_counts_memoryview_bytes_not_items() -> None:
+    """Review w8-s12 P4: a memoryview cast to 4-byte items must be measured in bytes."""
+    from sidecar.app import console_switch as cs
+
+    padded = b'{"on": true, "pad": "' + b"x" * (cs.MAX_STORED_BYTES * 2) + b'"}'
+    padded += b" " * (-len(padded) % 4)
+    wide = memoryview(padded).cast("I")
+    assert len(wide) < cs.MAX_STORED_BYTES < wide.nbytes  # the old len() check would have let it through
+    assert cs._stored_size(wide) == len(padded)
+    assert cs._parse_stored(wide) is None
+    small = b'{"on": true}'
+    assert cs._stored_size(memoryview(small)) == len(small)
+    assert cs._parse_stored(memoryview(small)) is True

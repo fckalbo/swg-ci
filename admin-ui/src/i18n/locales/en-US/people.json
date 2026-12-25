@@ -68,7 +68,7 @@
     "secondStepUnavailable": "The second step cannot be checked on this appliance right now. Ask someone with appliance access to clear and reset two-step sign-in for your account.",
     "accountStoreUnavailable": "The account store is not available right now. Try again in a moment.",
     "invalidCode": "That one-time code or recovery code was not accepted.",
-    "invalidCodeClock": "That code was not accepted, and this appliance's clock is not synchronised: a correct code from your authenticator app can be refused when the clock is off. Ask whoever looks after the appliance to fix the time (Health shows the clock), or use a recovery code.",
+    "invalidCodeClock": "That code was not accepted, and this appliance's clock is not synchronised: a correct code from your authenticator app can be refused when the clock is off. Ask whoever looks after the appliance to fix the time (Service status shows the clock), or use a recovery code.",
     "accountLocked": "This account is locked.",
     "usernameLabel": "Username",
     "ssoOwnsPassword": "Your company sign-in owns your password. Change it with your identity provider, not here.",
@@ -137,7 +137,24 @@
       "noDrift": "Inventory matches Active Directory.",
       "addedRemoved": "{{added}} added, {{removed}} removed since last snapshot.",
       "ouCountsGap": "Per-OU people and PC counts may be missing from the API — counts show as — when unavailable.",
-      "saveOk": "Import selection saved."
+      "saveOk": "Import selection saved.",
+      "pickGroups": "Pick single security groups",
+      "pickGroupsHint": "Tick an OU to bring all its groups, or pick single groups. Only imported groups can be used in rules.",
+      "preview": {
+        "title": "If you import now",
+        "counts": "{{people}} people · {{groups}} groups · {{added}} added, {{removed}} removed",
+        "nothingWritten": "Nothing is written until you press Save and import.",
+        "partial_one": "{{count}} group has more than 5,000 members. Its allows reach nobody; its blocks apply to the members we know.",
+        "partial_other": "{{count}} groups have more than 5,000 members. Their allows reach nobody; their blocks apply to the members we know."
+      },
+      "saveAndImport": "Save and import",
+      "importFailed": "Could not import from the directory. The last import keeps working.",
+      "held": {
+        "title": "Import on hold",
+        "body": "This import would remove {{count}} people at once, so it was held. Rules keep using the last good import. Check the directory, then confirm or import again."
+      },
+      "selectedCount_one": "{{count}} OU selected",
+      "selectedCount_other": "{{count}} OUs selected"
     },
     "users": "People in AD",
     "people": {
@@ -287,7 +304,7 @@
   },
   "endpoints": {
     "title": "Computers",
-    "subtitle": "Enrolled Windows PCs: {{active}} / {{max}}{{licensed}} (each PC also counts as a licence seat — see Settings › Billing). Appliance licence: {{status}}.",
+    "subtitle": "Enrolled Windows PCs: {{active}} / {{max}}{{licensed}} (each PC also counts as a licence seat — see System › Settings › Licence and billing). Appliance licence: {{status}}.",
     "licensedSuffix": " · {{count}} licensed",
     "licenseModel": "How licence seats work",
     "licenseModelHint": "Each enrolled computer uses one licence seat while it keeps reporting in. The licence stays on this appliance; computers only check with it. To match computers with Active Directory, see People & devices › Directory.",
@@ -312,7 +329,7 @@
     "revoked": "Endpoint revoked.",
     "copied": "Copied to clipboard.",
     "networkNotReady": "Appliance network not ready",
-    "networkNotReadyDetail": "Finish appliance network provisioning (state CONFIGURED) before issuing enrollment codes. Open Settings → Network to complete setup.",
+    "networkNotReadyDetail": "Finish appliance network provisioning (state CONFIGURED) before issuing enrollment codes. Open System › Network to complete setup.",
     "enrollmentTitle": "Enrollment code",
     "enrollmentHint": "Codes expire in 30 minutes and are single-use by default.",
     "generateCode": "Generate code",
@@ -386,7 +403,7 @@
       "colAvailable": "On the appliance",
       "colStatus": "Status",
       "install": "Install",
-      "assigned": "Assigned. The agent installs on the next heartbeat or Software → Install now.",
+      "assigned": "Assigned. The agent installs it the next time the PC checks in.",
       "empty": "No browsers reported and no packages cached yet.",
       "present": "Installed",
       "cached": "Cached",
@@ -414,7 +431,9 @@
       "install": "2. Install",
       "enroll": "3. Enroll",
       "verify": "4. Verify",
-      "done": "5. Done"
+      "done": "5. Done",
+      "doneHint": "Install complete. Check the PC on the Computers page and the gateway on Service status.",
+      "openHealth": "Open Service status"
     },
     "installTitle": "Manual install workflow",
     "installHint": "The zip contains Install-SWG-Agent.bat, Enroll-SWG-Agent.bat, and the tray/CLI binaries.",
@@ -432,8 +451,8 @@
     "verifyProxyHonesty": "Lab path is proxy_mode=direct to data :80 — not PAC. Heartbeat uses the enrolled control plane (HTTPS :8443 when Wave B is live).",
     "liveEndpoints": "Live endpoints",
     "refreshLive": "Refresh Live list",
-    "doneHint": "Install wizard complete. Use Endpoints Live for device status; Health for dataplane cards.",
-    "openHealth": "Open Health",
+    "doneHint": "Install complete. Check the PC on the Computers page and the gateway on Service status.",
+    "openHealth": "Open Service status",
     "back": "Back",
     "next": "Next",
     "packageTitle": "Install bundle",
@@ -541,7 +560,7 @@
       "title": "Groups",
       "subtitle": "AD security groups mirrored from Identity sync, plus local Amastan groups.",
       "defaultHonesty": "AD groups are read-only mirrors. Local groups are never written back to Active Directory.",
-      "directoryHint": "Enable Include groups and sync under Identity → Import.",
+      "directoryHint": "Turn on Import groups in People & devices › Directory › Import, then sync.",
       "importLink": "Open Import",
       "cardTitle": "All groups",
       "cardHint": "AD and Keycloak groups are read-only. Local groups are yours to create and delete.",
@@ -587,7 +606,68 @@
       "deleteOk": "Group removed.",
       "authorGap": "Local group author not returned by API yet.",
       "createdBy": "Created here by {{author}}",
-      "appsLinkHint": "Grant teams access to cloud apps under App access › Cloud apps."
+      "appsLinkHint": "Grant teams access to cloud apps under App access › Cloud apps.",
+      "subtitleW11": "Groups from your directory, plus local groups made on this appliance.",
+      "colRulesAccess": "Rules and access",
+      "managedInAd": "Managed in AD",
+      "managedInAdBody": "Change their members in Active Directory; the next import brings the change here. Local groups live only on this appliance and are never written back.",
+      "partial": "Partial: {{known}} of {{total}} members known",
+      "missing": "Missing in the directory",
+      "missingBody": "This group was removed from the directory. Its rules reach nobody until the group comes back or you remove the rules.",
+      "importOffTitle": "Groups import is off",
+      "importOffBody": "Your directory is connected, but groups are not imported. Turn on Import groups in People & devices › Directory › Import, then Save and import.",
+      "loading": "Loading groups…",
+      "detail": {
+        "reachTitle": "Everything {{group}} can reach",
+        "tab": {
+          "members": "Members",
+          "websites": "Websites",
+          "timed": "Timed access"
+        },
+        "memberLastSeen": "Last seen on {{pc}} · {{ago}} ago",
+        "unknownPerson": "These rules apply only when the gateway knows the person is in {{group}}. If it cannot tell who is browsing, the rules for everyone apply and {{group}}’s extra allows never open.",
+        "consoleRole": {
+          "give": "Give a console role",
+          "hint": "Super admin only. Takes effect at each member’s next sign-in."
+        },
+        "errorTitle": "Could not load {{group}}",
+        "errorBody": "Your gateways keep the rules they already have: nobody gains or loses access. Timed access still ends on time.",
+        "viewOnly": "View only. Your role can see this group but not change it.",
+        "moreThanGroup": {
+          "title": "People with more than their group",
+          "body": "These people have their own rule that gives them more than {{group}} gets. Each one is in Admin changes and was sent to the bell for an admin to acknowledge.",
+          "empty": "Nobody in {{group}} has more than the group.",
+          "colAck": "Acknowledged",
+          "waiting": "Waiting for an admin",
+          "ackBy": "Acknowledged by {{admin}} on {{date}}",
+          "endedUnacked": "Ended before anyone acknowledged it",
+          "ackAfterEnd": "Acknowledged by {{admin}} on {{date}}, after it ended",
+          "ackRow": "Acknowledge the exception for {{person}}",
+          "selfAckTag": "Self-acknowledged",
+          "filter": {
+            "selfAck": "Self-acknowledged",
+            "all": "All",
+            "allCount_one": "All {{count}}",
+            "allCount_other": "All {{count}}",
+            "waiting": "Waiting",
+            "waitingCount_one": "{{count}} waiting",
+            "waitingCount_other": "{{count}} waiting",
+            "acknowledged": "Acknowledged",
+            "acknowledgedCount_one": "{{count}} acknowledged",
+            "acknowledgedCount_other": "{{count}} acknowledged",
+            "endedUnacked": "Ended unacknowledged",
+            "endedUnackedCount_one": "{{count}} ended unacknowledged",
+            "endedUnackedCount_other": "{{count}} ended unacknowledged",
+            "selfAckCount_one": "{{count}} self-acknowledged",
+            "selfAckCount_other": "{{count}} self-acknowledged"
+          },
+          "ackSameAction": "Acknowledging here or in the bell is the same action: it clears both and writes one line to Admin changes.",
+          "givenByImport": "Directory import",
+          "endedOn": "Ended {{date}}"
+        },
+        "lede_one": "{{count}} member · imported {{when}}",
+        "lede_other": "{{count}} members · imported {{when}}"
+      }
     }
   },
   "passwordPolicy": {
@@ -686,7 +766,7 @@
       "scopeMetrics": "Metrics ({{profile}})",
       "onceBody": "Give this token to your monitoring team. Their Prometheus reads {{url}} with it. It reads metrics only: it cannot sign in, change settings or call the console API.",
       "instanceNote": "On pull, the instance label is the appliance's internal container name and port, not an address you can reach.",
-      "pullNeedsHttps": "Pull needs the HTTPS console. Turn on HTTPS in System > Settings > Remote access, or use push.",
+      "pullNeedsHttps": "Pull needs the HTTPS console. Turn on HTTPS in System › Settings › Remote access, or use push.",
       "sampleJob": "Scrape job for your Prometheus",
       "copyJob": "Copy the scrape job"
     }
@@ -720,6 +800,99 @@
     "colSource": "Sign-in",
     "sourceDirectory": "Directory",
     "sourceProvider": "{{name}} (company sign-in)"
+  },
+  "report": {
+    "title": "Person report",
+    "subtitle": "What the gateways saw for one person over a period. Opening this page is written to Admin changes.",
+    "header": {
+      "pcs_one": "{{count}} PC",
+      "pcs_other": "{{count}} PCs"
+    },
+    "auditNotice": "Your name, this person and the period were written to Admin changes.",
+    "period": {
+      "today": "Today",
+      "last30d": "Last 30 days"
+    },
+    "section": {
+      "pcs": "PCs",
+      "pcsNote": "PCs this person used in this period. A PC keeps only its current user, so older ones come from Activity.",
+      "pcRow": "{{pc}} · last heard from {{ago}} ago",
+      "topSites": "Top sites and categories",
+      "visits": "Blocked and opened safely",
+      "downloads": "Downloads scanned",
+      "downloadsNote": "Checked against fingerprints of known bad files. This is not antivirus on the PC.",
+      "groups": "Groups and the rules that apply",
+      "groupsNote": "Groups come from the last directory import ({{when}})."
+    },
+    "visits": {
+      "colDecidedBy": "Decided by",
+      "more": "Show the next 50"
+    },
+    "unattributed_one": "{{count}} request from this person’s PCs was not linked to anyone and is not counted here.",
+    "unattributed_other": "{{count}} requests from this person’s PCs were not linked to anyone and are not counted here.",
+    "sharedExcluded_one": "{{count}} request from a shared address is left out: the gateway could not tell who made it.",
+    "sharedExcluded_other": "{{count}} requests from a shared address are left out: the gateway could not tell who made them.",
+    "openLink": "Open person report",
+    "fromDaily": "Past days come from daily summaries. Today is updated every 15 minutes.",
+    "clamped": "This appliance keeps activity for {{days}} days, so the report starts on {{date}}.",
+    "helpdeskScope": "Helpdesk view: PCs, blocked and opened-safely visits from the last 7 days, and groups.",
+    "helpdeskSearch": "Search for a person (at least 3 characters) to open their report.",
+    "sectionHidden": "Not shown to your role.",
+    "export": {
+      "pdf": "Export PDF",
+      "large": "{{rows}} rows: the file is prepared in the background. This page shows a link when it is ready.",
+      "denied": "Your role cannot export person reports.",
+      "menu": "Export",
+      "auditNote": "Each export is written to Admin changes with its format and number of rows."
+    },
+    "reason": {
+      "label": "Reason for viewing",
+      "hintOptional": "Optional. Written to Admin changes with your name. Up to 200 characters.",
+      "hintRequired": "Required on this appliance. Written to Admin changes with your name. Up to 200 characters.",
+      "open": "Open report",
+      "tooLong": "Use 200 characters or fewer.",
+      "missing": "Write a reason to open this report."
+    },
+    "off": {
+      "title": "Turned off on this appliance by your administrator",
+      "body": "Person reports are off. A super admin can turn them on. While they are off, no daily summaries are kept."
+    },
+    "notInDirectory": {
+      "title": "This person is not in the directory",
+      "body": "A person report needs a directory account. Search Activity by PC instead."
+    },
+    "deletedOn": "Deleted in the directory on {{date}}. History stays until it reaches the retention limit.",
+    "deletedNoGroups": "{{person}} is no longer in the directory, so they have no current groups.",
+    "loading": "Loading the report…",
+    "loadError": "Could not load this report",
+    "loadErrorBody": "Activity keeps recording every request. Try again.",
+    "auditFailed": "This view could not be recorded, so the report is not shown. Try again in a moment.",
+    "empty": "No requests from {{name}} in this period.",
+    "kpi": {
+      "requests": "Web requests"
+    },
+    "openGroup": "Open group",
+    "dlpFlagged": "Flagged",
+    "caseRow": "Case {{id}} · {{status}} · opened {{date}}",
+    "requestRow": "{{site}} · {{status}} · asked {{date}}",
+    "download": {
+      "noMatch": "No known-bad match",
+      "tooLarge": "Not checked: too large, let through"
+    },
+    "more": "{{count}} more",
+    "signinHttpsNote": "On HTTPS sites that are not inspected, the browser shows its own error instead of the block page. People can sign in from {{portal}} instead.",
+    "backToDirectory": "Back to Directory",
+    "dlpRow": "to {{host}} · {{date}}",
+    "caseStatus": {
+      "open": "Open"
+    },
+    "request": {
+      "kindAccess": "Access request",
+      "kindAppeal": "Appeal after a block",
+      "grantedFor_one": "Granted for {{count}} hour · {{admin}}",
+      "grantedFor_other": "Granted for {{count}} hours · {{admin}}",
+      "refused": "Refused · {{admin}}"
+    }
   },
   "broker": {
     "title": "Company sign-in",

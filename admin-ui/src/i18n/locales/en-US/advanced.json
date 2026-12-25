@@ -2,7 +2,7 @@
   "badge": "Advanced",
   "rail": {
     "hiddenTitle": "Advanced tools are hidden in your menu",
-    "hiddenBody": "Turn on “Show advanced tools” at the bottom of the left menu to see Honesty gates, Scripts, Threat intel, Proxy compliance, Optional packs, Sites, and Runbooks under System › Advanced."
+    "hiddenBody": "Turn on “Show advanced tools” at the bottom of the left menu. The advanced pages then appear under System, in the Advanced group."
   },
   "notAllowed": {
     "adminTitle": "Admin role required",
@@ -14,7 +14,7 @@
     "roleAdmin": "administrator",
     "roleAudit": "auditor",
     "roleSuperadmin": "super admin",
-    "appearanceLink": "Settings › Appearance"
+    "appearanceLink": "System › Settings › Appearance and language"
   },
   "common": {
     "refresh": "Check again",
@@ -132,8 +132,8 @@
     "honesty": "Nothing is blocked here. Detect and review only.",
     "configured": "Listening",
     "notConfigured": "Not configured",
-    "notConfiguredBody": "Turn on proxy-compliance collection, or open Computers for enrolment issues.",
-    "offPathLink": "Computers",
+    "notConfiguredBody": "Turn on proxy-compliance collection. For enrolment problems, open",
+    "offPathLink": "People & devices › Computers (Windows agent)",
     "listTitle": "Suspected unproxied DNS",
     "listEmpty": "No events in the window.",
     "fixPc": "Open this PC",

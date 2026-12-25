@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
+import { frPluralParity } from './frPluralParity.js'
 import en from './locales/en-US/overview.json'
 import fr from './locales/fr-FR/overview.json'
 import ar from './locales/ar-SA/overview.json'
+import { arPlaceholderProblems, arPluralParity } from './arPluralParity.js'
 
 function flat(obj, prefix = '') {
   /** @type {Record<string, string>} */
@@ -21,16 +23,19 @@ const arC = flat(ar.console)
 describe('W8C console copy: en / fr / ar and honesty (spec §7, §10)', () => {
   it('has the console block in all three locales with the same keys', () => {
     expect(Object.keys(enC).length).toBeGreaterThan(50)
-    expect(Object.keys(frC).sort()).toEqual(Object.keys(enC).sort())
-    expect(Object.keys(arC).sort()).toEqual(Object.keys(enC).sort())
+    // fr-FR may add base_one + base_other where en's base holds {{count}} (CTO ruling W8 SLICE 14 ROUND 3 TESTS).
+    expect(frPluralParity(enC, frC), 'fr-FR keys').toEqual({ missing: [], extra: [] })
+    // ar-SA has six plural forms where en has two (CTO ruling W8 SLICE 13 TEST CHANGES, P1).
+    expect(arPluralParity(enC, arC), 'ar-SA keys').toEqual({ missing: [], extra: [] })
   })
 
   it('uses placeholders, never string concatenation markers, in every locale', () => {
     for (const [k, v] of Object.entries(enC)) {
       const names = [...v.matchAll(/\{\{(\w+)\}\}/g)].map((x) => x[1]).sort()
       expect([...frC[k].matchAll(/\{\{(\w+)\}\}/g)].map((x) => x[1]).sort(), `fr ${k}`).toEqual(names)
-      expect([...arC[k].matchAll(/\{\{(\w+)\}\}/g)].map((x) => x[1]).sort(), `ar ${k}`).toEqual(names)
     }
+    // ar: exact placeholders, except {{count}} in _one/_two and a negative _zero (ruling P2).
+    expect(arPlaceholderProblems(enC, arC)).toEqual([])
   })
 
   it('never says data-leak flags are blocked or prevented (detect and flag only)', () => {

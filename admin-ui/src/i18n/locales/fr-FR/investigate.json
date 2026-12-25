@@ -21,7 +21,6 @@
     "eventsTitle": "Événements de sécurité",
     "eventsLoading": "Chargement du grand livre de conformité…",
     "eventsCount": "{{count}} événement dans la fenêtre de rétention",
-    "eventsCount_plural": "{{count}} événements dans la fenêtre de rétention",
     "eventsLoadError": "Impossible de charger les événements DLP",
     "eventsEmpty": "Aucun événement de sécurité DLP enregistré pour le moment. Les violations et les enregistrements d'autorisation apparaissent ici une fois les analyses de classification terminées.",
     "colTimestamp": "Horodatage",
@@ -45,12 +44,12 @@
     "fieldBytesScanned": "Octets analysés",
     "fieldScanPath": "Chemin de numérisation",
     "fieldScanDuration": "Durée de l'analyse",
-    "fieldScanDurationMs": "{{ms}} mme",
+    "fieldScanDurationMs": "{{ms}} ms",
     "fieldMaskedSamples": "Échantillons masqués",
     "fieldClientIp": "IP du client",
     "fieldDestination": "Destination",
     "fieldFilename": "Nom de fichier",
-    "targetFileHost": "{{fichier}} → {{hôte}}",
+    "targetFileHost": "{{file}} → {{host}}",
     "confirmDeleteRuleTitle": "Delete DLP rule?",
     "confirmDeleteRuleDescription": "Remove {{name}} from the tenant scanner cache.",
     "policyTitle": "Politique DLP",
@@ -143,7 +142,6 @@
     "ledgerTitle": "Grand livre des risques",
     "ledgerLoading": "Chargement des données de découverte…",
     "ledgerCount": "{{count}} application non gérée dans la fenêtre d'analyse",
-    "ledgerCount_plural": "{{count}} applications non gérées dans la fenêtre d'analyse",
     "ledgerLoadError": "Impossible de charger le grand livre Shadow IT",
     "ledgerEmpty": "Aucune application Shadow SaaS détectée pour l’instant. Le travailleur horaire analyse, classe les journaux de trafic et met en cache les résultats ici.",
     "colApplication": "Application",
@@ -162,7 +160,7 @@
     "exportTruncated": "Exportation tronquée",
     "exportTruncatedDetail": "Export tronqué à 2000 lignes. Affinez votre plage horaire ou affinez le filtre de recherche.",
     "lokiStorage": "Stockage Loki",
-    "lokiStorageHint": "Utilisation en direct de process_resident_memory_bytes (tâche Prometheus loki). Tendances historiques : Grafana → Infrastructure → Mémoire Loki.",
+    "lokiStorageHint": "Utilisation en direct de process_resident_memory_bytes (tâche Prometheus loki). Tendances historiques : Grafana › Infrastructure › Loki memory.",
     "lokiStatsError": "Statistiques de Loki indisponibles",
     "ready": "Prêt",
     "yes": "Oui",
@@ -302,7 +300,18 @@
       "l2Cache": "Décision de passerelle en cache",
       "cached": "Décision antérieure gardée par la passerelle · {{why}}",
       "cachedUnknown": "Décision antérieure gardée par la passerelle ; sa raison n'a pas été enregistrée",
-      "connectAllowed": "Connexion sécurisée autorisée par la politique du proxy"
+      "connectAllowed": "Connexion sécurisée autorisée par la politique du proxy",
+      "groupRule": "Règle par groupe · {{group}} · « {{rule}} »",
+      "personRule": "Règle par personne · « {{rule}} »",
+      "timedAccess": "Accès temporaire pour {{who}} · jusqu’à {{time}}",
+      "approval": "Demande approuvée · jusqu’au {{date}}",
+      "wouldBlock": "Observation seulement : « {{rule}} » aurait bloqué ceci",
+      "wouldAllow": "Observation seulement : « {{rule}} » aurait autorisé ceci",
+      "wouldRbi": "Observation seulement : « {{rule}} » aurait ouvert ceci en sécurité",
+      "scopedFallback": "Les règles par groupe n’ont pas pu être vérifiées : les règles pour tout le monde se sont appliquées",
+      "groupCategoryRule": "Règle de catégorie par groupe · {{group}} · {{category}}",
+      "personCategoryRule": "Règle de catégorie par personne · {{category}}",
+      "timedCategory": "Accès temporaire à {{category}} pour {{who}} · jusqu’à {{time}}"
     },
     "drawer": {
       "titleBlocked": "Pourquoi cette requête a été bloquée",
@@ -319,7 +328,31 @@
       "alwaysAllow": "Toujours autoriser ce site",
       "policyViewOnly": "Seuls les éditeurs de politique peuvent modifier les règles.",
       "testAgain": "Retester le site",
-      "seeCasesForPerson": "Voir les dossiers pour cette personne"
+      "seeCasesForPerson": "Voir les dossiers pour cette personne",
+      "checkedInOrder": "Ce que la passerelle a vérifié, dans l’ordre",
+      "person": "Personne",
+      "howWeKnow": "Comment nous savons qui",
+      "source": {
+        "agent": "Agent Windows : session de {{person}} ouverte sur {{pc}} (même adresse, il y a {{ago}})",
+        "rbi": "Session de navigateur sécurisé ouverte par {{person}}",
+        "none": "Aucune connexion vue · ordinateur non enrôlé",
+        "stale": "L’agent de {{pc}} n’a pas donné de nouvelles depuis {{ago}}",
+        "shared": "Adresse partagée par plusieurs appareils",
+        "ambiguous": "La connexion correspond à plusieurs comptes de l’annuaire",
+        "notInDirectory": "{{user}} n’est pas dans l’annuaire",
+        "blockPageSignin": "Connexion depuis la page de blocage : {{person}} (même adresse, il y a {{ago}})"
+      },
+      "rulesVersion": "Version des règles",
+      "rulesVersionValue": "{{version}} · appliquée à {{time}}",
+      "decidedByGroup": "Décidé par : règle par groupe « {{rule}} »",
+      "groupExplain": "{{person}} est dans {{group}}. La règle d’un groupe passe avant la règle pour tout le monde. La règle propre à une personne passerait en premier ; {{person}} n’en a pas.",
+      "decidedByEveryone": "Décidé par : règle pour tout le monde « {{rule}} »",
+      "notIdentifiedExplain": "La passerelle ne savait pas qui naviguait ({{reason}}). Seules les règles pour tout le monde se sont donc appliquées. Les autorisations de groupe ne s’appliquent jamais à une personne non identifiée.",
+      "testAs": "Tester ce site en tant que {{person}}",
+      "openRule": "Ouvrir la règle",
+      "enrollPc": "Enrôler cet ordinateur",
+      "whoCaption": "{{person}} · agent Windows",
+      "notReachedLowerLevel": "La règle pour tout le monde « {{rule}} » nomme {{site}}, mais elle est un niveau plus bas : elle n’a pas été atteinte."
     },
     "colOpen": "Ouvrir la ligne",
     "openWhy": "Pourquoi ce verdict pour {{site}}",
@@ -329,7 +362,23 @@
     "from": "Du",
     "to": "Au",
     "helpdeskSearchRequiredTitle": "Cherchez une personne, un PC ou une IP",
-    "helpdeskSearchRequired": "Le helpdesk ne voit l'activité que pour une recherche. Saisissez une personne, un PC ou une IP, puis Appliquer."
+    "helpdeskSearchRequired": "Le helpdesk ne voit l'activité que pour une recherche. Saisissez une personne, un PC ou une IP, puis Appliquer.",
+    "colDecidedBy": "Décidé par",
+    "filterDecidedBy": "Décidé par : {{value}}",
+    "filterAny": "tous",
+    "decidedBy": {
+      "person_rule": "Règle par personne",
+      "group_rule": "Règle par groupe",
+      "everyone": "Règle pour tout le monde",
+      "timed_access": "Accès temporaire",
+      "approval": "Demande approuvée",
+      "access_grant": "Accès accordé",
+      "category_rule_group": "Règle de catégorie par groupe",
+      "category_rule_person": "Règle de catégorie par personne"
+    },
+    "notIdentified": "Non identifié",
+    "footer_one": "{{count}} plus récente · {{noise}}",
+    "footer_other": "{{count}} plus récentes · {{noise}}"
   },
   "adminChanges": {
     "title": "Changements des admins",
@@ -379,7 +428,14 @@
       "notification.closed": "Alerte clôturée",
       "network_apply": "Paramètres réseau appliqués",
       "backup_create": "Sauvegarde créée",
-      "backup_restore": "Sauvegarde restaurée"
+      "backup_restore": "Sauvegarde restaurée",
+      "identity_rule": {
+        "create": "A ajouté une règle par personne ou par groupe",
+        "more_than_group": "A donné à une personne plus que son groupe",
+        "ack": "A pris en compte une exception personnelle",
+        "ack_after_end": "A pris en compte une exception personnelle après sa fin",
+        "ack_self": "Pris en compte par la personne qui l’a créée"
+      }
     }
   },
   "gate": {
@@ -395,7 +451,16 @@
     "aiTimeout": "Pas de réponse — échec ouvert",
     "notChecked": "Non vérifié : le proxy a décidé",
     "notRecorded": "Non enregistré : décision antérieure",
-    "listsCached": "Vos listes (décision antérieure)"
+    "listsCached": "Vos listes (décision antérieure)",
+    "who": "Qui",
+    "whoUnknown": "Non identifié",
+    "personRules": "Règles par personne",
+    "groupRules": "Règles par groupe",
+    "everyoneRules": "Règles pour tous",
+    "rules": "Règles",
+    "notReached": "Pas atteint",
+    "notUsed": "Pas utilisé",
+    "noneFor": "Aucune pour {{person}}"
   },
   "verdict": {
     "allow": "Autoriser",

@@ -332,7 +332,7 @@
     "purpose_admin": "Administrator",
     "purpose_user_block": "User on block page",
     "purpose_user_request": "User request",
-    "purpose_appeal_inspect": "Access request review",
+    "purpose_appeal_inspect": "Appeal review",
     "busyUnknown": "This appliance does not report what staff see when every safe browser is in use."
   }
 }

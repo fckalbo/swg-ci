@@ -6,8 +6,8 @@ import { cn } from '@/lib/utils'
 import { bellBadge, bellPhrase } from './bellModel.js'
 
 const BADGE_TONE = {
-  critical: 'bg-block-fill',
-  warning: 'bg-safe-fill',
+  critical: 'bg-badge-critical',
+  warning: 'bg-badge-warning',
 }
 
 /**
@@ -52,7 +52,7 @@ const BellButton = forwardRef(function BellButton({ summary, expanded, onToggle,
             data-tone={badge.tone}
             aria-hidden
             className={cn(
-              'absolute -top-1 -end-1 min-w-4 rounded-full px-1 text-center text-[10px] leading-4 font-semibold text-[var(--on-fill)] tabular-nums',
+              'absolute -top-1 -end-1 min-w-4 rounded-full px-1 text-center text-[10px] leading-4 font-semibold text-on-badge tabular-nums',
               BADGE_TONE[badge.tone],
             )}
           >

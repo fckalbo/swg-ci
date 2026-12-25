@@ -332,7 +332,9 @@
     "purpose_admin": "Administrateur",
     "purpose_user_block": "Utilisateur sur page de blocage",
     "purpose_user_request": "Demande utilisateur",
-    "purpose_appeal_inspect": "Revue demande d’accès",
-    "busyUnknown": "Cette appliance n’indique pas ce que voit le personnel quand tous les navigateurs sécurisés sont occupés."
+    "purpose_appeal_inspect": "Examen d’une contestation",
+    "busyUnknown": "Cette appliance n’indique pas ce que voit le personnel quand tous les navigateurs sécurisés sont occupés.",
+    "minutes_one": "{{count}} minute",
+    "minutes_other": "{{count}} minutes"
   }
 }

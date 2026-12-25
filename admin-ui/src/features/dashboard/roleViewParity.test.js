@@ -93,6 +93,16 @@ function authFor(role) {
   return { ...roleFlagsFromRoles([role]), roles: [role], hydrated: true }
 }
 
+/**
+ * Carried tiles that are deliberately not in their role default (CTO ruling W8 PARITY, option A).
+ * The tile stays carried (CARRIED_BY) and its widget stays in the role's catalog. Exactly one id,
+ * pinned below.
+ */
+const NOT_IN_DEFAULT = {
+  'technician.appeals':
+    'W10 A12 / plan §4.10 item 3: helpdesk default does not need appeals.pending; the tile stays in the helpdesk catalog',
+}
+
 function defaultIds(role) {
   return (ROLE_DEFAULTS[role] || []).map(([id]) => id)
 }
@@ -120,6 +130,7 @@ describe('role views fold into the role defaults (no tile lost)', () => {
       for (const view of viewsForAuth(auth)) {
         for (const tile of tilesForView(auth, view)) {
           if (tile.id in RETIRED) continue
+          if (tile.id in NOT_IN_DEFAULT) continue
           const target = CARRIED_BY[tile.id]
           if (target.startsWith('health.strip#')) {
             const item = HEALTH_ITEMS.find((h) => h.id === target.slice('health.strip#'.length))
@@ -158,6 +169,20 @@ describe('role views fold into the role defaults (no tile lost)', () => {
         }
       }
     }
+  })
+
+  it('NOT_IN_DEFAULT is exactly technician.appeals: still carried, not retired, out of the helpdesk default', () => {
+    expect(Object.keys(NOT_IN_DEFAULT)).toEqual(['technician.appeals'])
+    expect(NOT_IN_DEFAULT['technician.appeals'].length).toBeGreaterThan(40)
+    expect(CARRIED_BY['technician.appeals']).toBe('appeals.pending')
+    expect('technician.appeals' in RETIRED).toBe(false)
+    expect(widgetById('appeals.pending')).toBeTruthy()
+    expect(defaultIds('helpdesk')).not.toContain('appeals.pending')
+    expect(ALL_TILES.some((t) => t.id === 'technician.appeals')).toBe(true)
+  })
+
+  it('helpdesk default is the three D10 places: PC fleet, open alerts, health (CTO ruling W8 PARITY)', () => {
+    expect(defaultIds('helpdesk')).toEqual(['gauge.fleet', 'alerts.open', 'health.strip'])
   })
 
   it('stays within the layout limit for every role default', () => {

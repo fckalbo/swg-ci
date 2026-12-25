@@ -9,7 +9,7 @@
   "exportCsv": "Exporter",
   "notLicensedTitle": "La détection de fuites n’est pas dans votre licence",
   "notLicensedBody": "Avec la licence, Amastan signale les contenus sensibles qui quittent l’entreprise (web, e-mail, PC). Cela n’arrête pas les transferts — votre équipe examine chaque signalement. Le filtrage web et les autres protections continuent sans cette option.",
-  "notLicensedNext": "Ouvrez Paramètres → Licence pour voir ce qui est inclus, ou contactez votre fournisseur.",
+  "notLicensedNext": "Ouvrez Système › Paramètres › Licence et facturation pour voir ce qui est inclus, ou contactez votre fournisseur.",
   "kpiToReview": "À revoir",
   "kpiToReviewHint": "le plus ancien il y a {{days}} jours",
   "kpiToReviewHintUnknown": "aucun signalement ouvert",
@@ -47,7 +47,6 @@
   "entitlementsLoadError": "Impossible de vérifier la licence pour la détection de fuites.",
   "findingGap": "Le résumé par type de donnée n’est pas encore disponible — règle et échantillons masqués s’affichent quand l’API les fournit.",
   "findingSampleCount": "{{count}} échantillon masqué",
-  "findingSampleCount_plural": "{{count}} échantillons masqués",
   "findingKnownFile": "Fichier connu : {{name}} · {{percent}} % similaire",
   "findingKnownFileShort": "Fichier connu : {{name}}",
   "flagsLoading": "Chargement des signalements…",
@@ -172,5 +171,7 @@
   "riskPreviewRecord": "Aperçu : enregistrerait",
   "riskPreviewUnknown": "Aperçu",
   "riskException": "Autorisé par exception",
-  "justificationNotSent": "Aucun motif enregistré : l’agent de ce PC est trop ancien pour envoyer ce que l’utilisateur a saisi."
+  "justificationNotSent": "Aucun motif enregistré : l’agent de ce PC est trop ancien pour envoyer ce que l’utilisateur a saisi.",
+  "findingSampleCount_one": "{{count}} échantillon masqué",
+  "findingSampleCount_other": "{{count}} échantillons masqués"
 }

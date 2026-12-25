@@ -9,7 +9,7 @@
   "exportCsv": "تصدير",
   "notLicensedTitle": "كشف تسرب البيانات غير مفعّل في الترخيص",
   "notLicensedBody": "عند التفعيل، يعلّم Amastan المحتوى الحساس الذي يغادر الشركة (ويب، بريد، أجهزة). لا يوقف النقل — فريقك يراجع كل علم. يبقى تصفية الويب والحماية الأخرى تعمل بدون هذه الإضافة.",
-  "notLicensedNext": "افتح الإعدادات → الترخيص لمعرفة ما هو مشمول، أو تواصل مع المورّد.",
+  "notLicensedNext": "افتح النظام › الإعدادات › الترخيص والفوترة لمعرفة ما هو مشمول، أو تواصل مع المورّد.",
   "kpiToReview": "للمراجعة",
   "kpiToReviewHint": "الأقدم منذ {{days}} يومًا",
   "kpiToReviewHintUnknown": "لا أعلام مفتوحة بعد",
@@ -47,7 +47,6 @@
   "entitlementsLoadError": "تعذّر التحقق من ترخيص كشف تسرب البيانات.",
   "findingGap": "ملخص حسب نوع البيانات غير متوفر بعد — تُعرض القاعدة والعينات المموّهة عند توفرها من واجهة البرمجة.",
   "findingSampleCount": "{{count}} عينة مموّهة",
-  "findingSampleCount_plural": "{{count}} عينات مموّهة",
   "findingKnownFile": "ملف معروف: {{name}} · تشابه {{percent}}٪",
   "findingKnownFileShort": "ملف معروف: {{name}}",
   "flagsLoading": "جارٍ تحميل الأعلام…",
@@ -172,5 +171,11 @@
   "riskPreviewRecord": "معاينة: كان سيُسجَّل",
   "riskPreviewUnknown": "معاينة",
   "riskException": "مسموح باستثناء",
-  "justificationNotSent": "لم يُسجَّل أي سبب: وكيل هذا الحاسوب أقدم من أن يرسل ما كتبه المستخدم."
+  "justificationNotSent": "لم يُسجَّل أي سبب: وكيل هذا الحاسوب أقدم من أن يرسل ما كتبه المستخدم.",
+  "findingSampleCount_zero": "{{count}} عينة مموّهة",
+  "findingSampleCount_one": "{{count}} عينة مموّهة",
+  "findingSampleCount_two": "{{count}} عينتان مموّهتان",
+  "findingSampleCount_few": "{{count}} عينات مموّهة",
+  "findingSampleCount_many": "{{count}} عينةً مموّهة",
+  "findingSampleCount_other": "{{count}} عينة مموّهة"
 }

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { frPluralParity } from './frPluralParity.js'
 import en from './locales/en-US/computers.json'
 import fr from './locales/fr-FR/computers.json'
 import ar from './locales/ar-SA/computers.json'
@@ -23,7 +24,8 @@ describe('computers.json locale parity', () => {
 
   it('has the same key set in en, fr, and ar', () => {
     const enKeys = Object.keys(enFlat).sort()
-    expect(Object.keys(frFlat).sort()).toEqual(enKeys)
+    // fr-FR may add base_one + base_other where en's base holds {{count}} (CTO ruling W8 SLICE 14 ROUND 3 TESTS).
+    expect(frPluralParity(enFlat, frFlat), 'fr-FR keys').toEqual({ missing: [], extra: [] })
     expect(Object.keys(arFlat).sort()).toEqual(enKeys)
   })
 

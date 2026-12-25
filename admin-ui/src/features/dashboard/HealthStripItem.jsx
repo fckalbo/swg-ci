@@ -51,7 +51,7 @@ export default function HealthStripItem({ status, label, plane, detail, href }) 
   return (
     <li
       data-status={status}
-      className={cn('min-w-0 rounded-md px-3 py-2', grey ? 'border border-dashed border-ink-faint' : 'border border-transparent')}
+      className={cn('min-w-0 rounded-md px-3 py-2', grey ? 'border border-dashed border-not-measured-stroke' : 'border border-transparent')}
     >
       {href ? (
         <Link to={href} className={cn('block rounded-sm hover:underline', FOCUS_RING)}>

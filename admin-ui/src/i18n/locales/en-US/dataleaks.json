@@ -9,7 +9,7 @@
   "exportCsv": "Export",
   "notLicensedTitle": "Data leak detection is not on your licence",
   "notLicensedBody": "When licensed, Amastan flags sensitive content leaving the company on web uploads, email and company PCs. It does not stop transfers on its own — your team reviews each flag. Web filtering and other protections keep working without this add-on.",
-  "notLicensedNext": "Open Settings → Licence to see what is included, or contact your supplier.",
+  "notLicensedNext": "Open System › Settings › Licence and billing to see what is included, or contact your supplier.",
   "kpiToReview": "To review",
   "kpiToReviewHint": "oldest {{days}} days ago",
   "kpiToReviewHintUnknown": "no open flags yet",
@@ -47,7 +47,6 @@
   "entitlementsLoadError": "Could not verify your licence for data leak detection.",
   "findingGap": "Plain-language summary per data type is not available yet — rule and masked samples are shown when the API provides them.",
   "findingSampleCount": "{{count}} masked sample",
-  "findingSampleCount_plural": "{{count}} masked samples",
   "findingKnownFile": "Known file: {{name}} · {{percent}} % similar",
   "findingKnownFileShort": "Known file: {{name}}",
   "flagsLoading": "Loading flagged transfers…",
@@ -172,5 +171,7 @@
   "riskPreviewRecord": "Preview: would record",
   "riskPreviewUnknown": "Preview",
   "riskException": "Allowed by exception",
-  "justificationNotSent": "No reason recorded: this PC's agent is too old to send what the user typed."
+  "justificationNotSent": "No reason recorded: this PC's agent is too old to send what the user typed.",
+  "findingSampleCount_one": "{{count}} masked sample",
+  "findingSampleCount_other": "{{count}} masked samples"
 }

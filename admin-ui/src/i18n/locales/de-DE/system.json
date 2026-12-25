@@ -112,9 +112,7 @@
     "noActiveLicense": "Keine aktive Unternehmenslizenz",
     "expired": "Abgelaufen",
     "expiresInDays": "Läuft in {{count}} Tag ab",
-    "expiresInDays_plural": "Läuft in {{count}} Tagen ab",
     "expiresInHours": "Läuft in {{count}} Stunde ab",
-    "expiresInHours_plural": "Läuft in {{count}} Stunden ab",
     "utilization": "Verwendung",
     "utilizationHint": "Lizenzierte Sitzplatzzuteilung für diesen Einsatz.",
     "activeSeatsUnlicensed": "Aktive Sitze: 0 / 0",
@@ -129,7 +127,11 @@
     "verifying": "Überprüfen…",
     "activateLicense": "Lizenz aktivieren",
     "noLicenceNeeded": "This pack needs no licence file",
-    "statusNotRequired": "Not required"
+    "statusNotRequired": "Not required",
+    "expiresInDays_one": "Läuft in {{count}} Tag ab",
+    "expiresInDays_other": "Läuft in {{count}} Tagen ab",
+    "expiresInHours_one": "Läuft in {{count}} Stunde ab",
+    "expiresInHours_other": "Läuft in {{count}} Stunden ab"
   },
   "backup": {
     "title": "Richtlinien-Sicherung",

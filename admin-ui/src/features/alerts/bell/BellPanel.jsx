@@ -165,7 +165,7 @@ export default function BellPanel({
       {state === 'empty' ? (
         <div className="space-y-3 p-6">
           <p className="flex items-center gap-2 text-base font-semibold text-ink">
-            <CircleCheckIcon className="size-5 text-allow" aria-hidden />
+            <CircleCheckIcon className="size-5 text-ink-slate" aria-hidden />
             {t('console.bell.allClear')}
           </p>
           <p className="text-sm text-ink-slate">{t('console.bell.allClearAt', { time: formatTime(summary?.as_of, i18n.language) || '—' })}</p>

@@ -44,6 +44,13 @@ describe('messages', () => {
     )
   })
 
+  it('passes count equal to minutes, so the plural forms of internal.revokeBound are used', () => {
+    const calls = []
+    const spy = (key, opts) => { calls.push([key, opts]); return key }
+    revokeBoundMessage({ revoke_bound_seconds: { sync: 180, sync_held: false } }, spy)
+    expect(calls).toEqual([['internal.revokeBound', { minutes: 3, count: 3 }]])
+  })
+
   it('unread sync_held says not known — does not claim a sync ceiling', () => {
     expect(revokeBoundMessage({ revoke_bound_seconds: { sync: 900, sync_held: null } }, t)).toBe(
       'unknown',

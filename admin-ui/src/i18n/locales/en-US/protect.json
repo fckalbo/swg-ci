@@ -1,14 +1,14 @@
 {
   "categories": {
     "notLicensedTitle": "402 Payment Required: Feature Not Licensed",
-    "notLicensedDescription": "Website categories are part of this box's edition (Community Lite and Standard). They are off only when a signed licence leaves category_blocking out — check Settings → Billing.",
+    "notLicensedDescription": "Website categories are part of this box's edition (Community Lite and Standard). They are off only when a signed licence leaves category_blocking out — check System › Settings › Licence and billing.",
     "appliesToEveryone": "Turning a category on or off applies to everyone who uses this gateway.",
     "title": "Website categories",
     "subtitle": "Short starter lists of sites that you fill and turn on. There is no category feed: a category blocks only the sites listed in it. Your Always allow rules still win.",
     "syncComplete": "Sync complete",
     "syncSuccess": "Snapshot compiled successfully!",
     "licenseRequired": "License required",
-    "licenseRequiredDetail": "Category edge sync is included with this box's edition. It is unavailable only when a signed licence leaves category_blocking out. Check Settings → Billing.",
+    "licenseRequiredDetail": "Category edge sync is included with this box's edition. It is unavailable only when a signed licence leaves category_blocking out. Check System › Settings › Licence and billing.",
     "syncFailed": "Sync failed",
     "updateFailed": "Category update failed",
     "loadError": "Could not load categories",
@@ -214,7 +214,104 @@
     "expiryDateHint": "Choose an end date",
     "expiryDateLabel": "End date",
     "expiryNever": "Never",
-    "expiryNeverHint": "Stays until someone removes it"
+    "expiryNeverHint": "Stays until someone removes it",
+    "watchBanner": "Group and person rules are in watch only. Activity shows what they would do; nobody gains or loses access yet.",
+    "oldConsole": {
+      "active_one": "{{count}} person or group rule still applies. Group rules need the new console, which is off. A super admin can turn the new console on.",
+      "active_other": "{{count}} person and group rules still apply. Group rules need the new console, which is off. A super admin can turn the new console on.",
+      "watch_one": "{{count}} person or group rule is in watch only: it changes nobody’s access. Group rules need the new console, which is off. A super admin can turn the new console on.",
+      "watch_other": "{{count}} person and group rules are in watch only: they change nobody’s access. Group rules need the new console, which is off. A super admin can turn the new console on.",
+      "off_one": "{{count}} person or group rule is saved but off. Group rules need the new console, which is off. A super admin can turn the new console on.",
+      "off_other": "{{count}} person and group rules are saved but off. Group rules need the new console, which is off. A super admin can turn the new console on.",
+      "rowReadOnly": "Managed in the new console",
+      "sectionTitle": "Rules for groups and people",
+      "sectionNote": "They apply only when the gateway knows who is browsing.",
+      "filterChip": "Groups and people {{count}}",
+      "colManaged": "Where it is managed"
+    },
+    "subtitleScoped": "Sites that everyone, a group or one person can always reach or never reach. Changes reach every gateway within seconds.",
+    "colAppliesTo": "Applies to",
+    "appliesTo": {
+      "everyone": "Everyone",
+      "groups": "These groups",
+      "people": "These people"
+    },
+    "appliesToMore": "{{first}} +{{count}}",
+    "filterAppliesTo": "Applies to: {{value}}",
+    "coverageTitle": "The gateway knew who was browsing for {{known}} of {{total}} requests today.",
+    "coverageBody": "Group and person rules apply only to those. The other {{unknown}} requests (guest Wi-Fi, PCs without the agent, nobody signed in) followed the rules for everyone.",
+    "orderFooter": "A person’s rule beats their group’s rule; a group’s rule beats the rule for everyone.",
+    "siteHint": "No https:// needed. Subdomains are included.",
+    "whatHappens": "What should happen",
+    "addGroup": "Add a group…",
+    "addPerson": "Add a person…",
+    "affects": "Affects {{people}} people in {{group}} · {{seen}} browsed this week",
+    "showPeople": "Show people",
+    "whichWins": {
+      "title": "Which rule wins",
+      "r1": "A rule for one person beats any rule for their groups.",
+      "r2": "A group’s rule beats any rule for everyone.",
+      "r3": "If two of a person’s groups disagree, block wins.",
+      "r4": "If no rule matches, website categories and the AI check decide.",
+      "r0": "Sites blocked for security stay blocked. No rule can open them.",
+      "hereGroupAllow": "Here: {{group}} can reach {{site}}. Everyone else stays blocked by “{{rule}}”.",
+      "hereGroupBlock": "Here: {{group}} cannot reach {{site}}. People outside {{group}} follow the rules for everyone.",
+      "herePerson": "Here: this rule decides {{site}} for {{person}}, whatever their groups’ rules say.",
+      "hereEveryone": "Here: everyone follows this rule for {{site}}, unless a person or group rule says otherwise.",
+      "siteOverCategory": "Inside the same level (one person, a group, or everyone), a rule for a site beats a rule for its category. Between levels, the level decides first.",
+      "cardSubtitle": "The level decides first. Only inside one level does a site rule beat a category rule.",
+      "ladder": {
+        "security": "Security",
+        "person": "One person",
+        "group": "A group",
+        "noRule": "No rule",
+        "then": "then",
+        "siteBeatsCategory": "Site beats category"
+      },
+      "examplesTitle": "Examples from your rules",
+      "examplesNote": "Each line is checked against the rules on the gateways now.",
+      "exampleTag": "{{who}} · {{target}} · {{verdict}}",
+      "tag": {
+        "site": "site",
+        "category": "category"
+      }
+    },
+    "afterSave": "After you save",
+    "knownLabel": "Someone in {{group}}",
+    "unknownLabel": "Someone the gateway cannot identify",
+    "unknownBoxTitle": "When the gateway cannot tell who is browsing",
+    "unknownBoxBody": "Guest Wi-Fi and PCs without the agent carry no name. Only the rules for everyone apply to them, so this group’s allow never opens for them.",
+    "nameLabel": "Name",
+    "nameHint": "(shown in Activity)",
+    "watchNote": "Group rules are in watch only. This rule will show in Activity what it would do, and change nobody’s access.",
+    "conflicts": {
+      "title": "Before you save",
+      "opensEveryoneBlock": "This allow opens {{site}} for {{group}}. Everyone else stays blocked by “{{rule}}”.",
+      "groupsDisagree": "{{person}} is in {{allowGroup}} (allow) and {{blockGroup}} (block). Block wins, so {{person}} stays blocked.",
+      "personOverrides": "{{person}} has their own rule for this site, and it beats this group rule.",
+      "siteBeatsCategory": "{{site}} has its own rule at the same level (“{{siteRule}}”), so this category rule does not apply to it.",
+      "levelBeatsSite": "This rule for {{group}} also covers {{site}}, which the rule for everyone “{{siteRule}}” names. A group’s rule comes first, so this rule decides for {{group}}."
+    },
+    "target": {
+      "label": "Rule for",
+      "site": "A site",
+      "category": "A website category"
+    },
+    "addSubtitleD12": "A site or a whole website category, for everyone, a group or one person.",
+    "categoryHint": "The gateway sorts each site into a category when it is checked. If a site moves to another category, the rule follows the new category.",
+    "uncategorised": "Sites with no category are not covered by a category rule.",
+    "securityRefused": {
+      "title": "This site is blocked for security",
+      "body": "{{site}} is blocked because {{reason}}. No rule for a group or a person can open it. If you think this is wrong, ask your security team to check the site.",
+      "reason": {
+        "threat": "it is on a list of known threats",
+        "securityCategory": "it is in the security category “{{category}}”",
+        "lookalike": "it imitates another site’s name"
+      },
+      "categoryTitle": "This category is blocked for security",
+      "categoryBody": "“{{category}}” is a security category. No rule for a group or a person can open it. If you think a site is in it by mistake, ask your security team to check that site."
+    },
+    "floorRowNote": "Now blocked for security: this rule no longer opens {{site}}."
   },
   "import": {
     "title": "Import list",
@@ -269,10 +366,43 @@
       "ai": "AI",
       "category": "Category",
       "would_be_checked_by_ai": "would be checked by the AI"
+    },
+    "subtitleW11": "See what one person would get for a site, and which rule decides. Nothing is sent to the site.",
+    "testAs": "Person or group (optional)",
+    "testAsHelp": "Leave it empty to test the rules for everyone. A person’s or a group’s rules apply only to people the gateway can identify; anyone it cannot identify gets the rules for everyone.",
+    "testAsEmpty": "No person or group chosen: showing the rules for everyone.",
+    "testAsNoMatch": "No person or group matches “{{query}}”.",
+    "resultGroup": "Someone in {{group}} gets: {{verdict}}",
+    "testAsUnknown": "Someone not identified",
+    "result": "{{person}} gets: {{verdict}}",
+    "resultGroups": "{{person}} is in {{groups}}. Checked against the rules on the gateways now (version {{version}}).",
+    "decidesGroup": "{{group}}’s rule “{{rule}}” decides: a group’s rule comes before the rule for everyone.",
+    "decidesPerson": "{{person}}’s own rule “{{rule}}” decides: a person’s rule comes before their groups’ rules.",
+    "decidesEveryone": "The rule for everyone “{{rule}}” decides: {{person}} has no person or group rule for this site.",
+    "decidesSecurity": "This site is blocked for security. No group or person rule can open it.",
+    "whoGetsWhat": "Who gets what for this site",
+    "whoGetsWhatSub": "Every rule that names {{site}}, from the most specific to everyone.",
+    "colWho": "Who",
+    "colGets": "Gets",
+    "everyoneElse": "Everyone else",
+    "everyoneElseSub": "Not in {{groups}}",
+    "unknownSub": "Guest Wi-Fi, PCs without the agent",
+    "groupAllowsNeverApply": "group allows never apply",
+    "footer": "Testing reads the same rules as the gateways. It does not change anything or notify anyone.",
+    "app": {
+      "sentence": "Can {{person}} reach {{app}}?",
+      "ariaPerson": "Person",
+      "ariaApp": "App or site",
+      "yes": "Yes. {{person}} can reach {{app}}.",
+      "allowedBy": "Allowed by {{group}}’s access.",
+      "no": "No. {{person}} cannot reach {{app}}.",
+      "blockedBy": "{{group}} blocks it, and a block from any group wins over an allow.",
+      "howToChange": "To let them in, remove {{group}}’s block on {{app}} in Who can reach what.",
+      "notInAnyGroup": "{{person}} is in no group that has access to {{app}}."
     }
   },
   "access": {
-    "title": "Access requests",
+    "title": "Block appeals",
     "subtitle": "Review blocked sites, approve a host or pattern, or send work to security.",
     "tabRequests": "Requests ({{count}})",
     "tabSuggested": "Suggested patterns",
@@ -446,7 +576,7 @@
     "plainHttpOnlyBody": "This appliance does not inspect HTTPS, so files downloaded over HTTPS pass through unscanned. Only plain-HTTP downloads reach the scanner.",
     "httpsUnknownBody": "HTTPS downloads are scanned only where HTTPS inspection is on; elsewhere only plain-HTTP downloads are scanned.",
     "modeLockedInstallOff": "Locked: file scanning is off at install, so a save is refused. Set FF_FILE_SCAN_ENABLED=1 and redeploy first.",
-    "openHealth": "Open Health",
+    "openHealth": "Open Service status",
     "settingsTitle": "Settings",
     "settingsSubtitleAdmin": "Applies to every gateway within 15 seconds.",
     "settingsSubtitleView": "Only a super admin can change these settings.",
@@ -566,5 +696,66 @@
   },
   "dev": {
     "previewNote": "Dev-only layout check for Protect web (mock APIs in Vite)."
+  },
+  "timedAccess": {
+    "title": "Timed access",
+    "subtitle": "Open a site for a group or one person for a set time. It ends by itself.",
+    "endsByItself": "Ends by itself. You can end it sooner.",
+    "unreadableEnd": "If a gateway cannot read the end time, it stops the access at once rather than keep it open.",
+    "openPagesNote": "Pages already open can keep working until the browser closes the connection.",
+    "colWho": "Who",
+    "colTarget": "Site or category",
+    "colEnds": "Ends",
+    "colReason": "Reason",
+    "colGivenBy": "Given by",
+    "endsAt": "ends {{time}} · {{left}} left",
+    "announce15": "Timed access for {{who}} on {{target}} ends in 15 minutes.",
+    "announce5": "Timed access for {{who}} on {{target}} ends in 5 minutes.",
+    "announceEnded": "Timed access for {{who}} on {{target}} has ended.",
+    "endNow": "End now",
+    "howItEnds": "How it ends",
+    "recentChanges": "Recent changes",
+    "give": {
+      "title": "Give timed access",
+      "who": "Who",
+      "reason": "Reason (required)",
+      "reasonMissing": "Write why this access is needed.",
+      "askedBy": "Asked by",
+      "button": "Give access for {{duration}}",
+      "previewCaption": "{{person}} · {{group}}"
+    },
+    "end": {
+      "title": "End access now?",
+      "body": "{{who}} loses access to {{target}} at the next request. To give it back, give timed access again.",
+      "reason": "Reason (optional)",
+      "keep": "Keep access",
+      "confirm": "End access now",
+      "toast": "Access ended. Recorded in Admin changes."
+    },
+    "empty": {
+      "title": "No timed access right now",
+      "body": "Use timed access when a group or one person needs a site for a short time, for example IT on video.example.com for 2 hours."
+    },
+    "requesterEnded": "Your timed access to {{target}} has ended.",
+    "preset": {
+      "1h": "1 hour",
+      "2h": "2 hours",
+      "endOfDay": "End of day ({{zone}})",
+      "7d": "7 days",
+      "30d": "30 days",
+      "90d": "90 days",
+      "custom": "Custom (up to 90 days)",
+      "customEveryone": "Custom (up to 30 days)"
+    },
+    "maxHelp": {
+      "scoped": "A group or a person can get up to 90 days.",
+      "everyone": "Access for everyone can last up to 30 days. For longer, give it to a group or a person."
+    },
+    "tooLong": {
+      "scoped": "Timed access for a group or a person can last at most 90 days.",
+      "everyone": "Timed access for everyone can last at most 30 days. Shorten it, or give it to a group or a person."
+    },
+    "categoryNeedsScope": "A whole category can be opened for a group or a person only. For everyone, pick a site.",
+    "endOfDayNote": "“End of day” is 23:59 in {{zone}}, fixed when you give the access."
   }
 }
