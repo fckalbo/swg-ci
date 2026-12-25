@@ -78,8 +78,8 @@ def parse_applied_version_from_stats(body: str) -> int | None:
     """Extract the applied-version gauge from an Envoy ``/stats`` text body.
 
     Gauge ``0`` means never set after a successful fetch (Wasm default). A real
-    published generation is never 0 (``content_hash.py:52`` ``or 1``;
-    ``snapshot_builder.py:1571`` ``floor + 1``), so treat 0 as absent.
+    published generation is never 0 (``content_hash.py:66`` ``or 1``;
+    ``snapshot_builder.py:1993`` ``floor + 1``), so treat 0 as absent.
     """
     if not body:
         return None
@@ -120,8 +120,8 @@ def compare_applied(
     """Compare published vs gauge. Unreadable → ``not_known`` (never ``applied``).
 
     Gauge ``0`` is the Wasm never-set default (configure path does not record the
-    metric). Published versions are never 0 (``content_hash.py:52``,
-    ``snapshot_builder.py:1571``), so ``0`` is ``not_known``, never ``behind``.
+    metric). Published versions are never 0 (``content_hash.py:66``,
+    ``snapshot_builder.py:1993``), so ``0`` is ``not_known``, never ``behind``.
     """
     row: dict[str, Any] = {
         "published_version": published,

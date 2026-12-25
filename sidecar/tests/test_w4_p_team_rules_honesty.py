@@ -64,7 +64,7 @@ async def test_upsert_rule_returns_enforced_false(monkeypatch: pytest.MonkeyPatc
 
 @pytest.mark.asyncio
 async def test_appeal_approve_response_includes_expires_at(monkeypatch: pytest.MonkeyPatch, redis) -> None:
-    """Pin V-06: response expires_at = utc_now + APPEAL_DEFAULT_EXPIRY (admin_appeals.py:157-159, rule_expiry.py:45-46)."""
+    """Pin V-06: response expires_at = utc_now + APPEAL_DEFAULT_EXPIRY (admin_appeals.py:166-168, rule_expiry.py:139-140)."""
     oid = ObjectId()
     doc = {
         "_id": oid,

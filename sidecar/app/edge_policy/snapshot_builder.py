@@ -1868,6 +1868,107 @@ def _record_published_trim(tid: str, version: int, record: Any) -> None:
         )
 
 
+# W11 M6 (FINDING W11-SCOPED-BUILD-SKIPPED-NOT-SHOWN): why a tenant's edge builds are skipped while its scoped-host
+# set cannot be read or carried, for the inbox item edge.build_skipped. Beside current.json, never in it: a skip leaves
+# the live snapshot as it was (s05). A reason code and the rule revision, never a host; a good build removes it.
+SCOPED_SKIP_FILE = "scoped_skip.json"
+SCOPED_SKIP_REASONS = frozenset({"scoped_set_unreadable", "scoped_set_invalid"})
+# The rule revision is read once per skip, bounded so the record never holds a skip up for long.
+_SCOPED_SKIP_REV_TIMEOUT_SECONDS = 1.0
+
+
+def _scoped_skip_of(record: Any) -> dict[str, Any] | None:
+    """``record`` when it is a skip record (a known reason, rev an int >= 0 or None, an ISO ``since``), else None."""
+    if not isinstance(record, dict) or set(record) != {"reason", "rev", "since"}:
+        return None
+    rev = record["rev"]
+    if rev is not None and (isinstance(rev, bool) or not isinstance(rev, int) or rev < 0):
+        return None
+    if record["reason"] not in SCOPED_SKIP_REASONS or parse_iso_utc(record["since"]) is None:
+        return None
+    return dict(record)
+
+
+def read_scoped_skip(tenant_id: str = "global") -> tuple[bool, dict[str, Any] | None]:
+    """``(True, record)`` while the tenant's edge builds are skipped for the scoped set, ``(True, None)`` when they are
+    not, ``(False, None)`` when the record cannot be read (not known)."""
+    tid = (tenant_id or "global").strip() or "global"
+    try:
+        raw = (_tenant_policy_dir(tid) / SCOPED_SKIP_FILE).read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return True, None
+    except OSError:
+        return False, None
+    try:
+        record = _scoped_skip_of(json.loads(raw))
+    except ValueError:
+        return False, None
+    return (False, None) if record is None else (True, record)
+
+
+def _write_scoped_skip(out_dir: Path, reason: str, rev: int | None) -> bool:
+    """Write the record under the snapshot dir lock, only when its reason or rev moved; ``since`` is kept while the
+    builds stay skipped. False: nothing to write."""
+    path = out_dir / SCOPED_SKIP_FILE
+    with _snapshot_dir_lock(out_dir):
+        try:
+            old = _scoped_skip_of(json.loads(path.read_text(encoding="utf-8")))
+        except (OSError, ValueError):
+            old = None
+        if old is not None and (old["reason"], old["rev"]) == (reason, rev):
+            return False
+        since = old["since"] if old is not None else utc_now().isoformat()
+        _write_json_atomic(path, {"reason": reason, "rev": rev, "since": since})
+        return True
+
+
+def _remove_scoped_skip(out_dir: Path) -> bool:
+    path = out_dir / SCOPED_SKIP_FILE
+    if not path.exists():
+        return False
+    with _snapshot_dir_lock(out_dir):
+        path.unlink(missing_ok=True)
+    return True
+
+
+async def _scoped_skip_rev(tid: str) -> int | None:
+    """The rule revision (``identity_rules``' counter, the scoped set's ``rev``) at the skip; None when not known."""
+    from ..identity import rules as identity_rules
+
+    try:
+        rev = await asyncio.wait_for(identity_rules.read_rules_rev(tid), _SCOPED_SKIP_REV_TIMEOUT_SECONDS)
+    except (identity_rules.IdentityRulesUnreadable, asyncio.TimeoutError) as exc:
+        logger.info("Edge build skip record: rule revision not known (tenant=%s): %s", tid, type(exc).__name__)
+        return None
+    except Exception:  # noqa: BLE001 - the skip stays a skip; the record says the revision is not known
+        logger.warning("Could not read the rule revision for the skipped edge build (tenant=%s)", tid, exc_info=True)
+        return None
+    return rev if isinstance(rev, int) and not isinstance(rev, bool) and rev >= 0 else None
+
+
+async def _record_scoped_skip(tid: str, reason: str) -> None:
+    """Record why the build is skipped. Never raises: a record that cannot be written is logged, the skip stays."""
+    try:
+        rev = await _scoped_skip_rev(tid)
+        await run_blocking(_write_scoped_skip, _tenant_policy_dir(tid), reason, rev)
+    except Exception:  # noqa: BLE001 - the build's answer never depends on its status record
+        logger.warning(
+            "Could not record why the edge build was skipped (tenant=%s reason=%s)", tid, reason, exc_info=True
+        )
+
+
+async def _clear_scoped_skip(tid: str) -> None:
+    """A good build (published or content_unchanged) removes the record. Never raises: a failure is logged."""
+    try:
+        await run_blocking(_remove_scoped_skip, _tenant_policy_dir(tid))
+    except Exception:  # noqa: BLE001 - the build's answer never depends on its status record
+        logger.warning(
+            "Could not remove the edge build skip record (tenant=%s); the bell cannot tell until it is gone",
+            tid,
+            exc_info=True,
+        )
+
+
 async def _read_policy_generation(tenant_id: str) -> int | None:
     """The tenant's policy generation (W2-C's ``swg:policy_generation``); None when it cannot be read."""
     from ..classify_inflight import _generation_key, _parse_generation
@@ -2037,6 +2138,11 @@ async def build_edge_policy_snapshot(tenant_id: str = "global") -> dict[str, Any
                     tid,
                     exc,
                 )
+                # FINDING W11-SCOPED-BUILD-SKIPPED-NOT-SHOWN: why, for the bell (a reason code, never the host text).
+                await _record_scoped_skip(
+                    tid,
+                    "scoped_set_invalid" if isinstance(exc, scoped_set.ScopedSetInvalid) else "scoped_set_unreadable",
+                )
                 return {
                     "skipped": True,
                     "reason": "scoped_set_unreadable",
@@ -2085,6 +2191,7 @@ async def build_edge_policy_snapshot(tenant_id: str = "global") -> dict[str, Any
                     )
                     return {"skipped": True, "reason": "stale_behind_disk"}
                 swg_edge_snapshot_age_seconds.set(0.0)
+                await _clear_scoped_skip(tid)  # the scoped set was read and the live bundle carries it
                 # W11 s05b: the live bundle is unchanged; its trim count is the gauge (also after a restart).
                 unchanged_trim = trimmed_allows_of(previous.get("bundle_trim"))
                 if unchanged_trim is not None:
@@ -2235,6 +2342,7 @@ async def build_edge_policy_snapshot(tenant_id: str = "global") -> dict[str, Any
                     "version": version,
                     "change_number": policy_generation,
                 }
+            await _clear_scoped_skip(tid)
             if not category_licensed:
                 manifest = _strip_premium_from_manifest(manifest)
 

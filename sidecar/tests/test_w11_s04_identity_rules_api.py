@@ -219,7 +219,7 @@ def test_a_second_rule_for_the_same_subject_and_target_is_409_and_rolls_back(api
 def test_the_unique_key_is_scope_subject_and_the_whole_target(api) -> None:
     assert _create(api).status_code == 201
     assert _create(api, target=host("example.com", True)).status_code == 201
-    assert _create(api, scope="group").status_code == 201
+    assert _create(api, scope="group", subject=GROUP).status_code == 201  # W11 M6: a group the index maps
     assert _create(api, subject=GROUP).status_code == 201
     assert _create(api, target=host("www.example.com")).status_code == 201
     assert len(api.mongo.rules.docs) == 5

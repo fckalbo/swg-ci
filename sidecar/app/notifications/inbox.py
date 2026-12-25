@@ -1165,6 +1165,54 @@ async def sync_edge_bundle_trimmed() -> str:
     return "trimmed"
 
 
+# W11 M6 (FINDING W11-SCOPED-BUILD-SKIPPED-NOT-SHOWN): edge builds skipped because the scoped-host set cannot be read
+# or carried (the builder's scoped_skip record, edge_policy/snapshot_builder.py). One source, no Alertmanager part.
+EDGE_BUILD_SKIPPED_KEY = "edge:build_skipped"
+GUIDANCE["edge.build_skipped"] = (
+    "Gateway policy updates are paused",
+    "Amastan could not build the gateways' policy: a person or group rule cannot be sent to them, or the rule store "
+    "could not be read. The gateways keep the last policy they had, so changes made since then, new blocks included, "
+    "do not reach them until this is fixed. Open Protect web › Rules and check the newest person or group rules, "
+    "especially category rules. If they look right, check the database on System › Service status.",
+)
+
+
+async def sync_edge_build_skipped() -> str:
+    """Open while the edge builds are skipped for the scoped set, resolved after a good build. Returns ``skipped``,
+    ``ok``, ``off`` (edge policy off: resolved) or ``unknown`` (no readable record or snapshot: the row is left as it
+    is). Raised once per tenant and rule revision: every sync upserts the one row, so while it is open or acknowledged
+    the same revision neither reopens it nor notifies again (its ``count`` stays), and a new revision updates its
+    summary and labels. Resolved, it reopens on the next skip, as every inbox row does. The summary carries the reason
+    code and the revision, never a host."""
+    from .. import config
+    from ..edge_policy.snapshot_builder import read_scoped_skip, read_snapshot_status
+
+    if not config.EDGE_POLICY_ENABLED:
+        await resolve(EDGE_BUILD_SKIPPED_KEY)
+        return "off"
+    readable, skip = read_scoped_skip("global")
+    if not readable:
+        return "unknown"
+    if skip is None:
+        if not read_snapshot_status("global").get("ready"):
+            return "unknown"
+        await resolve(EDGE_BUILD_SKIPPED_KEY)
+        return "ok"
+    reason = skip["reason"]
+    rev = "unknown" if skip["rev"] is None else str(skip["rev"])
+    await upsert_firing(
+        EDGE_BUILD_SKIPPED_KEY,
+        source="edge_policy",
+        name="edge.build_skipped",
+        severity="warning",
+        summary=(
+            f"Gateway policy builds are skipped ({reason}, rule revision {rev}); the gateways keep the policy they had."
+        ),
+        labels={"reason": reason, "rev": rev},
+    )
+    return "skipped"
+
+
 PASSWORD_LIST_KEY = "security:password_list_missing"
 
 
@@ -1197,6 +1245,7 @@ CHECK_LABELS: dict[str, str] = {
     "lookalike": "Look-alike site blocks",
     "siem_export_path": "SIEM export path",
     "edge_bundle_trim": "Proxy policy bundle size",
+    "edge_build_skipped": "Proxy policy updates",
 }
 # A check older than this (three loop intervals) is reported as not checked lately.
 STALE_AFTER_SECONDS = 3 * SYNC_MIN_SECONDS
@@ -1268,6 +1317,7 @@ async def sync_producers() -> dict[str, bool]:
         ("lookalike", producers.sync_lookalike_blocks, lambda r: r is not None),
         ("siem_export_path", sync_siem_export_path, None),
         ("edge_bundle_trim", sync_edge_bundle_trimmed, lambda r: r != "unknown"),
+        ("edge_build_skipped", sync_edge_build_skipped, lambda r: r != "unknown"),
     ]
     results: dict[str, bool] = {}
     for name, fn, judge in steps:
@@ -1488,8 +1538,8 @@ GUIDANCE["edge.bundle_trimmed"] = (
 # Kept at the end of the file so the line cites above stay valid.
 GUIDANCE["rules.more_than_group"] = (
     "A person was given more than their group",
-    "A rule for one person gives them more access to a site or category than their groups do, and it is already "
-    "in force. Open Protect web › Rules and check that this person needs it. If so, acknowledge this item; "
+    "A rule for one person gives them more access to a site or category than their groups do. Open Protect web › "
+    "Rules and check that this person needs it. If so, acknowledge this item; "
     "that records who accepted it. If not, remove or narrow the rule, or give the access through a group. If the "
     "person's groups could not be read when the rule was saved, the check could not be done and this is raised "
     "anyway: check the directory on System › Service status, then decide. This stays open until an admin "

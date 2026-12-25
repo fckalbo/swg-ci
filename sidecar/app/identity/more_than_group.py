@@ -7,7 +7,7 @@ names the path). On this branch the only path is the s4 create and update (``rul
 What is read, and when:
 
 - before the trail row (:func:`read_before`, bounded): the person's groups through the seam
-  (``person_groups.read``; unwired here, so unreadable) and the everyone layer (:func:`_everyone_covers`);
+  (``person_groups.read``: the member-index adapter, W11 M6) and the everyone layer (:func:`_everyone_covers`);
 - inside the write's own transaction (``rules.py``): the group rules for the same target, judged by
   :func:`group_covers`, then :func:`record` writes the exception document (``identity_rule_exceptions``);
 - after the commit, inside the guarded change: :func:`project` shows it in the bell (``notifications.inbox``).

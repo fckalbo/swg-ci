@@ -122,7 +122,7 @@ def test_never_set_gauge_zero_is_not_known_never_behind():
     """P2: Wasm gauge default 0 (never set after a successful fetch) is not_known, not behind.
 
     Published generation can never be 0:
-    content_hash.py:52 (``int(...) or 1``); snapshot_builder.py:1571 (``floor + 1``).
+    content_hash.py:66 (``int(...) or 1``); snapshot_builder.py:1993 (``floor + 1``).
     """
     try:
         from app.edge_policy.content_hash import stable_version_from_hash

@@ -315,7 +315,10 @@ def test_r4_v2_answers_equal_round_3b_on_every_fixture(name: str) -> None:
         for guid, look in answers["person"].items():
             assert _plain(mi.lookup_person("global", guid, now=now)) == look, (at, guid)
         for gid, look in answers["group"].items():
-            assert _plain(mi.lookup_group("global", gid, now=now)) == look, (at, gid)
+            got = _plain(mi.lookup_group("global", gid, now=now))
+            # W11 M6 added GroupLookup.object_guid, not a round 3b field (test_w11_s04w_person_groups.py pins it).
+            assert set(got) - set(look) == {"object_guid"}, (at, gid)
+            assert {k: got[k] for k in look} == look, (at, gid)
         got = mi.status("global", now=now)
         assert {k: got[k] for k in answers["status"]} == answers["status"]
         assert got["over_envelope"] is False and got["over_envelope_counts"] is None

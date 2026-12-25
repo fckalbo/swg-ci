@@ -37,8 +37,10 @@ from sidecar.tests.identity_rules_env import (  # noqa: F401 - api is a fixture
     body,
     host,
     reset_breaker,
+    set_rev_clock,
     stored_row,
 )
+from sidecar.tests.identity_directory_env import group, load_directory
 from sidecar.tests.identity_rules_fakes import FakeMongo, TrailSpy
 
 OPS = ("create", "update", "delete")
@@ -277,6 +279,8 @@ def direct(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(database_mod, "identity_rule_exceptions_collection", mongo.exceptions, raising=False)
     trail = TrailSpy(events)
     monkeypatch.setattr(admin_audit_chain, "record_admin_change", trail.record)
+    load_directory(monkeypatch, [group(GROUP, "Finance")])  # W11 M6: a group rule names a group the index maps
+    set_rev_clock(monkeypatch)  # W11 M6: the rev floor's clock at 0 (plain +1)
     principal = Identity(tenant_id="global", user_id="editor-1", claims={}, roles=["policy_editor"])
     return SimpleNamespace(mongo=mongo, trail=trail, principal=principal)
 

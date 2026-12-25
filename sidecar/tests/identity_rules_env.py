@@ -7,6 +7,10 @@ The trail guard is real; only its row writer is the spy. The Redis double is con
 
 Round 2b: the D1 exception store is bound too. A write outside a transaction fails the test, except the one the
 D1 projection makes after the commit (``identity_rule_exceptions`` ``update_one``: its pending mark).
+
+W11 M6 (the rev floor): the rule counter takes ``max(rev + 1, now in ms)``; the fixture sets its clock
+(``rules._rev_clock_ms``) to a :class:`RevClock` at 0, where the floor is plain +1, so each exact rev the s4 tests
+pin stays exact. A test moves ``api.clock.now`` to put the clock ahead of or behind the counter.
 """
 
 from __future__ import annotations
@@ -26,8 +30,10 @@ from sidecar.app import database as database_mod
 from sidecar.app import main as app_main
 from sidecar.app.admin_identity import get_admin_identity
 from sidecar.app.auth import Identity
+from sidecar.app.identity import rules as rules_mod
 from sidecar.app.licensing.keys import category_block_key, category_index_key
 from sidecar.tests.conftest import FakeRedis
+from sidecar.tests.identity_directory_env import group, load_directory
 from sidecar.tests.identity_rules_fakes import FakeMongo, TrailSpy
 from sidecar.tests.test_logs_api import _patch_lifespan_deps
 
@@ -37,6 +43,22 @@ GROUP = "6b29fc40-ca47-1067-b31d-00dd010662da"
 DAY_MS = 86_400_000
 LIC = "open-core"
 TRAIL_DOWN = "The admin trail is unavailable; this change was not made."
+
+
+class RevClock:
+    """The rule counter's clock for a test (W11 M6): ``now`` in ms. At 0, the default, the floor is plain +1."""
+
+    def __init__(self, now: int = 0) -> None:
+        self.now = now
+
+    def __call__(self) -> int:
+        return self.now
+
+
+def set_rev_clock(monkeypatch: pytest.MonkeyPatch, now: int = 0) -> RevClock:
+    clock = RevClock(now)
+    monkeypatch.setattr(rules_mod, "_rev_clock_ms", clock, raising=False)
+    return clock
 
 
 class DownRedis(FakeRedis):
@@ -161,6 +183,9 @@ def api(monkeypatch: pytest.MonkeyPatch) -> Iterator[SimpleNamespace]:
     brand_lookalike.clear_brands_cache()
     redis = FakeRedis()
     monkeypatch.setattr(database_mod, "redis_client", redis)
+    # W11 M6: a group rule must name a group the directory index maps to its objectGUID; the index holds GROUP.
+    load_directory(monkeypatch, [group(GROUP, "Finance")])
+    clock = set_rev_clock(monkeypatch)
     who = SimpleNamespace(roles=["policy_editor"], tenant="global", user="editor-1")
 
     async def _principal() -> Identity:
@@ -169,7 +194,9 @@ def api(monkeypatch: pytest.MonkeyPatch) -> Iterator[SimpleNamespace]:
     app_main.app.dependency_overrides[get_admin_identity] = _principal
     try:
         with TestClient(app_main.app, raise_server_exceptions=False) as client:
-            env = SimpleNamespace(client=client, mongo=mongo, trail=trail, events=events, who=who, redis=redis)
+            env = SimpleNamespace(
+                client=client, mongo=mongo, trail=trail, events=events, who=who, redis=redis, clock=clock
+            )
 
             def redis_down() -> None:
                 down = DownRedis()

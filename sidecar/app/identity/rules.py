@@ -1,9 +1,9 @@
 """W11 slice 4 round 1: person and group web rules (Mongo ``identity_rules``). Storage and API only.
 
-Nothing here changes a verdict: no resolver reads these rows yet (slice 6) and the edge provider stays empty
-(``edge_policy/scoped_set.py`` on s5; the wiring branch fills it). The everyone layer (allow list, block
-list, overrides, wildcards, ``timed_exceptions``) is unchanged; this collection holds the person and group
-scopes only.
+Nothing here changes a verdict: no resolver reads these rows yet (slice 6). The edge scoped-set provider
+(``edge_policy/scoped_set.py``, W11 M6) reads them to send their hosts to the appliance check; it decides
+nothing. The everyone layer (allow list, block list, overrides, wildcards, ``timed_exceptions``) is unchanged;
+this collection holds the person and group scopes only.
 
 A row: ``_id`` (server-made), ``tenant_id``, ``scope`` (person | group), ``subject`` (the directory
 objectGUID, lowercase and dashed), ``target`` {kind host | category, value, subdomains}, ``verdict`` (allow |
@@ -12,9 +12,11 @@ sources are written by later server code only), ``expires_at`` (null, or at most
 ``reason``, ``given_by``, ``asked_by``, ``created_at`` and ``updated_at``, ``ended_by`` and
 ``end_reason`` (null until slice 7), and ``rev``.
 
-``rev``: one counter document per tenant (``identity_rules_rev``, ``$inc``), bumped in the same Mongo
-transaction as the row on every write, so a refused or failed write never moves it. A row keeps the counter
-value of its own last write; PATCH takes the caller's copy and answers 409 ``rev_mismatch`` when it is stale.
+``rev``: one counter document per tenant (``identity_rules_rev``), bumped in the same Mongo transaction as the row
+on every write, so a refused or failed write never moves it. The bump is one atomic update to
+``max(rev + 1, now in ms)`` (W11 M6, the CTO's restore ruling (a), :func:`_bump_rev`): a whole-database restore
+that puts the counter back is overtaken by the clock, so no rev is issued twice while the clock moves forward; a
+clock behind the counter moves it by exactly one. A row keeps the counter value of its own last write; PATCH takes the caller's copy and answers 409 ``rev_mismatch`` when it is stale.
 The same transaction writes a receipt to ``identity_rule_writes`` (TTL 1 day), so a write cut off by its timeout
 can be told landed or not (the fence, ``_transact``): the trail row then says what happened (CTO ruling Q7).
 
@@ -27,9 +29,14 @@ Save checks: a host target must be one the edge can carry (:func:`normalize_rule
 :data:`MAX_SCOPED_SUFFIXES` distinct "subdomains included" hosts per tenant (409 ``scoped_suffix_cap``); a
 category id must exist (the known ids and the admin-filled ones); an allow or "open safely" behind the security
 floor is 422 ``security_floor``, and 503 when the floor cannot be read (``policy/security_floor.py``).
+W11 M6: a group rule must name a group the directory index maps to that objectGUID (422 ``group_not_in_directory``;
+503 ``directory_unavailable`` with no index loaded). A committed create, update or delete bumps
+``swg:policy_generation`` and schedules one edge rebuild (:func:`_edge_follows`).
 
 Reader: :func:`read_rules`, for slice 6 and the wiring. It raises :class:`IdentityRulesUnreadable` on any store
 error, and returns a malformed row flagged and counted (``swg_identity_rules_malformed_total{reason}``).
+:func:`read_rules_rev` reads the counter the same way (the edge scoped set's ``rev``; a millisecond-sized number
+since W11 M6, below 2**53, which the edge reads as u64).
 
 Round 2b, D1 (``more_than_group.py``): a person ``allow`` or ``rbi`` that gives more than the person's groups and the
 everyone layer raises one bell item, recorded in ``identity_rule_exceptions`` in the write's own transaction. The
@@ -56,7 +63,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 from pymongo import ReturnDocument, WriteConcern
 from pymongo.errors import DuplicateKeyError, PyMongoError
 
-from .. import database
+from .. import config, database
 from ..admin_audit_chain import TrailedHTTPException, guarded_admin_change
 from ..api_tokens import require_interactive_session
 from ..auth import Identity
@@ -109,6 +116,11 @@ _FLOOR_DOWN = {
     "message": "The security checks could not be read; an allow or open-safely rule was not saved.",
 }
 _NOT_FOUND = {"code": "rule_not_found"}
+_DIRECTORY_DOWN = {
+    "code": "directory_unavailable",
+    "message": "The directory index is not loaded on this appliance, so the group cannot be checked; "
+    "this change was not made.",
+}
 _STORE_TIMEOUT = {
     "code": "store_timeout",
     "message": "The rule store did not answer in time. Reload the rules to see whether the change was saved.",
@@ -330,6 +342,28 @@ async def read_rules(tenant_id: str) -> list[IdentityRule]:
     return rules
 
 
+async def read_rules_rev(tenant_id: str) -> int:
+    """The tenant's rule counter (``identity_rules_rev``; 0 before the first write).
+
+    W11 M6: the edge scoped set's ``rev``. Raises :class:`IdentityRulesUnreadable` on any store error or a stored
+    value that is not a counter, never 0.
+    """
+    tid = (tenant_id or "global").strip() or "global"
+    revs = database.identity_rules_rev_collection
+    if revs is None:
+        raise IdentityRulesUnreadable("identity_rules_rev store not connected")
+    try:
+        doc = await asyncio.wait_for(revs.find_one({"_id": tid}), READ_TIMEOUT_SECONDS)
+    except Exception as exc:  # noqa: BLE001 - any store error, timeout included: unreadable, never 0
+        raise IdentityRulesUnreadable(f"identity_rules_rev read failed: {type(exc).__name__}") from exc
+    if doc is None:
+        return 0
+    rev = _plain_int(doc.get("rev"))
+    if rev is None or rev < 0:
+        raise IdentityRulesUnreadable("identity_rules_rev holds no counter")
+    return rev
+
+
 # --- request bodies -----------------------------------------------------------------------------------
 
 
@@ -382,6 +416,11 @@ def _tenant(principal: Identity) -> str:
 
 
 def _now_ms() -> int:
+    return int(time.time() * 1000)
+
+
+def _rev_clock_ms() -> int:
+    """The rev floor's clock (W11 M6): the wall clock in ms. The one seam a test sets (``identity_rules_env``)."""
     return int(time.time() * 1000)
 
 
@@ -476,6 +515,35 @@ def _check_expiry(expires_at: int | None, now_ms: int) -> None:
         )
 
 
+def _check_group_maps(tenant: str, subject: str) -> None:
+    """A group rule names a group the directory index maps to that objectGUID (RULINGS (CTO) W11 M6), so a group
+    block can always be matched. An unknown or deleted group is 422 ``group_not_in_directory``, never stored; with no
+    index loaded on this worker the group cannot be checked: 503."""
+    from . import member_index
+
+    found = member_index.lookup_group(tenant, subject)
+    if found.generation is None:
+        raise HTTPException(status_code=503, detail=_DIRECTORY_DOWN)
+    if found.found:
+        try:
+            if canonical_guid(found.object_guid) == subject:
+                return
+        except InvalidSubject:
+            pass
+        reason = "no_object_guid"
+    else:
+        reason = "deleted" if found.deleted_in_ad_at else "unknown"
+    raise HTTPException(
+        status_code=422,
+        detail={
+            "code": "group_not_in_directory",
+            "reason": reason,
+            "message": "A group rule must name a directory group by its objectGUID; the directory index does not "
+            "have this one.",
+        },
+    )
+
+
 async def _check_category_exists(tenant: str, cid: str) -> None:
     """The known ids (``categories/service.py`` KNOWN_CATEGORIES) or an admin-filled one (CTO Q-6)."""
     from ..categories import service as category_service
@@ -545,7 +613,8 @@ async def _transact(
     """One Mongo transaction: the rev bump, the write's receipt and the row change commit together or not at all.
 
     The receipt ``{_id: write_id, tenant_id, rule_id, rev, op, created_at}`` goes to ``identity_rule_writes`` in
-    the same transaction. When the transaction runs past ``WRITE_TIMEOUT_SECONDS`` the fence (:func:`_fence`)
+    the same transaction. A committed write with a rev bump then reaches the edge (:func:`_edge_follows`). When the
+    transaction runs past ``WRITE_TIMEOUT_SECONDS`` the fence (:func:`_fence`)
     says whether it landed: landed is the normal answer (what the write built, no second read); not landed is
     503 with the failed row's outcome ``not_found_at_check``; a fence that cannot answer is 503 ``store_timeout``
     with outcome ``unknown`` (CTO ruling Q7).
@@ -577,13 +646,15 @@ async def _transact(
             return await session.with_transaction(attempt, max_commit_time_ms=COMMIT_TIMEOUT_MS)
 
     try:
-        return await asyncio.wait_for(run(), WRITE_TIMEOUT_SECONDS)
+        result = await asyncio.wait_for(run(), WRITE_TIMEOUT_SECONDS)
     except asyncio.TimeoutError as exc:
         outcome, check_error = await _fence(writes, write_id)
         logger.warning(
             "identity_rules: %s timed out after %.0f s; fence says %s", op, WRITE_TIMEOUT_SECONDS, outcome
         )
         if outcome == "landed" and built:
+            if bump_rev:
+                await _edge_follows(tenant)
             return built[0]
         if outcome == "not_landed":
             raise TrailedHTTPException(
@@ -591,6 +662,8 @@ async def _transact(
                 detail=_TIMEOUT_NOT_MADE,
                 trail_failure={"outcome": "not_found_at_check", "error": type(exc).__name__},
             ) from exc
+        if bump_rev:
+            await _edge_follows(tenant)  # it may have landed: a rebuild reads what is there either way
         raise TrailedHTTPException(
             status_code=503,
             detail=_STORE_TIMEOUT,
@@ -609,6 +682,26 @@ async def _transact(
     except PyMongoError as exc:
         logger.warning("identity_rules: write failed (%s); nothing written", type(exc).__name__)
         raise HTTPException(status_code=503, detail=_STORE_DOWN) from exc
+    if bump_rev:
+        await _edge_follows(tenant)
+    return result
+
+
+async def _edge_follows(tenant: str) -> None:
+    """W11 M6 (RULINGS (CTO) W11 M6 (1)): a committed rule write reaches the edge without waiting for the periodic
+    build. As the list writers do (``admin.py``): bump the tenant's change number (``swg:policy_generation``, which a
+    rebuild covers) and schedule one debounced rebuild; the request does not wait for it. A failure here never fails
+    the committed write: it is logged and the periodic build still covers the change."""
+    try:
+        from ..policy.cache_invalidation import invalidate_domain_cache_pattern
+
+        await invalidate_domain_cache_pattern(tenant, "")
+        if config.EDGE_POLICY_ENABLED:
+            from ..edge_policy.hooks import schedule_edge_policy_rebuild
+
+            schedule_edge_policy_rebuild(tenant)
+    except Exception:  # noqa: BLE001 - the write is committed; the periodic build covers it
+        logger.warning("identity_rules: edge rebuild not scheduled tenant=%s", tenant, exc_info=True)
 
 
 async def _fence(writes: Any, write_id: str) -> tuple[str, str | None]:
@@ -637,9 +730,18 @@ async def _fence(writes: Any, write_id: str) -> tuple[str, str | None]:
 
 
 async def _bump_rev(revs: Any, tenant: str, session: Any) -> int:
+    """Move the tenant rev in the write's transaction: one atomic pipeline update, ``max(rev + 1, now in ms)``.
+
+    W11 M6, the CTO's restore ruling (a). The edge drops its L2 verdicts only when ``scoped_rev`` changes, so a rev
+    must never repeat: a whole-database restore brings an older counter back, and the clock floor moves the next
+    write past every rev issued before it. A clock behind the counter (set back, or slower than the writes) still
+    moves it by exactly one: never down, never a repeat; it then degrades to the old +1. A missing document is
+    made at the clock. A ms clock stays below 2**53.
+    """
+    floor = int(_rev_clock_ms())
     doc = await revs.find_one_and_update(
         {"_id": tenant},
-        {"$inc": {"rev": 1}},
+        [{"$set": {"rev": {"$max": [{"$add": [{"$ifNull": ["$rev", 0]}, 1]}, floor]}}}],
         upsert=True,
         return_document=ReturnDocument.AFTER,
         session=session,
@@ -807,6 +909,8 @@ async def create_identity_rule(
     coll, revs = _store()
     exceptions = _exceptions()
     subject = _subject(body.subject)
+    if body.scope == "group":
+        _check_group_maps(tenant, subject)
     target = _target(body.target)
     now = _now_ms()
     expires_ms = _expiry_in(body.expires_at)
@@ -942,6 +1046,8 @@ async def update_identity_rule(
                 "message": "This rule cannot be read whole; delete it instead.",
             },
         )
+    if rule.scope == "group":
+        _check_group_maps(tenant, rule.subject)
     sent = body.model_fields_set
     new: dict[str, Any] = {}
     if "target" in sent:

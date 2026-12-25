@@ -74,6 +74,7 @@ _NAME_CATEGORY: dict[str, str] = {
         ),
         "system",
     ),
+    "edge.build_skipped": "system",
     **dict.fromkeys(("CertificateExpiryWarning", "cert.leaf_expiring"), "system"),
     # W6F-LABA-ALERTS: outages of the appliance itself (alert-rules-w6f-outage.yml).
     **dict.fromkeys(

@@ -22,7 +22,7 @@ from sidecar.app import database as database_mod
 from sidecar.app import main as app_main
 from sidecar.app import role_table
 from sidecar.app.auth import CONSOLE_ROLES
-from sidecar.tests.identity_rules_env import BASE, body, host, reset_breaker, stored_row
+from sidecar.tests.identity_rules_env import BASE, body, host, reset_breaker, set_rev_clock, stored_row
 from sidecar.tests.identity_rules_fakes import FakeMongo
 from sidecar.tests.test_w11_a35_role_table import TOKEN_ROLES, walk_env  # noqa: F401 - walk_env is a fixture
 
@@ -50,6 +50,7 @@ def roles_env(walk_env, monkeypatch: pytest.MonkeyPatch):
     seed = stored_row(1, target=host("seed.example"))
     mongo.rules.docs[seed["_id"]] = seed
     mongo.revs.docs["global"] = {"_id": "global", "rev": 1}
+    set_rev_clock(monkeypatch)  # W11 M6: the rev floor's clock at 0 (plain +1)
     client = TestClient(app_main.app, raise_server_exceptions=False)
     yield client, walk_env, mongo, database_mod.admin_audit_collection
     assert mongo.outside_writes == []

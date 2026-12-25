@@ -521,8 +521,8 @@ async def test_the_read_passes_hidden_to_the_list(bell) -> None:
 GUIDANCE_V3 = {
     "rules.more_than_group": (
         "A person was given more than their group",
-        "A rule for one person gives them more access to a site or category than their groups do, and it is "
-        "already in force. Open Protect web › Rules and check that this person needs it. If so, acknowledge this "
+        "A rule for one person gives them more access to a site or category than their groups do. Open Protect "
+        "web › Rules and check that this person needs it. If so, acknowledge this "
         "item; that records who accepted it. If not, remove or narrow the rule, or give the access through a "
         "group. If the person's groups could not be read when the rule was saved, the check could not be done "
         "and this is raised anyway: check the directory on System › Service status, then decide. This stays "
@@ -542,6 +542,16 @@ def test_the_guidance_is_w8s_v3_text_verbatim() -> None:
     for name, (title, todo) in GUIDANCE_V3.items():
         assert inbox.GUIDANCE[name] == (title, todo)
         assert inbox.guidance(name, "") == (title, todo)
+
+
+def test_no_rules_guidance_says_the_rule_is_in_force() -> None:
+    """FINDING W11-MORE-THAN-GROUP-IN-FORCE: no decision path reads the person and group rules yet (slice 6), so no
+    rules item may say a rule is in force, in its title or its text."""
+    names = [name for name in inbox.GUIDANCE if name.startswith("rules.")]
+    assert {"rules.more_than_group", "rules.more_than_group.import"} <= set(names)  # never a vacuous pass
+    for name in names:
+        title, todo = inbox.GUIDANCE[name]
+        assert "in force" not in f"{title} {todo}".casefold(), name
 
 
 def test_the_mail_label_equals_the_console_label() -> None:
