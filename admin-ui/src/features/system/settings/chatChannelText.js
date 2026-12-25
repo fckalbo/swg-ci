@@ -89,3 +89,40 @@ export function channelStatus(channel) {
   if (channel?.last_result === 'failed' || channel?.last_result === 'refused') return 'not-sent'
   return 'not-tested'
 }
+
+/**
+ * W9-5b: why a change of one channel (new link or new name) was not applied because the list moved
+ * under the console: 409 channel_moved (the row at that index is another one) is "moved", 404
+ * no_such_channel is "gone"; anything else is ''. The console then reads the list again.
+ *
+ * @param {unknown} err
+ */
+export function changeConflict(err) {
+  const status = /** @type {any} */ (err)?.response?.status
+  if (status === 409) return 'moved'
+  if (status === 404) return 'gone'
+  return ''
+}
+
+/**
+ * W9-5b §3.2: the PagerDuty failed-pages count, or null when there is none to show (no receiver
+ * loaded, alert service not answering, or a value that is not a count). Never turns null into 0.
+ *
+ * @param {{ failed_pages?: unknown } | null | undefined} st
+ */
+export function failedPagesCount(st) {
+  const n = st?.failed_pages
+  return Number.isInteger(n) && /** @type {number} */ (n) >= 0 ? /** @type {number} */ (n) : null
+}
+
+/**
+ * W9-5b §3: the 409 state of a test page that was not sent (not_available, not_configured,
+ * key_unreadable, region_not_valid), or ''.
+ *
+ * @param {unknown} err
+ */
+export function pagerDutyTestRefusal(err) {
+  const r = /** @type {any} */ (err)?.response
+  const state = r?.status === 409 && r?.data?.detail && typeof r.data.detail === 'object' ? r.data.detail.state : ''
+  return typeof state === 'string' && /^[a-z_]+$/.test(state) ? state : ''
+}

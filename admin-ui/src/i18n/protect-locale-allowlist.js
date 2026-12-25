@@ -3,6 +3,8 @@
  */
 export const PROTECT_LOCALE_KEY_ALLOWLIST = new Set([
   'email.disconnectConfirmWord',
+  // RULING (CTO) W9-5B CONSOLE ARABIC #4: "{{reason}}: {{count}}" in ar-SA, exactly as en-US.
+  'mailSettings.pdPages.reasonCount',
   'rules.domainPlaceholder',
   'testSite.urlPlaceholder',
 ])

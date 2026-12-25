@@ -526,6 +526,86 @@
       "cancel": "Cancel",
       "counts": "Pages tried since the alert service started: {{attempted}}, failed: {{failed}}.",
       "noLastResult": "The alert service does not keep the result of the last page."
+    },
+    "chatChange": {
+      "noName": "No name yet",
+      "rename": "Rename",
+      "renameTitle": "Name for this channel",
+      "nameField": "Channel name",
+      "nameHelp": "A short name you choose, such as Security team: up to 64 characters. The name is not secret.",
+      "renameSave": "Save name",
+      "renamed": "Name saved.",
+      "addNameField": "Name (optional)",
+      "replace": "Replace link",
+      "replaceTitle": "Give this channel a new link",
+      "replaceUrlField": "New link",
+      "replaceNameField": "New name (optional)",
+      "replaceNameHelp": "Leave it empty to keep the current name.",
+      "replaceResets": "A new link is a new destination: the last-sent status is cleared and names of people go back to off for this channel.",
+      "replaceSave": "Save the new link",
+      "replaced": "New link saved. The last-sent status was cleared and names of people are off again for this channel. Send a test message to check it.",
+      "refusedReplaceDo": "Or give it a new link with Replace link.",
+      "moved": "The list of channels changed while you were working on it, so nothing was saved. The list has been read again: check the channel and try again.",
+      "gone": "This channel no longer exists, so nothing was saved. The list has been read again."
+    },
+    "pdTest": {
+      "title": "Test page",
+      "testHelp": "Sends one test page to PagerDuty with the saved key and region, then closes it. Nothing changes on the appliance.",
+      "send": "Send a test page",
+      "ask": "Send a test page to PagerDuty now? PagerDuty opens a test incident that needs no action, and the appliance closes it right after.",
+      "confirm": "Yes, send the test page",
+      "cancel": "Cancel",
+      "sending": "Sending the test page. This can take up to a minute.",
+      "accepted": "PagerDuty accepted the test page.",
+      "notAccepted": "PagerDuty did not accept the test page.",
+      "resolve": {
+        "accepted": "The test incident was closed again.",
+        "not_accepted": "The test incident could not be closed. Close it in PagerDuty."
+      },
+      "reason": {
+        "invalid_key": "PagerDuty refused the key. Check the integration key and the region, then replace the key.",
+        "rate_limited": "PagerDuty is taking too many pages right now. Wait a few minutes, then try again.",
+        "address_refused": "The PagerDuty address leads to an address this appliance does not send to. Nothing was sent.",
+        "cannot_resolve": "The PagerDuty name could not be looked up within 5 seconds. Check the appliance name servers.",
+        "own_addresses_unknown": "The appliance cannot read its own addresses, so it cannot check where the page would go. Nothing was sent.",
+        "timeout": "PagerDuty did not answer in time. Check the appliance exit to the internet, then try again.",
+        "tls_failed": "The receiver's certificate could not be checked or was refused. Nothing was sent.",
+        "unreachable": "Could not reach PagerDuty (the appliance exit to the internet may be closed).",
+        "unexpected_answer": "PagerDuty gave an answer the appliance did not expect. Try again later; if it stays, contact support."
+      },
+      "reasonOther": "Not accepted (code {{code}}).",
+      "httpStatus": "PagerDuty answer code: {{status}}.",
+      "region": "Sent to the {{region}} region.",
+      "alertService": "Alert service now: {{state}}.",
+      "proves": "This proves the key and the region, not that the alert service has loaded the key.",
+      "refused": {
+        "not_available": "No test page was sent: PagerDuty through the alert service is not available on this appliance.",
+        "not_configured": "No test page was sent: no key is saved. Save the key first.",
+        "key_unreadable": "No test page was sent: the saved key could not be read. Replace the key.",
+        "region_not_valid": "No test page was sent: the saved region is not valid. Replace the key and choose the region."
+      },
+      "superOnly": "Only a super admin can send a test page."
+    },
+    "pdPages": {
+      "title": "Pages not delivered",
+      "failed": "Pages not delivered since the alert service started: {{count}}.",
+      "failed_one": "{{count}} page could not be delivered since the alert service started.",
+      "failed_other": "{{count}} pages could not be delivered since the alert service started.",
+      "none": "Every page was delivered since the alert service started.",
+      "unknown": "Pages not delivered since the alert service started: not known.",
+      "unknownWhy": "The alert service is not answering or has no PagerDuty connection loaded, so there is no count to show.",
+      "tried": "Pages tried since the alert service started: {{count}}.",
+      "reasonsTitle": "Why they were not delivered:",
+      "reason": {
+        "clientError": "PagerDuty refused the page (often a wrong key or region)",
+        "serverError": "PagerDuty had a problem on its side",
+        "other": "Another problem, such as no connection to PagerDuty",
+        "unknown": "No reason given"
+      },
+      "reasonOther": "Another reason ({{code}})",
+      "reasonCount": "{{reason}}: {{count}}",
+      "restart": "This is a count since the alert service last started: a restart sets it back to 0. It does not tell whether the last page arrived.",
+      "todo": "Check the key and the region with a test page, then check whether this count goes up."
     }
   },
   "security": {
