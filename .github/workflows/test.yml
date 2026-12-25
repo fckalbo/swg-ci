@@ -1010,7 +1010,7 @@ jobs:
 
       - name: Install dev JWT keys for pytest
         run: |
-          cp config/jwt/private.pem.example config/jwt/private.pem
+          test -f config/jwt/private.pem.example || { openssl genrsa -out config/jwt/private.pem.example 2048 && openssl rsa -in config/jwt/private.pem.example -pubout -out config/jwt/public.pem.example; }; cp config/jwt/private.pem.example config/jwt/private.pem
           cp config/jwt/public.pem.example config/jwt/public.pem
 
       - name: Set up Python
