@@ -1677,6 +1677,10 @@ PY
 # bridge, which the host firewall SNATs to the management address. Without the host firewall
 # baseline (it drops -i amastan-mgmt0 until SNAT is installed) no member may start.
 PREP_MGMT_EGRESS_OVERLAY="compose/overlays/mgmt-egress.yml"
+# W9-5b R1: Alertmanager's membership, appended right after the overlay where it pages PagerDuty
+# (the argv carries the PagerDuty module: every pack but the Lite pack (and lab layout lite), which is frozen).
+PREP_MGMT_EGRESS_ALERTMANAGER="compose/overlays/mgmt-egress-alertmanager.yml"
+PREP_PAGERDUTY_MODULE="compose/modules/alertmanager-pagerduty.yml"
 
 # Ruling W9-1 TEST-OVERRIDES: a test-gated path (appliance-cli/internal/diskencrypt/
 # amastan-test-env-vars.list) is honoured only under a valid disposable-VM marker, the one switch
@@ -1779,36 +1783,46 @@ prep_mgmt_egress_subnet() {
     || die "mgmt_egress_subnet_collision (see above): change SWG_MGMT_EGRESS_SUBNET or the overlapping network"
 }
 
-# The egress step: prints <argv> with every form of the overlay removed, then the canonical
-# overlay appended last only when AMASTAN_MGMT_EGRESS is exactly on. File arguments (-f X,
-# --file X, --file=X, -f=X) are resolved from the working directory (the compose project dir);
-# one whose target is the overlay (same path, or same device:inode for a hardlink) is the
-# overlay, whatever its name. Fails closed on anything naming the family it cannot place.
+# The egress step: prints <argv> with every form of the overlay (and of Alertmanager's file, W9-5b
+# R1) removed, then the canonical overlay appended last only when AMASTAN_MGMT_EGRESS is exactly
+# on, followed by Alertmanager's file when the argv carries the PagerDuty module. File arguments
+# (-f X, --file X, --file=X, -f=X) are resolved from the working directory (the compose project
+# dir); one whose target is one of the two (same path, or same device:inode for a hardlink) is
+# that file, whatever its name. Fails closed on anything naming the family it cannot place.
 amastan_mgmt_egress_argv() {
   local -a words=() out=()
   read -r -a words <<<"${1-}"
-  local overlay="" overlay_id="" n=${#words[@]} i=0 tok file
+  local overlay="" overlay_id="" am="" am_id="" pd="" pagerduty=0 n=${#words[@]} i=0 tok file
   if overlay="$(realpath -e -- "${PWD}/${PREP_MGMT_EGRESS_OVERLAY}" 2>/dev/null)"; then
     overlay_id="$(stat -L -c %d:%i -- "$overlay")"
   else
     overlay=""
   fi
+  if am="$(realpath -e -- "${PWD}/${PREP_MGMT_EGRESS_ALERTMANAGER}" 2>/dev/null)"; then
+    am_id="$(stat -L -c %d:%i -- "$am")"
+  else
+    am=""
+  fi
+  pd="$(realpath -e -- "${PWD}/${PREP_PAGERDUTY_MODULE}" 2>/dev/null)" || pd=""
   # Token by token: a pair is dropped only when its file is the overlay. Otherwise the flag is
   # kept and its value is looked at as a token of its own (a value that is itself a flag, or a
   # family name, is never passed through unchecked).
   while ((i < n)); do
     tok=${words[i]}
+    file=""
     case "$tok" in
       -f | --file)
-        if ((i + 1 < n)) && [[ ${words[i + 1]} != -* ]] &&
-          _prep_is_mgmt_egress_overlay "${words[i + 1]}" "$overlay" "$overlay_id"; then
-          i=$((i + 2))
-          continue
+        if ((i + 1 < n)) && [[ ${words[i + 1]} != -* ]]; then
+          if _prep_is_mgmt_egress_overlay "${words[i + 1]}" "$overlay" "$overlay_id" "$am" "$am_id"; then
+            i=$((i + 2))
+            continue
+          fi
+          file=${words[i + 1]}
         fi
         ;;
       --file=* | -f=*)
         file=${tok#*=}
-        if _prep_is_mgmt_egress_overlay "$file" "$overlay" "$overlay_id"; then
+        if _prep_is_mgmt_egress_overlay "$file" "$overlay" "$overlay_id" "$am" "$am_id"; then
           i=$((i + 1))
           continue
         fi
@@ -1819,25 +1833,35 @@ amastan_mgmt_egress_argv() {
         [[ $tok != *mgmt-egress* ]] || die "mgmt_egress_overlay_unparsed:${tok}"
         ;;
     esac
+    # A kept file that is the PagerDuty module (same resolved path) says Alertmanager pages here.
+    if [[ -n $file && -n $pd ]] && [[ "$(realpath -e -- "$file" 2>/dev/null)" == "$pd" ]]; then
+      pagerduty=1
+    fi
     out+=("$tok")
     i=$((i + 1))
   done
   if [[ ${AMASTAN_MGMT_EGRESS:-} == on ]]; then
     out+=(-f "$PREP_MGMT_EGRESS_OVERLAY")
+    if ((pagerduty)); then
+      out+=(-f "$PREP_MGMT_EGRESS_ALERTMANAGER")
+    fi
   fi
   printf '%s\n' "${out[*]}"
 }
 
-# 0 = the overlay (strip it); 1 = another file (keep it); dies on a family name it cannot place.
+# 0 = the overlay or Alertmanager's file (strip it); 1 = another file (keep it); dies on a family
+# name it cannot place.  Args: FILE OVERLAY OVERLAY_ID [AM AM_ID]
 _prep_is_mgmt_egress_overlay() {
-  local file=$1 overlay=$2 overlay_id=$3 real id
+  local file=$1 overlay=$2 overlay_id=$3 am=${4-} am_id=${5-} real id
   if ! real="$(realpath -e -- "$file" 2>/dev/null)"; then
     [[ $file != *mgmt-egress* ]] || die "mgmt_egress_overlay_unparsed:${file}"
     return 1
   fi
   [[ -n $overlay && $real == "$overlay" ]] && return 0
+  [[ -n $am && $real == "$am" ]] && return 0
   id="$(stat -L -c %d:%i -- "$real" 2>/dev/null)" || id=""
   [[ -n $overlay_id && $id == "$overlay_id" ]] && return 0
+  [[ -n $am_id && $id == "$am_id" ]] && return 0
   [[ $file != *mgmt-egress* && $real != *mgmt-egress* ]] || die "mgmt_egress_overlay_unparsed:${file}"
   return 1
 }

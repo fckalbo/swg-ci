@@ -1009,7 +1009,7 @@ async def sync_status() -> tuple[datetime | None, list[dict[str, str]]]:
     """(time of the last full background run, checks that did not answer / never ran / not lately)."""
     meta = _meta_coll()
     if meta is None:
-        return None, [{"id": k, "label": v, "reason": "never_ran"} for k, v in CHECK_LABELS.items()]
+        return None, [{"id": k, "label": v, "reason": "never_ran"} for k, v in _check_labels().items()]
     docs = {str(d.get("_id")): d async for d in meta.find({})}
 
     def _aware(v: Any) -> datetime | None:
@@ -1019,7 +1019,7 @@ async def sync_status() -> tuple[datetime | None, list[dict[str, str]]]:
 
     now = _now()
     unchecked: list[dict[str, str]] = []
-    for name, label in CHECK_LABELS.items():
+    for name, label in _check_labels().items():
         d = docs.get(f"check:{name}")
         at = _aware((d or {}).get("at"))
         if d is None or at is None:
@@ -1135,6 +1135,7 @@ async def background_alertmanager_sync_task() -> None:
                 await _record_checks({"alertmanager": found is not None}, full=False)
             except Exception:
                 logger.warning("inbox: could not record the alertmanager check", exc_info=True)
+            await _sync_alerts_notify_path_step()  # W9-5b R3: any process that sees its inputs (end of file)
             if database.background_leader:
                 await sync_producers()
         except asyncio.CancelledError:
@@ -1172,3 +1173,83 @@ GUIDANCE["AiPageModelBusy"] = (
     "stays, the appliance needs more AI capacity.",
 )
 _ALERT_MODULE["AiPageModelBusy"] = "ai-edge"
+
+
+# ---------- W9-5b part 4 round 2 (FINDING W9-AM-NOTIFY-SILENT-DROP): the alert notices path ----------
+# Kept at the end of the file so the line cites above stay valid. The judgement is notify_path.py; the
+# Health row is metrics_api._alerts_notify_path_rows (rulings R1-R8, team/briefs/w9-5b-notify-signal.md).
+
+ALERTS_NOTIFY_PATH_KEY = "alerts:notify_path"
+_ALERTS_NOTIFY_PATH_CHECK = "alerts_notify_path"
+CHECK_LABELS[_ALERTS_NOTIFY_PATH_CHECK] = "Alert notices path"
+GUIDANCE["alerts.notify_path_not_ready"] = (
+    "Alert notices are held: the management egress is closed",
+    "Alertmanager sends PagerDuty, Slack and webhook notices from the management address, and the "
+    "management egress is not ready, so they are held and retried every 5 minutes; a notice for a problem "
+    "that clears first is never sent. Open Health: the Alert notices path row gives the reason. Check the "
+    "management network and that your firewall lets the management address out. This clears by itself "
+    "when the egress is ready again.",
+)
+
+
+def _check_labels() -> dict[str, str]:
+    """CHECK_LABELS without the alert notices path where it does not apply (ruling R7: the Lite pack, lab
+    layout lite), so the bell never lists a check that is never run there."""
+    from .notify_path import applies
+
+    try:
+        here = applies()
+    except Exception:  # noqa: BLE001 - cannot tell: keep the check listed, never hide it
+        logger.warning("inbox: alert notices path applicability unknown", exc_info=True)
+        here = True
+    if here:
+        return dict(CHECK_LABELS)
+    return {k: v for k, v in CHECK_LABELS.items() if k != _ALERTS_NOTIFY_PATH_CHECK}
+
+
+async def sync_alerts_notify_path() -> bool:
+    """Raise ``alerts.notify_path_not_ready`` while Alertmanager is on the management egress, an
+    outside receiver is set up and the egress is not ready; resolve it otherwise (ready, degraded:
+    still sending, egress not used, no outside receiver). Cannot tell (R5): leave an open notice as it
+    is, raise none, and return False (the bell shows the check as not answered). True otherwise."""
+    from .notify_path import DETAIL, view
+
+    v = await view()
+    if v is None:
+        return True
+    state = v.get("state")
+    if state == "cannot_tell":
+        logger.warning("inbox: alert notices path cannot be told (%s)", v.get("reason"))
+        return False
+    if state == "not_ready":
+        reason = str(v.get("reason") or "egress_not_ready:unknown")
+        await upsert_firing(
+            ALERTS_NOTIFY_PATH_KEY,
+            source="alerts",
+            name="alerts.notify_path_not_ready",
+            severity="warning",
+            summary=f"{DETAIL['not_ready']} ({reason})",
+            labels={"state": "not_ready", "reason": reason, "receiver": str(v.get("receiver") or "")},
+        )
+        return True
+    await resolve(ALERTS_NOTIFY_PATH_KEY)
+    return True
+
+
+async def _sync_alerts_notify_path_step() -> None:
+    """Ruling R3 (a): run on every process that sees the inputs, leader or not (only sidecar-a has the
+    PagerDuty volume and the host agent's socket; the leader may be sidecar-b). The upsert and the
+    resolve are idempotent, so two runners in one tick leave one notice. Never raises."""
+    from .notify_path import applies
+
+    try:
+        if not applies():
+            return
+        ok = await sync_alerts_notify_path()
+    except Exception:
+        logger.warning("inbox: alert notices path sync failed", exc_info=True)
+        ok = False
+    try:
+        await _record_checks({_ALERTS_NOTIFY_PATH_CHECK: ok}, full=False)
+    except Exception:
+        logger.warning("inbox: could not record the alert notices path check", exc_info=True)

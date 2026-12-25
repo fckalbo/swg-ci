@@ -748,7 +748,17 @@
       "notInEdition": "{{label}} — pas dans cette édition",
       "audit_signing": "Signature du journal des admins",
       "internet": "Internet / accès extérieur",
-      "siem_export_path": "Envoi des journaux au SIEM"
+      "siem_export_path": "Envoi des journaux au SIEM",
+      "alerts_notify_path": "Envoi des notifications d’alerte"
+    },
+    "alertsNotifyPath": {
+      "ready": "Les notifications d’alerte partent par l’adresse de gestion.",
+      "degraded": "La sortie de gestion est en défaut ; les notifications partent encore et s’arrêteront si elle ne se rétablit pas.",
+      "notReady": "La sortie de gestion est fermée : les notifications d’alerte vers PagerDuty, Slack ou votre webhook sont retenues et renvoyées toutes les 5 minutes ; une notification pour un problème qui disparaît avant la réouverture de la sortie n’est jamais envoyée.",
+      "egressNotUsed": "Alertmanager n’utilise pas la sortie de gestion sur ce boîtier : les notifications partent par la route par défaut.",
+      "noOutbound": "Aucun destinataire extérieur (PagerDuty, Slack ou un webhook) n’est configuré : rien n’attend la sortie de gestion.",
+      "cannotTellReceivers": "L’appliance ne peut pas dire quels destinataires d’alerte sont configurés, donc ni si les notifications partent.",
+      "cannotTellEgress": "L’appliance ne peut pas dire si la sortie de gestion d’Alertmanager est ouverte, donc ni si les notifications partent."
     },
     "ssoUnknownTitle": "Valeur inconnue pour le commutateur SSO",
     "ssoUnknownBody": "Le commutateur SSO a une valeur inconnue et est traité comme désactivé. Définissez SWG_SSO_ENABLED sur 0 ou 1 sur l’appliance.",

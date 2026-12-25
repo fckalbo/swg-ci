@@ -8,8 +8,9 @@
 # The bridge amastan-mgmt0 is not masqueraded by Docker: the host firewall SNATs it to
 # SWG_MGMT_IP on the management NIC while the egress is open, and drops it otherwise.
 # Members: siem-exporter, keycloak, keycloak-init (W9-4), mail-engine (W9-5: chat alerts and relay
-# mail; not in the Community lite render, so not a member there). Never a sidecar, Envoy, HAProxy,
-# tls-bump or Triton.
+# mail; not in the Community lite render, so not a member there), alertmanager (W9-5b R1: PagerDuty
+# pages; its own file compose/overlays/mgmt-egress-alertmanager.yml, appended right after this one
+# where it pages, never on Lite). Never a sidecar, Envoy, HAProxy, tls-bump or Triton.
 networks:
   mgmt-egress:
     driver: bridge

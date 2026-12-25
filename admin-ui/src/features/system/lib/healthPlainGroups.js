@@ -43,6 +43,8 @@ export const PLAIN_HEALTH_GROUPS = [
       'audit_signing',
       // W9-1e: the SIEM export path (exporter heartbeat), shown with its own status.
       'siem_export_path',
+      // W9-5b: the alert notices path (Alertmanager on the management egress), its own status too.
+      'alerts_notify_path',
     ],
   },
   {

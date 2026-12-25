@@ -908,6 +908,14 @@ async def _run_loop_once(monkeypatch, *, leader: bool, am_ok: bool) -> list[str]
     monkeypatch.setattr(inbox, "sync_envoy_certs_incomplete", _envoy)
     for name in ("sync_dlp_flags", "sync_agents_not_checked_in", "sync_lookalike_blocks"):
         monkeypatch.setattr(producers, name, _ok(name))
+
+    # W9-5b part 4 round 2 (ruling R3): the alert notices path check runs on every process that sees
+    # its inputs, leader or not (conftest: this process sees them).
+    async def _notify_path():
+        ran.append("alerts_notify_path")
+        return True
+
+    monkeypatch.setattr(inbox, "sync_alerts_notify_path", _notify_path)
     with pytest.raises(StopAsyncIteration):
         await inbox.background_alertmanager_sync_task()
     return ran
@@ -928,9 +936,11 @@ async def test_background_loop_runs_every_check_on_the_leader_and_stamps_as_of(d
 
 
 @pytest.mark.asyncio
-async def test_background_loop_off_the_leader_only_pulls_alertmanager(db, monkeypatch) -> None:
+async def test_background_loop_off_the_leader_pulls_alertmanager_and_the_notify_path_only(db, monkeypatch) -> None:
+    """Off the leader: the Alertmanager pull, and (W9-5b ruling R3) the alert notices path check where
+    this process sees its inputs; none of the leader's checks."""
     ran = await _run_loop_once(monkeypatch, leader=False, am_ok=True)
-    assert ran == ["alertmanager"]
+    assert ran == ["alertmanager", "alerts_notify_path"]
     with _client(["admin"]) as c:
         s = c.get("/admin/notifications/inbox/summary").json()
     assert s["as_of"] is None and s["stale"] is True

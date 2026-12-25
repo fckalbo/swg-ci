@@ -73,8 +73,33 @@ export function healthRowNote(row, t, clock = localClock) {
   // monitoring that counts them did not answer (unknown). Plain words, never the raw code.
   if (row.id === 'triton' && row.detail === 'ai_checks_failing') return t('healthPage.aiChecksFailing')
   if (row.id === 'triton' && row.detail === 'ai_checks_not_measured') return t('healthPage.aiChecksNotMeasured')
+  if (row.id === 'alerts_notify_path') return alertsNotifyPathNote(row, t)
   if (row.status === 'unknown' && row.detail) return t('healthPage.unknownReason', { reason: row.detail })
   return null
+}
+
+/** W9-5b: the alert notices path row's reasons (sidecar metrics_api _alerts_notify_path_rows). */
+const ALERTS_NOTIFY_PATH_NOTES = {
+  egress_not_used: 'healthPage.alertsNotifyPath.egressNotUsed',
+  no_outbound_receiver: 'healthPage.alertsNotifyPath.noOutbound',
+  'cannot_tell:receivers': 'healthPage.alertsNotifyPath.cannotTellReceivers',
+  'cannot_tell:egress': 'healthPage.alertsNotifyPath.cannotTellEgress',
+}
+
+/**
+ * W9-5b (rulings R4, R5): plain words for every reason, never the raw code. A red row with a reason
+ * this console does not know reads "cannot tell", never nothing.
+ * @param {{ status?: string, reason?: string }} row
+ * @param {(key: string, options?: object | string) => string} t
+ */
+function alertsNotifyPathNote(row, t) {
+  if (row.status === 'healthy') return t('healthPage.alertsNotifyPath.ready')
+  const reason = String(row.reason || '')
+  if (reason.startsWith('egress_not_ready:')) return t('healthPage.alertsNotifyPath.notReady')
+  if (reason.startsWith('egress_degraded:')) return t('healthPage.alertsNotifyPath.degraded')
+  const key = ALERTS_NOTIFY_PATH_NOTES[reason]
+  if (key) return t(key)
+  return row.status === 'unhealthy' ? t('healthPage.alertsNotifyPath.cannotTellEgress') : null
 }
 
 /**

@@ -57,6 +57,7 @@ UPDATE_CONFIG_PATHS=(
   compose/modules/sidecar-core-deps.yml
   compose/modules/sidecar-runtime-env.yml
   compose/overlays/mgmt-egress.yml
+  compose/overlays/mgmt-egress-alertmanager.yml
   compose/packs/community-pack.yml
   compose/packs/lite-ml-pin.yml
   compose/packs/lite-pack.yml

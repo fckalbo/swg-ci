@@ -52,7 +52,16 @@ services:
       - ./monitoring/alertmanager/alertmanager.pagerduty.yml.tpl:/etc/alertmanager/alertmanager.pagerduty.yml.tpl:ro
       - alertmanager_pagerduty:/etc/alertmanager/pagerduty:ro
 
+  # W9-5b part 4 round 2 (rulings R1, R2; sidecar/app/notifications/notify_path.py): what the console
+  # reads to say whether Alertmanager's outside notices are held by a closed management egress.
+  # SWG_AM_MGMT_EGRESS: off here; compose/overlays/mgmt-egress-alertmanager.yml, appended after this
+  # file where Alertmanager joins the egress, sets on. The two flags are presence only, from the same
+  # interpolation as Alertmanager's own env (docker-compose.yml): the URLs never reach the sidecar.
   sidecar-a:
+    environment:
+      - SWG_AM_MGMT_EGRESS=off
+      - SWG_AM_SLACK_SET=${SLACK_WEBHOOK_URL:+1}
+      - SWG_AM_WEBHOOK_SET=${ALERT_WEBHOOK_URL:+1}
     volumes:
       - alertmanager_pagerduty:/var/lib/swg/alertmanager-pagerduty
 
