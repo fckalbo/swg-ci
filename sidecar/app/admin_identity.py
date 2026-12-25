@@ -200,7 +200,7 @@ async def _resolve_admin_identity(request: Request) -> Identity:
         from .api_tokens import is_api_token_string, resolve_api_token
 
         if is_api_token_string(token):
-            from .api_tokens import path_requires_interactive_session
+            from .api_tokens import route_requires_interactive_session
 
             path = request.url.path or ""
             if path.startswith("/classify") or path.startswith("/pilot"):
@@ -208,7 +208,7 @@ async def _resolve_admin_identity(request: Request) -> Identity:
                     status_code=status.HTTP_401_UNAUTHORIZED,
                     detail="API tokens cannot access this path",
                 )
-            if path_requires_interactive_session(path):
+            if route_requires_interactive_session(request.method, path):
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,
                     detail="This action requires an interactive console session",

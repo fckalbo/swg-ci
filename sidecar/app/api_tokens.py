@@ -19,6 +19,7 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
+from starlette.routing import compile_path
 
 from . import admin_audit_chain, database, login_throttle
 from .admin_rate_limit import with_write_limit
@@ -66,6 +67,72 @@ TOKEN_INTERACTIVE_ONLY_PREFIXES: tuple[str, ...] = (
     "/api/backup/",
 )
 
+# W11 A38b (CTO ruling W11 role table #10): a superadmin write changes trust, the network, the licence or
+# identity, or destroys evidence: a superadmin's own act at the console, so tokens never call these, whatever
+# their role. Exact (method, path template) pairs, not prefixes: the GET on the same path, and every other
+# route, keep their own rule. Templates use the router's syntax (``compile_path``): ``{name}`` is one segment,
+# ``{name:path}`` the rest; a trailing slash matches as the router matches it (the router redirects to the
+# exact path, which is checked, or answers 405). role_table fails on a token-allowed superadmin write that is neither here nor in
+# role_table.SUPERADMIN_WRITE_TOKEN_ALLOWED.
+TOKEN_INTERACTIVE_ONLY_ROUTES: frozenset[tuple[str, str]] = frozenset(
+    {
+        ("PUT", "/admin/email/config"),
+        ("PUT", "/admin/identity/broker"),
+        ("DELETE", "/admin/identity/broker"),
+        ("POST", "/admin/identity/broker/apply"),
+        ("POST", "/admin/identity/broker/disable"),
+        ("POST", "/admin/identity/broker/enable"),
+        ("POST", "/admin/identity/broker/test"),
+        ("POST", "/admin/identity/kerberos/configure"),
+        ("POST", "/admin/identity/kerberos/keytab"),
+        ("DELETE", "/admin/identity/kerberos/keytab"),
+        ("POST", "/admin/identity/kerberos/rotate"),
+        ("POST", "/admin/identity/kerberos/spnego-probe"),
+        ("PUT", "/admin/license/activate"),
+        ("DELETE", "/admin/license/activate"),
+        ("POST", "/admin/license/clock/reset"),
+        ("POST", "/admin/mail/chat"),
+        ("DELETE", "/admin/mail/chat/{index}"),
+        ("PUT", "/admin/mail/chat/{index}"),
+        ("PUT", "/admin/mail/chat/{index}/privacy"),
+        ("PUT", "/admin/mail/pagerduty"),
+        ("DELETE", "/admin/mail/pagerduty"),
+        ("POST", "/admin/mail/pagerduty/test"),
+        ("PUT", "/admin/mail/settings"),
+        ("PUT", "/admin/mail/snmp"),
+        ("PUT", "/admin/mail/sync"),
+        ("POST", "/admin/models/{model_name}/import"),
+        ("POST", "/admin/models/{model_name}/reload"),
+        ("POST", "/admin/network/apply"),
+        ("POST", "/admin/network/confirm"),
+        ("POST", "/admin/network/rollback"),
+        ("PUT", "/admin/network/client-gateway"),
+        ("PUT", "/admin/network/desired"),
+        ("PUT", "/admin/network/internet-check"),
+        ("DELETE", "/admin/network/internet-check"),
+        ("POST", "/admin/network/internet-check/test"),
+        ("PUT", "/admin/network/intranet-cidrs"),
+        ("PUT", "/admin/notifications/shared"),
+        ("DELETE", "/admin/notifications/shared/{doc_id:path}"),
+        ("PUT", "/admin/preferences/admin-ui/name"),
+        ("POST", "/admin/preferences/ssh/bundle"),
+        ("POST", "/admin/scripts/{script_name}"),
+        ("POST", "/admin/scripts/{script_name}/run"),
+        ("POST", "/admin/selftest/run"),
+        ("PUT", "/api/admin/dashboard/defaults/{role}"),
+        ("POST", "/api/dashboard/disk-grow"),
+        ("POST", "/api/logs/delete"),
+        ("POST", "/api/logs/loki/purge"),
+        ("PUT", "/api/v1/admin/identity/console-role-map"),
+        ("DELETE", "/api/v1/admin/identity/console-role-map"),
+        ("PUT", "/api/v1/admin/scan/settings"),
+        ("PUT", "/api/v1/security/casb/access-mode"),
+    }
+)
+_INTERACTIVE_ONLY_ROUTE_PATTERNS: tuple[tuple[str, Any], ...] = tuple(
+    (method, compile_path(template)[0]) for method, template in sorted(TOKEN_INTERACTIVE_ONLY_ROUTES)
+)
+
 _ALLOWED_PATH_PREFIXES = ("/admin/", "/api/")
 _FORBIDDEN_PREFIXES = ("/classify", "/pilot")
 
@@ -87,6 +154,13 @@ def path_requires_interactive_session(path: str) -> bool:
         if p.startswith(prefix):
             return True
     return False
+
+
+def route_requires_interactive_session(method: str, path: str) -> bool:
+    """The prefixes above (any method), or an exact TOKEN_INTERACTIVE_ONLY_ROUTES entry (same method)."""
+    if path_requires_interactive_session(path):
+        return True
+    return any(method == m and pattern.match(path or "") for m, pattern in _INTERACTIVE_ONLY_ROUTE_PATTERNS)
 
 
 def is_api_token_identity(principal: Identity | None) -> bool:
@@ -221,7 +295,7 @@ async def resolve_api_token(request: Request, token: str) -> Identity | None:
     path = request.url.path or ""
     if path.startswith(_FORBIDDEN_PREFIXES) or not any(path.startswith(p) for p in _ALLOWED_PATH_PREFIXES):
         return None
-    if path_requires_interactive_session(path):
+    if route_requires_interactive_session(request.method, path):
         await _audit_refused_use(token, client_ip, reason="interactive_only_route", path=path)
         return None
 
