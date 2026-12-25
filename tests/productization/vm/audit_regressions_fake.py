@@ -906,7 +906,7 @@ class AdminHandler(_Base):
                 self.reply(200, {"status": "ok", "username": p[0], "roles": p[1]})
             return
         if path == "/admin/users":
-            # sidecar/app/admin.py:1265 — list only; no GET /admin/users/{u}.
+            # sidecar/app/admin.py:1433 — list only; no GET /admin/users/{u}.
             if self.need("superadmin", "admin"):
                 self.reply(200, {"users": [{"username": n, "roles": v["roles"]} for n, v in s.users.items()],
                                  "total": len(s.users), "page": 1, "page_size": 200, "total_count": len(s.users)})

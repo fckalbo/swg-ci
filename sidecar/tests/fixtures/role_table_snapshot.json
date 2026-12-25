@@ -1,0 +1,4522 @@
+{
+ "gate_roles": {
+  "activity_read": [
+   "admin",
+   "auditor",
+   "helpdesk",
+   "policy_editor",
+   "soc_analyst",
+   "superadmin"
+  ],
+  "admin": [
+   "admin",
+   "superadmin"
+  ],
+  "admin_or_soc": [
+   "admin",
+   "soc_analyst",
+   "superadmin"
+  ],
+  "appeals_read": [
+   "admin",
+   "auditor",
+   "helpdesk",
+   "policy_editor",
+   "superadmin"
+  ],
+  "audit_reader": [
+   "admin",
+   "auditor",
+   "superadmin"
+  ],
+  "auditor": [
+   "admin",
+   "auditor",
+   "policy_editor",
+   "superadmin"
+  ],
+  "console": [
+   "admin",
+   "auditor",
+   "helpdesk",
+   "policy_editor",
+   "soc_analyst",
+   "superadmin"
+  ],
+  "directory_reader": [
+   "admin",
+   "auditor",
+   "policy_editor",
+   "superadmin"
+  ],
+  "endpoint_reader": [
+   "admin",
+   "auditor",
+   "helpdesk",
+   "superadmin"
+  ],
+  "helpdesk_or_admin": [
+   "admin",
+   "helpdesk",
+   "superadmin"
+  ],
+  "policy_editor": [
+   "admin",
+   "policy_editor",
+   "superadmin"
+  ],
+  "search_read": [
+   "admin",
+   "auditor",
+   "helpdesk",
+   "policy_editor",
+   "soc_analyst",
+   "superadmin"
+  ],
+  "session": [
+   "admin",
+   "auditor",
+   "helpdesk",
+   "policy_editor",
+   "soc_analyst",
+   "superadmin"
+  ],
+  "soc_reader": [
+   "admin",
+   "auditor",
+   "policy_editor",
+   "soc_analyst",
+   "superadmin"
+  ],
+  "superadmin": [
+   "superadmin"
+  ]
+ },
+ "rows": [
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/about",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "policy_editor",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/ai/confirm-block",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency+handler",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/api-tokens",
+   "tokens": "refused"
+  },
+  {
+   "check": "dependency+handler",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/api-tokens",
+   "tokens": "refused"
+  },
+  {
+   "check": "dependency+handler",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/api-tokens/revoke",
+   "tokens": "refused"
+  },
+  {
+   "check": "dependency+handler",
+   "gate": "appeals_read",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/appeals",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency+handler",
+   "gate": "policy_editor",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/appeals/approve",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency+handler",
+   "gate": "policy_editor",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/appeals/deny",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency+handler",
+   "gate": "policy_editor",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/appeals/{appeal_id}/inspect",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency+handler",
+   "gate": "audit_reader",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/audit",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency+handler",
+   "gate": "audit_reader",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/audit/export.csv",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency+handler",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/audit/incomplete/acknowledge",
+   "tokens": "refused"
+  },
+  {
+   "check": "dependency",
+   "gate": "audit_reader",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/audit/verify",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency+handler",
+   "gate": "console",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/auth-check",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/blocklist",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "policy_editor",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/blocklist/add",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/blocklist/export",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/blocklist/feed",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/blocklist/feed/jobs/{job_id}",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "policy_editor",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/blocklist/feed/refresh",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/blocklist/jobs/{job_id}",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "policy_editor",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/blocklist/remove",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/blocklist/tranco/jobs/{job_id}",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "policy_editor",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/blocklist/tranco/refresh",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "policy_editor",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/blocklist/upload",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/browsers/catalog",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/browsers/deploy",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/browsers/deploy",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/browsers/devices/{device_id}/software",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "PUT",
+   "path": "/admin/browsers/devices/{device_id}/software",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/browsers/fleet",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/browsers/packages",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/browsers/packages/{browser_id}/fetch",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/browsers/packages/{browser_id}/upload",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "policy_editor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/categories",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "policy_editor",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/categories/sync",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "policy_editor",
+   "kind": "console",
+   "method": "DELETE",
+   "path": "/admin/categories/{cat_id}",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "policy_editor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/categories/{cat_id}/domains",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "policy_editor",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/categories/{cat_id}/domains",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/certificates/ca.pem",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/certificates/ca/rotate/abort",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/certificates/ca/rotate/confirm",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/certificates/ca/rotate/start",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/certificates/ca/staged.pem",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/certificates/leaf/rotate",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/certificates/status",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/certificates/trust-summary",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "policy_editor",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/classify/test",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/classify/test-canary",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/console-security",
+   "tokens": "refused"
+  },
+  {
+   "check": "dependency+handler",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "PUT",
+   "path": "/admin/console-security",
+   "tokens": "refused"
+  },
+  {
+   "check": "dependency+handler",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/console-security/acknowledge-recovery",
+   "tokens": "refused"
+  },
+  {
+   "check": "dependency+handler",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/console-security/begin-enrolment",
+   "tokens": "refused"
+  },
+  {
+   "check": "dependency+handler",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/console-security/pending-recovery",
+   "tokens": "refused"
+  },
+  {
+   "check": "dependency+handler",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/console-security/reissue-recovery",
+   "tokens": "refused"
+  },
+  {
+   "check": "dependency",
+   "gate": "directory_reader",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/directory/computers",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/directory/computers/sync",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "directory_reader",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/directory/groups",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/directory/ldap-sync",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/directory/ous",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/directory/sync",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/directory/sync-policy",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "PUT",
+   "path": "/admin/directory/sync-policy",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/directory/sync-status",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency+handler",
+   "gate": "directory_reader",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/directory/users",
+   "tokens": "allowed"
+  },
+  {
+   "check": "handler",
+   "gate": "none: 308 redirect to the gated /api/v1/admin/dlp/... route (routes/dlp_legacy.py, FA-083)",
+   "kind": "public",
+   "method": "DELETE",
+   "path": "/admin/dlp/{path:path}",
+   "tokens": "n/a"
+  },
+  {
+   "check": "handler",
+   "gate": "none: 308 redirect to the gated /api/v1/admin/dlp/... route (routes/dlp_legacy.py, FA-083)",
+   "kind": "public",
+   "method": "GET",
+   "path": "/admin/dlp/{path:path}",
+   "tokens": "n/a"
+  },
+  {
+   "check": "handler",
+   "gate": "none: 308 redirect to the gated /api/v1/admin/dlp/... route (routes/dlp_legacy.py, FA-083)",
+   "kind": "public",
+   "method": "PATCH",
+   "path": "/admin/dlp/{path:path}",
+   "tokens": "n/a"
+  },
+  {
+   "check": "handler",
+   "gate": "none: 308 redirect to the gated /api/v1/admin/dlp/... route (routes/dlp_legacy.py, FA-083)",
+   "kind": "public",
+   "method": "POST",
+   "path": "/admin/dlp/{path:path}",
+   "tokens": "n/a"
+  },
+  {
+   "check": "handler",
+   "gate": "none: 308 redirect to the gated /api/v1/admin/dlp/... route (routes/dlp_legacy.py, FA-083)",
+   "kind": "public",
+   "method": "PUT",
+   "path": "/admin/dlp/{path:path}",
+   "tokens": "n/a"
+  },
+  {
+   "check": "dependency",
+   "gate": "policy_editor",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/edge-policy/rebuild",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/edge-policy/status",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/edition",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/effective-config",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/email/config",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "PUT",
+   "path": "/admin/email/config",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/email/status",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "endpoint_reader",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/endpoints",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/endpoints/agent-packages",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/endpoints/darwin-agent",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/endpoints/darwin-agent/download",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/endpoints/delete",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/endpoints/enrollment-codes",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "helpdesk_or_admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/endpoints/enrollment-codes",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "DELETE",
+   "path": "/admin/endpoints/enrollment-codes/{code_id}",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/endpoints/linux-agent",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/endpoints/linux-agent/download",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/endpoints/rollout",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/endpoints/windows-agent",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/endpoints/windows-agent/download",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "DELETE",
+   "path": "/admin/endpoints/{device_id}",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "helpdesk_or_admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/endpoints/{device_id}/revoke",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/error-codes",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "policy_editor",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/exceptions/add",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/export-config",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "DELETE",
+   "path": "/admin/identity/broker",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/identity/broker",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "PUT",
+   "path": "/admin/identity/broker",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/identity/broker/apply",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/identity/broker/disable",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/identity/broker/enable",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/identity/broker/test",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/identity/kerberos",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/identity/kerberos/configure",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "DELETE",
+   "path": "/admin/identity/kerberos/keytab",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/identity/kerberos/keytab",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/identity/kerberos/rotate",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/identity/kerberos/spnego-probe",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/identity/ldap",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/identity/ldap",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/identity/ldap/login-smoke",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/identity/ldap/test",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/integrations/diagnostics/support-bundle",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/integrations/email",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/integrations/email/accept",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/integrations/email/clear",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/integrations/log-export",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "PUT",
+   "path": "/admin/integrations/log-export",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/integrations/log-export/sample-payload",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/integrations/log-export/test",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "DELETE",
+   "path": "/admin/license/activate",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "PUT",
+   "path": "/admin/license/activate",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/license/clock",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/license/clock/reset",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/license/request",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/license/status",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/license/usage-report",
+   "tokens": "allowed"
+  },
+  {
+   "check": "handler",
+   "gate": "none",
+   "kind": "public",
+   "method": "POST",
+   "path": "/admin/logout",
+   "tokens": "n/a"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/mail/chat",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/mail/chat",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/mail/chat/preview",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/mail/chat/test",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "DELETE",
+   "path": "/admin/mail/chat/{index}",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "PUT",
+   "path": "/admin/mail/chat/{index}",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "PUT",
+   "path": "/admin/mail/chat/{index}/privacy",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/mail/chat/{index}/test",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/mail/deliveries",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "DELETE",
+   "path": "/admin/mail/pagerduty",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/mail/pagerduty",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "PUT",
+   "path": "/admin/mail/pagerduty",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/mail/pagerduty/test",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/mail/settings",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "PUT",
+   "path": "/admin/mail/settings",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/mail/snmp",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "PUT",
+   "path": "/admin/mail/snmp",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/mail/snmp/test",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/mail/status",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/mail/sync",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "PUT",
+   "path": "/admin/mail/sync",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/mail/sync/run",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/mail/sync/test",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/mail/test",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency+handler",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/metrics-export/destinations",
+   "tokens": "refused"
+  },
+  {
+   "check": "dependency+handler",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/metrics-export/destinations",
+   "tokens": "refused"
+  },
+  {
+   "check": "dependency+handler",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "DELETE",
+   "path": "/admin/metrics-export/destinations/{name}",
+   "tokens": "refused"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/metrics-export/owner-tokens/{username}",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency+handler",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/metrics-export/push",
+   "tokens": "refused"
+  },
+  {
+   "check": "dependency+handler",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "PUT",
+   "path": "/admin/metrics-export/push",
+   "tokens": "refused"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/models/status",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/models/{model_name}/export",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/models/{model_name}/import",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/models/{model_name}/reload",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency+handler",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/monitoring/own",
+   "tokens": "refused"
+  },
+  {
+   "check": "dependency+handler",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "PUT",
+   "path": "/admin/monitoring/own",
+   "tokens": "refused"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/network/apply",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/network/capabilities",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/network/client-gateway",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "PUT",
+   "path": "/admin/network/client-gateway",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/network/confirm",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/network/connect-ports",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "PUT",
+   "path": "/admin/network/connect-ports",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/network/desired",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "PUT",
+   "path": "/admin/network/desired",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/network/dns",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/network/dns/verify",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/network/interface",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/network/interfaces",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "DELETE",
+   "path": "/admin/network/internet-check",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/network/internet-check",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "PUT",
+   "path": "/admin/network/internet-check",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/network/internet-check/test",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/network/intranet-cidrs",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "PUT",
+   "path": "/admin/network/intranet-cidrs",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/network/isolation",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/network/rollback",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "DELETE",
+   "path": "/admin/network/sni-bypass",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/network/sni-bypass",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/network/sni-bypass",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/network/status",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/notifications",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "console",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/notifications/inbox",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "console",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/notifications/inbox/read-all",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "console",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/notifications/inbox/summary",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "console",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/notifications/inbox/{item_id}",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/notifications/inbox/{item_id}/ack",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/notifications/inbox/{item_id}/close",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "console",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/notifications/inbox/{item_id}/read",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "console",
+   "kind": "console",
+   "method": "DELETE",
+   "path": "/admin/notifications/inbox/{item_id}/snooze",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "console",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/notifications/inbox/{item_id}/snooze",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "console",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/notifications/inbox/{item_id}/unread",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/notifications/policy",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/notifications/preferences",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "PUT",
+   "path": "/admin/notifications/preferences",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/notifications/shared",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "PUT",
+   "path": "/admin/notifications/shared",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "DELETE",
+   "path": "/admin/notifications/shared/{doc_id:path}",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "policy_editor",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/override/remove",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "policy_editor",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/override/set",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/overrides",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/preferences/admin-ui",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "PUT",
+   "path": "/admin/preferences/admin-ui",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "PUT",
+   "path": "/admin/preferences/admin-ui/name",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/preferences/ssh",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "PUT",
+   "path": "/admin/preferences/ssh",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/preferences/ssh/bundle",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/preferences/ssh/password",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/rbi/isolate/capacity-plan",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency+handler",
+   "gate": "admin_or_soc",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/rbi/sessions",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/rbi/sessions",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "DELETE",
+   "path": "/admin/rbi/sessions/{kasm_id}",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin_or_soc",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/rbi/status",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/scripts/executions",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/scripts/registry",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/scripts/{script_name}",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/scripts/{script_name}/run",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/selftest/last",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/selftest/run",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/sessions",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/settings/retention",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "PUT",
+   "path": "/admin/settings/retention",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/shadow-it/accept",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/shadow-it/accepts",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/shadow-it/action",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/shadow-it/ledger",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/shadow-it/status",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/tenants/{tenant_id}/config",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "PUT",
+   "path": "/admin/tenants/{tenant_id}/config",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency+handler",
+   "gate": "policy_editor",
+   "kind": "console",
+   "method": "DELETE",
+   "path": "/admin/traffic-logs/{log_id}",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/trigger-learner",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/users",
+   "tokens": "refused"
+  },
+  {
+   "check": "dependency+handler",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/users",
+   "tokens": "refused"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "DELETE",
+   "path": "/admin/users/{user_id}/sessions",
+   "tokens": "refused"
+  },
+  {
+   "check": "dependency+handler",
+   "gate": "admin",
+   "kind": "console",
+   "method": "DELETE",
+   "path": "/admin/users/{username}",
+   "tokens": "refused"
+  },
+  {
+   "check": "dependency+handler",
+   "gate": "admin",
+   "kind": "console",
+   "method": "PUT",
+   "path": "/admin/users/{username}/disabled",
+   "tokens": "refused"
+  },
+  {
+   "check": "dependency+handler",
+   "gate": "admin",
+   "kind": "console",
+   "method": "PUT",
+   "path": "/admin/users/{username}/password",
+   "tokens": "refused"
+  },
+  {
+   "check": "dependency+handler",
+   "gate": "admin",
+   "kind": "console",
+   "method": "PUT",
+   "path": "/admin/users/{username}/roles",
+   "tokens": "refused"
+  },
+  {
+   "check": "dependency+handler",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/users/{username}/totp-reset",
+   "tokens": "refused"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/whitelist",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "policy_editor",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/whitelist/add",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/whitelist/export",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/whitelist/jobs/{job_id}",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "policy_editor",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/whitelist/remove",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/whitelist/tranco/download",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "policy_editor",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/whitelist/tranco/refresh",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "policy_editor",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/whitelist/upload",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "policy_editor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/wildcards/active",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "policy_editor",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/wildcards/approve",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "policy_editor",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/wildcards/ignore",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "policy_editor",
+   "kind": "console",
+   "method": "POST",
+   "path": "/admin/wildcards/remove",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "policy_editor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/wildcards/suggested",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency+handler",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/admin/console/switch",
+   "tokens": "refused"
+  },
+  {
+   "check": "dependency+handler",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "PUT",
+   "path": "/api/admin/console/switch",
+   "tokens": "refused"
+  },
+  {
+   "check": "dependency+handler",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "PUT",
+   "path": "/api/admin/dashboard/defaults/{role}",
+   "tokens": "allowed"
+  },
+  {
+   "check": "handler",
+   "gate": "none: 308 redirect to the gated /api/v1/admin/dlp/... route (routes/dlp_legacy.py, FA-083)",
+   "kind": "public",
+   "method": "DELETE",
+   "path": "/api/admin/dlp/{path:path}",
+   "tokens": "n/a"
+  },
+  {
+   "check": "handler",
+   "gate": "none: 308 redirect to the gated /api/v1/admin/dlp/... route (routes/dlp_legacy.py, FA-083)",
+   "kind": "public",
+   "method": "GET",
+   "path": "/api/admin/dlp/{path:path}",
+   "tokens": "n/a"
+  },
+  {
+   "check": "handler",
+   "gate": "none: 308 redirect to the gated /api/v1/admin/dlp/... route (routes/dlp_legacy.py, FA-083)",
+   "kind": "public",
+   "method": "PATCH",
+   "path": "/api/admin/dlp/{path:path}",
+   "tokens": "n/a"
+  },
+  {
+   "check": "handler",
+   "gate": "none: 308 redirect to the gated /api/v1/admin/dlp/... route (routes/dlp_legacy.py, FA-083)",
+   "kind": "public",
+   "method": "POST",
+   "path": "/api/admin/dlp/{path:path}",
+   "tokens": "n/a"
+  },
+  {
+   "check": "handler",
+   "gate": "none: 308 redirect to the gated /api/v1/admin/dlp/... route (routes/dlp_legacy.py, FA-083)",
+   "kind": "public",
+   "method": "PUT",
+   "path": "/api/admin/dlp/{path:path}",
+   "tokens": "n/a"
+  },
+  {
+   "check": "handler",
+   "gate": "none",
+   "kind": "public",
+   "method": "GET",
+   "path": "/api/auth/broker-sign-in",
+   "tokens": "n/a"
+  },
+  {
+   "check": "handler",
+   "gate": "temporary password (+ second step)",
+   "kind": "public",
+   "method": "POST",
+   "path": "/api/auth/forced-password-change",
+   "tokens": "n/a"
+  },
+  {
+   "check": "handler",
+   "gate": "password (+ second step)",
+   "kind": "public",
+   "method": "POST",
+   "path": "/api/auth/login",
+   "tokens": "n/a"
+  },
+  {
+   "check": "handler",
+   "gate": "none",
+   "kind": "public",
+   "method": "POST",
+   "path": "/api/auth/logout",
+   "tokens": "n/a"
+  },
+  {
+   "check": "handler",
+   "gate": "admin",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/auth/session-check",
+   "tokens": "refused"
+  },
+  {
+   "check": "handler",
+   "gate": "none",
+   "kind": "public",
+   "method": "GET",
+   "path": "/api/auth/sign-in-options",
+   "tokens": "n/a"
+  },
+  {
+   "check": "handler",
+   "gate": "IdP access token",
+   "kind": "public",
+   "method": "POST",
+   "path": "/api/auth/sso-session",
+   "tokens": "n/a"
+  },
+  {
+   "check": "handler",
+   "gate": "completion token",
+   "kind": "public",
+   "method": "POST",
+   "path": "/api/auth/totp/complete-enrollment",
+   "tokens": "n/a"
+  },
+  {
+   "check": "handler",
+   "gate": "enrolment token",
+   "kind": "public",
+   "method": "POST",
+   "path": "/api/auth/totp/confirm-enrollment",
+   "tokens": "n/a"
+  },
+  {
+   "check": "handler",
+   "gate": "enrolment token",
+   "kind": "public",
+   "method": "POST",
+   "path": "/api/auth/totp/enroll",
+   "tokens": "n/a"
+  },
+  {
+   "check": "handler",
+   "gate": "session",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/auth/totp/regenerate-recovery-codes",
+   "tokens": "refused"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/backup/create",
+   "tokens": "refused"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/backup/download/{filename}",
+   "tokens": "refused"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/backup/restore",
+   "tokens": "refused"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/backup/upload",
+   "tokens": "refused"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/backup/verify",
+   "tokens": "refused"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/backups",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/dashboard/disk-grow",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/dashboard/disk-usage",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/dashboard/email-summary",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/dashboard/health-details",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/dashboard/metrics",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/dashboard/operations",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "session",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/dashboard/policy-applied",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/dashboard/prometheus/funnel",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/dashboard/runtime-errors",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin_or_soc",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/dashboard/subjects/{code}/reveal",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "session",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/dashboard/system-health",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/dashboard/top-blocked-domains",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "soc_reader",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/dashboard/top-subjects",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency+handler",
+   "gate": "activity_read",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/dashboard/traffic-requests",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency+handler",
+   "gate": "soc_reader",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/dashboard/traffic-requests/export",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/dashboard/traffic-summary",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency+handler",
+   "gate": "console",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/dashboard/trends/meta",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency+handler",
+   "gate": "console",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/dashboard/trends/{chart}",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/dashboard/verdict-counts",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "soc_reader",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/logs/acknowledge",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency+handler",
+   "gate": "soc_reader",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/logs/acknowledgments",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/logs/delete",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "soc_reader",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/logs/export",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/logs/loki/purge",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "soc_reader",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/logs/loki/stats",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "soc_reader",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/logs/query",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "soc_reader",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/logs/services",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency+handler",
+   "gate": "search_read",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/search",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/update/rollback",
+   "tokens": "refused"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/update/start",
+   "tokens": "refused"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/update/status",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/update/upload",
+   "tokens": "refused"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/update/verify",
+   "tokens": "refused"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "PUT",
+   "path": "/api/user/change-password",
+   "tokens": "refused"
+  },
+  {
+   "check": "dependency",
+   "gate": "console",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/user/console",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency+handler",
+   "gate": "console",
+   "kind": "console",
+   "method": "DELETE",
+   "path": "/api/user/dashboard",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency+handler",
+   "gate": "console",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/user/dashboard",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency+handler",
+   "gate": "console",
+   "kind": "console",
+   "method": "PUT",
+   "path": "/api/user/dashboard",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency+handler",
+   "gate": "console",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/user/dashboard/catalog",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency+handler",
+   "gate": "console",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/user/permissions",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "console",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/user/preferences",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "console",
+   "kind": "console",
+   "method": "PUT",
+   "path": "/api/user/preferences",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/access/can",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/v1/access/compile",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/access/compile-status",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/access/entitlements",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/v1/access/evaluate",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/access/grants",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/v1/access/grants",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/v1/access/grants/batch",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "DELETE",
+   "path": "/api/v1/access/grants/{grant_id}",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/access/groups",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/v1/access/groups",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "DELETE",
+   "path": "/api/v1/access/groups/{group_id}",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/access/private-apps",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/access/private-apps/status",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/access/systems",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "policy_editor",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/v1/admin/dlp/classify",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/v1/admin/dlp/classify-preview",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "soc_reader",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/admin/dlp/events",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "soc_reader",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/admin/dlp/events/export",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "soc_reader",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/admin/dlp/events/{event_id}",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin_or_soc",
+   "kind": "console",
+   "method": "PATCH",
+   "path": "/api/v1/admin/dlp/events/{event_id}/case",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "soc_reader",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/admin/dlp/exceptions",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/v1/admin/dlp/exceptions",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "DELETE",
+   "path": "/api/v1/admin/dlp/exceptions/{exception_id}",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/admin/dlp/fingerprints",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/v1/admin/dlp/fingerprints",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "DELETE",
+   "path": "/api/v1/admin/dlp/fingerprints/{fingerprint_id}",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/v1/admin/dlp/partner/events",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/admin/dlp/policy",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "PUT",
+   "path": "/api/v1/admin/dlp/policy",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "soc_reader",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/admin/dlp/queue",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/v1/admin/dlp/queue/seed",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "soc_reader",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/admin/dlp/queue/status",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/admin/dlp/rules",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "policy_editor",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/v1/admin/dlp/rules",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "policy_editor",
+   "kind": "console",
+   "method": "DELETE",
+   "path": "/api/v1/admin/dlp/rules/{rule_id}",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "policy_editor",
+   "kind": "console",
+   "method": "PUT",
+   "path": "/api/v1/admin/dlp/rules/{rule_id}",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "soc_reader",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/admin/dlp/stats",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "DELETE",
+   "path": "/api/v1/admin/dns/block",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/v1/admin/dns/block",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/admin/dns/blocks",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "PUT",
+   "path": "/api/v1/admin/dns/mode",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/admin/dns/status",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "DELETE",
+   "path": "/api/v1/admin/identity/console-role-map",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/admin/identity/console-role-map",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "PUT",
+   "path": "/api/v1/admin/identity/console-role-map",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/admin/identity/team-rules",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "PUT",
+   "path": "/api/v1/admin/identity/team-rules",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/admin/identity/timed-exceptions",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/v1/admin/identity/timed-exceptions",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "DELETE",
+   "path": "/api/v1/admin/identity/timed-exceptions/{exception_id}",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/admin/runbooks",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/v1/admin/runbooks/run",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/admin/runbooks/runs",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/v1/admin/scan/file",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "PUT",
+   "path": "/api/v1/admin/scan/settings",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/admin/scan/status",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "policy_editor",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/v1/ai-guard/chain/checkpoint",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/ai-guard/chain/checkpoints",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/ai-guard/chain/checkpoints/{seq_to}/checkpoint.json",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/ai-guard/chain/checkpoints/{seq_to}/checkpoint.sig",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/ai-guard/chain/verify",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "policy_editor",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/v1/ai-guard/drill",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/ai-guard/drill/runs",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/ai-guard/drill/runs/{run_id}",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/ai-guard/drill/runs/{run_id}/report.json",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/ai-guard/drill/runs/{run_id}/report.sig",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/ai-guard/proof/public-key.pem",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/ai-guard/rules",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "policy_editor",
+   "kind": "console",
+   "method": "PUT",
+   "path": "/api/v1/ai-guard/rules/actions",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "policy_editor",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/v1/ai-guard/rules/exceptions",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "policy_editor",
+   "kind": "console",
+   "method": "DELETE",
+   "path": "/api/v1/ai-guard/rules/exceptions/{exception_id}",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "policy_editor",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/v1/ai-guard/rules/keywords",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "policy_editor",
+   "kind": "console",
+   "method": "DELETE",
+   "path": "/api/v1/ai-guard/rules/keywords/{rule_id}",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "policy_editor",
+   "kind": "console",
+   "method": "PATCH",
+   "path": "/api/v1/ai-guard/rules/keywords/{rule_id}",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/ai-guard/rules/keywords/{rule_id}/preview",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/ai-guard/tools",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "policy_editor",
+   "kind": "console",
+   "method": "PATCH",
+   "path": "/api/v1/ai-guard/tools/{app_id}",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "policy_editor",
+   "kind": "console",
+   "method": "PUT",
+   "path": "/api/v1/ai-guard/tools/{app_id}/actions",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/v1/audit/bundle",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/audit/bundle/preview",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/audit/bundle/status",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "soc_reader",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/cases",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/v1/cases/seed",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "soc_reader",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/cases/{case_id}",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin_or_soc",
+   "kind": "console",
+   "method": "PATCH",
+   "path": "/api/v1/cases/{case_id}",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin_or_soc",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/v1/cases/{case_id}/actions",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/v1/cases/{case_id}/export",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/fleet/sites",
+   "tokens": "allowed"
+  },
+  {
+   "check": "handler",
+   "gate": "none",
+   "kind": "public",
+   "method": "GET",
+   "path": "/api/v1/health",
+   "tokens": "n/a"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/honesty/status",
+   "tokens": "allowed"
+  },
+  {
+   "check": "declared",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/v1/integrations/email/classify",
+   "tokens": "allowed"
+  },
+  {
+   "check": "declared",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/v1/integrations/email/link",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/integrations/email/status",
+   "tokens": "allowed"
+  },
+  {
+   "check": "handler",
+   "gate": "X-SWG-Soar-Token",
+   "kind": "service",
+   "method": "POST",
+   "path": "/api/v1/integrations/soar/inbound",
+   "tokens": "n/a"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/v1/intel/refresh",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/intel/status",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/v1/opa/evaluate",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/opa/status",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/v1/policy/casb",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/v1/policy/casb/ai-safe",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "PUT",
+   "path": "/api/v1/policy/casb/ai-safe/policy",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/v1/policy/casb/ai-safe/seed-usage",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "PUT",
+   "path": "/api/v1/policy/casb/app-rule",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "DELETE",
+   "path": "/api/v1/policy/casb/app-rule/{rule_id}",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/v1/policy/import-pack",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/v1/policy/import-pack/lab-demo",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/v1/policy/import-pack/{pack_name}",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/policy/packs",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/policy/packs/catalog",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/v1/policy/rego/preview",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/policy/rego/status",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/reports/catalog",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/reports/jobs",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/v1/reports/jobs",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/reports/jobs/{job_id}",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/reports/jobs/{job_id}/download",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/v1/reports/jobs/{job_id}/email",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/reports/retention-check",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/reports/schedules",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/reports/schedules/{report_id}",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "PUT",
+   "path": "/api/v1/reports/schedules/{report_id}",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/reports/smtp/status",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/v1/saas-posture/chaos",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/v1/saas-posture/configure",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/saas-posture/findings",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/saas-posture/findings/{finding_id}",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/v1/saas-posture/fixture/enable",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/saas-posture/guide",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/saas-posture/honesty",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/saas-posture/inventory",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/v1/saas-posture/revoke",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/v1/saas-posture/sim/enable",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/saas-posture/status",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/v1/saas-posture/sync",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "DELETE",
+   "path": "/api/v1/saas-posture/vault",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/security/casb/access-mode",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "PUT",
+   "path": "/api/v1/security/casb/access-mode",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/security/casb/ai-safe",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/security/casb/ai-safe/policies",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/security/casb/ai-safe/usage",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/security/casb/rules",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/security/casb/status",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/security/mail-pack",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/v1/security/mail-pack/accept",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/v1/security/mail-pack/clear",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/v1/security/phish/check",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/security/phish/patterns",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/v1/security/phish/proceed",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/security/phish/status",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/security/proxy-compliance/events",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/v1/security/proxy-compliance/ignore",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/v1/security/proxy-compliance/seed",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/security/proxy-compliance/status",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/security/urlvet-pack",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/v1/security/urlvet-pack/accept",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/v1/security/urlvet-pack/clear",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/v1/security/webhooks/clear",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/v1/security/webhooks/configure",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/v1/security/webhooks/inbound/accept",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/v1/security/webhooks/inbound/clear",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/security/webhooks/status",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/v1/security/webhooks/test",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency+handler",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/tasks",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency+handler",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/tasks/{task_id}",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency+handler",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/v1/tasks/{task_id}/cancel",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/ztna/apps",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/v1/ztna/apps",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/v1/ztna/apps/seed-demo",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "DELETE",
+   "path": "/api/v1/ztna/apps/{app_id}",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/v1/ztna/events",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "PUT",
+   "path": "/api/v1/ztna/mode",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/ztna/status",
+   "tokens": "allowed"
+  },
+  {
+   "check": "handler",
+   "gate": "none",
+   "kind": "public",
+   "method": "GET",
+   "path": "/appeal",
+   "tokens": "n/a"
+  },
+  {
+   "check": "handler",
+   "gate": "block-page appeal token",
+   "kind": "public",
+   "method": "POST",
+   "path": "/appeal",
+   "tokens": "n/a"
+  },
+  {
+   "check": "handler",
+   "gate": "requester-bound launch token",
+   "kind": "public",
+   "method": "GET",
+   "path": "/appeal/rbi/launch/{launch_id}",
+   "tokens": "n/a"
+  },
+  {
+   "check": "handler",
+   "gate": "requester-bound launch token",
+   "kind": "public",
+   "method": "GET",
+   "path": "/appeal/rbi/launch/{launch_id}/status",
+   "tokens": "n/a"
+  },
+  {
+   "check": "handler",
+   "gate": "block-page appeal token",
+   "kind": "public",
+   "method": "POST",
+   "path": "/appeal/rbi/sessions",
+   "tokens": "n/a"
+  },
+  {
+   "check": "dependency",
+   "gate": "gateway Wasm service JWT (sub envoy-wasm)",
+   "kind": "classify",
+   "method": "POST",
+   "path": "/audit/edge-decisions",
+   "tokens": "n/a"
+  },
+  {
+   "check": "dependency",
+   "gate": "gateway Wasm service JWT (sub envoy-wasm)",
+   "kind": "classify",
+   "method": "POST",
+   "path": "/audit/tunnel",
+   "tokens": "n/a"
+  },
+  {
+   "check": "dependency",
+   "gate": "gateway Wasm service JWT (sub envoy-wasm)",
+   "kind": "classify",
+   "method": "POST",
+   "path": "/block-page",
+   "tokens": "n/a"
+  },
+  {
+   "check": "dependency",
+   "gate": "classify-audience JWT",
+   "kind": "classify",
+   "method": "POST",
+   "path": "/classify",
+   "tokens": "n/a"
+  },
+  {
+   "check": "dependency",
+   "gate": "classify-audience JWT",
+   "kind": "classify",
+   "method": "POST",
+   "path": "/classify/fast",
+   "tokens": "n/a"
+  },
+  {
+   "check": "dependency",
+   "gate": "classify-audience JWT",
+   "kind": "classify",
+   "method": "POST",
+   "path": "/classify/phish",
+   "tokens": "n/a"
+  },
+  {
+   "check": "dependency",
+   "gate": "classify-audience JWT",
+   "kind": "classify",
+   "method": "GET",
+   "path": "/classify/phish/interstitial",
+   "tokens": "n/a"
+  },
+  {
+   "check": "dependency",
+   "gate": "classify-audience JWT",
+   "kind": "classify",
+   "method": "POST",
+   "path": "/classify/phish/proceed",
+   "tokens": "n/a"
+  },
+  {
+   "check": "dependency",
+   "gate": "classify-audience JWT",
+   "kind": "classify",
+   "method": "GET",
+   "path": "/classify/test-canary",
+   "tokens": "n/a"
+  },
+  {
+   "check": "dependency",
+   "gate": "gateway Wasm service JWT (sub envoy-wasm)",
+   "kind": "classify",
+   "method": "POST",
+   "path": "/dlp/tap/chunk",
+   "tokens": "n/a"
+  },
+  {
+   "check": "dependency",
+   "gate": "gateway Wasm service JWT (sub envoy-wasm)",
+   "kind": "classify",
+   "method": "POST",
+   "path": "/dlp/tap/enqueue",
+   "tokens": "n/a"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "DELETE",
+   "path": "/dns/block",
+   "tokens": "refused"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/dns/block",
+   "tokens": "refused"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/dns/blocks",
+   "tokens": "refused"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/dns/status",
+   "tokens": "refused"
+  },
+  {
+   "check": "config",
+   "gate": "none",
+   "kind": "public",
+   "method": "GET",
+   "path": "/docs",
+   "tokens": "n/a"
+  },
+  {
+   "check": "config",
+   "gate": "none",
+   "kind": "public",
+   "method": "GET",
+   "path": "/docs/oauth2-redirect",
+   "tokens": "n/a"
+  },
+  {
+   "check": "dependency",
+   "gate": "classify-audience JWT",
+   "kind": "classify",
+   "method": "GET",
+   "path": "/edge-policy/bundle",
+   "tokens": "n/a"
+  },
+  {
+   "check": "config",
+   "gate": "METRICS_REQUIRE_AUTH on: get_admin_identity; off: none",
+   "kind": "service",
+   "method": "GET",
+   "path": "/hardware-metrics",
+   "tokens": "n/a"
+  },
+  {
+   "check": "handler",
+   "gate": "none",
+   "kind": "public",
+   "method": "GET",
+   "path": "/health",
+   "tokens": "n/a"
+  },
+  {
+   "check": "dependency",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/intel/refresh",
+   "tokens": "refused"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/intel/status",
+   "tokens": "refused"
+  },
+  {
+   "check": "dependency",
+   "gate": "X-SWG-Internal-Token (AI guard)",
+   "kind": "service",
+   "method": "POST",
+   "path": "/internal/ai-guard/counters",
+   "tokens": "n/a"
+  },
+  {
+   "check": "dependency",
+   "gate": "X-SWG-Internal-Token (AI guard)",
+   "kind": "service",
+   "method": "POST",
+   "path": "/internal/ai-guard/events",
+   "tokens": "n/a"
+  },
+  {
+   "check": "dependency",
+   "gate": "X-SWG-Internal-Token (AI guard)",
+   "kind": "service",
+   "method": "POST",
+   "path": "/internal/ai-guard/heartbeat",
+   "tokens": "n/a"
+  },
+  {
+   "check": "dependency",
+   "gate": "X-SWG-Internal-Token (AI guard)",
+   "kind": "service",
+   "method": "GET",
+   "path": "/internal/ai-guard/policy",
+   "tokens": "n/a"
+  },
+  {
+   "check": "handler",
+   "gate": "none",
+   "kind": "public",
+   "method": "GET",
+   "path": "/lab/benchmark/bytes/{size}",
+   "tokens": "n/a"
+  },
+  {
+   "check": "handler",
+   "gate": "none",
+   "kind": "public",
+   "method": "GET",
+   "path": "/lab/benchmark/stream/{size}",
+   "tokens": "n/a"
+  },
+  {
+   "check": "handler",
+   "gate": "none",
+   "kind": "public",
+   "method": "POST",
+   "path": "/lab/benchmark/upload",
+   "tokens": "n/a"
+  },
+  {
+   "check": "config",
+   "gate": "METRICS_REQUIRE_AUTH on: scrape JWT or get_admin_identity; off: none",
+   "kind": "service",
+   "method": "GET",
+   "path": "/metrics",
+   "tokens": "n/a"
+  },
+  {
+   "check": "handler",
+   "gate": "metrics_read token",
+   "kind": "service",
+   "method": "GET",
+   "path": "/metrics-export/federate-check",
+   "tokens": "n/a"
+  },
+  {
+   "check": "config",
+   "gate": "none",
+   "kind": "public",
+   "method": "GET",
+   "path": "/openapi.json",
+   "tokens": "n/a"
+  },
+  {
+   "check": "dependency",
+   "gate": "pilot device JWT (aud swg-pilot-device)",
+   "kind": "pilot",
+   "method": "GET",
+   "path": "/pilot/desired-state",
+   "tokens": "n/a"
+  },
+  {
+   "check": "dependency",
+   "gate": "pilot device JWT (aud swg-pilot-device)",
+   "kind": "pilot",
+   "method": "POST",
+   "path": "/pilot/desired-state/ack",
+   "tokens": "n/a"
+  },
+  {
+   "check": "dependency",
+   "gate": "pilot device JWT (aud swg-pilot-device)",
+   "kind": "pilot",
+   "method": "POST",
+   "path": "/pilot/dlp/decision-outcomes",
+   "tokens": "n/a"
+  },
+  {
+   "check": "dependency",
+   "gate": "pilot device JWT (aud swg-pilot-device)",
+   "kind": "pilot",
+   "method": "POST",
+   "path": "/pilot/dlp/events",
+   "tokens": "n/a"
+  },
+  {
+   "check": "dependency",
+   "gate": "pilot device JWT (aud swg-pilot-device)",
+   "kind": "pilot",
+   "method": "POST",
+   "path": "/pilot/dlp/justify",
+   "tokens": "n/a"
+  },
+  {
+   "check": "dependency",
+   "gate": "pilot device JWT (aud swg-pilot-device)",
+   "kind": "pilot",
+   "method": "GET",
+   "path": "/pilot/dlp/policy",
+   "tokens": "n/a"
+  },
+  {
+   "check": "handler",
+   "gate": "one-time enrolment code",
+   "kind": "pilot",
+   "method": "POST",
+   "path": "/pilot/enroll",
+   "tokens": "n/a"
+  },
+  {
+   "check": "dependency",
+   "gate": "pilot device JWT (aud swg-pilot-device)",
+   "kind": "pilot",
+   "method": "POST",
+   "path": "/pilot/heartbeat",
+   "tokens": "n/a"
+  },
+  {
+   "check": "dependency",
+   "gate": "pilot device JWT (aud swg-pilot-device)",
+   "kind": "pilot",
+   "method": "GET",
+   "path": "/pilot/packages/{browser_id}/{version}",
+   "tokens": "n/a"
+  },
+  {
+   "check": "dependency",
+   "gate": "pilot device JWT (aud swg-pilot-device)",
+   "kind": "pilot",
+   "method": "POST",
+   "path": "/pilot/refresh",
+   "tokens": "n/a"
+  },
+  {
+   "check": "dependency",
+   "gate": "pilot device JWT (aud swg-pilot-device)",
+   "kind": "pilot",
+   "method": "POST",
+   "path": "/pilot/software/request",
+   "tokens": "n/a"
+  },
+  {
+   "check": "dependency",
+   "gate": "pilot device JWT (aud swg-pilot-device)",
+   "kind": "pilot",
+   "method": "GET",
+   "path": "/pilot/status",
+   "tokens": "n/a"
+  },
+  {
+   "check": "handler",
+   "gate": "none",
+   "kind": "public",
+   "method": "GET",
+   "path": "/ready",
+   "tokens": "n/a"
+  },
+  {
+   "check": "config",
+   "gate": "none",
+   "kind": "public",
+   "method": "GET",
+   "path": "/redoc",
+   "tokens": "n/a"
+  },
+  {
+   "check": "dependency",
+   "gate": "classify-audience JWT (download scan)",
+   "kind": "classify",
+   "method": "POST",
+   "path": "/scan/ext_proc/decide",
+   "tokens": "n/a"
+  },
+  {
+   "check": "dependency",
+   "gate": "classify-audience JWT (download scan)",
+   "kind": "classify",
+   "method": "POST",
+   "path": "/scan/file",
+   "tokens": "n/a"
+  }
+ ],
+ "schema": 1
+}

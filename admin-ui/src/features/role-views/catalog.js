@@ -361,7 +361,7 @@ export const ROLE_VIEWS = {
         href: '/admin-changes',
         api: {
           route: 'GET /admin/audit',
-          cite: 'sidecar/app/admin.py:1293',
+          cite: 'sidecar/app/admin.py:1282',
           gate: 'audit_reader',
         },
       },
@@ -370,7 +370,7 @@ export const ROLE_VIEWS = {
         href: '/admins',
         api: {
           route: 'GET /admin/users',
-          cite: 'sidecar/app/admin.py:1445',
+          cite: 'sidecar/app/admin.py:1434',
           gate: 'admin',
         },
       },
@@ -379,7 +379,7 @@ export const ROLE_VIEWS = {
         href: '/reports/audit-evidence',
         api: {
           route: 'GET /admin/audit/verify',
-          cite: 'sidecar/app/admin.py:1368',
+          cite: 'sidecar/app/admin.py:1357',
           gate: 'audit_reader',
         },
       },

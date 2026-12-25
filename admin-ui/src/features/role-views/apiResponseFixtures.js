@@ -577,12 +577,12 @@ export const API_RESPONSE_FIXTURES = {
     },
   },
   'auditor.adminChanges': {
-    responseCite: 'sidecar/app/admin.py:1320',
+    responseCite: 'sidecar/app/admin.py:1309',
     keys: ['entries'],
     sample: { entries: [{ seq: 1, action: 'login' }] },
   },
   'auditor.roles': {
-    responseCite: 'sidecar/app/admin.py:1477',
+    responseCite: 'sidecar/app/admin.py:1466',
     keys: ['users', 'total', 'page', 'page_size', 'total_count'],
     sample: {
       users: [{ username: 'a', roles: ['admin'] }],
@@ -593,7 +593,7 @@ export const API_RESPONSE_FIXTURES = {
     },
   },
   'auditor.evidence': {
-    responseCite: 'sidecar/app/admin.py:1406',
+    responseCite: 'sidecar/app/admin.py:1395',
     keys: ['ok', 'issues', 'status', 'incomplete_started'],
     sample: { ok: true, issues: [], status: null, incomplete_started: [] },
   },

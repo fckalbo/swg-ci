@@ -15,7 +15,6 @@ from fastapi.responses import StreamingResponse
 from . import config, database, whitelist_local, whitelist_manager
 from .async_runtime import create_tracked_task, decode_tranco_zip, run_blocking
 from .audit_chain import write_audit_entry
-from .admin_identity import get_admin_identity
 from .auth import Identity, get_tenant_key, require_role
 from .admin_rate_limit import with_write_limit
 from .models import DomainRequest
@@ -45,14 +44,6 @@ def _paginate_sorted_domains(domains: set[str], page: int, page_size: int, q: st
 def _principal_tenant(principal: Identity) -> str:
     """Normalize the JWT tenant id for Redis key scoping (defaults to ``global``)."""
     return (principal.tenant_id or "global").strip() or "global"
-
-
-async def require_auditor_or_policy_editor(identity: Identity = Depends(get_admin_identity)) -> Identity:
-    """FastAPI dependency: auditor, policy_editor, admin, or superadmin."""
-    roles = set(identity.roles or [])
-    if roles & {"superadmin", "admin", "auditor", "policy_editor"}:
-        return identity
-    raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="insufficient role")
 
 
 async def _write_audit_before(principal: Identity, action: str, details: dict) -> None:
@@ -506,7 +497,7 @@ async def whitelist_upload(
 @router.get("/admin/whitelist/jobs/{job_id}")
 async def whitelist_job_status(
     job_id: str,
-    principal: Identity = Depends(require_auditor_or_policy_editor),
+    principal: Identity = Depends(require_role("auditor")),  # W11 ruling #8: was a hand copy of this gate
 ):
     """Poll status for a Tranco refresh or bulk-upload background job."""
     data = await _job_load(job_id.strip())

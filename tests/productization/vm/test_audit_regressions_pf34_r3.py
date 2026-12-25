@@ -207,7 +207,8 @@ class R16FlushControl(unittest.TestCase):
 class CitationLineNumbers(unittest.TestCase):
     def test_stale_citations_fixed(self):
         src = Path(ar.__file__).read_text(encoding="utf-8")
-        self.assertIn("admin.py:1265", src)
+        self.assertIn("admin.py:1433", src)  # GET /admin/users (W11 M9: 1254 was a Query argument of audit_list)
+        self.assertNotIn("admin.py:1254", src)
         self.assertIn("effective_config.py:13", src)
         self.assertIn("envoy-a.yaml.tmpl:90-92", src)
         self.assertIn("start_url.py:27,95-96", src)
