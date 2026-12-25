@@ -547,9 +547,18 @@ def test_tls_good_ca_right_name_delivers_octet_counted_frames(env, pki, receiver
         ("client_cert_missing", "tls_client_cert_required"),
     ],
 )
-def test_tls_refusal_sends_nothing_trips_named_and_spills(env, pki, receivers, case: str, code: str) -> None:
+def test_tls_refusal_sends_nothing_trips_named_and_spills(
+    env, pki, receivers, monkeypatch: pytest.MonkeyPatch, case: str, code: str
+) -> None:
     leaf = {"wrong_ca": pki.wrong_ca, "expired": pki.expired, "wrong_name": pki.wrong_name}.get(case, pki.good)
-    recv = receivers(leaf, client_ca_pem=pki.client_ca_pem if case == "client_cert_missing" else None)
+    if case == "client_cert_missing":
+        # RULING (CTO) W9 SIEM NAMING P1: the receiver's alert and reset land before the first write,
+        # as in the sibling tests below. The natural race is covered, for safety only, by
+        # test_tls_client_cert_missing_natural_race_is_always_safe.
+        recv = receivers(leaf, client_ca_pem=pki.client_ca_pem, abortive=True)
+        _hold_until_reset_landed(monkeypatch, recv, queued=True)
+    else:
+        recv = receivers(leaf)
     env.net.target_port = recv.port
     _store(env, **_tls_cfg(pki.ca_a_pem))
     events = [_ev(1), _ev(2), _ev(3)]
@@ -623,6 +632,33 @@ def test_tls_client_cert_required_is_named_when_alert_and_reset_come_before_the_
     assert cfg["circuit_state"] == "open"
     assert "tls_client_cert_required" in str(cfg.get("last_error")), cfg.get("last_error")
     assert _waiting() == 3
+
+
+# 20 runs: on this fix the strict name lost the race in 5 of 20 isolated runs (about one in four),
+# so 20 runs reach the write-failure path with probability about 1 - 0.75**20 > 99.6%, in at
+# least 6 s of wall time (each run is one handshake plus the 0.3 s receiver wait; about 15 s
+# measured on a loaded host).
+NATURAL_RACE_RUNS = 20
+
+
+@pytest.mark.parametrize("run", range(NATURAL_RACE_RUNS))
+def test_tls_client_cert_missing_natural_race_is_always_safe(env, pki, receivers, run: int) -> None:
+    """No hold: the receiver's alert and reset race the first write as they do in production.
+    Which name the trip gets depends on that race (the product does not promise it inside the
+    window), so only the safety is asserted, every run: nothing sent, circuit open, events
+    spilled, a trip named."""
+    recv = receivers(pki.good, client_ca_pem=pki.client_ca_pem)
+    env.net.target_port = recv.port
+    _store(env, **_tls_cfg(pki.ca_a_pem))
+    ok = asyncio.run(siem._deliver_siem_events(MagicMock(), [_ev(1), _ev(2), _ev(3)]))
+    assert ok is False
+    time.sleep(0.3)
+    assert recv.all_frames() == [], "nothing may reach a receiver that refused the client"
+    assert env.net.datagram_endpoints == []
+    cfg = _cfg(env)
+    assert cfg["circuit_state"] == "open"
+    assert str(cfg.get("last_error") or "").strip(), cfg.get("last_error")
+    assert _waiting() == 3, "refused events are held for replay, not lost"
 
 
 @pytest.mark.parametrize("tickets", [2, 0], ids=["session_tickets_queued", "nothing_queued"])
