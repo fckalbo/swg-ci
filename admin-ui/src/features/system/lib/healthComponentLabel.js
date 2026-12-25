@@ -58,6 +58,10 @@ function internetNote(row, t, clock) {
 export function healthRowNote(row, t, clock = localClock) {
   if (!row) return null
   if (row.id === 'internet') return internetNote(row, t, clock)
+  // W9-6: Grafana and Loki rows while "Use my monitoring" is on (metrics_api _off_by_choice_row and
+  // _not_applied_row). The server's honesty text is not shown; these are the console's words.
+  if (isOffByChoiceRow(row)) return t('ownMonitoring.health.offByChoiceNote')
+  if (row.detail === 'own_monitoring_not_applied') return t('ownMonitoring.health.notApplied')
   if (row.id === 'audit_signing' && row.status === 'unhealthy') {
     if (row.reason === 'missing') return t('healthPage.auditSigningMissing')
     if (row.reason === 'too_short') return t('healthPage.auditSigningTooShort')
@@ -71,6 +75,23 @@ export function healthRowNote(row, t, clock = localClock) {
   if (row.id === 'triton' && row.detail === 'ai_checks_not_measured') return t('healthPage.aiChecksNotMeasured')
   if (row.status === 'unknown' && row.detail) return t('healthPage.unknownReason', { reason: row.detail })
   return null
+}
+
+/**
+ * W9-6: a Health row that "Use my monitoring" explains (off by your choice, or still running).
+ * @param {{ status?: string, detail?: string } | undefined} row
+ */
+export function isOwnMonitoringRow(row) {
+  return Boolean(row && (isOffByChoiceRow(row) || row.detail === 'own_monitoring_not_applied'))
+}
+
+/**
+ * W9-6: a row off by "Use my monitoring" (`not_configured`, `detail: off_by_choice`). Its state chip reads
+ * "Off by your choice", never "Not configured".
+ * @param {{ status?: string, detail?: string } | undefined} row
+ */
+export function isOffByChoiceRow(row) {
+  return Boolean(row && row.status === 'not_configured' && row.detail === 'off_by_choice')
 }
 
 /**

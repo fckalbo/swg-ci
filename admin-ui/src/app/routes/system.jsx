@@ -25,6 +25,8 @@ const LicencePage = lazyPage(() => import('@/features/system/settings/LicencePag
 const RetentionPage = lazyPage(() => import('@/features/system/settings/RetentionPage.jsx'))
 const TimedExceptionsPage = lazyPage(() => import('@/features/system/settings/TimedExceptionsPage.jsx'))
 const AboutEditionPage = lazyPage(() => import('@/features/edition/AboutEditionPage.jsx'))
+const OwnMonitoringPage = lazyPage(() => import('@/features/system/settings/OwnMonitoringPage.jsx'))
+const GrafanaOffPage = lazyPage(() => import('@/features/system/settings/GrafanaOffPage.jsx'))
 
 function SettingsLegacyRedirect() {
   const { search } = useLocation()
@@ -58,6 +60,9 @@ export const systemRoutes = (
       <Route path="/settings" element={<SettingsLegacyRedirect />} />
       <Route path="/settings/appearance" element={<AppearancePage />} />
       <Route path="/preferences" element={<Navigate to="/settings/appearance" replace />} />
+      {/* W9-6: GET/PUT /admin/monitoring/own are superadmin only (own_monitoring.py); the page opens for any
+          console role and tells the others who can change it, with no call and no button. */}
+      <Route path="/settings/own-monitoring" element={<OwnMonitoringPage />} />
     </Route>
     <Route element={<RequireRole need="admin" />}>
       <Route path="/settings/email" element={<EmailPage />} />
@@ -65,6 +70,8 @@ export const systemRoutes = (
       <Route path="/settings/licence" element={<LicencePage />} />
       <Route path="/settings/retention" element={<RetentionPage />} />
       <Route path="/settings/timed-exceptions" element={<TimedExceptionsPage />} />
+      {/* W9-6: the sidebar's Grafana link (admin, superadmin) lands here once Grafana is off by choice. */}
+      <Route path="/settings/own-monitoring/grafana" element={<GrafanaOffPage />} />
       <Route path="/settings/billing" element={<Navigate to="/settings/licence" replace />} />
       <Route path="/billing" element={<Navigate to="/settings/licence" replace />} />
       <Route path="/certificates" element={<CertificatesPage />} />

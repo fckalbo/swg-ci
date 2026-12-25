@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '@/app/AuthContext.jsx'
 import { useEdition } from '@/app/EditionContext.jsx'
@@ -23,6 +24,7 @@ import {
   getLokiStats,
   queryLogs,
 } from '@/shared/lib/logsApi.js'
+import { logStoreOffByChoice, OWN_MONITORING_PATH } from '../settings/ownMonitoringView.js'
 import { formatLogLine } from './formatLogLine.js'
 import { canQueryLogs, logServiceGroupKey, normalizeLogServiceList, pickDefaultLogService } from './logGroups.js'
 
@@ -41,7 +43,7 @@ function windowBounds(minutes) {
 export default function LogsPage({ embedded = false }) {
   const { t } = useTranslation()
   const { isSuperadmin, isAdmin } = useAuth()
-  const { isModuleOn, ready: editionReady } = useEdition()
+  const { isModuleOn, ready: editionReady, data: editionData } = useEdition()
   const toast = useToast()
   const qc = useQueryClient()
   const [service, setService] = useState('')
@@ -142,7 +144,20 @@ export default function LogsPage({ embedded = false }) {
   }, [services])
 
   if (editionReady && !obsFull) {
-    const absent = (
+    // W9-6: obs_full off while "Use my monitoring" is on is the customer's choice, not the edition.
+    const absent = logStoreOffByChoice(editionData) ? (
+      <Notice
+        tone="info"
+        title={t('ownMonitoring.logs.offTitle')}
+        action={
+          <Link to={OWN_MONITORING_PATH} className="text-sm font-medium text-petrol underline">
+            {t('ownMonitoring.health.open')}
+          </Link>
+        }
+      >
+        {t('ownMonitoring.logs.offBody')}
+      </Notice>
+    ) : (
       <Notice tone="info" title={t('logs.notInEditionTitle', { defaultValue: 'Log store not in this edition' })}>
         {t('logs.notInEditionBody', {
           defaultValue: 'The log store is not part of this edition. Use the support bundle.',

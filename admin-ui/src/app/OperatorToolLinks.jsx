@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router-dom'
 import { useAuth } from '@/app/AuthContext.jsx'
 import { useEdition } from '@/app/EditionContext.jsx'
 import { pickDataPlaneIpv4 } from '@/features/setup/lib/enrollServerUrl.js'
@@ -7,6 +8,8 @@ import { pickManagementIpv4 } from '@/features/setup/lib/pickManagementIpv4.js'
 import { getNetworkDesired } from '@/shared/lib/adminApi.js'
 import { loadSignInOptions } from '@/shared/config/oidc.js'
 import { buildOperatorToolLinks } from '@/shared/lib/operatorToolLinks.js'
+import { GRAFANA_OFF_PATH } from '@/features/system/settings/ownMonitoringView.js'
+import { useGrafanaOffByChoice } from '@/features/system/settings/useOwnMonitoringConsole.js'
 
 /**
  * Security Onion-style Tools rows: Grafana / Keycloak / Prometheus / Alertmanager / remote browser.
@@ -45,6 +48,8 @@ export default function OperatorToolLinks({ className = '' }) {
   const ssoEnabled = ssoQ.data?.sso_enabled === true
   // Product packs publish Alertmanager on loopback only; HA lab can publish it.
   const alertmanagerPublished = edition?.layout === 'ha'
+  // W9-6: once Grafana is off by "Use my monitoring", /grafana/ answers 502; open the console page instead.
+  const grafanaOff = useGrafanaOffByChoice().off
 
   const links = buildOperatorToolLinks({
     hostname: managementHostname,
@@ -59,7 +64,12 @@ export default function OperatorToolLinks({ className = '' }) {
   })
 
   const items = [
-    { id: 'grafana', href: links.grafana, label: t('nav.grafana', { defaultValue: 'Grafana' }) },
+    {
+      id: 'grafana',
+      href: links.grafana,
+      to: links.grafana && grafanaOff ? GRAFANA_OFF_PATH : '',
+      label: grafanaOff ? t('ownMonitoring.grafana.navLabel') : t('nav.grafana', { defaultValue: 'Grafana' }),
+    },
     { id: 'keycloak', href: links.keycloak, label: t('nav.keycloak', { defaultValue: 'Keycloak' }) },
     { id: 'prometheus', href: links.prometheus, label: t('nav.prometheus', { defaultValue: 'Prometheus' }) },
     { id: 'alertmanager', href: links.alertmanager, label: t('nav.alertmanager', { defaultValue: 'Alertmanager' }) },
@@ -72,17 +82,23 @@ export default function OperatorToolLinks({ className = '' }) {
 
   return (
     <>
-      {items.map((item) => (
-        <a
-          key={item.id}
-          href={item.href}
-          target="_blank"
-          rel="noopener noreferrer"
-          className={className}
-        >
-          {item.label}
-        </a>
-      ))}
+      {items.map((item) =>
+        item.to ? (
+          <Link key={item.id} to={item.to} className={className}>
+            {item.label}
+          </Link>
+        ) : (
+          <a
+            key={item.id}
+            href={item.href}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={className}
+          >
+            {item.label}
+          </a>
+        ),
+      )}
     </>
   )
 }

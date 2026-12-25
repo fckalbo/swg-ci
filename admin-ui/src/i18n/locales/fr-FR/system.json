@@ -1428,5 +1428,126 @@
       "rollingBack": "Retour arrière en cours",
       "unknown": "Inconnu"
     }
+  },
+  "ownMonitoring": {
+    "title": "Utiliser ma supervision",
+    "subtitle": "Arrêtez les graphiques et le stockage des journaux intégrés au boîtier quand vous le surveillez avec vos propres outils.",
+    "hubTitle": "Utiliser ma supervision",
+    "hubHint": "Arrêtez les graphiques et le stockage des journaux intégrés quand vous utilisez votre propre supervision.",
+    "panelTitle": "Interrupteur et ce qu'il arrête",
+    "superOnly": "Seul un super admin peut voir et modifier Utiliser ma supervision. Demandez à un super admin s'il faut le changer.",
+    "statusLabel": "État",
+    "state": {
+      "off": "Désactivé",
+      "applied": "Activé",
+      "not_applied": "Activé, pas encore appliqué",
+      "not_verified": "Activé, pas encore vérifié",
+      "nothing_here": "Rien à arrêter dans cette édition"
+    },
+    "meaning": {
+      "off": "Le boîtier fait tourner ses propres graphiques (Grafana) et son stockage des journaux (Loki).",
+      "applied": "Les services ci-dessous sont arrêtés sur ce boîtier. Vous le surveillez avec votre propre supervision.",
+      "not_applied": "L'interrupteur est activé, mais les services ci-dessous ne sont pas encore tous arrêtés.",
+      "not_verified": "L'interrupteur est activé, mais le boîtier n'a pas encore vérifié si les services sont arrêtés.",
+      "nothing_here": "Grafana, Loki, Promtail, Tempo, otel-collector et cAdvisor ne tournent pas dans cette édition. Votre choix est enregistré et rien ne s'arrête."
+    },
+    "todo": {
+      "off": "Activez-le si vous surveillez ce boîtier avec vos propres outils de supervision.",
+      "applied": "Lisez les métriques du boîtier dans votre propre outil. Désactivez-le pour retrouver les graphiques et le stockage des journaux.",
+      "not_applied": "Vérifiez de nouveau dans une minute. Si rien ne change, ouvrez État des services et lisez l'erreur, puis désactivez et réactivez l'interrupteur.",
+      "not_verified": "Vérifiez de nouveau dans une minute.",
+      "nothing_here": "Rien à faire. Vous pouvez toujours activer ou désactiver l'interrupteur : il est conservé si l'édition change."
+    },
+    "switchIsOn": "L'interrupteur est activé.",
+    "switchIsOff": "L'interrupteur est désactivé.",
+    "keepsOn": "Prometheus et les alertes restent actifs.",
+    "keepsHelp": "La santé, Prometheus et Alertmanager continuent de tourner, quel que soit votre choix.",
+    "stopsTitle": "Ce qu'il arrête",
+    "stopsEmpty": "Rien à arrêter dans cette édition.",
+    "changedBy": "Modifié par {{who}} le {{when}}",
+    "changedByWho": "Modifié par {{who}}",
+    "neverChanged": "Pas encore modifié depuis la console. La valeur vient de l'installation du boîtier.",
+    "appliedLabel": "Appliqué",
+    "appliedYes": "Oui",
+    "appliedNo": "Non",
+    "appliedUnknown": "Pas encore vérifié",
+    "appliedNotApplicable": "Sans objet",
+    "stillRunningLabel": "Tourne encore",
+    "notAnsweringLabel": "Ne répond pas",
+    "none": "Aucun",
+    "stillRunning": "Pas encore appliqué : {{service}} tourne encore",
+    "notAnswering": "Pas encore appliqué : {{service}} ne répond pas",
+    "notAnsweringHelp": "Le boîtier ne peut pas dire s'il s'est arrêté : la console ne le compte donc pas comme arrêté.",
+    "checkAgain": "Vérifier de nouveau",
+    "openHealth": "Ouvrir État des services",
+    "turnOn": "Activer",
+    "turnOff": "Désactiver",
+    "working": "Application de l'interrupteur. Cela peut prendre jusqu'à deux minutes.",
+    "askOnTitle": "Activer Utiliser ma supervision ?",
+    "askOnBody": "Cela arrête {{services}} sur ce boîtier.",
+    "askOnNothing": "Rien à arrêter dans cette édition : votre choix est enregistré et rien ne s'arrête.",
+    "askOffTitle": "Désactiver Utiliser ma supervision ?",
+    "askOffBody": "Cela redémarre {{services}} sur ce boîtier.",
+    "askOffNothing": "Rien ne démarre dans cette édition : votre choix est enregistré.",
+    "confirmOn": "Activer",
+    "confirmOff": "Désactiver",
+    "error": {
+      "conflict": "Utiliser ma supervision ne peut pas être activé tant que la liste des modules de ce boîtier nomme les outils de graphiques et de journaux. Retirez-les d'abord de la liste des modules, ou laissez Utiliser ma supervision désactivé. Rien n'a changé.",
+      "conflictHelp": "Technique : la liste des modules de l'opérateur (--modules ou /etc/amastan/modules.yaml) nomme obs_full.",
+      "notApplied": "Le boîtier n'a pas pu appliquer cet interrupteur. Rien n'a changé. Réessayez dans une minute ; si cela échoue encore, ouvrez État des services.",
+      "notAllowed": "Seul un super admin connecté à la console peut faire cela. Les jetons d'API ne le peuvent pas.",
+      "unknown": "La modification ne s'est pas terminée. Vérifiez de nouveau pour voir l'état actuel.",
+      "readFailed": "L'état de l'interrupteur n'a pas pu être lu. Vérifiez de nouveau dans une minute."
+    },
+    "service": {
+      "grafana_ha": "Graphiques (Grafana)",
+      "loki": "Stockage des journaux (Loki)",
+      "loki-init": "Préparation du stockage des journaux (loki-init)",
+      "promtail": "Collecteur de journaux (Promtail)",
+      "tempo": "Traces des requêtes (Tempo)",
+      "otel-collector": "Collecteur de traces (otel-collector)",
+      "cadvisor": "Statistiques des conteneurs (cAdvisor)"
+    },
+    "consoleTitle": "Ce que montre la console",
+    "consoleHint": "La console vérifie environ toutes les 30 secondes si les graphiques et le stockage des journaux répondent.",
+    "console": {
+      "off_by_choice": "Désactivé par votre choix (Utiliser ma supervision)",
+      "not_applied": "Tourne encore : l'interrupteur n'est pas encore appliqué",
+      "not_answering": "Ne répond pas : la console ne peut pas dire s'il s'est arrêté",
+      "not_verified": "Pas encore vérifié",
+      "none": "La console ne voit pas encore l'interrupteur activé. Vérifiez de nouveau dans une minute.",
+      "unreadable": "Ce que montre la console n'a pas pu être lu. Rien n'est masqué."
+    },
+    "view": {
+      "running": "En marche",
+      "off_by_choice": "Désactivé par votre choix",
+      "down": "En panne",
+      "not_answering": "Ne répond pas",
+      "not_verified": "Pas encore vérifié"
+    },
+    "probeAge": "Vérifié il y a {{seconds}} s",
+    "probeStale": "Pas vérifié récemment",
+    "probeNever": "Pas encore vérifié",
+    "health": {
+      "offByChoice": "Désactivé par votre choix",
+      "offByChoiceNote": "Vous utilisez votre propre supervision. La santé et les alertes continuent de fonctionner.",
+      "notApplied": "Tourne encore : Utiliser ma supervision n'est pas encore appliqué",
+      "open": "Ouvrir Utiliser ma supervision"
+    },
+    "logs": {
+      "offTitle": "Stockage des journaux désactivé par votre choix",
+      "offBody": "Vous utilisez votre propre supervision : le stockage des journaux (Loki) ne tourne donc pas sur ce boîtier. Lisez les journaux dans votre propre outil, ou désactivez Utiliser ma supervision."
+    },
+    "grafana": {
+      "navLabel": "Grafana (désactivé par votre choix)",
+      "title": "Grafana (graphiques)",
+      "subtitle": "L'outil de graphiques supplémentaire de ce boîtier.",
+      "offTitle": "Grafana est désactivé par votre choix",
+      "offBody": "Vous utilisez votre propre supervision : Grafana ne tourne donc pas sur ce boîtier et sa page ne s'ouvrirait pas. Prometheus et les alertes restent actifs, et la santé continue de fonctionner.",
+      "offTodo": "Ouvrez votre propre outil de supervision, ou désactivez Utiliser ma supervision pour retrouver Grafana.",
+      "notOffTitle": "Grafana n'est pas désactivé par votre choix",
+      "notOffBody": "La console ne voit pas Grafana comme arrêté en ce moment. Si Grafana ne s'ouvre pas, ouvrez État des services.",
+      "open": "Ouvrir Grafana"
+    }
   }
 }

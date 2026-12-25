@@ -21,7 +21,14 @@ import { loadSignInOptions } from '@/shared/config/oidc.js'
 import { formatApiError } from '@/shared/lib/formatApiError.js'
 import { api } from '@/shared/lib/api.js'
 import { gatewayRedundancy, groupHealthComponents } from '../lib/healthPlainGroups.js'
-import { healthComponentLabel, healthRowNote, internetDownNotice } from '../lib/healthComponentLabel.js'
+import {
+  healthComponentLabel,
+  healthRowNote,
+  internetDownNotice,
+  isOffByChoiceRow,
+  isOwnMonitoringRow,
+} from '../lib/healthComponentLabel.js'
+import { OWN_MONITORING_PATH } from '../settings/ownMonitoringView.js'
 import { DISK_CATEGORIES, diskUsageView } from '../lib/diskUsageView.js'
 import { selfTestView } from '../lib/selfTestView.js'
 
@@ -696,9 +703,18 @@ export default function HealthPage() {
                           </TableCell>
                           <TableCell>
                             <div className="flex flex-col gap-1">
-                              <Chip tone={rowChip(row.status)}>{t(`healthPage.status.${row.status || 'unknown'}`)}</Chip>
+                              <Chip tone={rowChip(row.status)}>
+                                {isOffByChoiceRow(row)
+                                  ? t('ownMonitoring.health.offByChoice')
+                                  : t(`healthPage.status.${row.status || 'unknown'}`)}
+                              </Chip>
                               {healthRowNote(row, t) ? (
                                 <span className="text-xs text-ink-slate">{healthRowNote(row, t)}</span>
+                              ) : null}
+                              {isOwnMonitoringRow(row) ? (
+                                <Link to={OWN_MONITORING_PATH} className="text-xs font-medium text-petrol underline">
+                                  {t('ownMonitoring.health.open')}
+                                </Link>
                               ) : null}
                               {checkedAt ? (
                                 <span className="text-xs text-ink-slate">
