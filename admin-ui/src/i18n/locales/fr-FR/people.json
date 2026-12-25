@@ -48,7 +48,14 @@
         "body": "Cet import retirerait {{count}} personnes d’un coup : il a été suspendu. Les règles utilisent toujours le dernier bon import. Vérifiez l’annuaire, puis confirmez ou relancez l’import."
       },
       "selectedCount_one": "{{count}} OU sélectionnée",
-      "selectedCount_other": "{{count}} OU sélectionnées"
+      "selectedCount_other": "{{count}} OU sélectionnées",
+      "errors": {
+        "policyUnreadable": "Les paramètres de synchronisation de l’annuaire n’ont pas pu être lus dans la base de données. Vérifiez la base de données dans « État des services », puis réessayez.",
+        "unreadableNotice": "Les paramètres de synchronisation de l’annuaire enregistrés n’ont pas pu être lus dans la base de données ; ils ne sont donc ni affichés ni modifiables ici. Vérifiez la base de données dans « État des services », puis rechargez cette page.",
+        "policyNotSaved": "Les paramètres de synchronisation de l’annuaire n’ont pas pu être enregistrés dans la base de données ; rien n’a été modifié. Vérifiez la base de données dans « État des services », puis réessayez.",
+        "snapshotNotSaved": "L’import de l’annuaire n’a pas pu être enregistré ; l’import précédent reste utilisé. Vérifiez la base de données dans « État des services », puis relancez la synchronisation.",
+        "snapshotNotSavedSettingsSaved": "Les paramètres de synchronisation de l’annuaire ont été enregistrés, mais pas cet import ; l’import précédent reste utilisé. Vérifiez la base de données dans « État des services », puis relancez la synchronisation."
+      }
     },
     "users": "Utilisateurs",
     "ldap": {

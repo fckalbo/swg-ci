@@ -154,7 +154,14 @@
         "body": "This import would remove {{count}} people at once, so it was held. Rules keep using the last good import. Check the directory, then confirm or import again."
       },
       "selectedCount_one": "{{count}} OU selected",
-      "selectedCount_other": "{{count}} OUs selected"
+      "selectedCount_other": "{{count}} OUs selected",
+      "errors": {
+        "policyUnreadable": "The directory sync settings could not be read from the database. Check the database on Service status, then try again.",
+        "unreadableNotice": "The saved directory sync settings could not be read from the database, so they are not shown here and cannot be changed. Check the database on Service status, then reload this page.",
+        "policyNotSaved": "The directory sync settings could not be saved to the database, so nothing was changed. Check the database on Service status, then try again.",
+        "snapshotNotSaved": "Could not save the directory import, so the previous import stays in use. Check the database on Service status, then run the sync again.",
+        "snapshotNotSavedSettingsSaved": "The directory sync settings were saved, but this import was not, so the previous import stays in use. Check the database on Service status, then run the sync again."
+      }
     },
     "users": "People in AD",
     "people": {

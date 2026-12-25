@@ -41,7 +41,11 @@ async def resolve_ad_group_members(tenant: str, group_id: str) -> tuple[list[str
     partial list); members whose AD account is disabled get nothing; groups nested inside the
     group (when they were synced too) are expanded, with cycle protection.
     """
-    groups = await dir_store.list_groups(tenant, include_deleted=False, limit=2000)
+    try:
+        groups = await dir_store.list_groups(tenant, members=True, include_deleted=False, limit=2000)
+    except dir_store.GroupMembersUnreadable:
+        # W11 round 5: the member lists live in Mongo only. Unreadable, the group grants nobody (as a cut list).
+        return [], ["directory members unreadable: fail-closed (no one granted until the member lists can be read)"]
     snap = await dir_store.load_snapshot(tenant)
     return _resolve_ad_group(group_id, groups, snap, stack=set())
 

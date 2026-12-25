@@ -555,7 +555,7 @@ def directory(monkeypatch):
     async def load_policy(tenant):
         return d.m.SyncPolicy(include_groups=d.include_groups)
 
-    async def list_groups(tenant, include_deleted=False, limit=500):
+    async def list_groups(tenant, *, members, include_deleted=False, limit=500):  # W11 round 5: members is required
         return list(d.groups)
 
     async def groups_count(tenant):

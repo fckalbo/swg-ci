@@ -167,6 +167,10 @@ def test_catalog_stays_small(monkeypatch):
         "identity.directory_drift",
         "identity.sync_failed",
         "identity.sync_held",
+        "identity.groups_kept_previous",  # W11 slice 3 round 3: a kept group list is visible
+        "identity.groups_stale",  # W11 slice 3 round 3b: a group list past its stale limit is visible
+        "identity.directory_over_envelope",  # W11 slice 3 round 4: a directory above the envelope is visible
+        "identity.group_index_not_loaded",  # W11 slice 3 round 5: no group index loaded is visible
         "rbi.unavailable",
         "endpoint.unreachable",
         "system.selftest_failed",

@@ -469,6 +469,40 @@ DIRECTORY_DRIFT_CHECK_SECONDS = int(os.getenv("DIRECTORY_DRIFT_CHECK_SECONDS", "
 DIRECTORY_AUTO_SYNC = os.getenv("DIRECTORY_AUTO_SYNC", "1").lower() in ("1", "true", "yes")
 DIRECTORY_MASS_REMOVAL_PCT = max(1, min(100, int(os.getenv("DIRECTORY_MASS_REMOVAL_PCT", "20") or "20")))
 
+
+def parse_group_policy_max_stale_hours(raw: str | None) -> int:
+    """Hours after the last good directory sync before group / person allows stop (blocks stay).
+
+    W8 slice 3 (plan §3.3, E-09). An unreadable value or one below 1 h gives the default 24, never
+    "never stale".
+    """
+    try:
+        hours = int(str(raw or "").strip() or "24")
+    except ValueError:
+        return 24
+    return hours if hours >= 1 else 24
+
+
+GROUP_POLICY_MAX_STALE_HOURS = parse_group_policy_max_stale_hours(os.getenv("GROUP_POLICY_MAX_STALE_HOURS"))
+# W11 slice 3 round 4 (CTO RULING W11 S3 ROUND 4 IN-CHAIN FLAG): one paged in-chain read per OU-imported
+# group, so its people at every nesting level are covered. Off until lab item L4 measures the DC side; it
+# turns on only on the CTO's word. DIRECTORY_IN_CHAIN_BUDGET_SECONDS bounds those reads in one sync: past
+# it, the remaining groups (in DN order) use the member walk and count in groups_in_chain_skipped.
+DIRECTORY_IN_CHAIN_ALL_GROUPS = (os.getenv("DIRECTORY_IN_CHAIN_ALL_GROUPS") or "0").strip().lower() in ("1", "true", "yes")
+_IN_CHAIN_BUDGET_DEFAULT = 30.0
+
+
+def parse_in_chain_budget_seconds(raw: str | None) -> float:
+    """DIRECTORY_IN_CHAIN_BUDGET_SECONDS: a number of seconds in (0, 600]; anything else reads 30."""
+    try:
+        value = float((raw or "").strip())
+    except ValueError:
+        return _IN_CHAIN_BUDGET_DEFAULT
+    return value if 0 < value <= 600 else _IN_CHAIN_BUDGET_DEFAULT
+
+
+DIRECTORY_IN_CHAIN_BUDGET_SECONDS = parse_in_chain_budget_seconds(os.getenv("DIRECTORY_IN_CHAIN_BUDGET_SECONDS"))
+
 # ---------- Admin ----------
 # Legacy HTTP Basic (emergency break-glass only); disable in production JWT-only setups.
 ADMIN_ALLOW_BASIC_AUTH = os.getenv("ADMIN_ALLOW_BASIC_AUTH", "false").lower() == "true"

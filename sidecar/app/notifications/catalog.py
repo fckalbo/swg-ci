@@ -59,6 +59,35 @@ _EVENT_CATALOG_CORE: dict[str, CatalogEntry] = {
         default_severity=Severity.WARNING,
         summary_template="Directory sync held: it would remove {removed_users} of {previous_users} users",
     ),
+    # W11 slice 3 round 3: the group read failed; the sync kept the previous group list, or (round 3b)
+    # there was none yet. The sync sends the summary that says which.
+    "identity.groups_kept_previous": CatalogEntry(
+        domain=Domain.IDENTITY,
+        default_severity=Severity.WARNING,
+        summary_template="Directory groups not updated ({groups_error_code})",
+    ),
+    # W11 slice 3 round 3b: a group's own last good read is older than max_stale_hours (allows off).
+    "identity.groups_stale": CatalogEntry(
+        domain=Domain.IDENTITY,
+        default_severity=Severity.WARNING,
+        summary_template="Directory groups out of date: {groups_stale} not read in the last {max_stale_hours} h",
+    ),
+    # W11 slice 3 round 4 (CTO RULING W11 S3 F6 DIRECTORY ENVELOPE): above 10,000 people, 2,000 groups,
+    # 500,000 memberships or 8 MB, nothing new is published; the last good index stays (allows go stale).
+    "identity.directory_over_envelope": CatalogEntry(
+        domain=Domain.IDENTITY,
+        default_severity=Severity.WARNING,
+        summary_template=(
+            "Directory too large for this appliance: {people} people, {groups} groups, {memberships} memberships, {bytes} bytes"
+        ),
+    ),
+    # W11 slice 3 round 5: no group index could be built from readable inputs, or none readable exists
+    # (``reason``: member_index.NOT_LOADED_REASONS). Closed by the next publish.
+    "identity.group_index_not_loaded": CatalogEntry(
+        domain=Domain.IDENTITY,
+        default_severity=Severity.WARNING,
+        summary_template="Directory group index not loaded ({reason})",
+    ),
     "rbi.unavailable": CatalogEntry(
         domain=Domain.RBI,
         default_severity=Severity.WARNING,

@@ -17,6 +17,24 @@ import { useToast } from '@/components/ksar/ToastProvider.jsx'
 
 /** @typedef {{ dn: string, name: string, object_class?: string, children?: OuNode[], user_count?: number, computer_count?: number }} OuNode */
 
+/** W8's English for people ``identity.import.errors.unreadableNotice`` (W11 s3 round 6c; W8's drift test reads it). */
+export const UNREADABLE_NOTICE_DEFAULT =
+  'The saved directory sync settings could not be read from the database, so they are not shown here and cannot be changed. Check the database on Service status, then reload this page.'
+
+/** Round 6c: the sidecar's 503 ``directory_policy_unreadable`` (round 6). W8 switches this to its helper later. */
+function isPolicyUnreadable(err) {
+  return err?.response?.status === 503 && err?.response?.data?.detail?.code === 'directory_policy_unreadable'
+}
+
+/** Round 6c: the one place that builds the text for a failed read of the saved selection. */
+function policyErrorText(t, err) {
+  if (!isPolicyUnreadable(err)) return formatApiError(err)
+  const message = err.response.data.detail.message
+  return t('identity.import.errors.policyUnreadable', {
+    defaultValue: typeof message === 'string' && message ? message : formatApiError(err),
+  })
+}
+
 /** @param {OuNode[]} nodes @param {string[]} acc */
 function collectDns(nodes, acc = []) {
   for (const node of nodes || []) {
@@ -121,7 +139,12 @@ export default function ImportPanel() {
   const lastSync = statusQ.data?.snapshot_synced_at || statusQ.data?.last_sync || null
   const lastDrift = statusQ.data?.last_drift || null
   const inProgress = Boolean(statusQ.data?.in_progress || syncMut.isPending)
-  const canSync = selected.size > 0 && (includeUsers || includeComputers || includeGroups) && !inProgress
+  // Round 6c (CTO, P2): from first render, the selection, its switches, Save and Sync wait for a good read of
+  // the saved selection; a read that fails never shows the defaults as saved. An unreadable one stops them too.
+  const policyUnreadable = policyQ.isError && isPolicyUnreadable(policyQ.error)
+  const policyReady = hydratedPolicy && !policyUnreadable
+  const canSync =
+    policyReady && selected.size > 0 && (includeUsers || includeComputers || includeGroups) && !inProgress
 
   if (ousQ.isPending || policyQ.isPending) {
     return <State kind="skeleton" title={t('identity.import.ous')} />
@@ -136,6 +159,12 @@ export default function ImportPanel() {
         <p className="mt-1 text-[0.8125rem] text-ink-slate">{t('identity.import.selectOus')}</p>
         <p className="mt-1 text-xs text-ink-faint">{t('identity.import.ouCountsGap', { defaultValue: 'Per-OU people and PC counts may be missing from the API — counts show as — when unavailable.' })}</p>
 
+        {policyQ.isError ? (
+          <State kind="error" title={t('identity.ldap.loadFailed')}>
+            {policyErrorText(t, policyQ.error)}
+          </State>
+        ) : null}
+
         {ousQ.isError ? (
           <State kind="error" title={t('identity.import.loadFailed')}>
             {formatApiError(ousQ.error)}
@@ -146,7 +175,7 @@ export default function ImportPanel() {
           <State kind="empty" title={t('identity.import.emptyTree')} />
         ) : null}
 
-        {!ousQ.isError && tree.length > 0 ? (
+        {policyReady && !ousQ.isError && tree.length > 0 ? (
           <div className="mt-4 max-h-[28rem] space-y-1 overflow-y-auto rounded-lg border border-seam p-2">
             {tree.map((node) => (
               <OuRow key={node.dn} node={node} selected={selected} onToggle={toggleOu} />
@@ -154,22 +183,31 @@ export default function ImportPanel() {
           </div>
         ) : null}
 
-        <p className="mt-2 text-xs text-ink-faint">{t('identity.import.selectedCount', { count: selected.size })}</p>
+        {policyReady ? (
+          <>
+            <p className="mt-2 text-xs text-ink-faint">{t('identity.import.selectedCount', { count: selected.size })}</p>
 
-        <div className="mt-4 flex flex-col gap-2">
-          <Toggle id="inc-users" label={t('identity.import.includeUsers')} checked={includeUsers} onChange={setIncludeUsers} />
-          <Toggle id="inc-pcs" label={t('identity.import.includeComputers')} checked={includeComputers} onChange={setIncludeComputers} />
-          <Toggle id="inc-groups" label={t('identity.import.includeGroups')} checked={includeGroups} onChange={setIncludeGroups} />
-        </div>
+            <div className="mt-4 flex flex-col gap-2">
+              <Toggle id="inc-users" label={t('identity.import.includeUsers')} checked={includeUsers} onChange={setIncludeUsers} />
+              <Toggle id="inc-pcs" label={t('identity.import.includeComputers')} checked={includeComputers} onChange={setIncludeComputers} />
+              <Toggle id="inc-groups" label={t('identity.import.includeGroups')} checked={includeGroups} onChange={setIncludeGroups} />
+            </div>
+          </>
+        ) : null}
 
         <div className="mt-4 flex flex-wrap gap-2">
-          <Button type="button" variant="secondary" disabled={saveMut.isPending} onClick={() => saveMut.mutate()}>
+          <Button type="button" variant="secondary" disabled={!policyReady || saveMut.isPending} onClick={() => policyReady && saveMut.mutate()}>
             {saveMut.isPending ? t('common.saving') : t('identity.import.savePolicy')}
           </Button>
-          <Button type="button" disabled={!canSync} onClick={() => syncMut.mutate()}>
+          <Button type="button" disabled={!canSync} onClick={() => canSync && syncMut.mutate()}>
             {inProgress ? t('identity.import.syncing') : t('identity.import.syncNow')}
           </Button>
         </div>
+        {policyUnreadable ? (
+          <p className="mt-2 text-[0.8125rem] text-ink-slate">
+            {t('identity.import.errors.unreadableNotice', { defaultValue: UNREADABLE_NOTICE_DEFAULT })}
+          </p>
+        ) : null}
 
         {saveMut.isError ? (
           <Notice tone="warning" title={t('identity.import.saveFailed')} className="mt-4">

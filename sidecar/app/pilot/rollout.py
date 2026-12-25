@@ -25,12 +25,20 @@ def _iso(value: Any) -> str | None:
 async def load_directory_computers(*, tenant_id: str = "global") -> dict[str, Any]:
     """Load AD/LDAP computer rows when available. Never invent enrolment state."""
     try:
-        from ..directory_sync.store import load_policy, load_snapshot
+        from ..directory_sync.store import PolicyUnreadable, load_policy, load_snapshot
 
         snapshot = await load_snapshot(tenant_id)
         if snapshot is not None and snapshot.computers:
-            policy = await load_policy(tenant_id)
-            bases = snapshot.selected_ou_dns or (policy.selected_ou_dns if policy else [])
+            bases = snapshot.selected_ou_dns
+            if not bases:
+                # W11 round 6: the policy only labels a snapshot without its own OUs. Unreadable fails closed
+                # (enrolled and refused only, a named error), never the default policy or a live read instead.
+                try:
+                    bases = (await load_policy(tenant_id)).selected_ou_dns
+                except PolicyUnreadable as exc:
+                    logger.warning("rollout directory: %s", exc)
+                    return {"ok": False, "error": "directory_policy_unreadable", "detail": str(exc)[:200],
+                            "computers": []}
             computers = [
                 {
                     "name": rec.name,
