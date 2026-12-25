@@ -110,6 +110,24 @@ def _mentioning(needle: str) -> set[str]:
     return out
 
 
+
+def _the_update_bundle_only_names_the_reserve_file() -> None:
+    """RULING (CTO) W9 ITEM 7 ROUND 1 Q-RESERVE: the update builder names the file only as one
+    line of its update list (UPDATE_CONFIG_PATHS), which it copies byte for byte into the bundle;
+    it never opens, parses or edits it (no jq, python, sed or grep on it)."""
+    text = (ROOT / "scripts/release/build-update-bundle.sh").read_text(encoding="utf-8")
+    lines = [ln for ln in text.splitlines() if "gateway-reserve" in ln]
+    assert lines == ["  config/packs/gateway-reserve.json"], lines
+    m = re.search(r"(?ms)^UPDATE_CONFIG_PATHS=\(\n(.*?)^\)", text)
+    assert m and "  config/packs/gateway-reserve.json" in m.group(1).splitlines(), "named outside the update list"
+    copy = re.search(r'(?m)^\s*cp -p "\$REPO_ROOT/\$rel" "\$BUNDLE/config/\$rel"', text)
+    assert copy, "the list entries are copied as they are (cp -p), not read"
+    rest = re.sub(r"(?ms)^UPDATE_CONFIG_PATHS(?:_LITE)?=\(\n.*?^\)", "", text)  # the lists: paths only
+    assert not re.search(r"(?i)gateway.?reserve|load_gateway_reserve|import pack_memory_budget|pack_memory_budget\.", rest), (
+        "build-update-bundle.sh reads the reserve some other way"
+    )
+
+
 def test_every_reader_of_the_reserve_file_goes_through_the_loader():
     """Pinned: the only code that opens gateway-reserve.json is the loader and the generator,
     and the only callers of the loader are the Setup render, the stack-start refresh and the
@@ -121,7 +139,9 @@ def test_every_reader_of_the_reserve_file_goes_through_the_loader():
         "scripts/ci/test-packs.sh",  # the label of the --check step
         "scripts/appliance/lib-sso-enabled.sh",  # a comment
         "scripts/appliance/stack-prepare/lib-stack-prepare.sh",  # a comment and an error text
+        "scripts/release/build-update-bundle.sh",  # copies it into the update bundle
     }
+    _the_update_bundle_only_names_the_reserve_file()
     assert _mentioning("load_gateway_reserve_mib") == {
         "scripts/goblin/pack_memory_budget.py",
         "scripts/goblin/gateway_reserve_gen.py",  # its docstring points to the loader; it does not call it

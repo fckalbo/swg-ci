@@ -155,7 +155,9 @@ func buildBundle(t *testing.T, root, edition, version string, keys fixtureKeys, 
 		}
 		sizeBytes += fi.Size()
 	}
+	format := update.ManifestFormat // W9 item 7 round 3 (Q-OLD-UPDATER)
 	man := update.Manifest{
+		Format:         &format,
 		ReleaseVersion: version,
 		GitRef:         "deadbeef",
 		Edition:        edition,
@@ -164,7 +166,9 @@ func buildBundle(t *testing.T, root, edition, version string, keys fixtureKeys, 
 		Images: []update.ImageEntry{
 			{Name: "amastan/sidecar", Digest: imgDigest, Bundle: "images/sidecar.tar.zst"},
 		},
-		Wasm:         &update.WasmEntry{SHA256: wasmHex, Path: "wasm/my_wasm_filter.wasm"},
+		Wasm: &update.WasmEntry{SHA256: wasmHex, Path: "wasm/my_wasm_filter.wasm"},
+		// W9 item 7 round 2 (Q-MODE): every installed path and directory has its image mode.
+		ConfigModes:  map[string]string{"config/": "0755", "config/my_wasm_filter.wasm": "0644"},
 		SBOM:         []string{"sbom/cyclonedx.json"},
 		Migrations:   migrations,
 		SizeBytes:    sizeBytes,
@@ -1017,6 +1021,7 @@ func buildBundleWithConfig(t *testing.T, root, edition, version string, keys fix
 		t.Fatal(err)
 	}
 	man.ConfigPaths = []string{"app.yaml"}
+	man.ConfigModes["app.yaml"] = "0644" // W9 item 7 round 2 (Q-MODE)
 	man.Members[cfgRel] = shaFile(t, filepath.Join(bundle, cfgRel))
 	var size int64
 	for rel := range man.Members {

@@ -48,9 +48,10 @@ func TestBundleBuilderOnRealExportFormatVerifies(t *testing.T) {
 	writeFile(t, filepath.Join(export, "manifest.json"), string(raw))
 
 	repo := filepath.Clean(filepath.Join("..", "..", ".."))
+	requireLiteRefused(t, export) // W9 item 7 round 2, Q-LITE: was a Lite build
 	out := t.TempDir()
 	cmd := exec.Command(filepath.Join(repo, "scripts/release/build-update-bundle.sh"),
-		"--export-dir", export, "--out", out, "--edition", "lite", "--release-version", "1.1.0",
+		"--export-dir", export, "--out", out, "--edition", "community", "--release-version", "1.1.0",
 		"--git-ref", "abc123", "--base-ref", testBaseRef(t, repo), "--key", keys.key)
 	cmd.Env = append(os.Environ(), "COSIGN_PASSWORD=w4u-test-only")
 	stdout, err := cmd.Output()
@@ -96,7 +97,7 @@ func TestBundleBuilderOnRealExportFormatVerifies(t *testing.T) {
 		t.Fatal(err)
 	}
 	cmd = exec.Command(filepath.Join(repo, "scripts/release/build-update-bundle.sh"),
-		"--export-dir", export, "--out", t.TempDir(), "--edition", "lite", "--release-version", "1.1.0",
+		"--export-dir", export, "--out", t.TempDir(), "--edition", "community", "--release-version", "1.1.0",
 		"--git-ref", "abc123", "--base-ref", testBaseRef(t, repo))
 	if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), "missing from the export") {
 		t.Fatalf("a missing export file must stop the builder: err=%v out=%s", err, out)
@@ -115,11 +116,32 @@ func testBaseRef(t *testing.T, repo string) string {
 	return strings.TrimSpace(string(out))
 }
 
-func runBundleBuilder(t *testing.T, export string, extraArgs ...string) (string, []byte, error) {
+// requireLiteRefused: W9 item 7 round 2, Q-LITE (fail closed). A Lite bundle is refused while the
+// frozen Lite list misses a file the Lite compose reaches (lite_frozen_incomplete), before anything
+// is built; the builder tests that used a Lite bundle check that, then build a Community one.
+func requireLiteRefused(t *testing.T, export string, extraArgs ...string) {
 	t.Helper()
 	repo := filepath.Clean(filepath.Join("..", "..", ".."))
 	out := t.TempDir()
 	args := append([]string{"--export-dir", export, "--out", out, "--edition", "lite", "--release-version", "1.1.0",
+		"--git-ref", "abc123", "--base-ref", testBaseRef(t, repo)}, extraArgs...)
+	cmd := exec.Command(filepath.Join(repo, "scripts/release/build-update-bundle.sh"), args...)
+	cmd.Env = append(os.Environ(), "COSIGN_PASSWORD=w4u-test-only")
+	combined, err := cmd.CombinedOutput()
+	if err == nil || !strings.Contains(string(combined), "lite_frozen_incomplete:") {
+		t.Fatalf("a Lite bundle must be refused (lite_frozen_incomplete): err=%v\n%s", err, combined)
+	}
+	if entries, _ := os.ReadDir(out); len(entries) != 0 {
+		t.Fatalf("the refused Lite build wrote %d entries into --out", len(entries))
+	}
+}
+
+func runBundleBuilder(t *testing.T, export string, extraArgs ...string) (string, []byte, error) {
+	t.Helper()
+	requireLiteRefused(t, export, extraArgs...)
+	repo := filepath.Clean(filepath.Join("..", "..", ".."))
+	out := t.TempDir()
+	args := append([]string{"--export-dir", export, "--out", out, "--edition", "community", "--release-version", "1.1.0",
 		"--git-ref", "abc123", "--base-ref", testBaseRef(t, repo)}, extraArgs...)
 	cmd := exec.Command(filepath.Join(repo, "scripts/release/build-update-bundle.sh"), args...)
 	cmd.Env = append(os.Environ(), "COSIGN_PASSWORD=w4u-test-only")

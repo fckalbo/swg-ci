@@ -11,6 +11,7 @@ import (
 
 // W2-M re-review P4: disk-enrol-step must scrub inherited env like other live verbs.
 func TestDiskEnrolStepScrubsInheritedEnv(t *testing.T) {
+	restoreEnvAfterRun(t)
 	dir := t.TempDir()
 	marker := filepath.Join(dir, "marker")
 	_ = os.WriteFile(marker, []byte("1\n"), 0o644)

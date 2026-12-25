@@ -3,6 +3,7 @@ package update
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -291,6 +292,22 @@ func Apply(opts ApplyOptions) (*Task, error) {
 	// Persist health_ok before PhaseDone so a crash after health success does not
 	// boot-recover-rollback a good update (P2). health_ok is also what lets a cut promotion of the
 	// rollback point be finished from disk (settleSlots).
+	// W9 item 7 round 2 (Q-UNITS): the host units the update installed with new bytes, and when
+	// each applies: UnitAppliesNow (the stack and the host firewall, restarted by the update) or
+	// UnitAppliesNextStartOrReboot ("next_start_or_reboot": the refresh restarts no other unit).
+	unitsChanged := []UnitChange{}
+	if deps.UnitsChanged != nil {
+		unitsChanged = append(unitsChanged, deps.UnitsChanged()...)
+	}
+	if res, ok := task.Result.(map[string]any); ok {
+		res["units_changed"] = unitsChanged
+		// W9 item 7 rebase round, B: the refresh's notes, when it has any.
+		if deps.Notes != nil {
+			if notes := deps.Notes(); len(notes) > 0 {
+				res["notes"] = notes
+			}
+		}
+	}
 	st.Phase = PhaseHealthOK
 	st.LastAppliedVersion = vr.Manifest.ReleaseVersion
 	st.LastAppliedSHA256 = vr.ManifestSHA256
@@ -418,6 +435,21 @@ func installConfigAndWasm(stageDir string, m *Manifest) error {
 		srcs = append(srcs, f)
 	}
 
+	// W9 item 7 round 2 (Q-MODE): each file gets the mode a fresh image gives its path, and each
+	// directory the update makes its own (the manifest's config_modes; a missing one refuses before
+	// anything is written). An existing file keeps its owner; a new one is root:root.
+	modes := make([]uint32, len(targets))
+	for i, tg := range targets {
+		if modes[i], err = m.installMode(tg.Rel); err != nil {
+			return err
+		}
+		for _, d := range dirChain(path.Dir(tg.Rel)) {
+			if _, err := m.installMode(d + "/"); err != nil {
+				return err
+			}
+		}
+	}
+
 	destRoot := InstallRoot()
 	if err := os.MkdirAll(destRoot, 0o755); err != nil {
 		return err
@@ -445,16 +477,32 @@ func installConfigAndWasm(stageDir string, m *Manifest) error {
 	}()
 	for i, tg := range targets {
 		label := tg.Kind + " " + tg.Name
-		dirFd, _, err := safefs.MkdirAllAt(rootFd, path.Dir(tg.Rel), installDirMode)
+		dirFd, err := mkdirChainAt(rootFd, path.Dir(tg.Rel), m)
 		if err != nil {
 			return fmt.Errorf("update: %s: %w", label, err)
 		}
-		tmp, err := safefs.CreateTempAt(dirFd, path.Base(tg.Rel), srcs[i], installFileMode)
+		uid, gid := 0, 0 // a new file: root:root
+		if st, err := safefs.Lstat(dirFd, path.Base(tg.Rel)); err == nil {
+			uid, gid = int(st.Uid), int(st.Gid) // the file it replaces keeps its owner
+		} else if !errors.Is(err, unix.ENOENT) {
+			_ = unix.Close(dirFd)
+			return fmt.Errorf("update: %s: %w", label, err)
+		}
+		tmp, err := safefs.CreateTempAt(dirFd, path.Base(tg.Rel), srcs[i], modes[i])
 		if err != nil {
 			_ = unix.Close(dirFd)
 			return fmt.Errorf("update: %s: %w", label, err)
 		}
 		items = append(items, ready{dirFd: dirFd, tmp: tmp, leaf: path.Base(tg.Rel), label: label})
+		if os.Geteuid() == 0 {
+			if err := unix.Fchownat(dirFd, tmp, uid, gid, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+				return fmt.Errorf("update: %s: owner %d:%d: %w", label, uid, gid, err)
+			}
+			// chown clears set-id bits only; the mode is set again so it is exactly the image's.
+			if err := unix.Fchmodat(dirFd, tmp, modes[i], 0); err != nil {
+				return fmt.Errorf("update: %s: mode: %w", label, err)
+			}
+		}
 	}
 	for _, it := range items {
 		if err := unix.Renameat(it.dirFd, it.tmp, it.dirFd, it.leaf); err != nil {
@@ -463,6 +511,29 @@ func installConfigAndWasm(stageDir string, m *Manifest) error {
 		renamed++
 	}
 	return nil
+}
+
+// mkdirChainAt opens dir under rootFd, making each missing directory with its config_modes mode
+// (safefs: no symlink followed, the mode set with fchmod).
+func mkdirChainAt(rootFd int, dir string, m *Manifest) (int, error) {
+	fd, err := unix.Dup(rootFd)
+	if err != nil {
+		return -1, err
+	}
+	for _, d := range dirChain(dir) {
+		mode, err := m.installMode(d + "/")
+		if err != nil {
+			_ = unix.Close(fd)
+			return -1, err
+		}
+		next, _, err := safefs.MkdirAllAt(fd, path.Base(d), mode)
+		_ = unix.Close(fd)
+		if err != nil {
+			return -1, err
+		}
+		fd = next
+	}
+	return fd, nil
 }
 
 // writeReleaseEnvAtomic sets AMASTAN_PRODUCT_IMAGE_TAG and AMASTAN_RELEASE_VERSION in release.env and

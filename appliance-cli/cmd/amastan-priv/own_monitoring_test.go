@@ -257,6 +257,7 @@ func TestOwnMonitoringRefusesABadRuntimeEnv(t *testing.T) {
 }
 
 func TestOwnMonitoringVerbThroughRun(t *testing.T) {
+	restoreEnvAfterRun(t)
 	b := newOwnBox(t, haRuntime)
 	b.plan = ownPlan(true, false, ownSet)
 	if code := run([]string{"own-monitoring", "on"}); code != 0 {

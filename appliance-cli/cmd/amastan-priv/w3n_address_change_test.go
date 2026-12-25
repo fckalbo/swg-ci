@@ -42,6 +42,7 @@ func TestChangeAddressVerbsParse(t *testing.T) {
 }
 
 func TestChangeAddressDryRun(t *testing.T) {
+	restoreEnvAfterRun(t)
 	marker := filepath.Join(t.TempDir(), "disposable-vm-test")
 	if err := os.WriteFile(marker, []byte("1\n"), 0o644); err != nil {
 		t.Fatal(err)

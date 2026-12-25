@@ -1,6 +1,7 @@
 package update
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -8,25 +9,41 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 )
 
-// Manifest is the signed offline update identity (canonical JSON bytes are signed).
+// ManifestFormat is the manifest format this updater reads and scripts/release/build-update-bundle.sh
+// writes (W9 item 7 round 3, Q-OLD-UPDATER). A manifest without it, or with another one, is refused:
+// a change to what a field means, or a new field an updater must act on, takes a new format.
+const ManifestFormat = 1
+
+// Manifest is the signed offline update identity (canonical JSON bytes are signed). It is parsed
+// strictly (LoadManifest): a field this updater does not know is refused, never ignored.
 type Manifest struct {
-	ReleaseVersion string            `json:"release_version"`
-	GitRef         string            `json:"git_ref"`
-	Edition        string            `json:"edition"` // lite | community
-	Layout         string            `json:"layout"`
-	CreatedAt      string            `json:"created_at"`
-	MinFromVersion string            `json:"min_from_version,omitempty"`
-	Images         []ImageEntry      `json:"images"`
-	ConfigPaths    []string          `json:"config_paths,omitempty"`
-	Wasm           *WasmEntry        `json:"wasm,omitempty"`
-	SBOM           []string          `json:"sbom,omitempty"` // relative paths inside bundle
-	Migrations     []MigrationStep   `json:"migrations"`
-	AgentPackage   *AgentPackageRef  `json:"agent_package,omitempty"`
-	SizeBytes      int64             `json:"size_bytes"`
-	Members        map[string]string `json:"members"` // relative path -> sha256 hex (no prefix)
+	// Format is manifest_format, required (ManifestFormat). A pointer, so "absent" (or null) and
+	// "0" are told apart in the refusal.
+	Format         *int         `json:"manifest_format"`
+	ReleaseVersion string       `json:"release_version"`
+	GitRef         string       `json:"git_ref"`
+	Edition        string       `json:"edition"` // lite | community
+	Layout         string       `json:"layout"`
+	CreatedAt      string       `json:"created_at"`
+	MinFromVersion string       `json:"min_from_version,omitempty"`
+	Images         []ImageEntry `json:"images"`
+	ConfigPaths    []string     `json:"config_paths,omitempty"`
+	Wasm           *WasmEntry   `json:"wasm,omitempty"`
+	// ConfigModes (W9 item 7 round 2, Q-MODE): the mode a fresh image gives each installed path
+	// (every config path, the Wasm filter's install path config/my_wasm_filter.wasm) and each
+	// directory above one ("dir/"), as four octal digits ("0664"). Derived at build time by
+	// scripts/release/update_config_paths.py; every installed path and directory must have one.
+	ConfigModes  map[string]string `json:"config_modes,omitempty"`
+	SBOM         []string          `json:"sbom,omitempty"` // relative paths inside bundle
+	Migrations   []MigrationStep   `json:"migrations"`
+	AgentPackage *AgentPackageRef  `json:"agent_package,omitempty"`
+	SizeBytes    int64             `json:"size_bytes"`
+	Members      map[string]string `json:"members"` // relative path -> sha256 hex (no prefix)
 }
 
 // ImageEntry names a docker image blob in the bundle.
@@ -61,14 +78,50 @@ func LoadManifest(path string) (*Manifest, []byte, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	var m Manifest
-	if err := json.Unmarshal(raw, &m); err != nil {
-		return nil, nil, fmt.Errorf("update: invalid manifest.json: %w", err)
-	}
-	if err := m.ValidateShape(); err != nil {
+	m, err := ParseManifest(raw)
+	if err != nil {
 		return nil, nil, err
 	}
-	return &m, raw, nil
+	return m, raw, nil
+}
+
+// ParseManifest parses manifest bytes strictly (parseManifestStrict) and checks their shape. W9 item
+// 7 rebase round, D: VerifyBundle parses the very bytes it checks the signature over and hashes.
+func ParseManifest(raw []byte) (*Manifest, error) {
+	m, err := parseManifestStrict(raw)
+	if err != nil {
+		return nil, err
+	}
+	if err := m.ValidateShape(); err != nil {
+		return nil, err
+	}
+	return m, nil
+}
+
+// parseManifestStrict decodes one JSON object into a Manifest: an unknown field (at any depth) is
+// refused (manifest_unknown_field), so is data after the object; then the format must be the one
+// this updater reads (manifest_format_missing / manifest_format_unknown).
+func parseManifestStrict(raw []byte) (*Manifest, error) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	var m Manifest
+	if err := dec.Decode(&m); err != nil {
+		if strings.HasPrefix(err.Error(), "json: unknown field ") {
+			return nil, fmt.Errorf("update: manifest_unknown_field: %s (this updater reads manifest format %d; a field it does not know is refused, not ignored)",
+				strings.TrimPrefix(err.Error(), "json: unknown field "), ManifestFormat)
+		}
+		return nil, fmt.Errorf("update: invalid manifest.json: %w", err)
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return nil, fmt.Errorf("update: invalid manifest.json: data after the manifest object")
+	}
+	if m.Format == nil {
+		return nil, fmt.Errorf("update: manifest_format_missing: the manifest has no manifest_format (this updater reads format %d; a manifest from a pre-format builder is refused)", ManifestFormat)
+	}
+	if *m.Format != ManifestFormat {
+		return nil, fmt.Errorf("update: manifest_format_unknown: manifest_format %d (this updater reads format %d)", *m.Format, ManifestFormat)
+	}
+	return &m, nil
 }
 
 // ValidateShape checks required fields without touching the filesystem.
@@ -102,6 +155,71 @@ func (m *Manifest) ValidateShape() error {
 	}
 	if m.Migrations == nil {
 		m.Migrations = []MigrationStep{}
+	}
+	return nil
+}
+
+var configModeRe = regexp.MustCompile(`^0[0-7]{3}$`)
+
+// installModeKeys lists the paths config_modes must place: each install target (config paths, then
+// the Wasm filter) and each directory above one ("dir/"), outermost first.
+func (m *Manifest) installModeKeys() []string {
+	var rels []string
+	for _, raw := range m.ConfigPaths {
+		rels = append(rels, filepath.ToSlash(filepath.Clean(raw)))
+	}
+	if m.Wasm != nil && strings.TrimSpace(m.Wasm.Path) != "" {
+		rels = append(rels, wasmLiveRel)
+	}
+	seen := map[string]bool{}
+	var out []string
+	for _, rel := range rels {
+		parts := strings.Split(rel, "/")
+		for i := 1; i < len(parts); i++ {
+			if d := strings.Join(parts[:i], "/") + "/"; !seen[d] {
+				seen[d] = true
+				out = append(out, d)
+			}
+		}
+		if !seen[rel] {
+			seen[rel] = true
+			out = append(out, rel)
+		}
+	}
+	return out
+}
+
+// installMode is the mode config_modes gives key (a path or "dir/").
+func (m *Manifest) installMode(key string) (uint32, error) {
+	v, ok := m.ConfigModes[key]
+	if !ok {
+		return 0, fmt.Errorf("update: manifest.config_modes has no mode for %q (the build places every installed path and directory)", key)
+	}
+	if !configModeRe.MatchString(v) {
+		return 0, fmt.Errorf("update: manifest.config_modes[%q] = %q is not a mode like 0644", key, v)
+	}
+	mode, _ := strconv.ParseUint(v, 8, 32)
+	if mode&0o002 != 0 {
+		return 0, fmt.Errorf("update: manifest.config_modes[%q] = %q is world-writable", key, v)
+	}
+	return uint32(mode), nil
+}
+
+// ValidateConfigModes (W9 item 7 round 2, Q-MODE): every installed path and directory has a valid
+// mode, and nothing else does. VerifyBundle runs it after the members, SBOM and agent checks.
+func (m *Manifest) ValidateConfigModes() error {
+	keys := m.installModeKeys()
+	want := map[string]bool{}
+	for _, k := range keys {
+		want[k] = true
+		if _, err := m.installMode(k); err != nil {
+			return err
+		}
+	}
+	for k := range m.ConfigModes {
+		if !want[k] {
+			return fmt.Errorf("update: manifest.config_modes names %q, which the update does not install", k)
+		}
 	}
 	return nil
 }

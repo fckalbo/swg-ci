@@ -27,6 +27,7 @@ func sourcedEnvoyAccept(t *testing.T, envPath string) string {
 }
 
 func TestRuntimeSetEnvoyAcceptSubnetsReachesRuntimeEnv(t *testing.T) {
+	restoreEnvAfterRun(t)
 	root := livePrivTestRoot(t)
 	envPath := filepath.Join(root, "etc/amastan/runtime.env")
 	const value = "192.168.16.0/20,10.5.0.0/16"

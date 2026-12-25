@@ -1,7 +1,10 @@
 package update
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -45,9 +48,15 @@ func VerifyBundle(bundleDir string, deps Deps, installedVersion string) (*Verify
 		return nil, fmt.Errorf("update: bundle must be a directory")
 	}
 
-	manifestPath := filepath.Join(bundleDir, "manifest.json")
 	sigPath := filepath.Join(bundleDir, "manifest.json.sig")
-	m, raw, err := LoadManifest(manifestPath)
+	// W9 item 7 rebase round, D: manifest.json is read once (no symlink followed, size-capped); the
+	// signature is checked over a private copy of those bytes, ManifestSHA256 is theirs, and they are
+	// what is parsed. A file swapped after the read is never the one checked, parsed or hashed.
+	raw, err := readBundleManifest(bundleDir)
+	if err != nil {
+		return nil, err
+	}
+	m, err := ParseManifest(raw)
 	if err != nil {
 		return nil, err
 	}
@@ -65,7 +74,7 @@ func VerifyBundle(bundleDir string, deps Deps, installedVersion string) (*Verify
 	if deps.CosignVerify == nil {
 		return nil, fmt.Errorf("update: cosign verify not configured")
 	}
-	if err := deps.CosignVerify(key, manifestPath, sigPath); err != nil {
+	if err := cosignVerifyBytes(deps, key, raw, sigPath); err != nil {
 		return nil, fmt.Errorf("update: signature verification failed: %w", err)
 	}
 
@@ -83,11 +92,12 @@ func VerifyBundle(bundleDir string, deps Deps, installedVersion string) (*Verify
 	if err := VerifyAgentPackage(bundleDir, m); err != nil {
 		return nil, err
 	}
-
-	manHex, err := FileSHA256Hex(bundleDir, "manifest.json")
-	if err != nil {
+	if err := m.ValidateConfigModes(); err != nil {
 		return nil, err
 	}
+
+	sum := sha256.Sum256(raw)
+	manHex := hex.EncodeToString(sum[:])
 
 	cmp, err := CompareReleaseVersions(m.ReleaseVersion, installedVersion)
 	if err != nil {
@@ -120,4 +130,44 @@ func VerifyBundle(bundleDir string, deps Deps, installedVersion string) (*Verify
 		ManifestSHA256: manHex,
 		BundleDir:      bundleDir,
 	}, nil
+}
+
+// readBundleManifest reads bundleDir/manifest.json once: no symlink followed, a regular file of at
+// most maxBundleControlFileBytes.
+func readBundleManifest(bundleDir string) ([]byte, error) {
+	f, err := openUntrustedUnder(bundleDir, "manifest.json")
+	if err != nil {
+		return nil, fmt.Errorf("update: manifest.json: %w", err)
+	}
+	defer f.Close()
+	raw, err := io.ReadAll(io.LimitReader(f, maxBundleControlFileBytes+1))
+	if err != nil {
+		return nil, fmt.Errorf("update: manifest.json: %w", err)
+	}
+	if int64(len(raw)) > maxBundleControlFileBytes {
+		return nil, fmt.Errorf("update: manifest.json is larger than %d bytes", maxBundleControlFileBytes)
+	}
+	return raw, nil
+}
+
+// cosignVerifyBytes checks the signature over raw: cosign is given a private copy (0600, in a
+// private 0700 directory outside the update root, removed afterwards), never the bundle's path.
+func cosignVerifyBytes(deps Deps, key string, raw []byte, sigPath string) (err error) {
+	dir, err := os.MkdirTemp("", "amastan-manifest-verify.")
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if rerr := os.RemoveAll(dir); rerr != nil && err == nil {
+			err = rerr
+		}
+	}()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		return err
+	}
+	copyPath := filepath.Join(dir, "manifest.json")
+	if err := os.WriteFile(copyPath, raw, 0o600); err != nil {
+		return err
+	}
+	return deps.CosignVerify(key, copyPath, sigPath)
 }

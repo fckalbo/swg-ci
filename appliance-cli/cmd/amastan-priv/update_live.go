@@ -49,6 +49,8 @@ func liveUpdateApply(bundlePath, startedBy string) error {
 	}
 	deps := update.DefaultDeps()
 	deps.StackRestart = func() error { return liveUpdateStackRestart() }
+	deps.UnitsChanged = refreshUnitsChanged
+	deps.Notes = refreshNotes
 	// Console and CLI share DefaultDeps + SharedPreCheck (fail closed). No probe may be nil.
 	_, err := update.Apply(update.ApplyOptions{
 		BundleDir: bundlePath,

@@ -347,7 +347,8 @@ func renameUnderRoot(from, to string) error {
 }
 
 // restoreSlot puts the slot's bytes back in place: the install-root files it keeps (rollbackfiles.go:
-// written back, files the update created removed), then release.env last (atomic rename), so a
+// written back, files the update created removed), the host files its refresh recorded
+// (hostfiles.go), then release.env last (atomic rename), so a
 // restored release.env means everything before it is back. It returns the version that
 // release.env records ("" when none parses).
 func restoreSlot(slot string) (string, error) {
@@ -365,6 +366,11 @@ func restoreSlot(slot string) (string, error) {
 		}
 	} else {
 		cleanupf("the %s slot keeps no install-root files (kept before files were); only release.env is restored", slot)
+	}
+	// W9 item 7 round 3 (Q-ROLLBACK-NEW-SOURCE): the host files the update's refresh changed, as
+	// they were (hostfiles.go); amastan-priv's rollback restart reloads systemd.
+	if err := restoreHostFiles(filepath.Join(Root(), slot)); err != nil {
+		return "", err
 	}
 	if err := atomicWrite(stackenv.ReleaseEnvPath(), body, 0o644); err != nil {
 		return "", err

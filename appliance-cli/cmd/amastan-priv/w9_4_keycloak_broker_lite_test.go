@@ -18,6 +18,7 @@ const brokerLiteCompose = "docker compose -p amastan-community -f docker-compose
 	"-f compose/layout/lite.yml -f compose/packs/lite-pack.yml --profile appliance --profile sso -f compose/packs/lite-ml-pin.yml"
 
 func TestKeycloakBrokerIsRefusedOnLiteBeforeAnything(t *testing.T) {
+	restoreEnvAfterRun(t)
 	for _, c := range []struct{ verb, req string }{
 		{priv.VerbKeycloakBrokerApply, brokerApplyReq},
 		{priv.VerbKeycloakBrokerTest, brokerTestReq},

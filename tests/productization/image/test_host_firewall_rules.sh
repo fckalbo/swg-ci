@@ -340,6 +340,8 @@ fi
 printf "SWG_MGMT_IP='10.0.2.15'\nSWG_DATA_IP='%s'\nADMIN_UI_SCHEME='https'\n" "$data" >"$work/rt.env"
 export AMASTAN_RUNTIME_ENV="$work/rt.env" AMASTAN_SETUP_DONE="$work/none" AMASTAN_HOST_FIREWALL_STATE_DIR="$work/st"
 export AMASTAN_LAB_MARKER="$work/no-lab-marker"
+mkdir -p "$work/egress"
+export AMASTAN_MGMT_EGRESS_STATE="$work/egress/mgmt-egress.json"
 # What Docker and Goblin leave in DOCKER-USER: Goblin's jump inserted at the top, Docker's RETURN last.
 iptables -N DOCKER-USER; iptables -A DOCKER-USER -j RETURN
 iptables -N GOBLIN-SESSIONS-FWD; iptables -I DOCKER-USER 1 -i goblin-sess0 -j GOBLIN-SESSIONS-FWD
@@ -408,6 +410,8 @@ printf "SWG_MGMT_IP='10.0.2.15'\nSWG_DATA_IP='10.0.3.15'\nADMIN_UI_SCHEME='https
 : >"$work/setup.done"
 export AMASTAN_RUNTIME_ENV="$work/rt.env" AMASTAN_SETUP_DONE="$work/setup.done" AMASTAN_HOST_FIREWALL_STATE_DIR="$work/st"
 export AMASTAN_LAB_MARKER="$work/no-lab-marker"
+mkdir -p "$work/egress"
+export AMASTAN_MGMT_EGRESS_STATE="$work/egress/mgmt-egress.json"
 # Before anything: no DOCKER-USER, INPUT ACCEPT (a fresh kernel). The unit runs this.
 code=0; bash "$FW" apply --boot >/dev/null 2>"$work/err" || code=$?
 [[ $code -eq 3 ]] && ok "apply --boot with the data address missing: exit 3 (loaded, data plane waiting)" || ko "apply --boot exit $code: $(cat "$work/err")"
@@ -561,6 +565,8 @@ expect() { # open|closed ns host port what
 }
 export AMASTAN_RUNTIME_ENV="$work/rt.env" AMASTAN_SETUP_DONE="$work/setup.done" AMASTAN_HOST_FIREWALL_STATE_DIR="$work/st"
 export AMASTAN_LAB_MARKER="$work/no-lab-marker"
+mkdir -p "$work/egress"
+export AMASTAN_MGMT_EGRESS_STATE="$work/egress/mgmt-egress.json"
 expect open lanm 10.0.2.15 8080 "control: without any firewall the published port answers"
 # 1. Baseline only (before Setup): nothing published answers, SSH neither.
 : >"$work/rt.env"; rm -f "$work/setup.done"

@@ -28,6 +28,7 @@ func livePrivTestRoot(t *testing.T) string {
 // r1-rc8 review B1: amastan-stack-up sources runtime.env under set -euo pipefail.
 // An unquoted SWG_COMPOSE_CMD made bash run "compose" and exit 127.
 func TestRuntimeEnvWrittenByRuntimeSetIsBashSourceable(t *testing.T) {
+	restoreEnvAfterRun(t)
 	root := livePrivTestRoot(t)
 	cmd := "docker compose -p amastan-community -f docker-compose.yml --profile mod-rbi"
 	for _, kv := range []string{
@@ -55,6 +56,7 @@ func TestRuntimeEnvWrittenByRuntimeSetIsBashSourceable(t *testing.T) {
 
 // r1-rc8 review B2: the image ships chrony (it replaces systemd-timesyncd).
 func TestSetNTPWritesChronySources(t *testing.T) {
+	restoreEnvAfterRun(t)
 	root := livePrivTestRoot(t)
 	if code := run([]string{"set-ntp", "pool.ntp.org", "10.0.2.2"}); code != 0 {
 		t.Fatalf("code=%d", code)

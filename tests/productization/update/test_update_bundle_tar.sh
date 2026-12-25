@@ -36,15 +36,25 @@ PY
 }
 
 make_export "$tmpdir/export"
+# W9 item 7 round 2, Q-LITE (fail closed): a Lite bundle is refused (lite_frozen_incomplete) while the
+# frozen Lite list misses a file the Lite compose reaches; nothing is written. The rest runs on Community.
+set +e
+"$BUILD" --export-dir "$tmpdir/export" --out "$tmpdir/out-lite" \
+  --edition lite --release-version 1.1.0 --git-ref abc --base-ref "$BASE_REF" --tar >/dev/null 2>"$tmpdir/err-lite"
+rc=$?
+set -e
+[[ $rc -ne 0 ]] || die "--edition lite must be refused while the frozen Lite list is incomplete"
+grep -q "lite_frozen_incomplete:" "$tmpdir/err-lite" || die "Lite refused for another reason: $(cat "$tmpdir/err-lite")"
+[[ ! -e $tmpdir/out-lite ]] || [[ -z $(ls -A "$tmpdir/out-lite") ]] || die "the refused Lite build wrote into --out"
 out=$("$BUILD" --export-dir "$tmpdir/export" --out "$tmpdir/out" \
-  --edition lite --release-version 1.1.0 --git-ref abc --base-ref "$BASE_REF" --tar 2>/dev/null)
+  --edition community --release-version 1.1.0 --git-ref abc --base-ref "$BASE_REF" --tar 2>/dev/null)
 tarball=$(printf '%s\n' "$out" | tail -n 1)
-[[ $tarball == "$tmpdir/out/amastan-update-lite-1.1.0.tar" ]] || die "unexpected tar path: $tarball"
+[[ $tarball == "$tmpdir/out/amastan-update-community-1.1.0.tar" ]] || die "unexpected tar path: $tarball"
 [[ -f $tarball ]] || die "tar missing"
 
 # Unsigned here, so add an empty .sig the way a signed build would carry one; the checker
 # only looks at the container. Re-tar with the same options the builder uses.
-bundle="$tmpdir/out/amastan-update-lite-1.1.0.d"
+bundle="$tmpdir/out/amastan-update-community-1.1.0.d"
 : >"$bundle/manifest.json.sig"
 tar --format=pax --pax-option=delete=atime,delete=ctime --sort=name \
   --owner=0 --group=0 --numeric-owner -C "$bundle" -cf "$tarball" .
@@ -70,11 +80,11 @@ printf 'agent\n' >"$tmpdir/export2/agent/setup.msi"
 ln -s /etc/hostname "$tmpdir/export2/agent/evil"
 set +e
 "$BUILD" --export-dir "$tmpdir/export2" --out "$tmpdir/out2" \
-  --edition lite --release-version 1.1.0 --git-ref abc --base-ref "$BASE_REF" --tar >/dev/null 2>"$tmpdir/err"
+  --edition community --release-version 1.1.0 --git-ref abc --base-ref "$BASE_REF" --tar >/dev/null 2>"$tmpdir/err"
 rc=$?
 set -e
 [[ $rc -ne 0 ]] || die "--tar must refuse a bundle that holds a link"
 grep -q "refusing --tar" "$tmpdir/err" || die "refused for another reason: $(cat "$tmpdir/err")"
-[[ ! -f $tmpdir/out2/amastan-update-lite-1.1.0.tar ]] || die "refused --tar still wrote a tar"
+[[ ! -f $tmpdir/out2/amastan-update-community-1.1.0.tar ]] || die "refused --tar still wrote a tar"
 
 printf 'test_update_bundle_tar: OK\n'
