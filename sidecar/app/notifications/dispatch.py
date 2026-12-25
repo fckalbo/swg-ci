@@ -44,9 +44,9 @@ MAX_IMMEDIATE_PER_HOUR = 30
 _DAYS = preferences.WEEKDAYS
 _LABEL = {
     "en": {"system": "System", "security": "Security", "licence": "Licence & capacity", "identity": "Identity & access",
-           "devices": "Devices", "reports": "Reports"},
+           "devices": "Devices", "reports": "Reports", "rules": "Rules"},
     "fr": {"system": "Système", "security": "Sécurité", "licence": "Licence et capacité", "identity": "Identité et accès",
-           "devices": "Appareils", "reports": "Rapports"},
+           "devices": "Appareils", "reports": "Rapports", "rules": "Règles"},
 }
 # Frame text of the mails. Problem titles / what-to-do come from inbox GUIDANCE (English for now).
 _TXT = {

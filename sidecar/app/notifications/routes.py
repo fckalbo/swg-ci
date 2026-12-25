@@ -6,13 +6,13 @@ W8 bell: ``/inbox`` and ``/inbox/summary`` are open to every console role and sc
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Query
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
 
 from ..auth import Identity
 from ..rbac import require_role
 from .policy import load_routing_policy
 from . import bell, inbox, personal, preferences
-from .scope import categories_for, mongo_filter
+from .scope import categories_for, hidden_for, mongo_filter
 from .query import _alertmanager_url, collect_notifications  # noqa: F401 (older tests patch _alertmanager_url here)
 from .service import get_notification_service
 
@@ -37,7 +37,7 @@ async def notification_policy(principal: Identity = Depends(require_role("audito
 @router.get("/inbox/summary")
 async def notification_inbox_summary(principal: Identity = Depends(require_role("console"))):
     """The badge, the bell panel and the dashboard "Alerts open" (one source, W8 R4). Read-only, cached 10 s."""
-    return await bell.summary(categories=categories_for(principal), user_id=_user_id(principal))
+    return await _bell_summary(principal)  # W11 s4: refreshes the roles behind rules mail first (below)
 
 
 @router.get("/inbox")
@@ -55,13 +55,9 @@ async def notification_inbox(
     from ..stale_read import read_inbox
 
     states = [s for s in (x.strip() for x in state.split(",")) if s in (inbox.OPEN, inbox.ACKED, inbox.RESOLVED)]
-    return await read_inbox(
-        states or [inbox.OPEN, inbox.ACKED],
-        principal,
-        categories=categories_for(principal),
-        user_id=_user_id(principal),
-        include_snoozed=include_snoozed,
-    )
+    body = await read_inbox(states or [inbox.OPEN, inbox.ACKED], principal, categories=categories_for(principal),
+                            hidden=hidden_for(principal), user_id=_user_id(principal), include_snoozed=include_snoozed)
+    return _with_made_by_viewer(body, _user_id(principal))  # W11 s4 D1: per request, never stored
 
 
 def _person(principal: Identity) -> str:
@@ -75,7 +71,7 @@ async def _item_in_scope(item_id: str, principal: Identity) -> dict:
     coll = inbox._coll()
     if coll is None:
         raise HTTPException(status_code=503, detail="alerts are read-only for now (database not available)")
-    row = await coll.find_one({"_id": item_id, **mongo_filter(categories_for(principal))})
+    row = await coll.find_one({"_id": item_id, **mongo_filter(categories_for(principal), hidden_for(principal))})
     if row is None:
         raise HTTPException(status_code=404, detail="no notification with this id")
     return row
@@ -88,7 +84,7 @@ async def read_all_notifications(principal: Identity = Depends(require_role("con
     coll = inbox._coll()
     if coll is None:
         raise HTTPException(status_code=503, detail="alerts are read-only for now (database not available)")
-    flt = {"state": {"$in": [inbox.OPEN, inbox.ACKED]}, **mongo_filter(categories_for(principal))}
+    flt = {"state": {"$in": [inbox.OPEN, inbox.ACKED]}, **mongo_filter(categories_for(principal), hidden_for(principal))}
     rows = await coll.find(flt).to_list(length=2000)
     n = await personal.mark_read(uid, rows)
     bell.clear_cache()
@@ -142,8 +138,10 @@ async def unsnooze_notification(item_id: str, principal: Identity = Depends(requ
 
 
 @router.post("/inbox/{item_id}/ack")
-async def acknowledge_notification(item_id: str, principal: Identity = Depends(require_role("admin"))):
+async def acknowledge_notification(item_id: str, request: Request, principal: Identity = Depends(require_role("admin"))):
     """Acknowledge an open item (recorded in the admin audit chain). It stays listed until closed (P-l)."""
+    if _is_rules_item(item_id):  # W11 s4 D1: the rule acknowledge, one audit row; "rules.more_than_group_x:1" is not
+        return await _acknowledge_rules_item(item_id, request, principal)
     user = str(getattr(principal, "user_id", "") or "admin")
     if not await inbox.acknowledge(item_id, user_id=user):
         raise HTTPException(status_code=404, detail="no open notification with this id")
@@ -169,6 +167,8 @@ async def close_notification(
     principal: Identity = Depends(require_role("admin")),
 ):
     """Close an open or acknowledged item with a required reason (P-l). Acknowledge stays unchanged."""
+    if _is_rules_item(item_id):  # W11 s4 D1 (shapes §6): a rules item is acknowledged, never resolved
+        raise HTTPException(status_code=409, detail={"code": "rules_item_not_closable"})
     user = str(getattr(principal, "user_id", "") or "admin")
     reason = str((body or {}).get("reason") or "")
     try:
@@ -200,11 +200,17 @@ async def get_notification_preferences(principal: Identity = Depends(require_rol
     uid = _user_id(principal)
     if not uid:
         raise HTTPException(status_code=403, detail="no user id on this session")
-    prefs_ = await preferences.get_prefs(uid, email_fallback=_email_of(principal))
+    roles = sorted({str(r).strip() for r in (getattr(principal, "roles", None) or []) if str(r).strip()})
+    await _refresh_mail_roles(principal)
+    prefs_ = await preferences.get_prefs(uid, email_fallback=_email_of(principal), console_roles=roles)
     return {
         **prefs_,
         "frequencies": list(preferences.FREQUENCIES),
-        "category_order": list(preferences.CATEGORIES),
+        # W11 s4: a role-only category (rules) is listed only for the roles that have it.
+        "category_order": [
+            c for c in preferences.CATEGORIES
+            if c not in preferences.ROLE_ONLY_CATEGORIES or set(roles) & preferences.ROLE_ONLY_CATEGORIES[c]
+        ],
     }
 
 
@@ -245,6 +251,7 @@ async def put_notification_preferences(
             payload,
             email_fallback=_email_of(principal),
             lock_email_to_fallback=bool(own) and not is_elevated,
+            console_roles=None if is_api_token_identity(principal) else sorted(roles),  # W11 s4: never a token's
         )
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
@@ -321,6 +328,7 @@ async def notification_inbox_item(item_id: str, principal: Identity = Depends(re
         return _unavailable(str(exc.detail))
     except Exception:  # noqa: BLE001 — database down or slow
         return _unavailable("The alert cannot be read right now: the appliance database is not answering. Try again in a minute.")
+    item = _with_made_by_viewer({"items": [item]}, _user_id(principal))["items"][0]  # W11 s4 D1
     return _mark_read_only({"available": True, "item": item}, principal)
 
 
@@ -328,3 +336,62 @@ def _unavailable(detail: str):
     from fastapi.responses import JSONResponse
 
     return JSONResponse(status_code=503, content={"available": False, "detail": detail})
+
+
+# --- W11 s4 round 2b (D1 "more than their group"). Kept below the cited lines (routes.py:22, :43, :197). ---
+import logging  # noqa: E402
+from ..api_tokens import is_api_token_identity  # noqa: E402 (PUT /preferences, W11-PREFS-TOKEN-ROLES)
+
+logger = logging.getLogger(__name__)
+
+_RULES_ITEM_NAMES = frozenset({"rules.more_than_group", "rules.more_than_group.import"})
+
+
+def _is_rules_item(item_id: str) -> bool:
+    """The key's name part before ":" is exactly one of the two rules names (not a prefix match)."""
+    name, sep, _rest = item_id.partition(":")
+    return bool(sep) and name in _RULES_ITEM_NAMES
+
+
+async def _acknowledge_rules_item(item_id: str, request: Request, principal: Identity) -> dict:
+    """The bell's ack on a rules row is the rule acknowledge (``identity/more_than_group.py``): one action and one
+    audit row whatever the surface, and no ``notification.acknowledged`` row. Console session only."""
+    from ..identity import more_than_group
+
+    return await more_than_group.acknowledge_from_bell(item_id, request=request, principal=principal)
+
+
+def _with_made_by_viewer(body, uid: str):
+    """Shapes §6: on a ``rules`` row, whether the caller made the rule (``labels.given_by``). Computed per request on
+    copies of the rows, so neither the inbox nor a kept bell copy ever holds it."""
+    if not isinstance(body, dict) or not isinstance(body.get("items"), list):
+        return body
+    items = []
+    for it in body["items"]:
+        if isinstance(it, dict) and it.get("category") == "rules":
+            it = {**it, "made_by_viewer": bool(uid) and (it.get("labels") or {}).get("given_by") == uid}
+        items.append(it)
+    return {**body, "items": items}
+
+
+async def _bell_summary(principal: Identity) -> dict:
+    await _refresh_mail_roles(principal)
+    return await bell.summary(
+        categories=categories_for(principal), hidden=hidden_for(principal), user_id=_user_id(principal)
+    )
+
+
+async def _refresh_mail_roles(principal: Identity) -> None:
+    """CTO 2b Q4 (b): keep the roles behind rules e-mail fresh (``preferences.refresh_console_roles``). Best effort
+    and bounded there: a missed refresh only lets them age out, which stops rules mail. API tokens never refresh
+    them (they are not a person at the console)."""
+    from ..api_tokens import is_api_token_identity
+
+    uid = _user_id(principal)
+    if not uid or is_api_token_identity(principal):
+        return
+    roles = [str(r).strip() for r in (getattr(principal, "roles", None) or []) if str(r).strip()]
+    try:
+        await preferences.refresh_console_roles(uid, roles)
+    except Exception:  # noqa: BLE001 - logged; the answer never depends on it
+        logger.warning("notification roles not refreshed for this session", exc_info=True)

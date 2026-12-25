@@ -127,6 +127,13 @@ TOKEN_INTERACTIVE_ONLY_ROUTES: frozenset[tuple[str, str]] = frozenset(
         ("DELETE", "/api/v1/admin/identity/console-role-map"),
         ("PUT", "/api/v1/admin/scan/settings"),
         ("PUT", "/api/v1/security/casb/access-mode"),
+        # W11 slice 4 (D9, E-25, T-R-02): person and group web rules are written at the console only
+        # (policy_editor gate). The reads stay token-readable.
+        ("POST", "/api/v1/identity/rules"),
+        ("PATCH", "/api/v1/identity/rules/{rule_id}"),
+        ("DELETE", "/api/v1/identity/rules/{rule_id}"),
+        # Round 2b (D1): who accepted a person rule that gives more than the person's groups (admin gate).
+        ("POST", "/api/v1/identity/rules/{rule_id}/acknowledge"),
     }
 )
 _INTERACTIVE_ONLY_ROUTE_PATTERNS: tuple[tuple[str, Any], ...] = tuple(

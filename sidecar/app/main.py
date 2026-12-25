@@ -83,6 +83,7 @@ from .proxy_compliance.routes import router as proxy_compliance_router
 from .identity.team_rules import router as identity_team_rules_router
 from .identity.console_role_map import router as identity_console_role_map_router
 from .identity.timed_exceptions import router as identity_timed_exceptions_router
+from .identity.rules import router as identity_rules_router
 from .retention_settings import router as retention_settings_router
 from .runbooks.routes import router as runbooks_router
 from .reporting.routes import router as reporting_router
@@ -247,6 +248,7 @@ _LEADER_BACKGROUND_TASK_NAMES = frozenset(
         "ai_pack",
         "rule_expiry",
         "licence_clock_tick",
+        "identity_rules_d1_sweep",
     }
 )
 
@@ -407,6 +409,10 @@ async def _start_leader_background_workers() -> None:
     from .licensing.clock_guard import licence_clock_tick_task
 
     create_tracked_task(licence_clock_tick_task(), name="licence_clock_tick")
+    from .identity.more_than_group import sweep_task as identity_rules_d1_sweep_task
+
+    # W11 s4 round 2b: D1 expiries and the bell items an inbox outage left pending.
+    create_tracked_task(identity_rules_d1_sweep_task(), name="identity_rules_d1_sweep")
 
 
 async def background_leader_election_loop() -> None:
@@ -741,6 +747,7 @@ ROUTER_GROUPS = [
         ("control", identity_team_rules_router),
         ("control", identity_console_role_map_router),
         ("control", identity_timed_exceptions_router),
+        ("control", identity_rules_router),  # W11 s4: person and group web rules (storage + API)
         ("control", retention_settings_router),
         ("control", runbooks_router),
         ("control", reporting_router),

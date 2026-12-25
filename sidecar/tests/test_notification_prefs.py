@@ -11,6 +11,7 @@ def test_defaults_match_doc21():
     assert freq == {
         "system": "immediate", "security": "immediate", "licence": "daily",
         "identity": "daily", "devices": "daily", "reports": "weekly", "dlp": "daily",
+        "rules": "immediate",  # W11 s4 (D1): admin and superadmin only (normalize turns it off for the rest)
     }
     assert d["categories"]["system"]["locked"] is True
 

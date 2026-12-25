@@ -328,11 +328,11 @@ async def read_inbox(
     states: list[str],
     principal: Identity,
     *,
-    categories: list[str] | None,
+    categories: list[str] | None, hidden: tuple[str, ...] = (),
     user_id: str,
     include_snoozed: bool,
 ) -> dict[str, Any]:
-    """The bell's list in seconds, scoped as the route asks (W8 ``scope.categories_for``): the read
+    """The bell's list in seconds, scoped as the route asks (W8 ``scope.categories_for``, ``hidden_for``): the read
     is waited for at most ``INBOX_READ_SECONDS``. A read that fails gives this scope's and this
     person's last good copy, marked ``stale_since``, or a plain 503 when there is none. Read-only:
     the background loop syncs Alertmanager into the inbox, never this GET.
@@ -342,12 +342,12 @@ async def read_inbox(
     from .notifications import inbox
 
     scope = "all" if categories is None else list(categories)
-    # One copy per scope, person and snooze view: a copy never shows rows (or read marks) of another
-    # role or person. Hashed so the user id never becomes part of a file name. No user id, no copy:
+    # One copy per scope (with its hidden categories), person and snooze view: never another role's rows
+    # (or read marks) or person's. Hashed so the user id never becomes part of a file name. No user id, no copy:
     # every such session would share it (fresh answer or 503 only).
     name = None
     if user_id:
-        key = json.dumps([scope, user_id, bool(include_snoozed)], separators=(",", ":"))
+        key = json.dumps([scope, sorted(set(hidden)), user_id, bool(include_snoozed)], separators=(",", ":"))
         name = (
             f"inbox-{_inbox_user_tag(user_id)}-" + "-".join(sorted(set(states))) + "-"
             + hashlib.sha256(key.encode("utf-8")).hexdigest()[:32]
@@ -355,7 +355,7 @@ async def read_inbox(
     try:
         body = await asyncio.wait_for(
             inbox.list_items(
-                states=states, categories=categories, user_id=user_id, include_snoozed=include_snoozed
+                states=states, categories=categories, hidden=hidden, user_id=user_id, include_snoozed=include_snoozed
             ),
             INBOX_READ_SECONDS,
         )

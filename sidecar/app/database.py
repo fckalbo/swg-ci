@@ -185,6 +185,10 @@ access_grants_collection = None
 saas_posture_connectors_collection = None
 saas_posture_inventory_collection = None
 saas_posture_findings_collection = None
+identity_rules_collection = None
+identity_rules_rev_collection = None
+identity_rule_writes_collection = None
+identity_rule_exceptions_collection = None
 logger = logging.getLogger(__name__)
 
 background_leader = False
@@ -444,6 +448,8 @@ async def _connect_mongo():
     global directory_groups_collection, access_groups_collection, access_grants_collection
     global saas_posture_connectors_collection, saas_posture_inventory_collection
     global saas_posture_findings_collection
+    global identity_rules_collection, identity_rules_rev_collection, identity_rule_writes_collection
+    global identity_rule_exceptions_collection
     mongo_client = motor.motor_asyncio.AsyncIOMotorClient(config.MONGODB_URI, tz_aware=True)
     db = mongo_client["swg"]
     mongo_collection = db["requests"]
@@ -474,6 +480,13 @@ async def _connect_mongo():
     saas_posture_connectors_collection = db["saas_posture_connectors"]
     saas_posture_inventory_collection = db["saas_posture_inventory"]
     saas_posture_findings_collection = db["saas_posture_findings"]
+    # W11 s4: person and group web rules, and their per-tenant write revision (identity/rules.py).
+    identity_rules_collection = db["identity_rules"]
+    identity_rules_rev_collection = db["identity_rules_rev"]
+    # W11 s4 round 2a: one receipt per rule write, in the write's own transaction (the store-timeout fence).
+    identity_rule_writes_collection = db["identity_rule_writes"]
+    # W11 s4 round 2b: D1 "more than their group" exceptions, written in the rule write's own transaction.
+    identity_rule_exceptions_collection = db["identity_rule_exceptions"]
     await mongo_client.admin.command("ping")
     return db
 
@@ -605,6 +618,38 @@ async def init_mongo():
     )
     await access_grants_collection.create_index(
         [("tenant_id", 1), ("system_ref.kind", 1), ("system_ref.id", 1)]
+    )
+    # W11 s4: person and group web rules. One rule per (scope, subject, target): a duplicate is 409
+    # duplicate_rule. Round 3's drafts carry no target, so they stay out of the unique index.
+    await identity_rules_collection.create_index(
+        [
+            ("tenant_id", 1),
+            ("scope", 1),
+            ("subject", 1),
+            ("target.kind", 1),
+            ("target.value", 1),
+            ("target.subdomains", 1),
+        ],
+        unique=True,
+        partialFilterExpression={"target.kind": {"$exists": True}},
+        name="identity_rules_one_per_target",
+    )
+    await identity_rules_collection.create_index([("tenant_id", 1), ("target.value", 1)])
+    await identity_rules_collection.create_index([("tenant_id", 1), ("scope", 1), ("subject", 1)])
+    # The receipts and the fence's markers carry created_at as a BSON date: a TTL index expires only dates.
+    await identity_rule_writes_collection.create_index(
+        [("created_at", 1)], expireAfterSeconds=86_400, name="identity_rule_writes_ttl"
+    )
+    # D1 exceptions (identity/more_than_group.py): slice 8's group-page list, the sweep's expiries and its
+    # pending projections. No TTL: an exception is kept with the admin trail (no retention window there).
+    await identity_rule_exceptions_collection.create_index(
+        [("tenant_id", 1), ("groups.ref", 1)], name="identity_rule_exceptions_by_group"
+    )
+    await identity_rule_exceptions_collection.create_index(
+        [("ended_at", 1), ("until", 1)], name="identity_rule_exceptions_due"
+    )
+    await identity_rule_exceptions_collection.create_index(
+        [("inbox_pending", 1)], name="identity_rule_exceptions_pending"
     )
     # SaaS Data Posture (M365) — separate from casb_rules / access_grants
     await saas_posture_connectors_collection.create_index(

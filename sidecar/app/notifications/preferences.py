@@ -8,7 +8,10 @@ sync held) is locked to immediate: the server enforces it whatever the client se
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+import asyncio
+import time
+from collections.abc import Iterable
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from .. import database
@@ -31,7 +34,22 @@ CATEGORIES: dict[str, tuple[str, bool]] = {
     "reports": ("weekly", False),
     # W8 bell: data leak flags (count only); its own category so a security analyst's bell can be scoped to it.
     "dlp": ("daily", False),
+    # W11 s4 (D1): a person given more than their group. Admin and superadmin only (ROLE_ONLY_CATEGORIES).
+    "rules": ("immediate", False),
 }
+# Categories only some roles may see: the bell (scope.hidden_for) and e-mail (normalize) read this one map.
+ROLE_ONLY_CATEGORIES: dict[str, frozenset[str]] = {"rules": frozenset({"admin", "superadmin"})}
+
+# CTO 2b Q4 (b): the roles behind rules e-mail are refreshed on GET /preferences and on the bell summary.
+# They expire 7 days after the last refresh (rules mail then stops); a write happens only on a change or once a day.
+ROLES_TTL = timedelta(days=7)
+ROLES_REWRITE_AFTER = timedelta(days=1)
+_ROLES_MEMO_SECONDS = 3600.0
+_ROLES_MEMO_MAX = 10_000  # W8: bounded; past it the memo starts again (it only saves database round trips)
+_ROLES_WRITE_TIMEOUT_SECONDS = 1.0
+_ROLES_BACKOFF_SECONDS = 60.0  # lead, 25 Dec: after a failed or timed-out refresh, no new attempt for 60 s
+_roles_memo: dict[str, tuple[tuple[str, ...], float]] = {}
+_roles_backoff_until = 0.0  # one value for the worker: a database outage is not per person
 
 # notification name -> category. Unknown names: critical -> system, otherwise security.
 _NAME_CATEGORY: dict[str, str] = {
@@ -91,6 +109,7 @@ _NAME_CATEGORY: dict[str, str] = {
     "SwgAlertDeliveryDrill": "system",
     "SwgNotifyEmailDrill": "system",
     "system.directory_unreachable": "system",  # LABA-11: reaches chat (dispatch.CHAT_CATEGORIES)
+    **dict.fromkeys(("rules.more_than_group", "rules.more_than_group.import"), "rules"),  # W11 s4 D1
 }
 
 
@@ -126,10 +145,13 @@ def normalize(
     *,
     email_fallback: str = "",
     lock_email_to_fallback: bool = False,
+    console_roles: Iterable[str] | None = None,
 ) -> dict[str, Any]:
     """Merge user input onto defaults; enforce the System lock and valid values. Never raises.
 
     ``lock_email_to_fallback`` (P-g): when True, ignore a foreign address and keep the account email.
+    ``console_roles`` (W11 s4): a role-only category without its role is off and locked. None reads the
+    server-written roles of a stored personal row (:func:`recorded_roles`); a shared mailbox never has any.
     """
     raw = raw if isinstance(raw, dict) else {}
     out = default_prefs(email_fallback)
@@ -149,6 +171,13 @@ def normalize(
         elif freq not in FREQUENCIES:
             freq = out["categories"][cid]["frequency"]
         out["categories"][cid] = {"frequency": freq, "channels": channels, "locked": locked}
+    if console_roles is None:
+        roles = recorded_roles(raw)
+    else:
+        roles = {str(r).strip() for r in console_roles if isinstance(r, str) and str(r).strip()}
+    for cid, allowed in ROLE_ONLY_CATEGORIES.items():
+        if not roles & allowed:
+            out["categories"][cid] = {"frequency": "off", "channels": [], "locked": True}
     if _valid_hhmm(raw.get("daily_time")):
         out["daily_time"] = raw["daily_time"]
     if str(raw.get("weekly_day") or "") in WEEKDAYS:
@@ -170,10 +199,64 @@ def _coll():
     return database.mongo_collection.database[_COLLECTION]
 
 
-async def get_prefs(user_id: str, *, email_fallback: str = "") -> dict[str, Any]:
+def recorded_roles(raw: dict[str, Any], *, now: datetime | None = None) -> set[str]:
+    """The roles a stored personal row may use for a role-only category. None for a shared mailbox, none without
+    a refresh time, none 7 days after the last refresh (fail closed)."""
+    if raw.get("kind") == "shared" or str(raw.get("_id") or "").startswith(SHARED_PREFIX):
+        return set()
+    at, roles = raw.get("console_roles_at"), raw.get("console_roles")
+    if not isinstance(at, datetime) or not isinstance(roles, list):
+        return set()
+    if at.tzinfo is None:
+        at = at.replace(tzinfo=UTC)
+    if (now or datetime.now(UTC)) - at > ROLES_TTL:
+        return set()
+    return {r for r in roles if isinstance(r, str)}
+
+
+async def refresh_console_roles(user_id: str, roles: Iterable[str], *, now: datetime | None = None) -> bool:
+    """Record this session's console roles on its existing row; never creates one (no row, no mail).
+
+    Bounded to 1 s. A failure or the bound raises, and no new attempt is made on this worker for 60 s, so a
+    database outage adds the bound at most once a minute (the roles only age out meanwhile: fail closed).
+    """
+    global _roles_backoff_until
+    wanted = sorted({str(r).strip() for r in roles if str(r).strip()})
+    if not user_id or user_id.startswith(SHARED_PREFIX):
+        return False
+    memo = _roles_memo.get(user_id)
+    if memo and memo[0] == tuple(wanted) and time.monotonic() - memo[1] < _ROLES_MEMO_SECONDS:
+        return False  # this worker checked within the hour: no database round trip
+    if time.monotonic() < _roles_backoff_until:
+        return False  # a refresh failed under 60 s ago: no new attempt
+    coll = _coll()
+    if coll is None:
+        return False
+    now = now or datetime.now(UTC)
+    try:
+        res = await asyncio.wait_for(
+            coll.update_one(
+                {"_id": user_id, "$or": [{"console_roles": {"$ne": wanted}},
+                                         {"console_roles_at": {"$not": {"$gte": now - ROLES_REWRITE_AFTER}}}]},
+                {"$set": {"console_roles": wanted, "console_roles_at": now}},
+            ),
+            _ROLES_WRITE_TIMEOUT_SECONDS,
+        )
+    except Exception:
+        _roles_backoff_until = time.monotonic() + _ROLES_BACKOFF_SECONDS
+        raise  # the route logs it
+    if len(_roles_memo) >= _ROLES_MEMO_MAX:
+        _roles_memo.clear()
+    _roles_memo[user_id] = (tuple(wanted), time.monotonic())
+    return getattr(res, "modified_count", 0) == 1
+
+
+async def get_prefs(
+    user_id: str, *, email_fallback: str = "", console_roles: Iterable[str] | None = None
+) -> dict[str, Any]:
     coll = _coll()
     doc = await coll.find_one({"_id": user_id}) if coll is not None else None
-    return normalize(doc or {}, email_fallback=email_fallback)
+    return normalize(doc or {}, email_fallback=email_fallback, console_roles=console_roles)
 
 
 async def save_prefs(
@@ -182,17 +265,23 @@ async def save_prefs(
     *,
     email_fallback: str = "",
     lock_email_to_fallback: bool = False,
+    console_roles: Iterable[str] | None = None,
 ) -> dict[str, Any]:
+    """``console_roles``: the session's roles, recorded for rules e-mail (W11 s4); a client never sends them."""
+    roles = None if console_roles is None else sorted({str(r).strip() for r in console_roles if str(r).strip()})
     prefs = normalize(
         raw,
         email_fallback=email_fallback,
         lock_email_to_fallback=lock_email_to_fallback,
+        console_roles=() if roles is None else roles,
     )
     coll = _coll()
     if coll is None:
         raise RuntimeError("Mongo unavailable: preferences not saved")
+    now = datetime.now(UTC)
+    recorded = {} if roles is None else {"console_roles": roles, "console_roles_at": now}
     await coll.update_one(
-        {"_id": user_id}, {"$set": {**prefs, "updated_at": datetime.now(UTC)}}, upsert=True
+        {"_id": user_id}, {"$set": {**prefs, "updated_at": now, **recorded}}, upsert=True
     )
     return prefs
 
@@ -221,7 +310,7 @@ async def save_shared(raw: dict[str, Any], *, actor: str) -> dict[str, Any]:
     coll = _coll()
     if coll is None:
         raise RuntimeError("Mongo unavailable: recipient not saved")
-    prefs = normalize({**raw, "email": email})
+    prefs = normalize({**raw, "email": email}, console_roles=())
     doc_id = f"{SHARED_PREFIX}{email}"
     await coll.update_one(
         {"_id": doc_id},

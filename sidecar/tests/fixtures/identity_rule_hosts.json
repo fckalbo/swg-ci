@@ -1,0 +1,166 @@
+{
+ "about": "W11 slice 4: the hosts a person or group rule may target. identity/rules.py normalize_rule_host (s4) and edge_policy/scoped_set.py normalize_scoped_host (s5) must agree on every case: valid gives `out`, invalid raises. The wiring branch runs this file against both.",
+ "valid": [
+  {
+   "in": "example.com",
+   "out": "example.com",
+   "case": "plain"
+  },
+  {
+   "in": "Example.COM",
+   "out": "example.com",
+   "case": "case is folded"
+  },
+  {
+   "in": "example.com.",
+   "out": "example.com",
+   "case": "a trailing dot is dropped"
+  },
+  {
+   "in": "  example.com  ",
+   "out": "example.com",
+   "case": "spaces around are dropped"
+  },
+  {
+   "in": "sub.example.com",
+   "out": "sub.example.com",
+   "case": "a subdomain"
+  },
+  {
+   "in": "bücher.de",
+   "out": "xn--bcher-kva.de",
+   "case": "IDNA: Unicode becomes punycode"
+  },
+  {
+   "in": "BÜCHER.de",
+   "out": "xn--bcher-kva.de",
+   "case": "IDNA and case"
+  },
+  {
+   "in": "bücher.de.",
+   "out": "xn--bcher-kva.de",
+   "case": "IDNA and a trailing dot"
+  },
+  {
+   "in": "xn--bcher-kva.de",
+   "out": "xn--bcher-kva.de",
+   "case": "punycode stays"
+  },
+  {
+   "in": "XN--BCHER-KVA.DE",
+   "out": "xn--bcher-kva.de",
+   "case": "punycode, case is folded"
+  },
+  {
+   "in": "münchen.example",
+   "out": "xn--mnchen-3ya.example",
+   "case": "IDNA"
+  },
+  {
+   "in": "intranet",
+   "out": "intranet",
+   "case": "a single label is a name"
+  },
+  {
+   "in": "a-b.example",
+   "out": "a-b.example",
+   "case": "a hyphen inside a label"
+  },
+  {
+   "in": "192.0.2.10",
+   "out": "192.0.2.10",
+   "case": "an IPv4 literal is digits and dots"
+  },
+  {
+   "in": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+   "out": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+   "case": "a label of 63"
+  },
+  {
+   "in": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+   "out": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+   "case": "a name of 253"
+  },
+  {
+   "in": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd.",
+   "out": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+   "case": "a name of 253 with a trailing dot"
+  },
+  {
+   "in": "-lead.example",
+   "out": "-lead.example",
+   "case": "the edge rule has no hyphen-position check (IDNA refuses it, the fallback keeps it)"
+  },
+  {
+   "in": "xn--zz.example",
+   "out": "xn--zz.example",
+   "case": "punycode IDNA cannot decode is carried as it is"
+  }
+ ],
+ "invalid": [
+  {
+   "in": "",
+   "case": "empty"
+  },
+  {
+   "in": "   ",
+   "case": "only spaces"
+  },
+  {
+   "in": ".",
+   "case": "only a dot"
+  },
+  {
+   "in": "a..b",
+   "case": "an empty label"
+  },
+  {
+   "in": ".example.com",
+   "case": "a leading dot is an empty label"
+  },
+  {
+   "in": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+   "case": "a label of 64"
+  },
+  {
+   "in": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+   "case": "a name of 254"
+  },
+  {
+   "in": "exa mple.com",
+   "case": "a space"
+  },
+  {
+   "in": "under_score.example",
+   "case": "an underscore"
+  },
+  {
+   "in": "*.example.com",
+   "case": "a wildcard"
+  },
+  {
+   "in": "example.com:443",
+   "case": "a port"
+  },
+  {
+   "in": "https://example.com/",
+   "case": "a URL"
+  },
+  {
+   "in": "[::1]",
+   "case": "an IPv6 literal"
+  },
+  {
+   "in": "☃.example",
+   "case": "a character IDNA refuses"
+  },
+  {
+   "in": "üüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüü.example",
+   "case": "a label too long after IDNA"
+  },
+  {
+   "in": "example.com/path",
+   "case": "a path"
+  }
+ ]
+}

@@ -9,7 +9,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from .. import config, database
-from ..redis_call import redis_call, redis_call_or_none
+from ..redis_call import RedisUnavailableError, redis_call, redis_call_or_none
 from ..licensing.keys import (
     category_block_key,
     category_domain_index_key,
@@ -99,6 +99,35 @@ async def list_categories(tenant_id: str) -> list[dict[str, Any]]:
                 "domain_count": int(count),
             }
         )
+    return out
+
+
+async def admin_category_ids(tenant_id: str) -> set[str]:
+    """The admin-filled category ids of this tenant (the index ``add_domains_to_category`` fills).
+
+    W11 s4 save check: raises on a store error (``redis_call``), never "no categories".
+    """
+    if database.redis_client is None:
+        raise RedisUnavailableError("Redis client not initialized")
+    lic_id = await _resolve_lic_id()
+    raw = await redis_call(database.redis_client.smembers, category_index_key(tenant_id=tenant_id, lic_id=lic_id))
+    return {str(c) for c in (raw or ())}
+
+
+async def categories_holding(tenant_id: str, domain: str, cat_ids: Iterable[str]) -> list[str]:
+    """The ids among ``cat_ids`` whose admin-filled domain list holds ``domain`` (exact, as stored).
+
+    W11 s4 save check (security floor): raises on a store error, never "in no category".
+    """
+    if database.redis_client is None:
+        raise RedisUnavailableError("Redis client not initialized")
+    host = normalize_domain(domain)
+    lic_id = await _resolve_lic_id()
+    out: list[str] = []
+    for cid in sorted({c.strip().lower() for c in cat_ids}):
+        key = category_block_key(cid, tenant_id=tenant_id, lic_id=lic_id)
+        if host and await redis_call(database.redis_client.sismember, key, host):
+            out.append(cid)
     return out
 
 

@@ -50,7 +50,7 @@ async def test_read_goes_through_the_role_scope_and_does_not_sync(bell) -> None:
     body = await stale_read.read_inbox(
         ["open"], _who("sara", ["soc_analyst"]), categories=SOC, user_id="sara", include_snoozed=True
     )
-    bell.assert_awaited_once_with(states=["open"], categories=SOC, user_id="sara", include_snoozed=True)
+    bell.assert_awaited_once_with(states=["open"], categories=SOC, hidden=(), user_id="sara", include_snoozed=True)
     assert body["scope"] == SOC
     inbox_mod.sync_if_due.assert_not_awaited()
 

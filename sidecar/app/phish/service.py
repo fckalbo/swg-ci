@@ -8,7 +8,7 @@ from typing import Any
 
 from .. import config, database
 from ..classifier_utils import extract_hostname, threat_feed_hash
-from ..redis_call import redis_call_or_none
+from ..redis_call import RedisUnavailableError, redis_call, redis_call_or_none
 
 logger = logging.getLogger(__name__)
 
@@ -113,13 +113,21 @@ def _host_variants(host: str) -> list[str]:
     return uniq
 
 
-async def _ioc_domain_hit(host: str) -> str | None:
+async def _ioc_domain_hit(host: str, *, strict: bool = False) -> str | None:
+    """The host (or its www sibling) on the threat-feed host index, else None.
+
+    ``strict`` (W11 D3 save check, ``policy/security_floor.py``): a store that cannot be read raises
+    (``RedisUnavailableError``, ``RedisCircuitOpenError``, a Redis error) instead of reading as no hit.
+    """
     if database.redis_client is None:
+        if strict:
+            raise RedisUnavailableError("Redis client not initialized")
         return None
+    call = redis_call if strict else redis_call_or_none
     for h in _host_variants(host):
         # R27-D: attacker-site feeds first, then general local intel.
         for key in (f"ioc:domain:attacker:{h}", f"ioc:domain:{h}"):
-            val = await redis_call_or_none(database.redis_client.get, key)
+            val = await call(database.redis_client.get, key)
             if val:
                 return h
     return None

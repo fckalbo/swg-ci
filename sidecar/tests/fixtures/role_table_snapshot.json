@@ -3438,6 +3438,54 @@
    "tokens": "allowed"
   },
   {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/identity/rules",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "policy_editor",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/v1/identity/rules",
+   "tokens": "refused"
+  },
+  {
+   "check": "dependency",
+   "gate": "policy_editor",
+   "kind": "console",
+   "method": "DELETE",
+   "path": "/api/v1/identity/rules/{rule_id}",
+   "tokens": "refused"
+  },
+  {
+   "check": "dependency",
+   "gate": "auditor",
+   "kind": "console",
+   "method": "GET",
+   "path": "/api/v1/identity/rules/{rule_id}",
+   "tokens": "allowed"
+  },
+  {
+   "check": "dependency",
+   "gate": "policy_editor",
+   "kind": "console",
+   "method": "PATCH",
+   "path": "/api/v1/identity/rules/{rule_id}",
+   "tokens": "refused"
+  },
+  {
+   "check": "dependency+handler",
+   "gate": "admin",
+   "kind": "console",
+   "method": "POST",
+   "path": "/api/v1/identity/rules/{rule_id}/acknowledge",
+   "tokens": "refused"
+  },
+  {
    "check": "declared",
    "gate": "admin",
    "kind": "console",

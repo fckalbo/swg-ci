@@ -42,32 +42,32 @@ def _iso(v: Any) -> Any:
     return v.isoformat() if isinstance(v, datetime) else v
 
 
-async def summary(*, categories: list[str] | None, user_id: str) -> dict[str, Any]:
-    key = (scope_key(categories), user_id)
+async def summary(*, categories: list[str] | None, user_id: str, hidden: tuple[str, ...] = ()) -> dict[str, Any]:
+    key = (scope_key(categories, hidden), user_id)
     hit = _cache.get(key)
     now_m = time.monotonic()
     if hit is not None and now_m - hit[0] < CACHE_SECONDS:
         return hit[1]
-    out = await _build(categories=categories, user_id=user_id)
+    out = await _build(categories=categories, user_id=user_id, hidden=hidden)
     if out.get("available"):
         _cache[key] = (now_m, out)
     return out
 
 
-async def _build(*, categories: list[str] | None, user_id: str) -> dict[str, Any]:
+async def _build(*, categories: list[str] | None, user_id: str, hidden: tuple[str, ...] = ()) -> dict[str, Any]:
     coll = inbox._coll()
     scope = "all" if categories is None else list(categories)
     if coll is None:
         return {"available": False, "as_of": None, "stale": True, "scope": scope, "counts": None,
                 "mine": None, "top": [], "unchecked_checks": []}
-    flt = {"state": {"$in": [inbox.OPEN, inbox.ACKED]}, **mongo_filter(categories)}
+    flt = {"state": {"$in": [inbox.OPEN, inbox.ACKED]}, **mongo_filter(categories, hidden)}
     rows = await coll.find(flt).sort("last_seen", -1).limit(_SCAN_LIMIT).to_list(length=_SCAN_LIMIT)
 
     # Counts come from the list's uncapped aggregate, not from the capped row scan above (that only feeds top).
     open_counts = dict.fromkeys(SEVERITIES, 0)
     by_category: dict[str, dict[str, int]] = {}
     acked = 0
-    for state, cat, sev, n in await inbox.scoped_counts(coll, mongo_filter(categories)):
+    for state, cat, sev, n in await inbox.scoped_counts(coll, mongo_filter(categories, hidden)):
         bucket = by_category.setdefault(cat, {**dict.fromkeys(SEVERITIES, 0), "acked": 0})
         if state == inbox.ACKED:
             acked += n
@@ -88,6 +88,8 @@ async def _build(*, categories: list[str] | None, user_id: str) -> dict[str, Any
         item = {f: _iso(r.get(f)) for f in _TOP_FIELDS if r.get(f) is not None}
         item["id"] = r["_id"]
         item["read"] = not personal.is_unread(r, reads.get(str(r["_id"])))
+        if r.get("category") == "rules":  # W11 s4 D1: per person (the cache key holds user_id), never stored
+            item["made_by_viewer"] = bool(user_id) and (r.get("labels") or {}).get("given_by") == user_id
         top.append(item)
 
     as_of, unchecked = await inbox.sync_status()
