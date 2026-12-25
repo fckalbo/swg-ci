@@ -25,6 +25,11 @@ whose client gave up during its commit open on the "server" until the callable a
 
 Round 2b: ``identity_rule_exceptions`` (D1) and ``update_one``; queries also take ``$lt``, ``$lte``, ``$gte``,
 ``$nin``, and ``None`` matches a missing field, as Mongo does.
+
+W11 M6 (the rev floor): ``find_one_and_update`` also takes an update pipeline of ``$set`` stages, with the
+aggregation operators ``$max``, ``$min``, ``$add`` and ``$ifNull`` and ``"$field"`` paths, as Mongo 4.2+ does; any
+other stage or operator raises, so the fake never answers for one it does not model. ``$add`` on a value that is
+not a number is an ``OperationFailure``, as in Mongo.
 """
 
 from __future__ import annotations
@@ -37,6 +42,42 @@ from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError, OperationFailure
 
 _MISSING = object()
+_NUMBER = (int, float)
+
+
+def _expr(expr: Any, doc: dict[str, Any]) -> Any:
+    """One aggregation expression on ``doc`` (the stage's input), for the operators the rule counter uses."""
+    if isinstance(expr, str) and expr.startswith("$"):
+        return doc.get(expr[1:])
+    if isinstance(expr, dict):
+        if len(expr) != 1:
+            raise NotImplementedError(f"fake pipeline: expression {expr!r}")
+        ((op, args),) = expr.items()
+        vals = [_expr(a, doc) for a in args]
+        if op == "$ifNull":
+            return next((v for v in vals[:-1] if v is not None), vals[-1])
+        if op == "$add":
+            if any(not isinstance(v, _NUMBER) or isinstance(v, bool) for v in vals):
+                raise OperationFailure("$add only supports numeric types (fake)", code=14)
+            return sum(vals)
+        if op in ("$max", "$min"):
+            present = [v for v in vals if v is not None]
+            if not present:
+                return None
+            return max(present) if op == "$max" else min(present)
+        raise NotImplementedError(f"fake pipeline: operator {op}")
+    if isinstance(expr, list):
+        raise NotImplementedError("fake pipeline: an array literal")
+    return expr
+
+
+def _pipeline(stages: list[dict[str, Any]], doc: dict[str, Any]) -> dict[str, Any]:
+    out = doc
+    for stage in stages:
+        if set(stage) != {"$set"}:
+            raise NotImplementedError(f"fake pipeline: stage {sorted(stage)}")
+        out = {**out, **{field: _expr(e, out) for field, e in stage["$set"].items()}}
+    return out
 
 UNIQUE_FIELDS = ("tenant_id", "scope", "subject", "target.kind", "target.value", "target.subdomains")
 
@@ -319,7 +360,7 @@ class FakeCollection:
     async def find_one_and_update(
         self,
         filt: dict[str, Any],
-        update: dict[str, Any],
+        update: dict[str, Any] | list[dict[str, Any]],
         *,
         upsert: bool = False,
         return_document: Any = ReturnDocument.BEFORE,
@@ -337,10 +378,13 @@ class FakeCollection:
         else:
             before = copy.deepcopy(self.docs[key])
             new = copy.deepcopy(self.docs[key])
-        for field, val in (update.get("$set") or {}).items():
-            new[field] = copy.deepcopy(val)
-        for field, val in (update.get("$inc") or {}).items():
-            new[field] = int(new.get(field) or 0) + int(val)
+        if isinstance(update, list):
+            new = _pipeline(update, new)
+        else:
+            for field, val in (update.get("$set") or {}).items():
+                new[field] = copy.deepcopy(val)
+            for field, val in (update.get("$inc") or {}).items():
+                new[field] = int(new.get(field) or 0) + int(val)
         self._write("find_one_and_update", session, key, new)
         return copy.deepcopy(new) if return_document == ReturnDocument.AFTER else before
 

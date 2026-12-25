@@ -564,6 +564,43 @@ def _clear_fastapi_dependency_overrides_and_db_singletons():
             setattr(cfg, k, v)
 
 
+class _EmptyIdentityRulesCursor:
+    async def to_list(self, length: int | None = None) -> list:
+        return []
+
+
+class _EmptyIdentityRulesStore:
+    """A readable, empty ``identity_rules`` / ``identity_rules_rev`` (an appliance with no person or group rule).
+
+    No ``name``: a test of ``init_mongo``'s binding must still see its own collection, never this one.
+    """
+
+    def find(self, *_a: Any, **_k: Any) -> _EmptyIdentityRulesCursor:
+        return _EmptyIdentityRulesCursor()
+
+    async def find_one(self, *_a: Any, **_k: Any) -> None:
+        return None
+
+
+@pytest.fixture(autouse=True)
+def _w11_identity_rules_store_readable_and_empty(
+    _clear_fastapi_dependency_overrides_and_db_singletons, monkeypatch: pytest.MonkeyPatch
+):
+    """W11 M6: every edge build reads the person and group rules (``edge_policy/scoped_set.py``), and a store that
+    is not there is unreadable, so the build is skipped. As with Redis above (a fresh empty FakeRedis, not None),
+    a test starts with a readable, empty store; a test that needs rules, an outage or no store sets its own."""
+    db_mod = sys.modules.get("sidecar.app.database")
+    if db_mod is not None:
+        monkeypatch.setattr(db_mod, "identity_rules_collection", _EmptyIdentityRulesStore(), raising=False)
+        monkeypatch.setattr(db_mod, "identity_rules_rev_collection", _EmptyIdentityRulesStore(), raising=False)
+    # W11 M6 part B: the app start installs the directory adapter in the person-groups seam (a module global); a
+    # test starts with the seam unwired whatever an earlier test's app start left there.
+    seam = sys.modules.get("sidecar.app.identity.person_groups")
+    if seam is not None and hasattr(seam, "_unwired"):
+        monkeypatch.setattr(seam, "_reader", seam._unwired)
+    yield
+
+
 @pytest.fixture(autouse=True)
 def _legacy_policy_lookup_mocks(monkeypatch: pytest.MonkeyPatch):
     """Classify policy reads Redis in one pipelined batch (PolicyRedisBatch.load). Older tests describe

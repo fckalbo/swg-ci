@@ -167,7 +167,7 @@ HANDLER_CHECKS: dict[tuple[str, str], HandlerCheck] = {
     ("GET", "/admin/monitoring/own"): HandlerCheck(f"own_monitoring.py:215 _gate: {_INTERACTIVE}", tokens_refused=True),
     ("PUT", "/admin/monitoring/own"): HandlerCheck(f"own_monitoring.py:227 _gate: {_INTERACTIVE}", tokens_refused=True),
     ("POST", "/api/v1/identity/rules/{rule_id}/acknowledge"): HandlerCheck(
-        f"identity/rules.py:1156 {_INTERACTIVE}; also an exact api_tokens.TOKEN_INTERACTIVE_ONLY_ROUTES entry",
+        f"identity/rules.py:1262 {_INTERACTIVE}; also an exact api_tokens.TOKEN_INTERACTIVE_ONLY_ROUTES entry",
         tokens_refused=True,
     ),
     ("GET", "/api/admin/console/switch"): HandlerCheck(f"console_switch.py:161 {_INTERACTIVE}", tokens_refused=True),

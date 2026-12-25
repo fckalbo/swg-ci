@@ -1,8 +1,8 @@
 """W11 s4 round 2b: the D1 test environment on top of ``identity_rules_env.api``.
 
 - the inbox is W8's in-memory Mongo (``test_w8c_bell.MiniDB``) behind ``database.mongo_collection``;
-- the person's groups come from a reader installed in the seam (``person_groups``); by default the seam stays
-  unwired, as on this branch;
+- the person's groups come from the reader in the seam (``person_groups``): the app start installs the member-index
+  adapter (W11 M6); a test installs its own with ``env.groups(reader)``;
 - the everyone layer: ``policy.repository.is_whitelisted`` and ``get_override`` are replaced by fakes reading
   ``env.listed`` / ``env.overrides`` (``CIRCUIT_OPEN`` when ``env.wl_down`` / ``env.ov_down``); the admin-made
   marks are conftest's ``FakeRedis`` set ``tenant:<t>:swg:whitelist:manual`` (``env.manual(host)``).

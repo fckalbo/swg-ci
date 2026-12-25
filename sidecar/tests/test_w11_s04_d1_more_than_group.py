@@ -71,7 +71,7 @@ def _seed(env, *docs: dict) -> None:
 # --- the seam ----------------------------------------------------------------------------------------------
 
 
-def test_the_seam_is_unwired_on_this_branch() -> None:
+def test_the_seam_is_unwired_until_the_app_start_installs_the_adapter() -> None:
     out = asyncio.run(seam().read("global", PERSON))
     assert (out.readable, out.reason, out.person_name, out.groups, out.allow_groups) == (
         False, "not_wired", None, (), frozenset()
@@ -350,7 +350,8 @@ def test_block_monitor_and_group_rules_raise_nothing_and_keep_their_trail_row(en
 # --- fail closed ------------------------------------------------------------------------------------------
 
 
-def test_unwired_groups_raise_the_item_marked_groups_unreadable_and_keep_the_rule(env) -> None:
+def test_groups_not_read_raise_the_item_marked_groups_unreadable_and_keep_the_rule(env) -> None:
+    # W11 M6: the app start installs the directory adapter; this person is not in the directory index.
     before = counter(UNREADABLE, part="groups")
     r = env.create()
     rid = _rid(r)
@@ -359,7 +360,7 @@ def test_unwired_groups_raise_the_item_marked_groups_unreadable_and_keep_the_rul
     assert labels["groups_unreadable"] is True
     assert (labels["group_ref"], labels["group"], labels["groups_more"]) == (None, None, None)
     doc = env.exc(rid)
-    assert doc["groups_unreadable"] is True and doc["groups_reason"] == "not_wired" and doc["groups"] == []
+    assert doc["groups_unreadable"] is True and doc["groups_reason"] == "not_in_directory" and doc["groups"] == []
     completed = env.trail_rows("identity_rule.create", "completed")[0]
     assert (completed["more_than_group"], completed["groups"], completed["groups_unreadable"]) == (True, [], True)
     assert counter(UNREADABLE, part="groups") == before + 1

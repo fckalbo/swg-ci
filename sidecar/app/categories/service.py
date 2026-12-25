@@ -131,6 +131,19 @@ async def categories_holding(tenant_id: str, domain: str, cat_ids: Iterable[str]
     return out
 
 
+async def category_domains(tenant_id: str, cat_id: str) -> set[str]:
+    """Every domain on one category's admin-filled list (the lists ``categories_holding`` reads), normalised.
+
+    W11 M6 (the edge scoped set expands a category rule from it): raises on a store error, never "an empty list".
+    """
+    if database.redis_client is None:
+        raise RedisUnavailableError("Redis client not initialized")
+    lic_id = await _resolve_lic_id()
+    key = category_block_key(cat_id.strip().lower(), tenant_id=tenant_id, lic_id=lic_id)
+    raw = await redis_call(database.redis_client.smembers, key)
+    return {d for d in (normalize_domain(str(m)) for m in (raw or ())) if d}
+
+
 async def add_domains_to_category(
     tenant_id: str,
     cat_id: str,

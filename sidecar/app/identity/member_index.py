@@ -1309,6 +1309,7 @@ class GroupLookup:
     members_unresolved_exact: bool = True
     members_unresolved_inexact_reason: str | None = None
     picked: bool = False  # the DN is in the policy's selected_group_dns (as of its last good read)
+    object_guid: str = ""  # W11 M6: the group's objectGUID, from its index row ("" when it has none)
 
 
 @dataclass(frozen=True)
@@ -1380,6 +1381,7 @@ def lookup_group(tenant: str, group_id: str, *, now: datetime | None = None) -> 
             name=str((gone or {}).get("name") or ""),
             deleted_in_ad_at=(gone or {}).get("deleted_in_ad_at"),
             stale=stale,
+            object_guid=str((gone or {}).get("object_guid") or ""),
         )
     truncated = bool(meta.get("truncated"))
     known = int(meta.get("members_known") or 0)
@@ -1425,6 +1427,7 @@ def lookup_group(tenant: str, group_id: str, *, now: datetime | None = None) -> 
         members_unresolved_exact=exact,
         members_unresolved_inexact_reason=None if exact else str(meta.get("members_unresolved_inexact_reason") or "other"),
         picked=meta.get("picked") is True,
+        object_guid=str(meta.get("object_guid") or ""),
     )
 
 

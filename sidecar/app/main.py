@@ -513,6 +513,10 @@ async def lifespan(app: FastAPI):
 
         await redis_steps.run("member index load", member_index.load_at_start)
         member_index.start_background_tasks()
+        # W11 M6 part B: D1 reads a person's directory groups through the member-index adapter, on every worker.
+        from .identity import person_groups
+
+        person_groups.set_reader(person_groups.member_index_reader)
         # W2-J: module gauges for Prom alerts from the first scrape (not Health-page gated).
         try:
             from .metrics_api import refresh_edition_module_gauges
@@ -641,6 +645,9 @@ async def lifespan(app: FastAPI):
         from .identity import member_index
 
         await member_index.shutdown_background_tasks()
+        from .identity import person_groups
+
+        person_groups.set_reader(None)
         await classifier.shutdown_milvus()
         await classifier.shutdown_sentence_model()
         if database.redis_client is not None:

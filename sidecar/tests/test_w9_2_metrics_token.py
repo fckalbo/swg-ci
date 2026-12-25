@@ -144,7 +144,7 @@ def test_internal_scrape_jwt_refused_on_check_route(env) -> None:
 
 
 def test_customer_token_refused_on_metrics_scrape(env) -> None:
-    """``GET /metrics`` with METRICS_REQUIRE_AUTH on uses ``require_metrics_reader`` (main.py:816)."""
+    """``GET /metrics`` with METRICS_REQUIRE_AUTH on uses ``require_metrics_reader`` (main.py:853)."""
     from sidecar.app.jwt_tokens import issue_metrics_scrape_token
     from sidecar.app.metrics_scrape_auth import require_metrics_reader
 

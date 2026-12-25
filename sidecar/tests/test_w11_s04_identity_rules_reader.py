@@ -273,7 +273,9 @@ def test_init_mongo_declares_the_identity_rules_indexes(monkeypatch: pytest.Monk
 
 
 def test_no_decision_path_reads_the_rules() -> None:
-    """Only the rule module and the Mongo wiring name the collection or the reader this round."""
+    """Only the rule module, the Mongo wiring and the edge scoped-set provider (W11 M6: it scopes hosts, it decides
+    nothing) name the collection or the reader; no decision path reads the rules before slice 6. The edge builder
+    (W11 M6, the edge:build_skipped record) reads the rule counter only, never the rules."""
     assert (APP / "identity" / "rules.py").is_file()
     pattern = re.compile(r"identity_rules_collection|identity_rules_rev_collection|read_rules\b|identity\.rules\b|identity import rules")
     users = sorted(
@@ -281,7 +283,16 @@ def test_no_decision_path_reads_the_rules() -> None:
         for p in APP.rglob("*.py")
         if pattern.search(p.read_text(encoding="utf-8", errors="replace"))
     )
-    assert users == ["database.py", "identity/rules.py", "main.py"], users
+    assert users == [
+        "database.py",
+        "edge_policy/scoped_set.py",
+        "edge_policy/snapshot_builder.py",
+        "identity/rules.py",
+        "main.py",
+    ], users
+    builder = (APP / "edge_policy" / "snapshot_builder.py").read_text(encoding="utf-8")
+    assert not re.search(r"identity_rules_collection|identity_rules_rev_collection|read_rules\b", builder)
+    assert set(re.findall(r"identity_rules\.(\w+)", builder)) == {"read_rules_rev", "IdentityRulesUnreadable"}
 
 
 @pytest.mark.parametrize("listed,want", [("blocklisted", "block"), ("whitelisted", "allow")])
