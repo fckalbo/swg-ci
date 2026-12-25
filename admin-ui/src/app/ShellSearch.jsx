@@ -107,7 +107,7 @@ export default function ShellSearch() {
         }}
         className="h-9 w-full rounded-md border border-seam-strong bg-panel pe-10 ps-9 text-sm text-ink placeholder:text-ink-faint focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-petrol"
       />
-      <kbd className="pointer-events-none absolute end-2 top-1/2 hidden -translate-y-1/2 rounded border border-seam px-1.5 py-0.5 text-[10px] text-ink-faint sm:inline">
+      <kbd className="pointer-events-none absolute end-2 top-1/2 hidden -translate-y-1/2 rounded border border-seam px-1.5 py-0.5 font-sans text-[10px] text-ink-faint sm:inline">
         /
       </kbd>
       {open ? (

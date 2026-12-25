@@ -9,7 +9,7 @@ import { admin, item } from './item.js'
 export const advancedItems = [
   item('/advanced/honesty', 'nav2.honesty', 'Honesty gates', admin, { advanced: true, module: INTERNAL_MODULE }),
   item('/advanced/scripts', 'nav2.scripts', 'Scripts', (a) => a.isSuperadmin, { advanced: true }),
-  item('/advanced/intel', 'nav2.intel', 'Threat intel', admin, { advanced: true }),
+  item('/advanced/intel', 'nav2.intel', 'Threat intel feeds', admin, { advanced: true }),
   item('/advanced/proxy-compliance', 'nav2.proxyCompliance', 'Proxy compliance', admin, { advanced: true }),
   item('/advanced/packs', 'nav2.optionalPacks', 'Optional packs', admin, { advanced: true, module: INTERNAL_MODULE }),
   item('/advanced/sites', 'nav2.sites', 'Sites', admin, { advanced: true, module: INTERNAL_MODULE }),

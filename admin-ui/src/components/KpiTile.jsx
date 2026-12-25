@@ -132,7 +132,7 @@ export function KpiTile({
       data-state={s}
       className={cn(
         !bare && 'rounded-lg border bg-panel p-5 text-ink',
-        !bare && (notMeasured ? 'border-dashed border-ink-faint bg-panel-sunk' : 'border-seam'),
+        !bare && (notMeasured ? 'border-dashed border-not-measured-stroke bg-not-measured-wash' : 'border-seam'),
         className,
       )}
     >

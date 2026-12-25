@@ -52,13 +52,13 @@ export default function TasksButton() {
       >
         <ListChecksIcon className="size-5" aria-hidden />
         {badge > 0 ? (
-          <span className="absolute -top-1 end-0 min-w-4 rounded-full bg-petrol px-1 text-center text-[10px] leading-4 font-semibold text-[var(--on-fill)]">
+          <span className="absolute -top-1 end-0 min-w-4 rounded-full bg-petrol-fill px-1 text-center text-[10px] leading-4 font-semibold text-[var(--on-fill)]">
             {badge > 99 ? '99+' : badge}
           </span>
         ) : null}
         {failedRecent.length > 0 ? (
           <span
-            className="absolute -bottom-0.5 -end-0.5 flex size-3.5 items-center justify-center rounded-full bg-[var(--verdict-block)] text-[9px] font-bold text-white"
+            className="absolute -bottom-0.5 -end-0.5 flex size-3.5 items-center justify-center rounded-full bg-badge-critical text-[9px] font-bold text-on-badge"
             aria-hidden
           >
             !

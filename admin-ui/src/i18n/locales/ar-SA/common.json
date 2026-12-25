@@ -1,6 +1,6 @@
 {
   "app": {
-    "name": "أماستان",
+    "name": "Amastan",
     "console": "بوابة الويب الأمنية",
     "tagline": "بوابة ويب آمنة مدعومة بالذكاء الاصطناعي للمؤسسات الحديثة",
     "loginPitch": "اكتشاف تهديدات الذكاء الاصطناعي، وتصفية الويب، وإنفاذ السياسات — موحدة في وحدة تحكم واحدة.",
@@ -10,7 +10,7 @@
     "overview": "ملخص",
     "commandCenter": "ملخص",
     "securityActivity": "النشاط الأمني",
-    "health": "الصحة والحالة",
+    "health": "صحة الخدمة",
     "logs": "سجلات",
     "traffic": "مرور",
     "shadowIt": "الظل تكنولوجيا المعلومات",
@@ -20,7 +20,7 @@
     "categories": "فئات",
     "wildcards": "أحرف البدل",
     "audit": "مسار التدقيق",
-    "appeals": "منع الطعون",
+    "appeals": "الاعتراضات على الحظر",
     "dlpCompliance": "الامتثال لميزة منع فقدان البيانات (DLP).",
     "emailSecurity": "أمن البريد الإلكتروني",
     "identity": "هوية",
@@ -30,7 +30,7 @@
     "scripts": "البرامج النصية",
     "testUrl": "عنوان URL التجريبي",
     "administration": "إدارة",
-    "adminUsers": "المستخدمين المشرفين",
+    "adminUsers": "المسؤولون",
     "endpoints": "نقاط النهاية",
     "logExport": "توجيه SIEM",
     "settings": "إعدادات",
@@ -50,7 +50,7 @@
   },
   "common": {
     "search": "يبحث",
-    "searchPlaceholder": "سياسات البحث والصفحات والإجراءات...",
+    "searchPlaceholder": "ابحث في السياسات والصفحات والإجراءات…",
     "theme": "سمة",
     "themeLight": "ضوء",
     "themeDark": "مظلم",
@@ -82,7 +82,7 @@
     "requestFailed": "فشل الطلب",
     "unknownError": "خطأ غير معروف",
     "emptyValue": "—",
-    "exportCsv": "Export CSV",
+    "exportCsv": "تصدير CSV",
     "confirm": "تأكيد",
     "close": "إغلاق",
     "clear": "مسح",
@@ -132,7 +132,7 @@
         "lines": "أسطر",
         "checks": "فحوص",
         "services": "خدمات",
-        "gateways": "نسخ البوابة",
+        "gateways": "مثيلات البوابة",
         "blocks": "كتل"
       }
     }
@@ -140,7 +140,7 @@
   "auth": {
     "signIn": "تسجيل الدخول",
     "signInTitle": "مرحبًا بعودتك",
-    "signInSubtitle": "قم بتسجيل الدخول إلى وحدة تحكم أماستان Security Web Gateway الخاصة بك",
+    "signInSubtitle": "سجّل الدخول إلى وحدة تحكم Amastan Security Web Gateway الخاصة بك",
     "username": "اسم المستخدم",
     "password": "كلمة المرور",
     "signInButton": "تسجيل الدخول",
@@ -179,7 +179,7 @@
   },
   "notFound": {
     "title": "لم يتم العثور على الصفحة",
-    "description": "عنوان URL هذا ليس جزءًا من وحدة تحكم المشرف. تحقق من العنوان أو ارجع إلى لوحة القيادة.",
+    "description": "عنوان URL هذا ليس جزءًا من وحدة تحكم المسؤول. تحقّق من العنوان أو ارجع إلى لوحة القيادة.",
     "backToDashboard": "العودة إلى لوحة القيادة"
   },
   "nav2": {
@@ -188,11 +188,11 @@
     "people": "الأشخاص والأجهزة",
     "apps": "الوصول إلى التطبيقات",
     "investigate": "تحقيق",
-    "reports": "تقارير",
+    "reports": "التقارير",
     "system": "النظام",
     "rules": "القواعد",
     "testSite": "فحص موقع",
-    "accessRequests": "طلبات الوصول",
+    "accessRequests": "الاعتراضات على الحظر",
     "categories": "فئات المواقع",
     "packs": "حزم القطاعات",
     "emailLinks": "روابط البريد",
@@ -202,7 +202,7 @@
     "readableRules": "قواعد مقروءة",
     "directoryPlain": "الدليل",
     "groups": "المجموعات",
-    "computers": "أجهزة الكمبيوتر",
+    "computers": "الحواسيب",
     "admins": "المسؤولون",
     "internalApps": "تطبيقات داخلية",
     "cloudApps": "تطبيقات سحابية",
@@ -210,7 +210,7 @@
     "cloudRisk": "قواعد التطبيقات السحابية",
     "cloudRules": "قواعد التطبيقات السحابية",
     "activity": "النشاط",
-    "cases": "القضايا",
+    "cases": "ملفات التحقيق",
     "dataLeaks": "تسرب البيانات",
     "unapproved": "تطبيقات غير معتمدة",
     "safeBrowser": "جلسات المتصفح الآمن",
@@ -218,7 +218,7 @@
     "reportsPage": "التقارير",
     "evidence": "أدلة التدقيق",
     "sendToSiem": "إرسال إلى SIEM",
-    "webhooks": "ويب هوك القضايا",
+    "webhooks": "Webhook ملفات التحقيق",
     "status": "صحة الخدمة",
     "certificates": "الشهادات",
     "network": "الشبكة",
@@ -242,12 +242,13 @@
     "tasks": "المهام",
     "yourDashboard": "لوحتك",
     "wallboard": "شاشة المراقبة",
-    "roleViews": "عروض الأدوار"
+    "roleViews": "عروض الأدوار",
+    "timedAccess": "الوصول المؤقت"
   },
   "shell": {
     "loadingSession": "جارٍ تحميل الجلسة…",
     "accessDenied": "تم الرفض. ليس لديك إذن لتلك الصفحة. إعادة التوجيه إلى لوحة القيادة.",
-    "searchPlaceholder": "ابحث عن موقع أو قاعدة أو شخص",
+    "searchPlaceholder": "ابحث: موقع، قاعدة، شخص",
     "searchLabel": "بحث",
     "searching": "جارٍ البحث…",
     "searchEmpty": "لا توجد نتائج.",
@@ -256,7 +257,7 @@
     "gatewayAttention": "بوابة تحتاج إلى انتباه",
     "gatewayChecking": "جارٍ التحقق من البوابات",
     "gatewayUnavailable": "حالة البوابات غير متاحة",
-    "gatewaysUp": "{{up}} من {{total}} بوابات تعمل",
+    "gatewaysUp": "البوابات العاملة: {{up}} من {{total}}",
     "nodesUp": "البوابات {{up}} من {{total}} تعمل",
     "checkedAgo": "تم التحقق {{when}}",
     "openNavigation": "فتح التنقل",
@@ -278,11 +279,11 @@
     "gatewayBarOf": "{{up}} من {{total}}",
     "gatewayBarOfUp": "{{up}} من {{total}} تعمل",
     "gatewayCountTitle": "ما الذي يُحسب هنا",
-    "gatewayCountBody": "سلامة نُسخ البوابة على هذا الجهاز، حسب آخر فحص ({{when}}). ولا يبيّن ما إذا كان آخر تغيير أجريتَه قد وصل إلى كل بوابة.",
-    "openHealth": "فتح السلامة",
+    "gatewayCountBody": "سلامة مثيلات البوابة على هذا الجهاز، حسب آخر فحص ({{when}}). ولا يبيّن ما إذا كان آخر تغيير أجريتَه قد وصل إلى كل بوابة.",
+    "openHealth": "فتح صحة الخدمة",
     "entryPointDown": "نقطة الدخول متوقفة · لا مرور ويب",
     "entryPoint": "نقطة الدخول",
-    "gatewayCopy": "نسخة البوابة {{id}}",
+    "gatewayCopy": "مثيل البوابة {{id}}",
     "partUp": "تعمل",
     "partDown": "متوقفة",
     "checkedJustNow": "الآن",
@@ -290,11 +291,12 @@
     "policyApplied": "السياسة مُطبَّقة",
     "policyAppliedOf": "{{applied}} من {{total}}",
     "policyAppliedTitle": "السياسة على كل بوابة",
-    "policyAppliedBody": "ما إذا كانت كل نسخة بوابة قد حمّلت إصدار السياسة المنشور. هذا غير صحة البوابات.",
+    "policyAppliedBody": "ما إذا كان كل مثيل للبوابة قد حمّل نسخة السياسة المنشورة. هذا غير صحة البوابات.",
     "policyStateApplied": "مُطبَّقة",
     "policyStateBehind": "متأخرة",
     "policyStateNotKnown": "غير معروف",
-    "roleHelpdesk": "مكتب المساعدة"
+    "roleHelpdesk": "مكتب المساعدة",
+    "mainNav": "التنقل الرئيسي"
   },
   "errorCard": {
     "title": "حدث خطأ ما",
@@ -303,9 +305,9 @@
   },
   "pagination": {
     "rowsPerPage": "صفوف لكل صفحة",
-    "page": "الصفحة {{صفحة}}",
-    "pageOf": "الصفحة {{صفحة}} / {{الإجمالي}}",
-    "showing": "عرض {{بداية}}–{{end}} من {{total}}",
+    "page": "الصفحة {{page}}",
+    "pageOf": "الصفحة {{page}} / {{total}}",
+    "showing": "عرض {{start}}–{{end}} من {{total}}",
     "zeroEntries": "0 إدخالات",
     "firstPage": "الصفحة الأولى",
     "moreOlder": "المزيد من النتائج القديمة",
@@ -440,7 +442,7 @@
     "fieldError": "أدخل اسم موقع بدون https://",
     "checkSite": "فحص موقع",
     "rules": "القواعد",
-    "accessRequests": "طلبات الوصول",
+    "accessRequests": "الاعتراضات على الحظر",
     "categories": "فئات المواقع",
     "passed": "قوائمك",
     "passedNote": "لا قاعدة",
@@ -567,7 +569,7 @@
       "imagesLoad": "Load images",
       "update": "تثبيت تحديث",
       "rollback": "التراجع إلى {{previous_version}}",
-      "rollbackUnknown": "التراجع إلى الإصدار المحفوظ (رقم الإصدار غير معروف)"
+      "rollbackUnknown": "التراجع إلى النسخة المحفوظة (رقم النسخة غير معروف)"
     },
     "now": {
       "writingBackup": "Writing the backup file",
@@ -584,7 +586,7 @@
       "updateLoad": "جارٍ تحميل الصور",
       "updateRestart": "جارٍ إعادة تشغيل الخدمات",
       "updateHealth": "بانتظار جهاز سليم",
-      "rollbackPick": "جارٍ اختيار الإصدار السابق"
+      "rollbackPick": "جارٍ اختيار النسخة السابقة"
     },
     "step": {
       "collect": "Collect your rules",
@@ -597,10 +599,10 @@
       "updateLoad": "تحميل الصور",
       "updateRestart": "إعادة تشغيل الخدمات",
       "updateHealth": "فحص السلامة",
-      "rollbackPick": "اختيار الإصدار السابق"
+      "rollbackPick": "اختيار النسخة السابقة"
     },
     "next": {
-      "tryAgain": "Try again; if it fails, open Health"
+      "tryAgain": "أعد المحاولة؛ وإذا فشلت، افتح «صحة الخدمة»"
     },
     "state": {
       "queued": "Waiting on its turn"
@@ -609,5 +611,13 @@
       "turn": "its turn",
       "cert": "certificate service"
     }
+  },
+  "sync": {
+    "inSync": "البوابات متزامنة · منذ {{ago}}",
+    "pending": "جارٍ تحديث البوابات…"
+  },
+  "time": {
+    "noEndDate": "بلا تاريخ انتهاء",
+    "until": "حتى {{date}}"
   }
 }

@@ -131,7 +131,11 @@ def test_role_default_for_soc_analyst(env) -> None:
 
 def test_role_default_for_helpdesk(env) -> None:
     body = _client(["helpdesk"]).get("/api/user/dashboard").json()
-    assert _ids(body) == ["gauge.fleet", "appeals.pending", "health.strip"]
+    # W10 A12 / plan §4.10 item 3: the helpdesk default no longer has Access requests (appeals.pending).
+    # D10 keeps three widgets: alerts.open takes the freed place (CTO ruling W8 PARITY).
+    assert _ids(body) == ["gauge.fleet", "alerts.open", "health.strip"]
+    assert "appeals.pending" not in _ids(body)
+    assert len(body["dashboards"][0]["widgets"]) == 3
 
 
 def test_mine_over_company_over_role(env) -> None:

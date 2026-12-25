@@ -35,7 +35,7 @@ export function SetupStepRail({ activeStep, screen, summaries }) {
                 <span
                   className={cn(
                     'mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold',
-                    done ? 'bg-allow text-[var(--on-fill)]' : active ? 'bg-petrol-fill text-[var(--on-fill)]' : 'border border-seam-strong bg-panel text-ink-slate',
+                    done ? 'bg-allow-fill text-[var(--on-fill)]' : active ? 'bg-petrol-fill text-[var(--on-fill)]' : 'border border-seam-strong bg-panel text-ink-slate',
                   )}
                   aria-hidden
                 >

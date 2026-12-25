@@ -204,10 +204,10 @@
     "restart": "Recommencer l'assistant",
     "openOverview": "Ouvrir la vue d'ensemble",
     "next": {
-      "computers": { "title": "Ajouter les autres postes", "hint": "Personnes et appareils › Postes" },
-      "rules": { "title": "Voir ce qui est bloqué", "hint": "Protection web › Règles" },
+      "computers": { "title": "Ajouter les autres postes", "hint": "Personnes et appareils › Ordinateurs (agent Windows)" },
+      "rules": { "title": "Voir ce qui est bloqué", "hint": "Protéger le web › Règles" },
       "alerts": { "title": "Alerter l'équipe", "hint": "Système › Alertes" },
-      "admins": { "title": "Inviter un collègue", "hint": "Système › Admins" }
+      "admins": { "title": "Inviter un collègue", "hint": "Personnes et appareils › Administrateurs" }
     }
   },
   "gate": {

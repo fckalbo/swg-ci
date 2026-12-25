@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { readFileSync, existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { frPluralParity } from './frPluralParity.js'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const locales = ['en-US', 'fr-FR', 'ar-SA', 'de-DE', 'es-ES', 'ja-JP', 'pt-BR', 'zh-Hans']
@@ -82,7 +83,11 @@ describe('W4-RO rollout + codesList keys in all eight locales', () => {
       const keys = Object.keys(f)
         .filter((k) => k.startsWith('rollout.') || k.startsWith('codesList.'))
         .sort()
-      expect(keys, locale).toEqual(enKeys)
+      if (locale === 'fr-FR') {
+        // fr-FR may add base_one + base_other where en's base holds {{count}} (CTO ruling W8 SLICE 14 ROUND 3 TESTS).
+        const pick = (o) => Object.fromEntries(Object.entries(o).filter(([k]) => k.startsWith('rollout.') || k.startsWith('codesList.')))
+        expect(frPluralParity(pick(en), pick(f)), locale).toEqual({ missing: [], extra: [] })
+      } else expect(keys, locale).toEqual(enKeys)
       for (const path of REQUIRED_LEAF_PATHS) {
         expect(f[path], `${locale} missing ${path}`).toBeTruthy()
       }

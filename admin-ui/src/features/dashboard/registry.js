@@ -873,7 +873,7 @@ export const REGISTRY = Object.freeze(/* registry-json:begin */
         "S"
       ],
       [
-        "appeals.pending",
+        "alerts.open",
         "S"
       ],
       [

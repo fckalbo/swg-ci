@@ -10,7 +10,7 @@
     "overview": "Aperçu",
     "commandCenter": "Aperçu",
     "securityActivity": "Activité de sécurité",
-    "health": "Santé et statut",
+    "health": "État des services",
     "logs": "Journaux",
     "traffic": "Trafic",
     "shadowIt": "Informatique fantôme",
@@ -20,7 +20,7 @@
     "categories": "Catégories",
     "wildcards": "Caractères génériques",
     "audit": "Piste d'audit",
-    "appeals": "Bloquer les appels",
+    "appeals": "Contestations de blocage",
     "dlpCompliance": "Conformité DLP",
     "emailSecurity": "Sécurité des e-mails",
     "identity": "Identité",
@@ -106,7 +106,7 @@
     "showAdvanced": "Afficher les outils avancés",
     "rules": "Règles",
     "testSite": "Tester un site",
-    "accessRequests": "Demandes d’accès",
+    "accessRequests": "Contestations de blocage",
     "emailLinks": "Liens dans les e-mails",
     "directoryPlain": "Annuaire",
     "network": "Réseau",
@@ -121,11 +121,12 @@
     "tasks": "Tâches",
     "yourDashboard": "Votre tableau de bord",
     "wallboard": "Mur de supervision",
-    "roleViews": "Vues par rôle"
+    "roleViews": "Vues par rôle",
+    "timedAccess": "Accès temporaire"
   },
   "common": {
     "search": "Recherche",
-    "searchPlaceholder": "Politiques de recherche, pages, actions…",
+    "searchPlaceholder": "Rechercher des politiques, des pages, des actions…",
     "theme": "Thème",
     "themeLight": "Lumière",
     "themeDark": "Sombre",
@@ -157,7 +158,7 @@
     "requestFailed": "La demande a échoué",
     "unknownError": "Erreur inconnue",
     "emptyValue": "—",
-    "exportCsv": "Export CSV",
+    "exportCsv": "Exporter en CSV",
     "confirm": "Confirmer",
     "close": "Fermer",
     "clear": "Effacer",
@@ -292,7 +293,7 @@
     "gatewayBarOfUp": "{{up}} sur {{total}} actives",
     "gatewayCountTitle": "Ce que ce chiffre compte",
     "gatewayCountBody": "La santé des copies de passerelle de cette appliance, au dernier contrôle ({{when}}). Il ne dit pas si votre dernier changement est arrivé sur chaque passerelle.",
-    "openHealth": "Ouvrir Santé",
+    "openHealth": "Ouvrir « État des services »",
     "entryPointDown": "Point d’entrée en panne · aucun trafic web",
     "entryPoint": "Point d’entrée",
     "gatewayCopy": "Copie de passerelle {{id}}",
@@ -307,7 +308,8 @@
     "policyStateApplied": "Appliquée",
     "policyStateBehind": "En retard",
     "policyStateNotKnown": "non connu",
-    "roleHelpdesk": "Helpdesk"
+    "roleHelpdesk": "Helpdesk",
+    "mainNav": "Navigation principale"
   },
   "errorCard": {
     "title": "Quelque chose s'est mal passé",
@@ -453,7 +455,7 @@
     "fieldError": "Saisir un nom de site, sans https://",
     "checkSite": "Vérifier un site",
     "rules": "Règles",
-    "accessRequests": "Demandes d’accès",
+    "accessRequests": "Contestations de blocage",
     "categories": "Catégories de sites",
     "passed": "Vos listes",
     "passedNote": "Aucune règle",
@@ -613,7 +615,7 @@
       "rollbackPick": "Choisir la version précédente"
     },
     "next": {
-      "tryAgain": "Try again; if it fails, open Health"
+      "tryAgain": "Réessayez ; en cas d’échec, ouvrez « État des services »"
     },
     "state": {
       "queued": "Waiting on its turn"
@@ -622,5 +624,13 @@
       "turn": "its turn",
       "cert": "certificate service"
     }
+  },
+  "sync": {
+    "inSync": "Passerelles synchronisées · il y a {{ago}}",
+    "pending": "Mise à jour des passerelles…"
+  },
+  "time": {
+    "noEndDate": "Pas de date de fin",
+    "until": "Jusqu’au {{date}}"
   }
 }

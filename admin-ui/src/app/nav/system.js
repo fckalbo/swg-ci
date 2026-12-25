@@ -3,7 +3,7 @@ import { admin, consoleRole, item, policy, socReader } from './item.js'
 /** Daily system pages. Advanced tools are nav/advanced.js, shown under this section. */
 export const systemItems = [
   // system-health: get_admin_identity (metrics_api.py:2347) — any console session incl. soc.
-  item('/health', 'nav2.status', 'Health', () => true),
+  item('/health', 'nav2.status', 'Service status', () => true),
   // Visible when the caller may hit Tasks API (require_role("auditor") ⇒ admin|auditor|policy_editor).
   item('/tasks', 'nav2.tasks', 'Tasks', policy),
   item('/certificates', 'nav2.certificates', 'Certificates', admin),

@@ -141,7 +141,7 @@ export default function AppLayout() {
         </aside>
 
         <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-          <header className="grid h-[60px] shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border-b border-rail-seam bg-ground px-4 md:grid-cols-[minmax(0,1fr)_minmax(16rem,28rem)_minmax(0,1fr)] md:px-6">
+          <header className="grid h-[60px] shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border-b border-rail-seam bg-ground px-4 md:grid-cols-[minmax(0,1fr)_minmax(16rem,28rem)_minmax(0,1fr)] md:px-6 lg:grid-cols-[minmax(6rem,1fr)_minmax(14rem,28rem)_auto]">
             <div className="flex min-w-0 items-center gap-3">
             <button
               type="button"
@@ -190,7 +190,7 @@ export default function AppLayout() {
                 <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-petrol-wash text-xs font-semibold text-petrol">
                   {initials}
                 </span>
-                <span className="hidden min-w-0 leading-tight md:block">
+                <span className="hidden min-w-0 max-w-[10rem] leading-tight md:block">
                   <span className="block truncate text-sm font-medium">{user?.username ?? t('common.account')}</span>
                   <span className="block truncate text-xs text-ink-slate">{role}</span>
                 </span>

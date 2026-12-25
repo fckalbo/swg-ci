@@ -64,7 +64,7 @@
   },
   "endpoints": {
     "title": "Pontos de extremidade piloto",
-    "subtitle": "Agentes SWG inscritos (consumidores de assentos). Assentos ativos: {{ativos}} / {{max}}{{licenciados}}. Licença do dispositivo: {{status}}.",
+    "subtitle": "Agentes SWG inscritos (consumidores de assentos). Assentos ativos: {{active}} / {{max}}{{licensed}}. Licença do dispositivo: {{status}}.",
     "licensedSuffix": "· {{count}} licenciado",
     "licenseModel": "Modelo de licença",
     "licenseModelHint": "O servidor armazena a licença empresarial e atribui uma licença quando um agente se inscreve com um código. Os batimentos cardíacos mantêm o assento ativo. O agente solicita ao servidor via GET /pilot/status — ele não contém o arquivo de licença. Combine os computadores AD em Identidade → Computadores.",

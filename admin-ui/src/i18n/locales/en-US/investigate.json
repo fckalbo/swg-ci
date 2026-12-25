@@ -97,7 +97,6 @@
     "viewAllEvents": "All events",
     "eventsLoading": "Loading compliance ledger…",
     "eventsCount": "{{count}} event in the retention window",
-    "eventsCount_plural": "{{count}} events in the retention window",
     "eventsLoadError": "Could not load DLP events",
     "eventsEmpty": "No DLP security events recorded yet. Violations and allow records appear here after classify scans complete.",
     "violationsEmpty": "No violations in this window. Detect-only alerts, blocks, and justified transfers appear here — not every allow scan.",
@@ -246,7 +245,6 @@
     "ledgerTitle": "Risk ledger",
     "ledgerLoading": "Loading discovery data…",
     "ledgerCount": "{{count}} unmanaged application in the analysis window",
-    "ledgerCount_plural": "{{count}} unmanaged applications in the analysis window",
     "ledgerLoadError": "Could not load Shadow IT ledger",
     "ledgerEmpty": "No shadow SaaS apps detected yet. The hourly worker analyzes classify traffic logs and caches results here.",
     "colApplication": "Application",
@@ -265,7 +263,7 @@
     "exportTruncated": "Export truncated",
     "exportTruncatedDetail": "Export truncated to 2000 lines. Narrow your time range or refine the search filter.",
     "lokiStorage": "Loki storage",
-    "lokiStorageHint": "Live utilization from process_resident_memory_bytes (Prometheus job loki). Historical trends: Grafana → Infrastructure → Loki memory.",
+    "lokiStorageHint": "Live utilization from process_resident_memory_bytes (Prometheus job loki). Historical trends: Grafana › Infrastructure › Loki memory.",
     "lokiStatsError": "Loki stats unavailable",
     "ready": "Ready",
     "yes": "yes",
@@ -405,7 +403,18 @@
       "unknown": "Reason not available yet",
       "cached": "Earlier decision kept by the gateway · {{why}}",
       "cachedUnknown": "Earlier decision kept by the gateway; its reason was not recorded",
-      "connectAllowed": "Secure connection allowed by proxy policy"
+      "connectAllowed": "Secure connection allowed by proxy policy",
+      "groupRule": "Group rule · {{group}} · “{{rule}}”",
+      "personRule": "Person rule · “{{rule}}”",
+      "timedAccess": "Timed access for {{who}} · until {{time}}",
+      "approval": "Approved request · until {{date}}",
+      "wouldBlock": "Watch only: “{{rule}}” would have blocked this",
+      "wouldAllow": "Watch only: “{{rule}}” would have allowed this",
+      "wouldRbi": "Watch only: “{{rule}}” would have opened this safely",
+      "scopedFallback": "Group rules could not be checked, so the rules for everyone applied",
+      "groupCategoryRule": "Group category rule · {{group}} · {{category}}",
+      "personCategoryRule": "Person category rule · {{category}}",
+      "timedCategory": "Timed access to {{category}} for {{who}} · until {{time}}"
     },
     "drawer": {
       "titleBlocked": "Why this request was blocked",
@@ -422,7 +431,31 @@
       "alwaysAllow": "Always allow this site",
       "policyViewOnly": "Only policy editors can change rules.",
       "testAgain": "Test the site again",
-      "seeCasesForPerson": "See cases for this person"
+      "seeCasesForPerson": "See cases for this person",
+      "checkedInOrder": "What the gateway checked, in order",
+      "person": "Person",
+      "howWeKnow": "How we know who",
+      "source": {
+        "agent": "Windows agent: {{person}} signed in at {{pc}} (same address, {{ago}} ago)",
+        "rbi": "Safe browser session opened by {{person}}",
+        "none": "No sign-in seen · computer not enrolled",
+        "stale": "The agent on {{pc}} has not been heard from for {{ago}}",
+        "shared": "Address shared by several devices",
+        "ambiguous": "The sign-in matches more than one directory account",
+        "notInDirectory": "{{user}} is not in the directory",
+        "blockPageSignin": "Signed in on the block page: {{person}} (same address, {{ago}} ago)"
+      },
+      "rulesVersion": "Rules version",
+      "rulesVersionValue": "{{version}} · applied {{time}}",
+      "decidedByGroup": "Decided by: group rule “{{rule}}”",
+      "groupExplain": "{{person}} is in {{group}}. A group’s rule comes before the rule for everyone. A person’s own rule would come first; {{person}} has none.",
+      "decidedByEveryone": "Decided by: rule for everyone “{{rule}}”",
+      "notIdentifiedExplain": "The gateway could not tell who was browsing ({{reason}}). So only the rules for everyone applied. Group allows never apply to a person the gateway cannot identify.",
+      "testAs": "Test this site as {{person}}",
+      "openRule": "Open rule",
+      "enrollPc": "Enroll this computer",
+      "whoCaption": "{{person}} · Windows agent",
+      "notReachedLowerLevel": "The rule for everyone “{{rule}}” names {{site}}, but it is one level lower, so it was not reached."
     },
     "colOpen": "Open row",
     "openWhy": "Why this verdict for {{site}}",
@@ -432,7 +465,21 @@
     "from": "From",
     "to": "To",
     "helpdeskSearchRequiredTitle": "Search for a person, PC or IP",
-    "helpdeskSearchRequired": "Helpdesk can only see Activity for one search. Enter a person, PC or IP, then Apply."
+    "helpdeskSearchRequired": "Helpdesk can only see Activity for one search. Enter a person, PC or IP, then Apply.",
+    "colDecidedBy": "Decided by",
+    "filterDecidedBy": "Decided by: {{value}}",
+    "filterAny": "any",
+    "decidedBy": {
+      "person_rule": "Person rule",
+      "group_rule": "Group rule",
+      "everyone": "Rule for everyone",
+      "timed_access": "Timed access",
+      "approval": "Approved request",
+      "access_grant": "Access grant",
+      "category_rule_group": "Group category rule",
+      "category_rule_person": "Person category rule"
+    },
+    "notIdentified": "Not identified"
   },
   "adminChanges": {
     "title": "Admin changes",
@@ -482,7 +529,14 @@
       "notification.closed": "Closed an alert",
       "network_apply": "Applied network settings",
       "backup_create": "Created a backup",
-      "backup_restore": "Restored a backup"
+      "backup_restore": "Restored a backup",
+      "identity_rule": {
+        "create": "Added a person or group rule",
+        "more_than_group": "Gave a person more than their group",
+        "ack": "Acknowledged a person exception",
+        "ack_after_end": "Acknowledged a person exception after it ended",
+        "ack_self": "Acknowledged by the person who made it"
+      }
     }
   },
   "gate": {
@@ -498,7 +552,16 @@
     "aiTimeout": "No response — fail-open",
     "notChecked": "Not checked: the proxy decided",
     "notRecorded": "Not recorded: earlier decision",
-    "listsCached": "Your lists (earlier decision)"
+    "listsCached": "Your lists (earlier decision)",
+    "who": "Who",
+    "whoUnknown": "Not identified",
+    "personRules": "Person rules",
+    "groupRules": "Group rules",
+    "everyoneRules": "Everyone rules",
+    "rules": "Rules",
+    "notReached": "Not reached",
+    "notUsed": "Not used",
+    "noneFor": "None for {{person}}"
   },
   "verdict": {
     "allow": "Allow",

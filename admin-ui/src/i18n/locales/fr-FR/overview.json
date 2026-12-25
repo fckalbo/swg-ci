@@ -8,7 +8,7 @@
     "manual": "rafraîchissement manuel",
     "refresh": "Actualiser",
     "manualNoticeTitle": "Actualisation automatique désactivée",
-    "manualNoticeDetail": "Les chiffres restent figés jusqu'à actualisation ou jusqu'à un autre intervalle dans Réglages › Apparence.",
+    "manualNoticeDetail": "Les chiffres restent figés jusqu'à actualisation ou jusqu'à un autre intervalle dans Système › Paramètres › Apparence et langue.",
     "deniedTitle": "Page non autorisée pour votre rôle",
     "deniedDetail": "Demandez à un super admin le rôle auditeur ou éditeur de politiques pour voir la vue d'ensemble.",
     "deniedRedirectTitle": "Cette page n'est pas autorisée pour votre rôle",
@@ -29,9 +29,9 @@
     "certTitle": "Le certificat de la page de blocage expire dans {{days}} jours",
     "certDetail": "Renouvelez avant l'avertissement navigateur sur la page de blocage.",
     "certAction": "Renouveler le certificat",
-    "appealsTitle": "{{count}} demandes d'accès en attente",
+    "appealsTitle": "{{count}} contestations en attente",
     "appealsDetail": "Des personnes ont demandé d'atteindre un site bloqué.",
-    "appealsAction": "Examiner les demandes",
+    "appealsAction": "Examiner les contestations",
     "licenceTitle": "{{used}} / {{max}} sièges de licence utilisés",
     "licenceDetail": "Prévoyez des sièges avant que les enrôlements soient refusés.",
     "licenceAction": "Ouvrir la licence",
@@ -44,8 +44,12 @@
       "inbox": "alertes",
       "licence": "statut de licence",
       "cert": "certificats",
-      "appeals": "demandes d'accès"
-    }
+      "appeals": "contestations"
+    },
+    "alertsTitle_one": "{{count}} alerte ouverte",
+    "alertsTitle_other": "{{count}} alertes ouvertes",
+    "appealsTitle_one": "{{count}} contestation en attente",
+    "appealsTitle_other": "{{count}} contestations en attente"
   },
   "webPath": {
     "title": "Chemin web",
@@ -161,7 +165,9 @@
     "sev_info": "Information",
     "state_open": "Ouverte",
     "state_acknowledged": "Prise en compte",
-    "state_resolved": "Résolue"
+    "state_resolved": "Résolue",
+    "bellOpen_one": "{{count}} notification ouverte",
+    "bellOpen_other": "{{count}} notifications ouvertes"
   },
   "notifPrefs": {
     "title": "À quelle fréquence être prévenu",
@@ -169,7 +175,7 @@
     "alwaysImmediate": "Toujours immédiat",
     "whenTitle": "Où et quand",
     "email": "Envoyer à (e-mail)",
-    "emailHint": "Les e-mails partent une fois le serveur mail configuré (Réglages › E-mail).",
+    "emailHint": "Les e-mails partent une fois le serveur mail configuré (Système › Paramètres › E-mail).",
     "dailyTime": "Résumé quotidien à",
     "weeklyDay": "Résumé hebdomadaire le",
     "quiet": "Heures calmes (les problèmes Système sont quand même envoyés)",
@@ -276,7 +282,8 @@
         "security": "Sécurité",
         "dlp": "Fuite de données",
         "licence": "Licences",
-        "devices": "Agent PC"
+        "devices": "Agent PC",
+        "rules": "Règles"
       },
       "category": {
         "system": "Système",
@@ -285,7 +292,8 @@
         "licence": "Licences",
         "devices": "Agent PC",
         "identity": "Annuaire",
-        "reports": "Rapports"
+        "reports": "Rapports",
+        "rules": "Règles"
       },
       "countChip": {
         "critical": "{{count}} critique(s)",
@@ -348,7 +356,34 @@
         "notFoundTitle": "Alerte introuvable",
         "notFoundBody": "Cette alerte est introuvable, ou elle ne fait pas partie de vos domaines d'alerte. Elle a peut-être été supprimée, ou votre rôle ne voit pas ce type d'alerte.",
         "showAll": "Voir toutes les alertes"
-      }
+      },
+      "alert": {
+        "identity_group_policy_degraded": {
+          "title": "La passerelle {{gateway}} ne peut pas appliquer les règles par groupe",
+          "body": "Les règles par groupe et par personne sont actives, mais cette passerelle ne peut pas les appliquer. Les requêtes vers des sites qui ont des règles par groupe ou par personne passent par un chemin plus lent, et toute personne non identifiée par la passerelle a les règles pour tout le monde. Mettez la passerelle à jour, puis vérifiez Système › État des services."
+        }
+      },
+      "moreThanGroup": {
+        "title": "{{person}} a plus d’accès que {{group}}",
+        "body": "La règle de {{group}} est plus stricte.",
+        "ack": "Prendre en compte",
+        "acked": "Pris en compte. Inscrit dans Changements des administrateurs.",
+        "ended": "Cette exception s’est terminée avant d’être prise en compte. Vous pouvez encore la prendre en compte ; c’est inscrit dans Changements des administrateurs.",
+        "bulk_one": "{{count}} règle importée donne à une personne plus que son groupe. Ouvrez la liste pour la prendre en compte.",
+        "bulk_other": "{{count}} règles importées donnent à des personnes plus que leur groupe. Ouvrez la liste pour les prendre en compte.",
+        "endedInfo": "Terminée le {{date}} · non prise en compte",
+        "source": {
+          "rule": "{{givenBy}} a donné à {{person}} sa propre règle sur {{target}}.",
+          "timed_access": "{{givenBy}} a donné à {{person}} un accès temporaire à {{target}}.",
+          "approval": "{{givenBy}} a donné à {{person}} sa propre règle sur {{target}}, approuvée depuis une demande d’accès.",
+          "import": "{{person}} a reçu sa propre règle sur {{target}} par un import de l’annuaire."
+        },
+        "titleNoGroup": "{{person}} a plus d’accès que les règles pour tout le monde",
+        "bodyNoGroup": "La règle pour tout le monde est plus stricte.",
+        "madeByYou": "Vous avez créé cette exception. Vous pouvez quand même la prendre en compte ; c’est aussi inscrit dans Changements des administrateurs."
+      },
+      "titleOpen_one": "{{count}} ouverte",
+      "titleOpen_other": "{{count}} ouvertes"
     },
     "dash": {
       "title": "Votre tableau de bord",
@@ -420,7 +455,17 @@
       "forbidden": "Votre rôle ne peut pas lire ceci. Le boîtier a refusé.",
       "moduleOff": "Ce module est désactivé sur ce boîtier.",
       "notBuilt": "Cette version de la console n'affiche pas encore ce widget. Sa page contient les chiffres.",
-      "openPage": "Ouvrir la page"
+      "openPage": "Ouvrir la page",
+      "roleDefault": {
+        "title_one": "Par défaut pour {{role}} : {{count}} widget",
+        "title_other": "Par défaut pour {{role}} : {{count}} widgets",
+        "helpdesk": "PC, alertes sur les agents des PC et santé."
+      },
+      "notChangedYet": "Par défaut pour {{role}} · pas encore modifié",
+      "tabMine": "Mon tableau de bord",
+      "tabNew": "Nouveau tableau de bord",
+      "count_one": "{{count}} widget sur {{max}}",
+      "count_other": "{{count}} widgets sur {{max}}"
     },
     "widget": {
       "kpi_requests": {
@@ -452,7 +497,7 @@
         "desc": "Pas encore disponible."
       },
       "health_strip": {
-        "title": "Santé",
+        "title": "État des services",
         "desc": "Passerelles, contrôle IA, Internet et plus, chaque plan nommé."
       },
       "gauge_fleet": {
@@ -484,7 +529,7 @@
         "desc": "Dossiers ouverts. L'enquête sur un seul écran est prévue."
       },
       "appeals_pending": {
-        "title": "Demandes d'accès en attente",
+        "title": "Contestations en attente",
         "desc": "Personnes qui demandent l'accès à un site bloqué."
       },
       "system_resources": {
@@ -523,7 +568,8 @@
       "usersNone": "Mesuré : personne n'a été bloqué ces dernières 24 h.",
       "usersUnattributed": "{{count}} blocages sans personne associée.",
       "diskUsed": "disque utilisé",
-      "cpuRamNotMeasured": "Processeur et mémoire vive : pas encore mesurés."
+      "cpuRamNotMeasured": "Processeur et mémoire vive : pas encore mesurés.",
+      "fleetAria": "{{onPath}} sur {{total}} sur le chemin"
     },
     "trend": {
       "series": {
@@ -564,7 +610,7 @@
         "critical": "En panne",
         "not-measured": "Non mesuré",
         "not-set-up": "Contrôle non installé",
-        "elsewhere": "Sur la page Santé",
+        "elsewhere": "Sur la page « État des services »",
         "loading": "Vérification…",
         "error": "Chargement impossible"
       },
@@ -587,9 +633,9 @@
         "rbiSessions": "{{active}} sessions sur {{max}} utilisées",
         "rbiActive": "{{active}} sessions utilisées",
         "rbiOff": "Ne répond pas",
-        "seeHealth": "Voir la page Santé"
+        "seeHealth": "Voir la page « État des services »"
       },
-      "openHealth": "Ouvrir Santé"
+      "openHealth": "Ouvrir « État des services »"
     }
   }
 }

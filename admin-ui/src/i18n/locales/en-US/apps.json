@@ -85,7 +85,7 @@
   "matrix": {
     "title": "Who can reach what",
     "subtitle": "Every team against every cloud app in one table. Click a cell, check, then apply.",
-    "honesty": "Grants compile to Pomerium (internal) and CASB allowlists (cloud). Watch-only until the matching half is enforced. Console directory roles do not open apps.",
+    "honesty": "Access given here applies to internal apps and cloud apps. Each side stays watch only until it is enforced. Console roles do not open apps.",
     "privateApp": "Internal app",
     "loadError": "Could not load the table",
     "errorKeepsWorking": "Gateways keep their current rules. No one gains or loses access from this error.",
@@ -94,7 +94,21 @@
     "emptyBody": "Import or create teams and register cloud apps first.",
     "counts": "{{groups}} teams · {{apps}} apps · {{rules}} rules",
     "colTeam": "Team",
-    "cloudApp": "Cloud app"
+    "cloudApp": "Cloud app",
+    "errorTestStillWorks": "Test a site still works for apps and sites.",
+    "subtitleW11": "Pick a group to see every app and site it can reach, or pick an app to see who can reach it.",
+    "tabByGroup": "By group",
+    "tabByApp": "By app",
+    "tabWebsites": "Websites",
+    "websitesNote": "Web rules for {{group}}. Change them on the Rules page.",
+    "outside": "Outside: cloud apps",
+    "inside": "Inside: internal apps",
+    "insideTag": "Access module",
+    "webAppsOnly": "Internal apps here are web apps only. File shares, remote desktop and SSH are not covered.",
+    "peopleTitle": "People who can reach {{app}}",
+    "peopleNote": "Members of allowed groups, minus anyone in a group that blocks it.",
+    "errorTitle": "No answer after 10 seconds",
+    "giveAgain": "Give again"
   },
   "rules": {
     "title": "Cloud app rules",
@@ -169,7 +183,7 @@
     "modeToWatch": "Switch to watch only",
     "modeConfirmEnforce": "Start blocking people outside allowed teams?",
     "modeConfirmWatch": "Stop blocking and only log?",
-    "modeConfirmHint": "Applies within about 30 seconds and is recorded in Admin activity.",
+    "modeConfirmHint": "Applies within about 30 seconds and is recorded in Admin changes.",
     "aiTitle": "AI apps",
     "aiOn": "On",
     "aiOff": "Off",
@@ -191,16 +205,20 @@
     "statusEnforced": "Internal apps are enforced — granted groups reach only their apps after company sign-in.",
     "statusDomainAcl": "A domain allow-list is present — the console will not say enforced until it is cleared.",
     "domainAclBody": "Group-enforced apps refuse a broad allowed_domains ACL. Clear the domain list, grant by group, then compile.",
-    "revokeBound": "After someone is removed from a group, Amastan updates the allow-list within about {{minutes}} minutes (directory sync; local groups sooner). An already signed-in session may continue until the Pomerium cookie expires (1 hour) or they sign in again. Instant revoke everywhere is not claimed yet.",
+    "revokeBound": "After someone is removed from a group, Amastan updates the allow-list within about {{minutes}} minutes (directory sync; local groups sooner). A session that is already signed in may continue until its sign-in expires (1 hour) or the person signs in again. Instant revoke everywhere is not claimed yet.",
     "revokeBoundHeld": "Directory sync is held (mass-removal protection). Revoke for AD-backed membership does not advance until an admin runs Sync now. Local group changes still compile immediately. Session cookie caveat remains (up to 1 hour).",
     "revokeBoundUnknown": "Directory sync hold status is not known, so Amastan does not claim a sync-window ceiling for revoke. Local group changes still compile immediately. An already signed-in session may continue until the Pomerium cookie expires (1 hour) or they sign in again.",
     "groupsCta": "Manage groups",
     "matrixCta": "Who can reach what",
     "willBe": "One named internal HTTP app per route, granted by team (or a local group of one for a person).",
-    "willNotBe": "Not a site-to-site VPN, full network tunnel, or claim that console directory roles open apps."
+    "willNotBe": "Not a site-to-site VPN, full network tunnel, or claim that console directory roles open apps.",
+    "moduleOffTitle": "Internal app access is off on this appliance",
+    "moduleOffBody": "A super admin can turn on the access module to open internal web apps by group. Web rules, timed access and cloud apps keep working.",
+    "revokeBound_one": "After someone is removed from a group, Amastan updates the allow-list within about {{minutes}} minute (directory sync; local groups sooner). A session that is already signed in may continue until its sign-in expires (1 hour) or the person signs in again. Instant revoke everywhere is not claimed yet.",
+    "revokeBound_other": "After someone is removed from a group, Amastan updates the allow-list within about {{minutes}} minutes (directory sync; local groups sooner). A session that is already signed in may continue until its sign-in expires (1 hour) or the person signs in again. Instant revoke everywhere is not claimed yet."
   },
   "dev": {
-    "previewNote": "Dev preview — uses live API when the sidecar is reachable; switch theme and locale from Settings › Appearance."
+    "previewNote": "Dev preview — uses live API when the sidecar is reachable; switch theme and locale from System › Settings › Appearance and language."
   },
   "security": {
     "casb": {
@@ -240,5 +258,15 @@
     "title": "Physical access",
     "badge": "Coming soon",
     "body": "Coming soon: decide who may enter which area by connecting your door-access system. Not available yet — nothing on this page controls a door today."
+  },
+  "access": {
+    "addTitle": "Add access",
+    "until": "End date (optional)",
+    "note": "Note",
+    "addToChanges": "Add to changes",
+    "diffGain_one": "{{count}} person gains {{app}}",
+    "diffGain_other": "{{count}} people gain {{app}}",
+    "diffLose_one": "{{count}} person loses {{app}}",
+    "diffLose_other": "{{count}} people lose {{app}}"
   }
 }

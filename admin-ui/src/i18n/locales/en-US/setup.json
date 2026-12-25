@@ -204,10 +204,10 @@
     "restart": "Restart wizard",
     "openOverview": "Open the overview",
     "next": {
-      "computers": { "title": "Add the other computers", "hint": "People & devices › Computers" },
+      "computers": { "title": "Add the other computers", "hint": "People & devices › Computers (Windows agent)" },
       "rules": { "title": "Review what is blocked", "hint": "Protect web › Rules" },
       "alerts": { "title": "Send alerts to your team", "hint": "System › Alerts" },
-      "admins": { "title": "Invite a colleague", "hint": "System › Admins" }
+      "admins": { "title": "Invite a colleague", "hint": "People & devices › Admin users" }
     }
   },
   "gate": {

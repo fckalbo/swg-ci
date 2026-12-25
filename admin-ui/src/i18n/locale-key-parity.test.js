@@ -3,6 +3,8 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { I18N_NAMESPACES } from './index.js'
+import { arPluralParity } from './arPluralParity.js'
+import { frPluralParity } from './frPluralParity.js'
 
 const localeModules = import.meta.glob('./locales/{en-US,fr-FR,ar-SA}/*.json', { eager: true })
 const SRC = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -84,8 +86,11 @@ describe('en-US / fr-FR / ar-SA key sets', () => {
     expect(fr, `missing fr-FR/${ns}.json`).toBeTruthy()
     expect(ar, `missing ar-SA/${ns}.json`).toBeTruthy()
     const enKeys = Object.keys(flat(en)).sort()
-    expect(Object.keys(flat(fr)).sort(), `${ns} fr-FR keys`).toEqual(enKeys)
-    expect(Object.keys(flat(ar)).sort(), `${ns} ar-SA keys`).toEqual(enKeys)
+    // fr-FR may add base_one + base_other where en's base holds {{count}} (CTO ruling W8 SLICE 14 ROUND 3 TESTS).
+    expect(frPluralParity(flat(en), flat(fr)), `${ns} fr-FR keys`).toEqual({ missing: [], extra: [] })
+    // CTO ruling W8 SLICE 13 COMMIT: ar-SA matches en except that an en plural base appears as the six
+    // Arabic forms (bases taken from en only). Any other extra or missing key still fails.
+    expect(arPluralParity(flat(en), flat(ar)), `${ns} ar-SA keys`).toEqual({ missing: [], extra: [] })
   })
 
   it('every t() key used in src exists in en, fr, and ar', () => {

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { arPluralParity } from './arPluralParity.js'
 import en from './locales/en-US/protect.json'
 import fr from './locales/fr-FR/protect.json'
 import ar from './locales/ar-SA/protect.json'
@@ -24,7 +25,8 @@ describe('protect.json locale parity', () => {
   it('has the same key set in en, fr, and ar', () => {
     const enKeys = Object.keys(enFlat).sort()
     expect(Object.keys(frFlat).sort()).toEqual(enKeys)
-    expect(Object.keys(arFlat).sort()).toEqual(enKeys)
+    // ar-SA has six plural forms where en has two (CTO ruling W8 SLICE 13 TEST CHANGES, P1).
+    expect(arPluralParity(enFlat, arFlat), 'ar-SA keys').toEqual({ missing: [], extra: [] })
   })
 
   it('fr-FR values must not copy en-US verbatim', () => {

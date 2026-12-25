@@ -40,8 +40,24 @@
   --verdict-safe: #925a00;
   --verdict-safe-fill: #925a00;
   --verdict-safe-wash: #fcefd8;
-  --chip-selected-bg: #0f1e2c;
-  --chip-selected-fg: #ffffff;
+  /* Count badges on the bells and Tasks (CTO-approved W8): own tokens, so danger buttons and verdict arches keep their fills. */
+  --badge-critical: var(--verdict-block);
+  --badge-warning: var(--verdict-safe);
+  --on-badge: var(--on-fill);
+  --chip-selected-bg: var(--petrol-wash);
+  --chip-selected-fg: var(--petrol);
+  --chip-selected-edge: var(--petrol);
+  /* W8 §2.2 tokens (spec implementation-spec.md §2.2, §11.6 RT3/RT11). */
+  --panel-raised: #ffffff;
+  --control-edge: #7d8c99;
+  --sev-info: var(--ink-slate);
+  --sev-info-wash: #edf1f4;
+  --not-measured: #5e6e7c;
+  --not-measured-wash: #f0f3f5;
+  --not-measured-stroke: var(--control-edge);
+  --unread-dot: var(--ink);
+  --chart-neutral-2: #7d8c99;
+  --chart-grid: #e6ebee;
   --toast-bg: #0f1e2c;
   --toast-fg: #ffffff;
   --ink-fixed: #0f1e2c;
@@ -71,11 +87,11 @@
   --border: var(--seam);
   --input: var(--seam-strong);
   --ring: var(--petrol);
-  --chart-1: var(--petrol);
+  --chart-1: var(--ink-slate);
   --chart-2: var(--verdict-block);
   --chart-3: var(--verdict-allow);
   --chart-4: var(--verdict-safe);
-  --chart-5: var(--ink-slate);
+  --chart-5: var(--chart-neutral-2);
   --radius: 6px;
   --sidebar: var(--slate-ground);
   --sidebar-foreground: var(--ink);
@@ -89,7 +105,7 @@
   --warning: var(--verdict-safe);
   --threat-block: var(--verdict-block);
   /* Long task progress bar aliases (§2 / P3). */
-  --progress-running: var(--petrol);
+  --progress-running: var(--ink-slate);
   --progress-waiting: var(--verdict-safe);
   --progress-done: var(--verdict-allow);
   --progress-failed: var(--verdict-block);
@@ -102,7 +118,8 @@
   --petrol: #5fb3c9;
   --petrol-deep: #8ec8d8;
   --petrol-fill: #1b7a92;
-  --petrol-fill-hover: color-mix(in srgb, #1b7a92 82%, #000);
+  /* RT2: the literal of color-mix(#1b7a92 82%, #000); white on it is 6.71:1. */
+  --petrol-fill-hover: #166478;
   --petrol-wash: #13303a;
   --slate-ground: #0e151c;
   --panel: #16202a;
@@ -113,9 +130,9 @@
   --rail-seam: #1f2a35;
   --ink: #e6edf2;
   --ink-slate: #a3b1bd;
-  --ink-faint: #8595a3;
+  --ink-faint: #8a9aa8;
   --verdict-allow: #6cc796;
-  --verdict-allow-fill: #1b7340;
+  --verdict-allow-fill: #1f7a47;
   --verdict-allow-wash: #12301f;
   --verdict-block: #f08a80;
   --verdict-block-fill: #b8372d;
@@ -123,8 +140,23 @@
   --verdict-safe: #f0b65a;
   --verdict-safe-fill: #925a00;
   --verdict-safe-wash: #3a2a10;
-  --chip-selected-bg: #e6edf2;
-  --chip-selected-fg: #0e151c;
+  /* Dark redeclares the badge tokens: a var() set on :root resolves there, not here. */
+  --badge-critical: var(--verdict-block);
+  --badge-warning: var(--verdict-safe);
+  --on-badge: var(--slate-ground);
+  --chip-selected-bg: var(--petrol-wash);
+  --chip-selected-fg: var(--petrol);
+  --chip-selected-edge: var(--petrol);
+  --panel-raised: #1b2632;
+  --control-edge: #6b7b88;
+  --sev-info: var(--ink-slate);
+  --sev-info-wash: #1b2631;
+  --not-measured: #8fa0ae;
+  --not-measured-wash: #1a242e;
+  --not-measured-stroke: var(--control-edge);
+  --unread-dot: var(--ink);
+  --chart-neutral-2: #6b7b88;
+  --chart-grid: #1f2a35;
   --toast-bg: #0f1e2c;
   --toast-fg: #ffffff;
   --ink-fixed: #0f1e2c;
@@ -153,11 +185,11 @@
   --border: var(--seam);
   --input: var(--seam-strong);
   --ring: var(--petrol);
-  --chart-1: var(--petrol);
+  --chart-1: var(--ink-slate);
   --chart-2: var(--verdict-block);
   --chart-3: var(--verdict-allow);
   --chart-4: var(--verdict-safe);
-  --chart-5: var(--ink-slate);
+  --chart-5: var(--chart-neutral-2);
   --sidebar: var(--slate-ground);
   --sidebar-foreground: var(--ink);
   --sidebar-primary: var(--petrol);
@@ -169,7 +201,7 @@
   --success: var(--verdict-allow);
   --warning: var(--verdict-safe);
   --threat-block: var(--verdict-block);
-  --progress-running: var(--petrol);
+  --progress-running: var(--ink-slate);
   --progress-waiting: var(--verdict-safe);
   --progress-done: var(--verdict-allow);
   --progress-failed: var(--verdict-block);
@@ -178,7 +210,12 @@
 
 @layer base {
   * {
-    @apply border-border outline-ring/50;
+    @apply border-border;
+  }
+  /* W8 §2.3 item 2: a solid 2 px focus ring at a 2 px offset (the 50 % ring was 2.44:1 / 2.76:1). */
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
   }
   html {
     @apply font-sans;
@@ -285,12 +322,25 @@ body,
   --color-allow-wash: var(--verdict-allow-wash);
   --color-block: var(--verdict-block);
   --color-block-fill: var(--verdict-block-fill);
+  --color-badge-critical: var(--badge-critical);
+  --color-badge-warning: var(--badge-warning);
+  --color-on-badge: var(--on-badge);
   --color-block-wash: var(--verdict-block-wash);
   --color-safe: var(--verdict-safe);
   --color-safe-fill: var(--verdict-safe-fill);
   --color-safe-wash: var(--verdict-safe-wash);
   --color-toast: var(--toast-bg);
   --color-toast-fg: var(--toast-fg);
+  --color-panel-raised: var(--panel-raised);
+  --color-control-edge: var(--control-edge);
+  --color-sev-info: var(--sev-info);
+  --color-sev-info-wash: var(--sev-info-wash);
+  --color-not-measured: var(--not-measured);
+  --color-not-measured-wash: var(--not-measured-wash);
+  --color-not-measured-stroke: var(--not-measured-stroke);
+  --color-unread-dot: var(--unread-dot);
+  --color-chart-neutral-2: var(--chart-neutral-2);
+  --color-chart-grid: var(--chart-grid);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);

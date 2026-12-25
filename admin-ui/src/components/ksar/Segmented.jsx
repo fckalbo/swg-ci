@@ -20,8 +20,10 @@ export function Segmented({ label, options, value, onChange }) {
             role="radio"
             aria-checked={selected}
             className={cn(
-              'min-h-8 rounded-[5px] px-3 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-petrol',
-              selected ? 'bg-panel font-semibold text-ink shadow-[var(--shadow-segment)]' : 'text-ink-slate',
+              'min-h-8 rounded-[5px] border px-3 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-petrol',
+              selected
+                ? 'border-[var(--chip-selected-edge)] bg-[var(--chip-selected-bg)] font-semibold text-[var(--chip-selected-fg)]'
+                : 'border-transparent text-ink-slate',
             )}
             onClick={() => onChange(option.value)}
           >

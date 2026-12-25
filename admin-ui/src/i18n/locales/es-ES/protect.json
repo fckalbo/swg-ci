@@ -16,7 +16,7 @@
     "rowsPerPage": "Filas por página",
     "zeroEntries": "0 entradas",
     "showingRange": "Mostrando {{start}}–{{end}} de {{total}}",
-    "pageIndicator": "Página {{página}} / {{totalPages}}",
+    "pageIndicator": "Página {{page}} / {{totalPages}}",
     "colDomain": "Dominio/IP",
     "colAddedBy": "Añadido por",
     "colAddedDate": "Fecha agregada",
@@ -261,7 +261,7 @@
     "showRawJson": "Mostrar JSON sin formato",
     "compiling": "Compilando instantánea…",
     "rebuildNow": "Reconstruir instantánea ahora",
-    "rebuildSkipped": "Reconstrucción omitida: {{razón}}",
+    "rebuildSkipped": "Reconstrucción omitida: {{reason}}",
     "rebuildSuccess": "¡Instantánea compilada exitosamente!",
     "rebuildRequestFailed": "Error en la solicitud de reconstrucción",
     "ariaAllowBlock": "Permitir {{allow}}, bloquear {{block}}"

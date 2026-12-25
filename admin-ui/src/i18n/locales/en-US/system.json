@@ -1,6 +1,6 @@
 {
   "health": {
-    "title": "Health",
+    "title": "Service status",
     "subtitle": "Service probes, background jobs, and Grafana SLO panels — use Dashboard for traffic and classification KPIs.",
     "intro": "See whether the secure web gateway is working. Start with Service status (green = good). Use Background jobs & charts only if you need deeper detail or Grafana graphs.",
     "serviceStatus": "Service status",
@@ -99,11 +99,11 @@
       },
       "head_lagging": {
         "title": "Admin Changes trail head is catching up",
-        "todo": "The appliance is repairing the trail after a crash. Wait a minute and refresh Health; contact support if it stays."
+        "todo": "The appliance is repairing the trail after a crash. Wait a minute and refresh Service status; contact support if it stays."
       },
       "tampered": {
         "title": "Admin Changes trail failed its check",
-        "todo": "Do not ignore this. Export a support bundle and contact Amastan with the Health banner text."
+        "todo": "Do not ignore this. Export a support bundle and contact Amastan with the Service status banner text."
       },
       "other_key": {
         "title": "Admin Changes trail rows were signed with another key",
@@ -111,7 +111,7 @@
       },
       "incomplete": {
         "title": "Admin Changes trail has incomplete entries",
-        "todo": "An admin action finished but its trail row did not. On Health, a superadmin reviews the unfinished changes and confirms \"I have reviewed these changes\"; the acknowledgement is written to the signed trail under their name and clears the warning."
+        "todo": "An admin action finished but its trail row did not. On Service status, a superadmin reviews the unfinished changes and confirms \"I have reviewed these changes\"; the acknowledgement is written to the signed trail under their name and clears the warning."
       }
     },
     "warnings": {
@@ -172,9 +172,7 @@
     "noActiveLicense": "No active enterprise license",
     "expired": "Expired",
     "expiresInDays": "Expires in {{count}} day",
-    "expiresInDays_plural": "Expires in {{count}} days",
     "expiresInHours": "Expires in {{count}} hour",
-    "expiresInHours_plural": "Expires in {{count}} hours",
     "utilization": "Utilization",
     "utilizationHint": "Licensed seat allocation for this deployment.",
     "activeSeatsUnlicensed": "Active Seats: 0 / 0",
@@ -213,7 +211,12 @@
     "clockResetDone": "Licence clock reset: {{lost}} of licence time given back. The reset is in Admin changes.",
     "clockResetFailed": "The licence clock was not reset",
     "unverifiedTitle": "Licence cannot be verified right now",
-    "unverifiedBody": "No copy of the licence clock can be read: not the licence store, the licence folder or the database. The licence dates cannot be checked, so licensed features are off until one copy can be read again. Check System › Health: the database and the licence store must be running. If every copy was wiped, a superadmin can start the licence clock again from the appliance command line ({{command}}). That is kept in Admin changes and announced to every admin."
+    "unverifiedBody": "No copy of the licence clock can be read: not the licence store, the licence folder or the database. The licence dates cannot be checked, so licensed features are off until one copy can be read again. Check System › Service status: the database and the licence store must be running. If every copy was wiped, a superadmin can start the licence clock again from the appliance command line ({{command}}). That is kept in Admin changes and announced to every admin.",
+    "expiresInDays_one": "Expires in {{count}} day",
+    "expiresInDays_other": "Expires in {{count}} days",
+    "expiresInHours_zero": "Expires in less than an hour",
+    "expiresInHours_one": "Expires in {{count}} hour",
+    "expiresInHours_other": "Expires in {{count}} hours"
   },
   "backup": {
     "title": "Policy backup",
@@ -312,7 +315,7 @@
     "minutes": "{{count}} min",
     "colPurpose": "Source",
     "purpose_admin": "Admin",
-    "purpose_appeal_inspect": "Appeal inspect",
+    "purpose_appeal_inspect": "Appeal review",
     "purpose_user_block": "User (block page)",
     "purpose_user_request": "User request"
   },
@@ -637,7 +640,7 @@
     }
   },
   "healthPage": {
-    "title": "Health",
+    "title": "Service status",
     "subtitle": "Two gateways, then plain-language groups. Technical names stay small for support.",
     "honesty": "Optional sensors can show as not configured when a pack is off — that is not the same as the filtering path being down.",
     "nodesTitle": "Gateway nodes",
@@ -748,7 +751,7 @@
     "settingsWarningsTitle": "Appliance settings need attention",
     "unknownReason": "Reason: {{reason}}",
     "readOnlyTitle": "Read-only for now",
-    "readOnlyBody": "The appliance's database or policy cache is not answering. You stay signed in and can read Health and alerts, but changes are refused until it answers again (read-only since {{since}}).",
+    "readOnlyBody": "The appliance's database or policy cache is not answering. You stay signed in and can read Service status and alerts, but changes are refused until it answers again (read-only since {{since}}).",
     "readOnlyStaleBody": "The appliance's database or policy cache is not answering. This page shows the last full check, from {{when}}; the Database and Policy cache rows are checked now. You stay signed in, but changes are refused until it answers again.",
     "directoryUnreachable": "The company directory (AD / LDAP) does not answer, so users cannot sign in with their company account. A local appliance account still works. Check the domain controller and the network between it and the appliance.",
     "aiChecksFailing": "Most AI checks fail: the AI service answers, but most of its checks of sites your rules do not know failed over the last 5 minutes, so those sites are blocked (unless set to fail open). Check the triton container log; weights that do not match this version fail every check.",
@@ -760,7 +763,7 @@
     "internetDnsDown": "DNS not answering since {{time}}: the DNS servers the appliance uses do not reply, so websites cannot be found by name. Check the DNS servers set in Setup.",
     "internetNotCheckedYet": "Not checked yet. The appliance checks the internet by itself every 30 seconds once it has started.",
     "internetCheckStale": "No recent check (last one at {{time}}), so the appliance cannot tell whether the internet works. Check the sidecar log.",
-    "internetCheckNotSetUp": "Check not set up: the check's addresses or the DNS server list are not usable, so the appliance cannot tell whether the internet works. A superadmin sets the addresses on Network > Roles and links > Internet check.",
+    "internetCheckNotSetUp": "Check not set up: the check's addresses or the DNS server list are not usable, so the appliance cannot tell whether the internet works. A superadmin sets the addresses under Internet check in System › Network › Roles and links.",
     "internetDownTitle": "The appliance cannot reach the internet",
     "internetDnsDownTitle": "The appliance's DNS servers are not answering",
     "auditTrail": {
@@ -902,7 +905,7 @@
       "catalogError": "Could not load alert catalog",
       "catalogMeta": "{{firing}} firing in Alertmanager · gateway leaf {{days}} days left",
       "siemTitle": "SIEM",
-      "siemBody": "Forward security events from Reports › SIEM forwarding. A native SIEM connector is not available yet."
+      "siemBody": "Forward security events from Reports › Send to SIEM. A native SIEM connector is not available yet."
     }
   },
   "settingsHub": {
@@ -1208,7 +1211,7 @@
     "alwaysImmediate": "Always immediate",
     "whenTitle": "Where and when",
     "email": "Send to (email)",
-    "emailHint": "Mail goes out once the mail server is set up (Settings › Email).",
+    "emailHint": "Mail goes out once the mail server is set up (System › Settings › Email).",
     "dailyTime": "Daily summary at",
     "weeklyDay": "Weekly summary on",
     "quiet": "Quiet hours (System problems are still sent)",
@@ -1315,7 +1318,9 @@
     "category_licence": "Licence",
     "category_identity": "Identity",
     "category_devices": "Devices",
-    "category_reports": "Reports"
+    "category_reports": "Reports",
+    "bellOpen_one": "{{count}} open notification",
+    "bellOpen_other": "{{count}} open notifications"
   },
   "common": {
     "emptyValue": "—",
@@ -1359,11 +1364,11 @@
     "applying": "Applying…",
     "apply": "Apply changes",
     "savedOk": "Saved {{count}} resolver(s). Gateway restart calls completed.",
-    "savedPartial": "Saved, but one or more gateway restart attempts reported failure (check Health)."
+    "savedPartial": "Saved, but one or more gateway restart attempts reported failure (check Service status)."
   },
   "networkInternetCheck": {
     "title": "Internet check",
-    "subtitle": "Every 30 seconds the appliance checks by itself that it can reach the internet: it opens a connection to these addresses (nothing is sent) and asks its DNS servers for this name. The result is the Health row \"Internet / upstream\" and the internet alerts.",
+    "subtitle": "Every 30 seconds the appliance checks by itself that it can reach the internet: it opens a connection to these addresses (nothing is sent) and asks its DNS servers for this name. The result is the Service status row \"Internet / upstream\" and the internet alerts.",
     "targetsLabel": "Addresses to connect to",
     "targetsHelp": "Public internet addresses with a port, separated by commas, for example 9.9.9.9:443. If your firewall blocks the default addresses, put addresses it allows here. Never an address inside your network.",
     "dnsNameLabel": "Name to look up",
@@ -1436,11 +1441,11 @@
     "refuseUnverified": "This update file could not be verified. Nothing was changed.",
     "refuseDowngrade": "This file is not newer than the software on this appliance. Nothing was changed.",
     "refuseNoBackup": "Make a configuration backup first (or one taken in the last {{n}} minutes). Nothing was changed.",
-    "refuseHealth": "The appliance is not healthy enough to update. Open Health, fix the faults, then try again.",
+    "refuseHealth": "The appliance is not healthy enough to update. Open Service status, fix the faults, then try again.",
     "rollbackOffer": "Roll back to {{previous_version}}.",
     "rollbackOfferUnknown": "Roll back to the kept version (version number unknown).",
-    "autoRolledBack": "The appliance already went back to version {{previous_version}} by itself; there is nothing to roll back. Check Health, then try the update again.",
-    "autoRolledBackUnknown": "The appliance already went back by itself to the version it ran before (version number unknown); there is nothing to roll back. Check Health, then try the update again.",
+    "autoRolledBack": "The appliance already went back to version {{previous_version}} by itself; there is nothing to roll back. Check Service status, then try the update again.",
+    "autoRolledBackUnknown": "The appliance already went back by itself to the version it ran before (version number unknown); there is nothing to roll back. Check Service status, then try the update again.",
     "rollbackForwardOnly": "This update changed stored data that cannot be undone by software alone. Rollback restores your last safety backup and the previous software.",
     "agentDeferred": "A newer PC agent may be included in this file. Installing it on PCs is a separate, approved step — this update does not change agents on your PCs.",
     "haPeerIfHealthy": "Update the other node next; traffic stays on the peer while this node restarts if HA is healthy. This is not a zero-downtime guarantee.",
@@ -1511,6 +1516,70 @@
       "rollingBack": "Rolling back",
       "unknown": "Unknown"
     }
+  },
+  "settingsGroupRules": {
+    "title": "Group and person rules",
+    "subtitle": "Choose whether web rules for groups and people change what people can open.",
+    "option": {
+      "off": "Off",
+      "watch": "Watch only",
+      "enforced": "Enforced",
+      "offHint": "Only the rules for everyone apply. Group and person rules stay saved.",
+      "watchHint": "Activity shows what group and person rules would have done. Nobody gains or loses access. Rules for everyone apply as usual.",
+      "enforcedHint": "Group and person rules decide for people the gateway can identify. Everyone else follows the rules for everyone."
+    },
+    "defaultAfterUpgrade": "(default after an upgrade)",
+    "identityHonesty": "The gateway knows who is browsing from the Amastan agent on each Windows PC. It does not ask for a sign-in on each request.",
+    "gatewayWaiting": "Waiting for gateway {{name}}: it runs an older version that cannot apply group rules. Enforced is available when every gateway is updated.",
+    "directoryStale": "Directory not synced since {{when}}. Group and person allows are paused; their blocks still apply.",
+    "syncHeld": "Directory import is on hold because many people would be removed. Rules use the last good import until an admin checks it.",
+    "confirmEnforce": {
+      "title": "Start enforcing group and person rules?",
+      "body_one": "{{count}} rule starts to change what people can open within about 5 seconds. Recorded in Admin changes.",
+      "body_other": "{{count}} rules start to change what people can open within about 5 seconds. Recorded in Admin changes.",
+      "button": "Start enforcing"
+    },
+    "confirmWatch": {
+      "title": "Switch to watch only?",
+      "body": "Group and person rules stop changing access within about 5 seconds. Activity keeps showing what they would have done."
+    },
+    "confirmOff": {
+      "title": "Turn group and person rules off?",
+      "body": "Only the rules for everyone apply within about 5 seconds. Saved rules are kept."
+    },
+    "superadminOnly": "Only a super admin can change this. You can see the current setting.",
+    "saved": "Saved. Recorded in Admin changes.",
+    "state": {
+      "degraded": "Enforced · not on every gateway"
+    },
+    "degraded": {
+      "title_one": "Gateway {{names}} cannot apply group rules",
+      "title_other": "Gateways {{names}} cannot apply group rules",
+      "body": "Group and person rules stay on. Requests through {{names}} for sites with group or person rules take a slower path, where the appliance checks them. On that path, people the gateway can identify still get their group and person rules, and anyone it cannot identify gets the rules for everyone. Update the gateway; this clears by itself once every gateway reports again that it can apply group rules.",
+      "enforcedDisabled": "You cannot switch to Enforced again until every gateway reports that it can apply group rules."
+    },
+    "error": {
+      "gatewaysNotReady": "Not saved: {{ready}} of {{total}} gateways can apply group rules. Waiting for {{names}}."
+    },
+    "now": "Now",
+    "gatewaysReadyCount": "{{ready}} of {{total}} gateways ready",
+    "footerEffect": "Takes effect within about 5 seconds. Recorded in Admin changes.",
+    "watchSaw": {
+      "title": "What watch only saw in the last 24 hours",
+      "wouldBlock": "Requests that would have been blocked",
+      "wouldAllow": "Requests that would have been allowed",
+      "people": "People affected"
+    },
+    "gatewaysTitle": "Gateways ready",
+    "gatewayCanApply": "Can apply group rules · checked {{ago}} ago",
+    "gatewayStatusReady": "Ready",
+    "gatewayStatusWaiting": "Waiting",
+    "gatewayStatusNotReady": "Not ready",
+    "gatewayUnreadable": "Status could not be read · last read {{time}}",
+    "gatewayOlder": "Older version: cannot apply group rules",
+    "enforcedNeedsAll": "Enforced is available only while every gateway can apply group rules.",
+    "everyChangeAudited": "Every change is in Admin changes.",
+    "footerState": "Group and person rules: {{state}}"
   },
   "ownMonitoring": {
     "title": "Use my monitoring",

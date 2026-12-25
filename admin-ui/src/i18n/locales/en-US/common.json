@@ -10,7 +10,7 @@
     "overview": "Overview",
     "commandCenter": "Overview",
     "securityActivity": "Security Activity",
-    "health": "Health & Status",
+    "health": "Service status",
     "logs": "Logs",
     "traffic": "Traffic",
     "shadowIt": "Shadow IT",
@@ -140,7 +140,7 @@
     "showAdvanced": "Show advanced tools",
     "rules": "Rules",
     "testSite": "Test a site",
-    "accessRequests": "Access requests",
+    "accessRequests": "Block appeals",
     "emailLinks": "Email links",
     "directoryPlain": "Directory",
     "network": "Network",
@@ -155,7 +155,8 @@
     "tasks": "Tasks",
     "yourDashboard": "Your dashboard",
     "wallboard": "Wallboard",
-    "roleViews": "Role views"
+    "roleViews": "Role views",
+    "timedAccess": "Timed access"
   },
   "common": {
     "search": "Search",
@@ -326,7 +327,7 @@
     "gatewayBarOfUp": "{{up}} of {{total}} up",
     "gatewayCountTitle": "What this counts",
     "gatewayCountBody": "Health of the gateway copies on this appliance, from the last check ({{when}}). It does not show whether your latest change has reached each gateway.",
-    "openHealth": "Open Health",
+    "openHealth": "Open Service status",
     "entryPointDown": "Entry point down · no web traffic",
     "entryPoint": "Entry point",
     "gatewayCopy": "Gateway copy {{id}}",
@@ -341,7 +342,8 @@
     "policyStateApplied": "Applied",
     "policyStateBehind": "Behind",
     "policyStateNotKnown": "not known",
-    "roleHelpdesk": "Helpdesk"
+    "roleHelpdesk": "Helpdesk",
+    "mainNav": "Main navigation"
   },
   "errorCard": {
     "title": "Something went wrong",
@@ -491,7 +493,7 @@
     "fieldError": "Enter a site name, without https://",
     "checkSite": "Check a site",
     "rules": "Rules",
-    "accessRequests": "Access requests",
+    "accessRequests": "Block appeals",
     "categories": "Website categories",
     "passed": "Your lists",
     "passedNote": "No rule",
@@ -651,7 +653,7 @@
       "rollbackPick": "Pick the previous version"
     },
     "next": {
-      "tryAgain": "Try again; if it fails, open Health"
+      "tryAgain": "Try again; if it fails, open Service status"
     },
     "state": {
       "queued": "Waiting on its turn"
@@ -660,5 +662,13 @@
       "turn": "its turn",
       "cert": "certificate service"
     }
+  },
+  "sync": {
+    "inSync": "Gateways in sync · {{ago}} ago",
+    "pending": "Gateways updating…"
+  },
+  "time": {
+    "noEndDate": "No end date",
+    "until": "Until {{date}}"
   }
 }

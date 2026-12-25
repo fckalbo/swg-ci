@@ -102,7 +102,7 @@
     "firstSeenTitle": "Nouvel ordinateur inscrit",
     "firstSeenBody": "{{count}} nouveau(x) PC depuis la génération de ce code.",
     "seatsWarningTitle": "Pas assez de sièges",
-    "seatsWarningBody": "{{active}} sièges sur {{max}} sont utilisés. Réduisez le déploiement ou ajoutez des sièges dans Réglages › Licence.",
+    "seatsWarningBody": "{{active}} sièges sur {{max}} sont utilisés. Réduisez le déploiement ou ajoutez des sièges dans Système › Paramètres › Licence et facturation.",
     "serverMissingHelp": "Pour les ingénieurs : l’adresse vient de SWG_DATA_IP sur l’appliance.",
     "onEachPc": "Sur chaque PC",
     "stepInstallTitle": "Installer l’agent",
@@ -182,7 +182,7 @@
     "refusedNone": "Rien de cité",
     "noGatewayTitle": "Hors du chemin : l’appliance n’a pas d’adresse de passerelle pour les PC",
     "noGatewayBody": "Aucune adresse de passerelle client n’est définie sur cette appliance : l’agent ne pose donc aucun proxy sur ce PC. Son trafic web part directement vers Internet, sans les contrôles de la passerelle.",
-    "noGatewayNextBody": "Un super administrateur définit l’adresse dans Système → Réseau → profil de passerelle client. Les PC la reçoivent à leur prochaine visite (environ une minute).",
+    "noGatewayNextBody": "Un super administrateur définit l’adresse dans Système › Réseau › Passerelle client. Les PC la reçoivent à leur prochaine visite (environ une minute).",
     "unsupportedOsTitle": "Pas encore pris en charge sur ce système",
     "unsupportedOsBody": "L’agent de cet ordinateur ne sait pas encore faire ceci sur son système d’exploitation ; il ne l’a donc pas appliqué :",
     "channelErrorTitle": "Ne fonctionne pas sur cet ordinateur",
@@ -351,6 +351,12 @@
       "expired": "Expiré",
       "used_up": "Épuisé",
       "revoked": "Annulé"
-    }
+    },
+    "timeLeftMinutes_one": "{{count}} min restante",
+    "timeLeftMinutes_other": "{{count}} min restantes",
+    "timeLeftHours_one": "{{count}} h restante",
+    "timeLeftHours_other": "{{count}} h restantes",
+    "timeLeftDays_one": "{{count}} j restant",
+    "timeLeftDays_other": "{{count}} j restants"
   }
 }

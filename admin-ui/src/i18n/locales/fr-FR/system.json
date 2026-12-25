@@ -1,6 +1,6 @@
 {
   "health": {
-    "title": "Santé",
+    "title": "État des services",
     "subtitle": "Sondes de service, tâches en arrière-plan et panneaux Grafana SLO : utilisez Dashboard pour les KPI de trafic et de classification.",
     "intro": "Vérifiez si la passerelle Web sécurisée fonctionne. Commencez par l'état du service (vert = bon). Utilisez les tâches et les graphiques en arrière-plan uniquement si vous avez besoin de détails plus détaillés ou de graphiques Grafana.",
     "serviceStatus": "Statut des services",
@@ -99,11 +99,11 @@
       },
       "head_lagging": {
         "title": "La tête de la piste Admin Changes se rattrape",
-        "todo": "L’appareil répare la piste après un plantage. Attendez une minute et actualisez Santé ; contactez le support si cela continue."
+        "todo": "L’appareil répare la piste après un plantage. Attendez une minute et actualisez « État des services » ; contactez le support si cela continue."
       },
       "tampered": {
         "title": "La piste Admin Changes a échoué à la vérification",
-        "todo": "N’ignorez pas ceci. Exportez un lot de support et contactez Amastan avec le texte de la bannière Santé."
+        "todo": "N’ignorez pas ceci. Exportez un lot de support et contactez Amastan avec le texte de la bannière d’« État des services »."
       },
       "other_key": {
         "title": "Des lignes de la piste ont été signées avec une autre clé",
@@ -111,7 +111,7 @@
       },
       "incomplete": {
         "title": "La piste Admin Changes a des entrées incomplètes",
-        "todo": "Une action d'administration s'est terminée sans sa ligne de piste. Sur Santé, un superadmin examine les changements non terminés et confirme « J'ai examiné ces changements » ; l'accusé est écrit dans la piste signée sous son nom et efface l'avertissement."
+        "todo": "Une action d'administration s'est terminée sans sa ligne de piste. Sur « État des services », un superadmin examine les changements non terminés et confirme « J'ai examiné ces changements » ; l'accusé est écrit dans la piste signée sous son nom et efface l'avertissement."
       }
     },
     "warnings": {
@@ -133,7 +133,7 @@
     "working": "Fonctionnement",
     "problem": "Problème",
     "unknown": "Inconnu",
-    "workingCount": "{{sain}} / {{total}} fonctionne",
+    "workingCount": "{{healthy}} / {{total}} en service",
     "updated": "Mis à jour",
     "loadError": "Impossible de charger l'état du service",
     "unauthorized": "Non autorisé : connectez-vous à nouveau avec un accès auditeur ou administrateur.",
@@ -163,9 +163,7 @@
     "noActiveLicense": "Aucune licence d'entreprise active",
     "expired": "Expiré",
     "expiresInDays": "Expire dans {{count}} jour",
-    "expiresInDays_plural": "Expire dans {{count}} jours",
     "expiresInHours": "Expire dans {{count}} heure",
-    "expiresInHours_plural": "Expire dans {{count}} heures",
     "utilization": "Utilisation",
     "utilizationHint": "Attribution de sièges sous licence pour ce déploiement.",
     "activeSeatsUnlicensed": "Sièges actifs : 0 / 0",
@@ -204,7 +202,12 @@
     "clockResetDone": "Horloge de licence réinitialisée : {{lost}} de temps de licence rendus. La réinitialisation figure dans « Changements des administrateurs ».",
     "clockResetFailed": "L'horloge de licence n'a pas été réinitialisée",
     "unverifiedTitle": "Impossible de vérifier la licence pour le moment",
-    "unverifiedBody": "Aucune copie de l'horloge de licence n'est lisible : ni le magasin de licence, ni le dossier de licence, ni la base de données. Les dates de la licence ne peuvent pas être contrôlées, donc les fonctions sous licence sont coupées jusqu'à ce qu'une copie soit de nouveau lisible. Vérifiez Système › Santé : la base de données et le magasin de licence doivent fonctionner. Si toutes les copies ont été effacées, un super admin peut redémarrer l'horloge de licence depuis la ligne de commande de l'appliance ({{command}}). C'est conservé dans « Changements des administrateurs » et annoncé à tous les administrateurs."
+    "unverifiedBody": "Aucune copie de l'horloge de licence n'est lisible : ni le magasin de licence, ni le dossier de licence, ni la base de données. Les dates de la licence ne peuvent pas être contrôlées, donc les fonctions sous licence sont coupées jusqu'à ce qu'une copie soit de nouveau lisible. Vérifiez Système › État des services : la base de données et le magasin de licence doivent fonctionner. Si toutes les copies ont été effacées, un super admin peut redémarrer l'horloge de licence depuis la ligne de commande de l'appliance ({{command}}). C'est conservé dans « Changements des administrateurs » et annoncé à tous les administrateurs.",
+    "expiresInDays_one": "Expire dans {{count}} jour",
+    "expiresInDays_other": "Expire dans {{count}} jours",
+    "expiresInHours_zero": "Expire dans moins d’une heure",
+    "expiresInHours_one": "Expire dans {{count}} heure",
+    "expiresInHours_other": "Expire dans {{count}} heures"
   },
   "backup": {
     "title": "Sauvegarde de politiques",
@@ -231,7 +234,7 @@
     "colCreated": "Créé",
     "colBy": "Par",
     "colActions": "Actes",
-    "sizeBytes": "{{taille}} B",
+    "sizeBytes": "{{size}} o",
     "download": "Télécharger",
     "downloading": "Téléchargement…",
     "downloadFailed": "Échec du téléchargement",
@@ -366,7 +369,7 @@
     "minutes": "{{count}} min",
     "colPurpose": "Source",
     "purpose_admin": "Admin",
-    "purpose_appeal_inspect": "Appeal inspect",
+    "purpose_appeal_inspect": "Examen d’une contestation",
     "purpose_user_block": "User (block page)",
     "purpose_user_request": "User request"
   },
@@ -664,7 +667,7 @@
     }
   },
   "healthPage": {
-    "title": "Santé",
+    "title": "État des services",
     "subtitle": "Deux passerelles, puis des groupes en langage clair. Les noms techniques restent petits pour le support.",
     "honesty": "Les capteurs optionnels peuvent apparaître comme non configurés quand un pack est désactivé — ce n'est pas la même chose qu'un chemin de filtrage en panne.",
     "nodesTitle": "Nœuds passerelle",
@@ -765,7 +768,7 @@
     "settingsWarningsTitle": "Les réglages de l'appliance demandent attention",
     "unknownReason": "Raison : {{reason}}",
     "readOnlyTitle": "Lecture seule pour le moment",
-    "readOnlyBody": "La base de données ou le cache de politique de l’appliance ne répond pas. Vous restez connecté et pouvez consulter la Santé et les alertes, mais les modifications sont refusées jusqu’à son retour (lecture seule depuis {{since}}).",
+    "readOnlyBody": "La base de données ou le cache de politique de l’appliance ne répond pas. Vous restez connecté et pouvez consulter « État des services » et les alertes, mais les modifications sont refusées jusqu’à son retour (lecture seule depuis {{since}}).",
     "readOnlyStaleBody": "La base de données ou le cache de politique de l’appliance ne répond pas. Cette page affiche la dernière vérification complète, de {{when}} ; les lignes Base de données et Cache de politique sont vérifiées maintenant. Vous restez connecté, mais les modifications sont refusées jusqu’à son retour.",
     "directoryUnreachable": "L’annuaire de l’entreprise (AD / LDAP) ne répond pas : les utilisateurs ne peuvent pas se connecter avec leur compte d’entreprise. Un compte local de l’appliance fonctionne toujours. Vérifiez le contrôleur de domaine et le réseau entre lui et l’appliance.",
     "aiChecksFailing": "La plupart des vérifications IA échouent : le service IA répond, mais la plupart de ses vérifications des sites que vos règles ne connaissent pas ont échoué ces 5 dernières minutes, donc ces sites sont bloqués (sauf ouverture en cas d’échec). Vérifiez le journal du conteneur triton ; des poids qui ne correspondent pas à cette version font échouer chaque vérification.",
@@ -777,7 +780,7 @@
     "internetDnsDown": "Le DNS ne répond plus depuis {{time}} : les serveurs DNS utilisés par l'appliance ne répondent pas, les sites web ne sont donc pas trouvés par leur nom. Vérifiez les serveurs DNS définis dans la configuration initiale.",
     "internetNotCheckedYet": "Pas encore vérifié. Une fois démarrée, l'appliance vérifie internet d'elle-même toutes les 30 secondes.",
     "internetCheckStale": "Aucune vérification récente (la dernière à {{time}}) : l'appliance ne peut pas dire si internet fonctionne. Consultez le journal du sidecar.",
-    "internetCheckNotSetUp": "Vérification non configurée : les adresses de la vérification ou la liste des serveurs DNS ne sont pas utilisables, l'appliance ne peut donc pas dire si internet fonctionne. Un superadministrateur définit les adresses dans Réseau > Rôles et services > Vérification d'internet.",
+    "internetCheckNotSetUp": "Vérification non configurée : les adresses de la vérification ou la liste des serveurs DNS ne sont pas utilisables, l'appliance ne peut donc pas dire si internet fonctionne. Un superadministrateur définit les adresses sous « Vérification d'internet » dans Système › Réseau › Rôles et liaison.",
     "internetDownTitle": "L'appliance n'accède plus à internet",
     "internetDnsDownTitle": "Les serveurs DNS de l'appliance ne répondent pas",
     "auditTrail": {
@@ -929,11 +932,11 @@
       "catalogError": "Impossible de charger le catalogue d'alertes",
       "catalogMeta": "{{firing}} actives dans Alertmanager · feuille passerelle {{days}} jours restants",
       "siemTitle": "SIEM d'entreprise",
-      "siemBody": "Transférez les événements depuis Rapports › Envoi SIEM. Connecteur SIEM natif pas encore disponible."
+      "siemBody": "Transférez les événements depuis Rapports › Envoyer au SIEM. Connecteur SIEM natif pas encore disponible."
     }
   },
   "settingsHub": {
-    "title": "Réglages",
+    "title": "Paramètres",
     "subtitle": "Pour vous, et pour toute l'appliance.",
     "forYou": "Pour vous",
     "forAppliance": "Pour l'appliance",
@@ -964,7 +967,9 @@
     "retentionHint": "Durée de conservation de l'activité, des journaux et des preuves.",
     "timedExceptionsTitle": "Exceptions temporaires",
     "timedExceptionsHint": "Autorisations temporaires de site pour tout le monde sur cette passerelle.",
-    "inboxUnreachable": "Injoignable"
+    "inboxUnreachable": "Injoignable",
+    "openCount_one": "{{count}} ouvert",
+    "openCount_other": "{{count}} ouverts"
   },
   "settingsAppearance": {
     "title": "Apparence et langue",
@@ -1085,7 +1090,7 @@
     "subtitle": "Rôles gestion et données, et ce qui écoute sur chacun.",
     "honesty": "Le mode isolé exige deux cartes réseau. L'inscription Windows reste en HTTP sur 8010 ; le contrôle agent en HTTPS sur 8443.",
     "tabs": {
-      "overview": "Rôles et services",
+      "overview": "Rôles et liaison",
       "nameServers": "Serveurs de noms",
       "client": "Passerelle client"
     },
@@ -1216,7 +1221,7 @@
     "alwaysImmediate": "Toujours immédiat",
     "whenTitle": "Où et quand",
     "email": "Envoyer à (e-mail)",
-    "emailHint": "Les e-mails partent une fois le serveur mail configuré (Paramètres › E-mail).",
+    "emailHint": "Les e-mails partent une fois le serveur mail configuré (Système › Paramètres › E-mail).",
     "dailyTime": "Résumé quotidien à",
     "weeklyDay": "Résumé hebdomadaire le",
     "quiet": "Heures calmes (les problèmes Système sont quand même envoyés)",
@@ -1323,7 +1328,9 @@
     "category_licence": "Licence",
     "category_identity": "Identité",
     "category_devices": "Appareils",
-    "category_reports": "Rapports"
+    "category_reports": "Rapports",
+    "bellOpen_one": "{{count}} notification ouverte",
+    "bellOpen_other": "{{count}} notifications ouvertes"
   },
   "common": {
     "emptyValue": "vide",
@@ -1367,11 +1374,11 @@
     "applying": "Application…",
     "apply": "Appliquer les changements",
     "savedOk": "{{count}} résolveur(s) enregistré(s). Redémarrages des passerelles terminés.",
-    "savedPartial": "Enregistré, mais un ou plusieurs redémarrages de passerelle ont échoué (voir Santé)."
+    "savedPartial": "Enregistré, mais un ou plusieurs redémarrages de passerelle ont échoué (voir « État des services »)."
   },
   "networkInternetCheck": {
     "title": "Vérification d'internet",
-    "subtitle": "Toutes les 30 secondes, l'appliance vérifie d'elle-même qu'elle accède à internet : elle ouvre une connexion vers ces adresses (rien n'est envoyé) et demande ce nom à ses serveurs DNS. Le résultat donne la ligne « Internet / accès extérieur » de la page Santé et les alertes internet.",
+    "subtitle": "Toutes les 30 secondes, l'appliance vérifie d'elle-même qu'elle accède à internet : elle ouvre une connexion vers ces adresses (rien n'est envoyé) et demande ce nom à ses serveurs DNS. Le résultat donne la ligne « Internet / accès extérieur » de la page « État des services » et les alertes internet.",
     "targetsLabel": "Adresses à joindre",
     "targetsHelp": "Adresses internet publiques avec un port, séparées par des virgules, par exemple 9.9.9.9:443. Si votre pare-feu bloque les adresses par défaut, indiquez ici des adresses qu'il autorise. Jamais une adresse de votre réseau interne.",
     "dnsNameLabel": "Nom à rechercher",
@@ -1444,11 +1451,11 @@
     "refuseUnverified": "Ce fichier de mise à jour n’a pas pu être vérifié. Rien n’a été modifié.",
     "refuseDowngrade": "Ce fichier n’est pas plus récent que le logiciel de cet appareil. Rien n’a été modifié.",
     "refuseNoBackup": "Faites d’abord une sauvegarde de configuration (ou une datant de moins de {{n}} minutes). Rien n’a été modifié.",
-    "refuseHealth": "L’appareil n’est pas assez sain pour être mis à jour. Ouvrez Santé, corrigez les défauts, puis réessayez.",
+    "refuseHealth": "L’appareil n’est pas assez sain pour être mis à jour. Ouvrez « État des services », corrigez les défauts, puis réessayez.",
     "rollbackOffer": "Revenir à {{previous_version}}.",
     "rollbackOfferUnknown": "Revenir à la version conservée (numéro de version inconnu).",
-    "autoRolledBack": "L’appareil est déjà revenu de lui-même à la version {{previous_version}} : il n’y a rien à annuler. Ouvrez Santé, puis réessayez la mise à jour.",
-    "autoRolledBackUnknown": "L’appareil est déjà revenu de lui-même à la version qu’il utilisait avant (numéro de version inconnu) : il n’y a rien à annuler. Ouvrez Santé, puis réessayez la mise à jour.",
+    "autoRolledBack": "L’appareil est déjà revenu de lui-même à la version {{previous_version}} : il n’y a rien à annuler. Ouvrez « État des services », puis réessayez la mise à jour.",
+    "autoRolledBackUnknown": "L’appareil est déjà revenu de lui-même à la version qu’il utilisait avant (numéro de version inconnu) : il n’y a rien à annuler. Ouvrez « État des services », puis réessayez la mise à jour.",
     "rollbackForwardOnly": "Cette mise à jour a modifié des données stockées d’une façon qui ne peut pas être annulée par le seul logiciel. Le retour en arrière restaure votre dernière sauvegarde de sécurité et le logiciel précédent.",
     "agentDeferred": "Un agent PC plus récent peut être inclus dans ce fichier. Son installation sur les PC est une étape séparée et approuvée — cette mise à jour ne change pas les agents sur vos PC.",
     "haPeerIfHealthy": "Mettez à jour l’autre nœud ensuite ; le trafic reste sur le pair pendant le redémarrage de ce nœud si le HA est sain. Ce n’est pas une garantie de disponibilité continue.",
@@ -1519,6 +1526,70 @@
       "rollingBack": "Retour arrière en cours",
       "unknown": "Inconnu"
     }
+  },
+  "settingsGroupRules": {
+    "title": "Règles par groupe et par personne",
+    "subtitle": "Choisissez si les règles web par groupe et par personne changent ce que les gens peuvent ouvrir.",
+    "option": {
+      "off": "Désactivé",
+      "watch": "Observation seulement",
+      "enforced": "Appliqué",
+      "offHint": "Seules les règles pour tout le monde s’appliquent. Les règles par groupe et par personne restent enregistrées.",
+      "watchHint": "L’Activité montre ce qu’auraient fait les règles par groupe et par personne. Personne ne gagne ni ne perd d’accès. Les règles pour tout le monde s’appliquent comme d’habitude.",
+      "enforcedHint": "Les règles par groupe et par personne décident pour les personnes que la passerelle identifie. Les autres suivent les règles pour tout le monde."
+    },
+    "defaultAfterUpgrade": "(par défaut après une mise à jour)",
+    "identityHonesty": "La passerelle sait qui navigue grâce à l’agent Amastan sur chaque PC Windows. Elle ne demande pas de connexion à chaque requête.",
+    "gatewayWaiting": "En attente de la passerelle {{name}} : sa version ne sait pas appliquer les règles par groupe. « Appliqué » sera disponible quand toutes les passerelles seront à jour.",
+    "directoryStale": "Annuaire non synchronisé depuis {{when}}. Les autorisations par groupe et par personne sont suspendues ; leurs blocages s’appliquent toujours.",
+    "syncHeld": "L’import de l’annuaire est suspendu car beaucoup de personnes seraient retirées. Les règles utilisent le dernier bon import jusqu’à vérification par un administrateur.",
+    "confirmEnforce": {
+      "title": "Appliquer les règles par groupe et par personne ?",
+      "body_one": "{{count}} règle commence à changer ce que les gens peuvent ouvrir d’ici 5 secondes environ. Inscrit dans Changements des administrateurs.",
+      "body_other": "{{count}} règles commencent à changer ce que les gens peuvent ouvrir d’ici 5 secondes environ. Inscrit dans Changements des administrateurs.",
+      "button": "Appliquer"
+    },
+    "confirmWatch": {
+      "title": "Passer en observation seulement ?",
+      "body": "Les règles par groupe et par personne cessent de changer les accès d’ici 5 secondes environ. L’Activité continue de montrer ce qu’elles auraient fait."
+    },
+    "confirmOff": {
+      "title": "Désactiver les règles par groupe et par personne ?",
+      "body": "Seules les règles pour tout le monde s’appliquent d’ici 5 secondes environ. Les règles enregistrées sont conservées."
+    },
+    "superadminOnly": "Seul un super administrateur peut modifier ce réglage. Vous voyez le réglage actuel.",
+    "saved": "Enregistré. Inscrit dans Changements des administrateurs.",
+    "state": {
+      "degraded": "Appliqué · pas sur toutes les passerelles"
+    },
+    "degraded": {
+      "title_one": "La passerelle {{names}} ne peut pas appliquer les règles par groupe",
+      "title_other": "Les passerelles {{names}} ne peuvent pas appliquer les règles par groupe",
+      "body": "Les règles par groupe et par personne restent actives. Les requêtes via {{names}} vers des sites qui ont des règles par groupe ou par personne passent par un chemin plus lent, où l’appliance les vérifie. Sur ce chemin, les personnes que la passerelle identifie gardent leurs règles par groupe et par personne ; toute personne non identifiée a les règles pour tout le monde. Mettez la passerelle à jour : cet état disparaît de lui-même quand toutes les passerelles indiquent de nouveau qu’elles peuvent appliquer les règles par groupe.",
+      "enforcedDisabled": "Vous ne pouvez pas repasser en « Appliqué » tant que toutes les passerelles n’indiquent pas qu’elles peuvent appliquer les règles par groupe."
+    },
+    "error": {
+      "gatewaysNotReady": "Non enregistré : {{ready}} passerelles sur {{total}} peuvent appliquer les règles par groupe. En attente de {{names}}."
+    },
+    "now": "Actuel",
+    "gatewaysReadyCount": "{{ready}} passerelles prêtes sur {{total}}",
+    "footerEffect": "Prend effet en 5 secondes environ. Inscrit dans Changements des administrateurs.",
+    "watchSaw": {
+      "title": "Ce que l’observation a vu ces dernières 24 heures",
+      "wouldBlock": "Requêtes qui auraient été bloquées",
+      "wouldAllow": "Requêtes qui auraient été autorisées",
+      "people": "Personnes concernées"
+    },
+    "gatewaysTitle": "Passerelles prêtes",
+    "gatewayCanApply": "Peut appliquer les règles par groupe · vérifié il y a {{ago}}",
+    "gatewayStatusReady": "Prête",
+    "gatewayStatusWaiting": "En attente",
+    "gatewayStatusNotReady": "Pas prête",
+    "gatewayUnreadable": "État illisible · dernière lecture {{time}}",
+    "gatewayOlder": "Version plus ancienne : ne peut pas appliquer les règles par groupe",
+    "enforcedNeedsAll": "« Appliqué » n’est disponible que si toutes les passerelles peuvent appliquer les règles par groupe.",
+    "everyChangeAudited": "Chaque changement figure dans Changements des administrateurs.",
+    "footerState": "Règles par groupe et par personne : {{state}}"
   },
   "ownMonitoring": {
     "title": "Utiliser ma supervision",
