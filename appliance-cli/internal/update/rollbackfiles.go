@@ -3,7 +3,8 @@ package update
 // Install-root files in a rollback slot (W4-U rollback correctness).
 //
 // installConfigAndWasm writes the manifest's config_paths (to /opt/amastan/<path>) and the Wasm
-// filter (to /opt/amastan/config/my_wasm_filter.wasm). A rollback that put back only release.env
+// filter (to /opt/amastan/config/my_wasm_filter.wasm), each with the mode its config_modes entry
+// gives (the fresh image's mode for that path). A rollback that put back only release.env
 // ran the old images with the new config and Wasm. The rollback point therefore also keeps,
 // before anything is installed, every file the update will write:
 //
@@ -50,8 +51,9 @@ const (
 	slotFilesName      = "files"
 	pointFormat        = 1
 	maxPointJSONBytes  = 1 << 20
-	installDirMode     = 0o750
-	installFileMode    = 0o640
+	// installDirMode is for a directory a rollback puts back (restoreKeptFile); an update makes each
+	// directory with its config_modes mode (W9 item 7 round 2, Q-MODE).
+	installDirMode = 0o750
 )
 
 var (

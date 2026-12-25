@@ -11,6 +11,7 @@ import (
 // B7.4: setup.done must not exist while the stack is starting. Before, it was
 // written first, so a power cut during the first start left Setup "done".
 func TestSetupFinishWritesDoneOnlyAfterStackStarted(t *testing.T) {
+	restoreEnvAfterRun(t)
 	root := livePrivTestRoot(t)
 	done := filepath.Join(root, "etc/amastan/setup.done")
 	pending := filepath.Join(root, SetupStackStartMarker)
@@ -41,6 +42,7 @@ func TestSetupFinishWritesDoneOnlyAfterStackStarted(t *testing.T) {
 
 // Simulated power cut: the start never returns. Nothing persistent says "done".
 func TestSetupFinishPowerCutLeavesSetupNotDone(t *testing.T) {
+	restoreEnvAfterRun(t)
 	root := livePrivTestRoot(t)
 	done := filepath.Join(root, "etc/amastan/setup.done")
 	testStackStarter = func() error {

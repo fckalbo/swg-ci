@@ -42,8 +42,17 @@ json.dump({
 }, open(sys.argv[1], "w", encoding="utf-8"), indent=2)
 PY
 
+# W9 item 7 round 2, Q-LITE (fail closed): a Lite bundle is refused (lite_frozen_incomplete) while the
+# frozen Lite list misses a file the Lite compose reaches. The checks below run on a Community bundle.
+set +e
+"$BUILD" --export-dir "$tmpdir/export" --out "$tmpdir/out-lite" \
+  --edition lite --release-version 1.1.0 --git-ref abc --base-ref "$BASE_REF" --key "$tmpdir/box.key" >/dev/null 2>"$tmpdir/err-lite"
+rc=$?
+set -e
+[[ $rc -ne 0 ]] || die "--edition lite must be refused while the frozen Lite list is incomplete"
+grep -q "lite_frozen_incomplete:" "$tmpdir/err-lite" || die "Lite refused for another reason: $(cat "$tmpdir/err-lite")"
 bundle=$("$BUILD" --export-dir "$tmpdir/export" --out "$tmpdir/out" \
-  --edition lite --release-version 1.1.0 --git-ref abc --base-ref "$BASE_REF" --key "$tmpdir/box.key")
+  --edition community --release-version 1.1.0 --git-ref abc --base-ref "$BASE_REF" --key "$tmpdir/box.key")
 [[ -d $bundle ]] || die "bundle missing"
 [[ -f $bundle/manifest.json && -f $bundle/manifest.json.sig ]] || die "manifest/sig missing"
 [[ -f $bundle/RELEASE.pub ]] || die "RELEASE.pub missing (informational)"

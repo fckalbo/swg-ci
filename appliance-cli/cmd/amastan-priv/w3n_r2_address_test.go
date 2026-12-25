@@ -96,6 +96,7 @@ func changeAddressFixture(t *testing.T) string {
 // W3-N-r2 P2: after a successful management or data address change, re-apply the host
 // firewall the same way Setup does (host-firewall-apply: apply --wait 15, no --keep-mgmt-open).
 func TestChangeAddressPathsReapplyHostFirewallLikeSetup(t *testing.T) {
+	restoreEnvAfterRun(t)
 	for _, tc := range []struct {
 		verb  string
 		cidr  string
@@ -127,6 +128,7 @@ func TestChangeAddressPathsReapplyHostFirewallLikeSetup(t *testing.T) {
 
 // W3-N-r2 role refusal: never collapse management and data onto the same address.
 func TestChangeAddressRefusesRoleCollapse(t *testing.T) {
+	restoreEnvAfterRun(t)
 	root := changeAddressFixture(t)
 	seedPlaneRuntime(t, root, "192.0.2.10", "198.51.100.10", "ens3", "ens4")
 	testHostFirewall = func(string, []string) (int, string) { return 0, "" }
@@ -142,6 +144,7 @@ func TestChangeAddressRefusesRoleCollapse(t *testing.T) {
 
 // W3-N-r2: in isolated mode, refuse an address that is already on the other plane's NIC.
 func TestChangeAddressRefusesIsolatedWrongNIC(t *testing.T) {
+	restoreEnvAfterRun(t)
 	root := changeAddressFixture(t)
 	seedPlaneRuntime(t, root, "192.0.2.10", "198.51.100.10", "ens3", "ens4")
 	priv.SetAddressOnInterfaceForTest(func(nic, ip string) bool {

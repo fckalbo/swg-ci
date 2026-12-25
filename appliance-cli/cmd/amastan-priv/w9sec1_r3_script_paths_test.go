@@ -108,6 +108,7 @@ func TestPrivScriptPathsAreTheInstalledOnesWhenNothingIsInherited(t *testing.T) 
 
 // The one direct read the scan keeps (privFailsClosed): AMASTAN_PRIV_DRY without the marker refuses.
 func TestPrivDryWithoutTheMarkerRefusesTheVerb(t *testing.T) {
+	restoreEnvAfterRun(t)
 	withMarker(t, false)
 	t.Setenv("AMASTAN_PRIV_DRY", "1")
 	var code int

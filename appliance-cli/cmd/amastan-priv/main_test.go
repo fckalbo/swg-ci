@@ -10,6 +10,7 @@ import (
 )
 
 func TestDryRunKnownVerb(t *testing.T) {
+	restoreEnvAfterRun(t)
 	marker := filepath.Join(t.TempDir(), "disposable-vm-test")
 	if err := os.WriteFile(marker, []byte("1\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -33,12 +34,14 @@ func TestDryRunKnownVerb(t *testing.T) {
 }
 
 func TestRejectUnknownVerb(t *testing.T) {
+	restoreEnvAfterRun(t)
 	if code := run([]string{"bash", "-c", "id"}); code != 2 {
 		t.Fatalf("code=%d", code)
 	}
 }
 
 func TestLiveRuntimeRejectsBadFailMode(t *testing.T) {
+	restoreEnvAfterRun(t)
 	root := t.TempDir()
 	t.Setenv("AMASTAN_PRIV_LIVE_ROOT", root)
 	t.Setenv("AMASTAN_PRIV_DRY", "")
@@ -49,6 +52,7 @@ func TestLiveRuntimeRejectsBadFailMode(t *testing.T) {
 }
 
 func TestLiveSetHostnameUnderTestRoot(t *testing.T) {
+	restoreEnvAfterRun(t)
 	root := t.TempDir()
 	marker := filepath.Join(root, "disposable-vm-test")
 	if err := os.WriteFile(marker, []byte("1\n"), 0o644); err != nil {

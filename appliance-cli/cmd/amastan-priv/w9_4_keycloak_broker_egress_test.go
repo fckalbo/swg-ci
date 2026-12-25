@@ -43,6 +43,7 @@ type brokerEgressRig struct {
 
 func newBrokerEgressRig(t *testing.T) *brokerEgressRig {
 	t.Helper()
+	restoreEnvAfterRun(t)
 	rig := &brokerEgressRig{root: livePrivTestRoot(t)}
 	if code := run([]string{"runtime-set", "SWG_COMPOSE_CMD=" + brokerCompose}); code != 0 {
 		t.Fatalf("runtime-set: %d", code)

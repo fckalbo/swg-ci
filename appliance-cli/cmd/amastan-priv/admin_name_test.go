@@ -44,6 +44,7 @@ func readEnv(t *testing.T, path string) stackenv.SecretVars {
 }
 
 func TestAdminNameSetSavesTheNameAndRestartsTheStack(t *testing.T) {
+	restoreEnvAfterRun(t)
 	root, dotenv, runtime := adminNameRoot(t, true)
 	restarts := 0
 	testStackRestarter = func() error { restarts++; return nil }
@@ -67,6 +68,7 @@ func TestAdminNameSetSavesTheNameAndRestartsTheStack(t *testing.T) {
 }
 
 func TestAdminNameSetDashRemovesTheName(t *testing.T) {
+	restoreEnvAfterRun(t)
 	_, dotenv, runtime := adminNameRoot(t, true)
 	testStackRestarter = func() error { return nil }
 	t.Cleanup(func() { testStackRestarter = nil })
@@ -85,6 +87,7 @@ func TestAdminNameSetDashRemovesTheName(t *testing.T) {
 }
 
 func TestAdminNameSetRefusesBeforeSetupAndBadNames(t *testing.T) {
+	restoreEnvAfterRun(t)
 	_, dotenv, _ := adminNameRoot(t, false)
 	testStackRestarter = func() error { t.Error("restart before Setup"); return nil }
 	t.Cleanup(func() { testStackRestarter = nil })
@@ -102,6 +105,7 @@ func TestAdminNameSetRefusesBeforeSetupAndBadNames(t *testing.T) {
 }
 
 func TestAdminNameSetReportsAFailedRestart(t *testing.T) {
+	restoreEnvAfterRun(t)
 	root, _, _ := adminNameRoot(t, true)
 	testStackRestarter = func() error { return errors.New("keycloak unhealthy") }
 	t.Cleanup(func() { testStackRestarter = nil })

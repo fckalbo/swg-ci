@@ -12,6 +12,7 @@ import (
 // W1-D (F-004): host-firewall-apply runs the shipped script with "apply --wait 15": it waits a
 // little for a late data address, then loads what it can (review P2-3).
 func TestHostFirewallApplyRunsShippedScript(t *testing.T) {
+	restoreEnvAfterRun(t)
 	root := livePrivTestRoot(t)
 	var gotScript string
 	var gotArgs []string
@@ -33,6 +34,7 @@ func TestHostFirewallApplyRunsShippedScript(t *testing.T) {
 }
 
 func TestHostFirewallApplyRefusesArgumentsAndReportsFailure(t *testing.T) {
+	restoreEnvAfterRun(t)
 	livePrivTestRoot(t)
 	called := false
 	testHostFirewall = func(string, []string) (int, string) {
@@ -51,6 +53,7 @@ func TestHostFirewallApplyRefusesArgumentsAndReportsFailure(t *testing.T) {
 // Review P2-3: a plane still waiting for its address (script exit 3) is not a Setup failure:
 // the baseline and the other plane are loaded and the check timer opens it later.
 func TestHostFirewallApplyWaitingPlaneIsNotAFailure(t *testing.T) {
+	restoreEnvAfterRun(t)
 	livePrivTestRoot(t)
 	testHostFirewall = func(string, []string) (int, string) {
 		return 3, "WAITING: data plane closed: data address 10.0.3.15 is on no interface"
@@ -78,6 +81,7 @@ func markSetupDone(t *testing.T, root string) {
 // Review P2-2: after Setup, a plane address changed over the SSH gate (runtime-set) re-applies
 // the host firewall in the same operation; if that fails the change is undone and reported.
 func TestRuntimeSetPlaneAddressReappliesFirewallAfterSetup(t *testing.T) {
+	restoreEnvAfterRun(t)
 	root := livePrivTestRoot(t)
 	var calls [][]string
 	testHostFirewall = func(_ string, args []string) (int, string) {
@@ -110,6 +114,7 @@ func TestRuntimeSetPlaneAddressReappliesFirewallAfterSetup(t *testing.T) {
 }
 
 func TestRuntimeSetUndoneWhenFirewallReapplyFails(t *testing.T) {
+	restoreEnvAfterRun(t)
 	root := livePrivTestRoot(t)
 	testHostFirewall = func(string, []string) (int, string) { return 0, "" }
 	t.Cleanup(func() { testHostFirewall = nil })
@@ -224,6 +229,7 @@ func TestNetplanApplyBeforeSetupLeavesTheFirewallToSetup(t *testing.T) {
 
 // Review P3-3: a staging path with ".." is refused before anything is read or deleted.
 func TestGrubPasswordInstallRefusesDotDotAndDeletesNothing(t *testing.T) {
+	restoreEnvAfterRun(t)
 	root, _ := grubRoot(t, true)
 	victim := filepath.Join(root, "etc/hostname")
 	if err := os.WriteFile(victim, []byte("swg01\n"), 0o644); err != nil {
@@ -270,6 +276,7 @@ func grubRoot(t *testing.T, unrestricted bool) (root, staging string) {
 }
 
 func TestGrubPasswordInstallReplacesTheBuildLock(t *testing.T) {
+	restoreEnvAfterRun(t)
 	root, staging := grubRoot(t, true)
 	updated := 0
 	testUpdateGrub = func() error { updated++; return nil }
@@ -304,6 +311,7 @@ func TestGrubPasswordInstallReplacesTheBuildLock(t *testing.T) {
 }
 
 func TestGrubPasswordInstallRestoresTheLockWhenUpdateGrubFails(t *testing.T) {
+	restoreEnvAfterRun(t)
 	root, staging := grubRoot(t, true)
 	testUpdateGrub = func() error { return errors.New("grub-mkconfig: syntax error") }
 	t.Cleanup(func() { testUpdateGrub = nil })
@@ -317,6 +325,7 @@ func TestGrubPasswordInstallRestoresTheLockWhenUpdateGrubFails(t *testing.T) {
 }
 
 func TestGrubPasswordInstallRefusesBadInput(t *testing.T) {
+	restoreEnvAfterRun(t)
 	root, staging := grubRoot(t, true)
 	testUpdateGrub = func() error { t.Fatal("update-grub must not run"); return nil }
 	t.Cleanup(func() { testUpdateGrub = nil })
@@ -336,6 +345,7 @@ func TestGrubPasswordInstallRefusesBadInput(t *testing.T) {
 }
 
 func TestGrubPasswordInstallLeavesAnUnlockedImageAlone(t *testing.T) {
+	restoreEnvAfterRun(t)
 	root, staging := grubRoot(t, false)
 	testUpdateGrub = func() error { t.Fatal("update-grub must not run"); return nil }
 	t.Cleanup(func() { testUpdateGrub = nil })
@@ -348,6 +358,7 @@ func TestGrubPasswordInstallLeavesAnUnlockedImageAlone(t *testing.T) {
 }
 
 func TestGrubPasswordInstallRefusedAfterSetup(t *testing.T) {
+	restoreEnvAfterRun(t)
 	root, staging := grubRoot(t, true)
 	if err := os.MkdirAll(filepath.Join(root, "etc/amastan"), 0o750); err != nil {
 		t.Fatal(err)
@@ -364,6 +375,7 @@ func TestGrubPasswordInstallRefusedAfterSetup(t *testing.T) {
 // management plane from open to waiting. The re-apply asks the script to refuse that
 // (--keep-mgmt-open, exit 4); the verb then fails, says why and rolls the change back.
 func TestRuntimeSetRefusedWhenItWouldCloseManagement(t *testing.T) {
+	restoreEnvAfterRun(t)
 	root := livePrivTestRoot(t)
 	testHostFirewall = func(string, []string) (int, string) { return 0, "" }
 	t.Cleanup(func() { testHostFirewall = nil })
@@ -402,6 +414,7 @@ func containsArg(args []string, want string) bool {
 
 // The Setup console keeps the ability to set any address: host-firewall-apply does not guard.
 func TestHostFirewallApplyFromSetupDoesNotGuardManagement(t *testing.T) {
+	restoreEnvAfterRun(t)
 	livePrivTestRoot(t)
 	var gotArgs []string
 	testHostFirewall = func(_ string, args []string) (int, string) {
@@ -421,6 +434,7 @@ func TestHostFirewallApplyFromSetupDoesNotGuardManagement(t *testing.T) {
 // same step, so the firewall is rendered from the address being applied; a refusal (exit 4)
 // rejects netplan try and puts the old address back.
 func TestNetplanApplyMovesTheManagementPlaneWithTheAddress(t *testing.T) {
+	restoreEnvAfterRun(t)
 	root, logPath := netplanTryFixture(t) // probe-mgmt staging holds 192.0.2.10
 	testHostFirewall = func(string, []string) (int, string) { return 0, "" }
 	t.Cleanup(func() { testHostFirewall = nil })
@@ -455,6 +469,7 @@ func TestNetplanApplyMovesTheManagementPlaneWithTheAddress(t *testing.T) {
 }
 
 func TestNetplanApplyRefusedWhenItWouldCloseManagement(t *testing.T) {
+	restoreEnvAfterRun(t)
 	root, logPath := netplanTryFixture(t)
 	testHostFirewall = func(string, []string) (int, string) { return 0, "" }
 	t.Cleanup(func() { testHostFirewall = nil })

@@ -55,6 +55,7 @@ func isolatedNetplanYAML(mgmtNIC, dataNIC, mgmtCIDR, dataCIDR, gateway string) s
 
 // W3-N-r4: when Setup's applied netplan (and desired staging) cannot be read, refuse.
 func TestChangeAddressRefusesWhenAppliedNetplanMissing(t *testing.T) {
+	restoreEnvAfterRun(t)
 	root := changeAddressFixture(t)
 	// Runtime holds addresses only — nothing writes SWG_*_NIC in production.
 	seedPlaneRuntime(t, root, "192.0.2.10", "198.51.100.10", "", "")
@@ -71,6 +72,7 @@ func TestChangeAddressRefusesWhenAppliedNetplanMissing(t *testing.T) {
 
 // W3-N-r4: linked stays linked; only the changed plane's address moves; NIC preserved.
 func TestChangeAddressKeepsLinkedModeAndNIC(t *testing.T) {
+	restoreEnvAfterRun(t)
 	root := changeAddressFixture(t)
 	seedPlaneRuntime(t, root, "192.0.2.10", "198.51.100.10", "", "")
 	writeAppliedNetplan(t, root, linkedNetplanYAML("enp1s0", "192.0.2.10/24", "198.51.100.10/24", "192.0.2.1"))
@@ -102,6 +104,7 @@ func TestChangeAddressKeepsLinkedModeAndNIC(t *testing.T) {
 
 // W3-N-r4: isolated stays isolated with both NICs; other plane untouched.
 func TestChangeAddressKeepsIsolatedBothNICs(t *testing.T) {
+	restoreEnvAfterRun(t)
 	root := changeAddressFixture(t)
 	seedPlaneRuntime(t, root, "192.0.2.10", "198.51.100.10", "", "")
 	writeAppliedNetplan(t, root, isolatedNetplanYAML("enp1s0", "enp8s0", "192.0.2.10/24", "198.51.100.10/24", "192.0.2.1"))
@@ -137,6 +140,7 @@ func TestChangeAddressKeepsIsolatedBothNICs(t *testing.T) {
 
 // W3-N-r4: wrong-NIC refusal uses NICs from applied netplan (no SWG_*_NIC in env).
 func TestChangeAddressRefusesIsolatedWrongNICFromAppliedNetplan(t *testing.T) {
+	restoreEnvAfterRun(t)
 	root := changeAddressFixture(t)
 	seedPlaneRuntime(t, root, "192.0.2.10", "198.51.100.10", "", "")
 	writeAppliedNetplan(t, root, isolatedNetplanYAML("enp1s0", "enp8s0", "192.0.2.10/24", "198.51.100.10/24", "192.0.2.1"))

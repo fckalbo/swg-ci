@@ -48,6 +48,18 @@ func w9RefreshRoot(t *testing.T) (root string, calls *[]string) {
 			t.Fatal(err)
 		}
 	}
+	// W9 item 7 round 2 (Q-UNITS): the other shipped units the refresh installs (setup only).
+	w97LayUnitSources(t, root)
+	// W9 item 7 round 3 (Q-HARDEN): the two security files and a passing sshd -t (setup only).
+	w97LayHardenSources(t, root)
+	w97FakeSSH(t, root)
+	// W9 item 7 rebase round, B (Q-B-ASSERT): the box's sshd_config, the Ubuntu default (setup only).
+	if err := os.MkdirAll(filepath.Join(root, "etc/ssh/sshd_config.d"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "etc/ssh/sshd_config"), []byte("Include /etc/ssh/sshd_config.d/*.conf\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	// W9-SEC1 R4: amastan-wait-online is shipped too (setup only).
 	for _, rel := range []string{"packaging/host/firewall/amastan-host-firewall.sh", "packaging/host/firewall/amastan-egress-state-write", "packaging/host/firewall/amastan-wait-online"} {
 		if err := os.WriteFile(filepath.Join(opt, rel), []byte("#!/bin/sh\n"), 0o640); err != nil {

@@ -15,7 +15,27 @@ const (
 	BinID          = "/usr/bin/id"
 	BinNetplan     = "/usr/sbin/netplan"
 	BinIP          = "/usr/sbin/ip"
+	// W9 item 7 round 3 (Q-HARDEN): the update checks a new sshd drop-in with sshd -t on a
+	// throwaway host key before it installs it.
+	BinSSHD      = "/usr/sbin/sshd"
+	BinSSHKeygen = "/usr/bin/ssh-keygen"
 )
+
+// ResolveSSHDBin returns the sshd binary (test override only with disposable marker).
+func ResolveSSHDBin() string {
+	if p, ok := diskencrypt.ResolveTestEnv("AMASTAN_SSHD_BIN"); ok && p != "" {
+		return p
+	}
+	return BinSSHD
+}
+
+// ResolveSSHKeygenBin returns the ssh-keygen binary (test override only with disposable marker).
+func ResolveSSHKeygenBin() string {
+	if p, ok := diskencrypt.ResolveTestEnv("AMASTAN_SSH_KEYGEN_BIN"); ok && p != "" {
+		return p
+	}
+	return BinSSHKeygen
+}
 
 // ResolveNetplanBin returns the netplan binary (test override only with disposable marker).
 func ResolveNetplanBin() string {

@@ -21,23 +21,129 @@ MAKE_TAR=0
 
 # W9 UPDATE-COMPOSE (docs/design/w9-1-siem-tls.md §14.16-§14.18): the files under /opt/amastan an
 # update ships. Each is copied to config/<path>, signed as a member and listed in config_paths, so
-# the install writes it and the rollback point keeps its previous bytes. Every watched file (see
-# update_config_path_watched) that changed since the base release must be here: the build stops
-# otherwise. One path per word, no comment inside the list. W9-2 (ruling W9-2 R5 item 4) needs
-# docker-compose.yml (the profiled metrics-push service and its WAL volume) and
-# scripts/release/lib-community-compose.sh (the --profile metrics-push switch): both are listed.
-# W9-5 needs compose/modules/alertmanager-pagerduty.yml (lib-modules.sh appends it) and the two
-# files it mounts into Alertmanager: monitoring/alertmanager/alertmanager.pagerduty.yml.tpl and
-# scripts/render-alertmanager-config.sh (not watched; a missing mount source becomes a directory).
-# W9-6 (ruling W9-6 R3 Q5) needs scripts/appliance/resolve_modules.py (amastan-priv own-monitoring
-# runs it from the install root), compose/modules/own-monitoring-env.yml (lib-modules.sh appends
-# it), lib-modules.sh and lib-community-compose.sh: the last two are already listed.
-# W9-4 (ruling LITE) needs compose/modules/keycloak-broker.yml (lib-modules.sh appends it).
-# W9-SEC1 gates the environment reads of amastan-wait-online (made 0755 by the update restart) and
-# puts the selftest root on amastan-selftest.service's command line: both are listed. W9-SEC1 R5
-# (review A P1): the gated root scripts systemd runs from /usr/local/sbin (the update restart
-# reinstalls them) and the gate helper they source from /opt/amastan are listed and watched.
+# the install writes it and the rollback point keeps its previous bytes.
+# W9 item 7 (RULING (CTO) Q-ITEM7): the list is derived, never edited by hand. Its one source of
+# truth is scripts/release/update_config_paths.py: what the box reads from its install root (the
+# compose files and their bind mounts, the stack start and its helpers, the host units the refresh
+# and the image install, the files the Go programs run), product-owned (box-local files never) and
+# touched since the base release. `update_config_paths.py --write` writes the block below;
+# `--table` says, per path, which reader needs it. The guard stops a build whose list is not the
+# derivation. One path per word, no comment inside the list.
 UPDATE_CONFIG_PATHS=(
+  .env.example
+  appliance-cli/internal/diskencrypt/amastan-test-env-vars.list
+  compose/admin-ui-https.yml
+  compose/archive/docker-compose.ha-data.yml
+  compose/community/appliance-ai-guard.yml
+  compose/community/appliance-ha-deps.yml
+  compose/community/appliance-mail.yml
+  compose/community/appliance-scan.yml
+  compose/community/appliance-services.yml
+  compose/layout/lite.yml
+  compose/layout/standard.yml
+  compose/modules/alertmanager-pagerduty.yml
+  compose/modules/goblin.yml
+  compose/modules/keycloak-broker.yml
+  compose/modules/own-monitoring-env.yml
+  compose/modules/sidecar-core-deps-standard.yml
+  compose/modules/sidecar-core-deps.yml
+  compose/modules/sidecar-runtime-env.yml
+  compose/overlays/mgmt-egress-alertmanager.yml
+  compose/overlays/mgmt-egress.yml
+  compose/packs/community-pack.yml
+  compose/packs/lite-ml-pin.yml
+  compose/packs/lite-pack.yml
+  config/envoy-sds-leaf.yaml
+  config/envoy/lua/pr15_response_scan.lua
+  config/haproxy.cfg
+  config/haproxy/haproxy-standard.cfg
+  config/packs/gateway-reserve.json
+  config/promtail/promtail-config.yaml
+  config/sku/community-lite.env
+  config/sku/community.env
+  docker-compose.appliance-data.yml
+  docker-compose.yml
+  monitoring/alertmanager/alertmanager.pagerduty.yml.tpl
+  monitoring/alertmanager/alertmanager.slack.yml.tpl
+  monitoring/alertmanager/alertmanager.webhook.yml.tpl
+  monitoring/alertmanager/alertmanager.yml
+  monitoring/prometheus/alert-rules-w3k-ca.yml
+  monitoring/prometheus/alert-rules-w3p-redis.yml
+  monitoring/prometheus/alert-rules-w6f-outage.yml
+  monitoring/prometheus/alert-rules-w6r-cert.yml
+  monitoring/prometheus/alert-rules.yml
+  monitoring/prometheus/prometheus-ha.yml
+  monitoring/prometheus/prometheus-standard.yml
+  monitoring/prometheus/prometheus.yml
+  packaging/host/firewall/amastan-egress-state-write
+  packaging/host/firewall/amastan-host-firewall.sh
+  packaging/host/firewall/amastan-wait-online
+  packaging/image/amastan-source-paths.txt
+  packaging/image/files/amastan-agent.service
+  packaging/image/files/amastan-ca-activated
+  packaging/image/files/amastan-ca-activated.path
+  packaging/image/files/amastan-ca-activated.service
+  packaging/image/files/amastan-data-disk-boot
+  packaging/image/files/amastan-data-disk-boot.service
+  packaging/image/files/amastan-data-disk-enrol
+  packaging/image/files/amastan-grow-later
+  packaging/image/files/amastan-grow-root
+  packaging/image/files/amastan-host-firewall.service
+  packaging/image/files/amastan-selftest.service
+  packaging/image/files/amastan-stack-up
+  packaging/image/files/amastan-stack.service
+  packaging/image/files/amastan-stack.service.d-data-disk-mount.conf
+  packaging/image/files/amastan-token-renew
+  packaging/image/files/amastan-token-renew.service
+  packaging/image/files/docker.service.d-data-disk-mount.conf
+  packaging/image/files/sshd_config.d-amastan-hardening.conf
+  packaging/image/files/sysctl.d-99-amastan-hardening.conf
+  packaging/image/scripts/lib-provision.sh
+  scripts/appliance/lib-modules.sh
+  scripts/appliance/lib-runtime-env.sh
+  scripts/appliance/lib-sso-enabled.sh
+  scripts/appliance/resolve_modules.py
+  scripts/appliance/stack-prepare/appeal-base.py
+  scripts/appliance/stack-prepare/lib-stack-prepare.sh
+  scripts/appliance/stack-prepare/redis-with-maxmemory.sh
+  scripts/appliance/stack-prepare/safe-owner.py
+  scripts/appliance/stack-prepare/sidecar-helper.py
+  scripts/appliance/stack-prepare/tls-bootstrap.py
+  scripts/goblin/pack_memory_budget.py
+  scripts/goblin/render-appliance-env.sh
+  scripts/identity/keycloak_configure_ai_swg.py
+  scripts/integrations/check_mgmt_egress_subnet.py
+  scripts/productization/amastan-test-env.sh
+  scripts/productization/disk-encryption/first-boot-enrol.sh
+  scripts/productization/install-host-branding.sh
+  scripts/release/lib-community-compose.sh
+  scripts/release/lib-verify-preloaded-images.sh
+  scripts/render-alertmanager-config.sh
+  scripts/runtime/cert_rotation_daemon.py
+  scripts/runtime/certmgmt/admin_ui.py
+  scripts/runtime/certmgmt/ca_lifecycle.py
+  scripts/runtime/certmgmt/ca_store.py
+  scripts/runtime/certmgmt/crypto.py
+  scripts/runtime/certmgmt/envoy_public.py
+  scripts/runtime/certmgmt/http_api.py
+  scripts/runtime/certmgmt/leaf_rotator.py
+  scripts/runtime/envoy-entrypoint.sh
+  scripts/runtime/mongo-rs-init-compose.sh
+  scripts/runtime/redis-with-requirepass.sh
+  scripts/runtime/render-envoy-configs.py
+  sidecar/app/identity/broker_host.py
+  sidecar/app/proxy_dest_guard.py
+  sidecar/app/templates/upstream_unreachable_reply.yaml
+  third_party/goblin/deploy/appliance/caddy/Caddyfile
+  third_party/goblin/deploy/appliance/goblin.compose.yml
+  third_party/goblin/deploy/appliance/seccomp/neko-session.json
+  third_party/goblin/scripts/g0-session-firewall.sh
+)
+# Lite is frozen (CTO lock, W9 item 7 brief): this is the list every edition shipped before item 7.
+# Round 2, Q-LITE (fail closed): no Lite bundle is built while this list misses a file a Lite box
+# reads that changed since the base (lite_frozen_incomplete, each file named;
+# `update_config_paths.py --lite-missing`). The guard refuses a box-local path in it too.
+UPDATE_CONFIG_PATHS_LITE=(
   docker-compose.yml
   docker-compose.appliance-data.yml
   compose/admin-ui-https.yml
@@ -57,7 +163,6 @@ UPDATE_CONFIG_PATHS=(
   compose/modules/sidecar-core-deps.yml
   compose/modules/sidecar-runtime-env.yml
   compose/overlays/mgmt-egress.yml
-  compose/overlays/mgmt-egress-alertmanager.yml
   compose/packs/community-pack.yml
   compose/packs/lite-ml-pin.yml
   compose/packs/lite-pack.yml
@@ -110,7 +215,13 @@ images/, sbom/, wasm/, migrations/, config/, optional agent/, and informational 
 
 --base-ref names the oldest release this update applies on (default: the one line of
 scripts/release/update-base-ref). The build stops when a watched file the image ships changed
-since that release and is not in UPDATE_CONFIG_PATHS.
+since that release and is not in UPDATE_CONFIG_PATHS, and when UPDATE_CONFIG_PATHS is not the
+derivation of scripts/release/update_config_paths.py (a box-local path, a derived one missing, or,
+against the pinned base, one more), when a host file the image installs is neither refreshed by
+the update nor named not needed, and when the mode a fresh image gives a listed path cannot be
+placed (the manifest's config_modes carries each one). --edition lite ships the frozen
+UPDATE_CONFIG_PATHS_LITE, and is refused (lite_frozen_incomplete) while that list misses a file a
+Lite box reads that changed since the base.
 
 --tar also writes amastan-update-<edition>-<version>.tar: the same directory as one
 POSIX pax tar (members relative to the bundle root, plain files and directories
@@ -137,6 +248,12 @@ done
 [[ -n $EXPORT_DIR && -n $OUT_DIR && -n $EDITION && -n $RELEASE_VERSION ]] \
   || die "--export-dir, --out, --edition and --release-version are required"
 [[ $EDITION == lite || $EDITION == community ]] || die "edition must be lite or community"
+# The Lite edition ships the frozen Lite list (see UPDATE_CONFIG_PATHS_LITE above).
+UPDATE_CONFIG_PATHS_EDITION=community
+if [[ $EDITION == lite ]]; then
+  UPDATE_CONFIG_PATHS=("${UPDATE_CONFIG_PATHS_LITE[@]}")
+  UPDATE_CONFIG_PATHS_EDITION=lite
+fi
 [[ -d $EXPORT_DIR ]] || die "export dir not found: $EXPORT_DIR"
 
 # W9 UPDATE-COMPOSE condition 3: nothing forgotten. Runs before anything is copied.
@@ -216,7 +333,53 @@ update_config_paths_guard() {
     fi
   done <<<"$changes"
   ((problems == 0)) || die "update_config_paths: the update would leave the box on a stale compose set (see above)"
+  # W9 item 7: the list is the derivation (update_config_paths.py). Every edition: no box-local
+  # path (update_config_path_box_local). Community: every file the box reads and the release line
+  # touched since this base is listed (update_config_path_underived); against the pinned base
+  # (scripts/release/update-base-ref) nothing else is (update_config_path_overlisted). Lite: its
+  # list is frozen, so only box-local paths are refused here (the Q-LITE check follows).
+  local derive=$REPO_ROOT/scripts/release/update_config_paths.py pinned="" mode
+  [[ -f $derive ]] || die "update_config_paths: missing $derive (the derivation of UPDATE_CONFIG_PATHS)"
+  if [[ -f $REPO_ROOT/scripts/release/update-base-ref ]]; then
+    pinned="$(sed -n '1{s/[[:space:]]//g;p;}' "$REPO_ROOT/scripts/release/update-base-ref")"
+    pinned="$(git -C "$REPO_ROOT" rev-parse --verify --quiet "${pinned}^{commit}" 2>/dev/null || true)"
+  fi
+  if [[ $UPDATE_CONFIG_PATHS_EDITION == lite ]]; then
+    mode=--box-local-only
+  elif [[ $commit == "$pinned" ]]; then
+    mode=--exact
+  else
+    mode=--superset
+  fi
+  local listed_ok=1
+  python3 "$derive" --root "$REPO_ROOT" --base-ref "$commit" --check-paths "${UPDATE_CONFIG_PATHS[@]}" "$mode" || listed_ok=0
+  # W9 item 7 round 2, Q-LITE (fail closed): the frozen Lite list ships only while it misses no file
+  # a Lite box reads that changed since the pinned base (or this --base-ref). A checkout without the
+  # pinned base cannot check that, and is refused the same way.
+  if [[ $UPDATE_CONFIG_PATHS_EDITION == lite ]]; then
+    local missing="" rc=0
+    if [[ -z $pinned ]]; then
+      die "lite_frozen_incomplete: the pinned base ($(sed -n 1p "$REPO_ROOT/scripts/release/update-base-ref" 2>/dev/null)) is not in this checkout, so the frozen Lite list cannot be checked; no Lite bundle"
+    fi
+    missing="$(python3 "$derive" --root "$REPO_ROOT" --base-ref "$commit" --lite-missing)" || rc=$?
+    if ((rc != 0)); then
+      [[ -n $missing ]] || die "lite_frozen_incomplete: the Lite check failed (see above); no Lite bundle"
+      die "lite_frozen_incomplete: the frozen Lite list (UPDATE_CONFIG_PATHS_LITE) misses files a Lite box reads that changed since the base; no Lite bundle: ${missing//$'\n'/ }"
+    fi
+  fi
+  ((listed_ok)) || die "update_config_paths: UPDATE_CONFIG_PATHS is not the derivation (see above; update_config_paths.py --write)"
+  # Q-UNITS: every host file the image installs from the install root is refreshed by the update, or
+  # named not needed; a not-needed one touched since this base stops here (decide it).
+  python3 "$derive" --root "$REPO_ROOT" --base-ref "$commit" --units-check \
+    || die "update_host_units: a host file the image installs is neither refreshed nor named not needed (see above)"
+  # Q-MODE: the mode a fresh image gives each path and each directory above it (the signed
+  # manifest's config_modes); a path whose image mode cannot be placed stops the build.
+  python3 "$derive" --root "$REPO_ROOT" --modes "${UPDATE_CONFIG_PATHS[@]}" "$WASM_LIVE" >"$MODES_JSON" \
+    || die "update_config_paths: an image mode cannot be placed (see above)"
 }
+WASM_LIVE=config/my_wasm_filter.wasm
+MODES_JSON=$(mktemp)
+trap 'rm -f "$MODES_JSON"' EXIT
 update_config_paths_guard
 
 EMIT="$REPO_ROOT/scripts/release/emit-release-sbom.py"
@@ -237,7 +400,7 @@ done
 EXPORT_MANIFEST="$EXPORT_DIR/manifest.json"
 SBOM_INPUT=$(mktemp)
 LISTED_FILE=$(mktemp)
-trap 'rm -f "$SBOM_INPUT" "$SBOM_INPUT.images" "$LISTED_FILE"' EXIT
+trap 'rm -f "$SBOM_INPUT" "$SBOM_INPUT.images" "$LISTED_FILE" "$MODES_JSON"' EXIT
 
 # Copy image tarballs from export-images layout (bundle_format 2).
 if [[ -d $EXPORT_DIR/images ]]; then
@@ -391,9 +554,9 @@ else
   printf 'release-pub-informational\n' >"$BUNDLE/RELEASE.pub"
 fi
 
-python3 - "$BUNDLE" "$RELEASE_VERSION" "$GIT_REF" "$EDITION" "$SBOM_INPUT.images" <<'PY'
+python3 - "$BUNDLE" "$RELEASE_VERSION" "$GIT_REF" "$EDITION" "$SBOM_INPUT.images" "$MODES_JSON" "$WASM_LIVE" <<'PY'
 import hashlib, json, os, sys, pathlib, datetime
-bundle, release_version, git_ref, edition, images_path = sys.argv[1:6]
+bundle, release_version, git_ref, edition, images_path, modes_path, wasm_live = sys.argv[1:8]
 images = json.load(open(images_path, encoding="utf-8"))
 root = pathlib.Path(bundle)
 
@@ -440,7 +603,22 @@ if agent_files:
     # directory marker only
     agent = {"present": True, "path": "agent/"}
 
+# W9 item 7 round 2 (Q-MODE): the mode a fresh image gives each installed file and each directory
+# above it (update_config_paths.py --modes); the updater sets exactly these.
+fresh = json.load(open(modes_path, encoding="utf-8"))
+installed = sorted(r[len("config/"):] for r in members if r.startswith("config/")) + ([wasm_live] if wasm else [])
+config_modes = {}
+for rel in installed:
+    parts = rel.split("/")
+    for key in ["/".join(parts[:i]) + "/" for i in range(1, len(parts))] + [rel]:
+        if key not in fresh:
+            raise SystemExit(f"build-update-bundle: update_config_path_mode_unplaced:{key} (no image mode derived)")
+        config_modes[key] = fresh[key]
+
 man = {
+    # W9 item 7 round 3 (Q-OLD-UPDATER): the format the updater reads (update.ManifestFormat); it
+    # refuses a manifest without it, of another one, or with a field it does not know.
+    "manifest_format": 1,
     "release_version": release_version,
     "git_ref": git_ref,
     "edition": edition,
@@ -450,6 +628,7 @@ man = {
     # Every file copied under config/ (UPDATE_CONFIG_PATHS), relative to the install root.
     "config_paths": sorted(r[len("config/"):] for r in members if r.startswith("config/")),
     "wasm": wasm,
+    "config_modes": dict(sorted(config_modes.items())),
     "sbom": [r for r in ("sbom/cyclonedx.json", "sbom/spdx.json") if r in members],
     "migrations": [],  # round 2: zero irreversible; empty list of steps
     "agent_package": agent,

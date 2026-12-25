@@ -28,6 +28,11 @@ func buildBundleWithConfigs(t *testing.T, root, version string, keys fixtureKeys
 		writeFile(t, filepath.Join(bundle, member), body)
 		man.ConfigPaths = append(man.ConfigPaths, rel)
 		man.Members[filepath.ToSlash(member)] = shaFile(t, filepath.Join(bundle, member))
+		// W9 item 7 round 2 (Q-MODE): the image mode of the file and of each directory above it.
+		man.ConfigModes[filepath.ToSlash(rel)] = "0644"
+		for d := filepath.Dir(rel); d != "."; d = filepath.Dir(d) {
+			man.ConfigModes[filepath.ToSlash(d)+"/"] = "0755"
+		}
 	}
 	var size int64
 	for rel := range man.Members {

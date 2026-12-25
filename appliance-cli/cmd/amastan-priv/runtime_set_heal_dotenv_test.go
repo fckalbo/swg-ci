@@ -12,6 +12,7 @@ import (
 // F-141: runtime-set rewrites .env when it differs from runtime.env, even if runtime.env
 // already holds the value.
 func TestRuntimeSetHealsDifferingDotenv(t *testing.T) {
+	restoreEnvAfterRun(t)
 	root := livePrivTestRoot(t)
 	etc := filepath.Join(root, "etc", "amastan")
 	opt := filepath.Join(root, "opt", "amastan")

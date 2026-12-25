@@ -9,6 +9,7 @@ import (
 
 // r1-rc8 review B4: a failed stack start must leave Apply re-runnable.
 func TestSetupFinishRemovesMarkerWhenStackFails(t *testing.T) {
+	restoreEnvAfterRun(t)
 	root := livePrivTestRoot(t)
 	testStackStarter = func() error { return errors.New("compose up failed") }
 	t.Cleanup(func() { testStackStarter = nil })

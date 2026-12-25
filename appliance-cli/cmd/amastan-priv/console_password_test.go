@@ -9,6 +9,7 @@ import (
 )
 
 func TestConsolePasswordInstallWritesRootOnlyHash(t *testing.T) {
+	restoreEnvAfterRun(t)
 	root := livePrivTestRoot(t)
 	hash, err := sessionlock.HashPassword("BatteryStaple2Horse")
 	if err != nil {
@@ -38,6 +39,7 @@ func TestConsolePasswordInstallWritesRootOnlyHash(t *testing.T) {
 }
 
 func TestConsolePasswordInstallRejectsPlaintext(t *testing.T) {
+	restoreEnvAfterRun(t)
 	root := livePrivTestRoot(t)
 	staging := "/run/amastan/console-password.staging"
 	_ = os.MkdirAll(filepath.Join(root, "run/amastan"), 0o700)

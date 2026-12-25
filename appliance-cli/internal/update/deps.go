@@ -29,11 +29,33 @@ type Deps struct {
 	InstalledVersion func() (string, error)
 	DockerLoad       func(imageTar string) error
 	StackRestart     func() error
-	Now              func() time.Time
-	After            func(d time.Duration) <-chan time.Time
+	// UnitsChanged (W9 item 7 round 2, Q-UNITS): the host units the last StackRestart's refresh
+	// installed with new bytes. None of them is restarted there: each applies at its next start or
+	// the next reboot (apply lists them in its result). nil: none reported.
+	UnitsChanged func() []UnitChange
+	// Notes (W9 item 7 rebase round, B): what the last StackRestart's refresh has to tell the
+	// operator, by name (the update result's "notes"), e.g. "sshd_hardening_not_included": the box's
+	// sshd_config does not include sshd_config.d, so sshd does not read the hardening drop-in.
+	// nil: none.
+	Notes func() []string
+	Now   func() time.Time
+	After func(d time.Duration) <-chan time.Time
 	// DirectoryFromMgmt (W9-4): the directory probe run from the path Keycloak has after the
 	// update (management egress). Warns only (PreCheckWarnings); nil means "could not be checked".
 	DirectoryFromMgmt func() (DirectoryProbe, error)
+}
+
+// When a changed unit applies (UnitChange.Applies).
+const (
+	UnitAppliesNow               = "now"                  // the update restarts it (the stack, the host firewall)
+	UnitAppliesNextStartOrReboot = "next_start_or_reboot" // its next start, or the next reboot
+)
+
+// UnitChange is one host unit (a unit file or a drop-in) an update installed with new bytes.
+type UnitChange struct {
+	Unit    string `json:"unit"`    // the unit file, or "<unit>.d/<drop-in>" (a drop-in template: its file name)
+	Path    string `json:"path"`    // where it was installed
+	Applies string `json:"applies"` // UnitAppliesNow | UnitAppliesNextStartOrReboot
 }
 
 // DirectoryProbe is the result of the directory probe from the management address (W9-4 §7.1):
