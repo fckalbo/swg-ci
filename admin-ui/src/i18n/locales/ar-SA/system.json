@@ -243,7 +243,7 @@
     "download": "تنزيل",
     "downloading": "جارٍ التنزيل…",
     "downloadFailed": "فشل التنزيل",
-    "restore": "يعيد",
+    "restore": "استعادة",
     "restoreDialogTitle": "استعادة النسخة الاحتياطية للسياسات؟",
     "restoreDialogDescription": "يؤدي هذا إلى استبدال بيانات سياسة Redis للمستأجر العالمي. لا تُعاد بيانات التدقيق في Mongo من الأرشيف. الشهادات ومفاتيح CA ليست في هذه اللقطة.",
     "restoring": "جارٍ الاستعادة…",
@@ -251,9 +251,22 @@
     "typeReplace": "اكتب replace للتأكيد",
     "colRules": "القواعد",
     "rulesNotAvailable": "غير متاح بعد",
-    "restored": "المستعادة",
+    "restored": "تمت الاستعادة",
+    "restoredWithProblems": "تمت الاستعادة مع مشكلات: اقرأ الملاحظات أدناه.",
+    "restoreWarningsTitle": "ملاحظات عن هذه الاستعادة",
     "restoredDetail": "تم تحديث مفاتيح السياسة. قم بتحديث صفحات السياسة إذا لزم الأمر.",
     "notFullRestore": "هذه ليست استعادة كاملة للجهاز.",
+    "notInBackup": {
+      "title": "ما لا تحتويه النسخة الاحتياطية",
+      "body": "تُبقي الاستعادة هذه العناصر كما هي على هذا الجهاز.",
+      "items": {
+        "identity_rules": "قواعد الويب للأشخاص والمجموعات",
+        "siem_destination": "وجهة SIEM",
+        "pagerduty_key": "مفتاح PagerDuty",
+        "metrics_push_destinations": "وجهات إرسال المقاييس",
+        "chat_channels": "قنوات الدردشة"
+      }
+    },
     "createdToast": "تم إنشاء النسخة",
     "saveFailed": "لم يتغيّر شيء — {{detail}}",
     "saveFailedTitle": "فشل الحفظ",

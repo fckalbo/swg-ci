@@ -14,6 +14,7 @@ import { useToast } from '@/components/ksar/ToastProvider.jsx'
 import { api } from '@/shared/lib/api.js'
 import { formatApiError } from '@/shared/lib/formatApiError.js'
 import { Navigate } from 'react-router-dom'
+import { NOT_IN_BACKUP_IDS } from './notInBackup.js'
 
 export default function BackupPage() {
   const { t } = useTranslation()
@@ -27,6 +28,11 @@ export default function BackupPage() {
   const [downloading, setDownloading] = useState(null)
   const [downloadError, setDownloadError] = useState('')
   const [uploadError, setUploadError] = useState('')
+  // Every warning of the last restore, in the answer's order (row 16: not only warnings[0]).
+  const [restoreWarnings, setRestoreWarnings] = useState([])
+  // W8-RESTORE-PROBLEM-TONE: warnings other than W9's fixed not-in-backup notice (always the last entry when the
+  // answer has not_in_backup). Any of them keeps the warning tone and the "with problems" toast.
+  const [restoreProblemCount, setRestoreProblemCount] = useState(0)
 
   function isMissingIntegrityError(err) {
     const detail = String(err?.response?.data?.detail ?? formatApiError(err) ?? '').toLowerCase()
@@ -118,11 +124,11 @@ export default function BackupPage() {
       setRestoreFile(null)
       setIntegritySkipPending(false)
       setRestoreError('')
-      if (warnings.length > 0) {
-        toast(`${t('backup.restored')} — ${warnings[0]}`)
-      } else {
-        toast(t('backup.restored'))
-      }
+      const hasNotInBackup = Array.isArray(data?.not_in_backup) && data.not_in_backup.length > 0
+      const problems = Math.max(0, warnings.length - (hasNotInBackup ? 1 : 0))
+      setRestoreWarnings(warnings)
+      setRestoreProblemCount(problems)
+      toast(problems > 0 ? t('backup.restoredWithProblems') : t('backup.restored'))
     },
     onError: (err) => {
       if (err?.code === 'MISSING_INTEGRITY' || err?.message === 'MISSING_INTEGRITY') {
@@ -131,6 +137,8 @@ export default function BackupPage() {
         return
       }
       setRestoreError(formatApiError(err))
+      setRestoreWarnings([])
+      setRestoreProblemCount(0)
     },
   })
 
@@ -138,6 +146,8 @@ export default function BackupPage() {
     setRestoreFile(null)
     setIntegritySkipPending(false)
     setRestoreError('')
+    setRestoreWarnings([])
+    setRestoreProblemCount(0)
     restoreMut.reset()
   }
 
@@ -213,6 +223,29 @@ export default function BackupPage() {
         {t('backup.notFullRestore')}
       </Notice>
 
+      {/* Row 16: static, so it reads the same before and after a restore. Notice's body is a <p>, so the
+          list sits beside it, never inside (#373 review P2). */}
+      <div data-testid="backup-not-in-backup">
+        <Notice tone="info" title={t('backup.notInBackup.title')}>
+          {t('backup.notInBackup.body')}
+        </Notice>
+        <ul className="mt-2 list-disc ps-9 text-[0.8125rem] text-ink-slate">
+          {NOT_IN_BACKUP_IDS.map((id) => (
+            <li key={id}>{t(`backup.notInBackup.items.${id}`)}</li>
+          ))}
+        </ul>
+      </div>
+
+      {restoreWarnings.length > 0 ? (
+        <div data-testid="backup-restore-warnings">
+          <Notice tone={restoreProblemCount > 0 ? 'warning' : 'info'} title={t('backup.restoreWarningsTitle')} />
+          <ul className="mt-2 list-disc ps-9 text-[0.8125rem] text-ink-slate">
+            {restoreWarnings.map((w, i) => (
+              <li key={`${i}-${w}`}>{w}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
       {createMut.isError ? (
         <Notice tone="warning" title={t('backup.saveFailedTitle')}>
           {t('backup.saveFailed', { detail: formatApiError(createMut.error) })}
@@ -298,6 +331,8 @@ export default function BackupPage() {
                       onClick={() => {
                         setIntegritySkipPending(false)
                         setRestoreError('')
+                        setRestoreWarnings([])
+                        setRestoreProblemCount(0)
                         restoreMut.reset()
                         setRestoreFile(r.filename)
                       }}
