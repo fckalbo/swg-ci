@@ -303,6 +303,98 @@ else
   log "management egress off: host firewall baseline not verified in this start"
 fi
 
+# W9 Goblin hold bell, RULING (CTO) Q-HOLD-CHOWN (a): the prepare step chowns config/goblin, and so the
+# hold file, to the sidecar uid (lib-stack-prepare.sh), and the readers trust only root's plain file.
+# So a hold an earlier start recorded is read here, before the prepare step, by the readers' own rules
+# (no symlink, a regular file by fstat on the opened fd, owner 0, no group or other write bit, 1 to 4096
+# bytes; the cleared marker {"held":false} is kept like any other such file), and only then are its
+# bytes kept in memory. Right after the prepare step goblin_hold_write writes exactly those bytes again:
+# a new root 0644 inode. The old inode is never opened for write, chmod-ed or chown-ed (in the prepare
+# window the sidecar may hold it open or swap the entry). Nothing kept: nothing written (Lite has no
+# hold file).
+GOBLIN_HOLD_FILE=$ROOT/config/goblin/session-bridge-hold.json
+
+# goblin_hold_write: writes stdin (at most 4 KiB) to the hold file by the writer's rules: a temp file in
+# the same directory, 0644, fsync, a rename over the path, then the directory fsynced. The start runs as
+# root (amastan-stack.service has no User=), so the file is root's: its readers trust only that.
+goblin_hold_write() {
+  "$STACK_PYTHON" -I -c '
+import os, sys, tempfile
+path = sys.argv[1]
+data = sys.stdin.buffer.read(4097)
+if not data or len(data) > 4096:
+    raise SystemExit(1)
+d = os.path.dirname(path)
+fd, tmp = tempfile.mkstemp(prefix=".session-bridge-hold.", dir=d)
+try:
+    with os.fdopen(fd, "wb") as f:
+        os.fchmod(f.fileno(), 0o644)
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
+except BaseException:
+    os.unlink(tmp)
+    raise
+try:
+    dfd = os.open(d, os.O_RDONLY)
+    try:
+        os.fsync(dfd)
+    finally:
+        os.close(dfd)
+except OSError:
+    pass' "$GOBLIN_HOLD_FILE"
+}
+
+# goblin_hold_capture: prints "kept <base64 of the bytes>" for a hold file the readers would trust,
+# "refused <why>" for one they would not, nothing when there is none.
+goblin_hold_capture() {
+  "$STACK_PYTHON" -I -c '
+import base64, errno, os, stat, sys
+try:
+    fd = os.open(sys.argv[1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+except FileNotFoundError:
+    raise SystemExit(0)
+except OSError as exc:
+    print("refused", "a symlink" if exc.errno == errno.ELOOP else type(exc).__name__)
+    raise SystemExit(0)
+why, data = "", b""
+try:
+    info = os.fstat(fd)
+    if not stat.S_ISREG(info.st_mode):
+        why = "not a regular file"
+    elif info.st_uid != 0:
+        why = "not owned by root"
+    elif info.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
+        why = "writable by group or other"
+    else:
+        while len(data) <= 4096:
+            chunk = os.read(fd, 4097 - len(data))
+            if not chunk:
+                break
+            data += chunk
+        if not data:
+            why = "empty"
+        elif len(data) > 4096:
+            why = "larger than 4 KiB"
+finally:
+    os.close(fd)
+if why:
+    print("refused", why)
+else:
+    print("kept", base64.b64encode(data).decode("ascii"))' "$GOBLIN_HOLD_FILE"
+}
+
+GOBLIN_HOLD_KEPT=""
+if ! _goblin_hold_seen=$(goblin_hold_capture 2>/dev/null); then
+  _goblin_hold_seen=""
+  [[ ! -e $GOBLIN_HOLD_FILE && ! -L $GOBLIN_HOLD_FILE ]] || _goblin_hold_seen="refused it could not be read"
+fi
+case $_goblin_hold_seen in
+  "kept "*) GOBLIN_HOLD_KEPT=${_goblin_hold_seen#kept } ;;
+  "refused "*) log "the Goblin hold file is not root's plain file (${_goblin_hold_seen#refused }: $GOBLIN_HOLD_FILE): it is not carried over the prepare step, and the console and amastan status ignore it" ;;
+esac
+
 # The prepare step, with the compose argv as the switch left it (its staged sidecar-a start
 # and the final `up` must agree on the sso profile).
 if declare -F amastan_stack_prepare >/dev/null; then
@@ -310,6 +402,14 @@ if declare -F amastan_stack_prepare >/dev/null; then
 else
   # No prepare library (a tree without it): nothing writes the secrets files here either.
   amastan_stack_verify_product_images
+fi
+# RULING (CTO) Q-HOLD-CHOWN (a): the bytes kept before the prepare step, written again as a new root
+# 0644 file (goblin_hold_write); a failure is said loudly and the start goes on as before.
+if [[ -n $GOBLIN_HOLD_KEPT ]]; then
+  if ! "$STACK_PYTHON" -I -c 'import base64, sys; sys.stdout.buffer.write(base64.b64decode(sys.argv[1], validate=True))' \
+    "$GOBLIN_HOLD_KEPT" 2>/dev/null | goblin_hold_write 2>/dev/null; then
+    log "AMASTAN SUPPORT: the Goblin hold recorded by an earlier start could not be written again after the prepare step ($GOBLIN_HOLD_FILE): the console and amastan status may ignore it until this start's session bridge check records or clears it"
+  fi
 fi
 
 # When SSO is off, stop and remove leftover Keycloak trio (keep keycloak_pgdata volume).
@@ -419,6 +519,114 @@ GOBLIN_UP_ARGS=()
 # This stack's compose project, for the hold's stop: the model's name when the model is read, else
 # the -p of SWG_COMPOSE_CMD (COMPOSE runs with it; stackenv.ComposeProjectName reads the same).
 GOBLIN_PROJECT=""
+# W9 Goblin hold bell (RULINGS (CTO) W9 GOBLIN HOLD DESIGN NOTE; GO Q-STACKUP-LITE (a)): a hold is
+# recorded in the stack root's config/goblin (the sidecars read it at /config/goblin, the directory
+# they already mount read-only; `amastan status` reads it on the host). It is advice for the admin,
+# never a control: nothing decides on it. A start that checked the session bridge and needed no hold
+# removes it; a model without the session bridge to check leaves it as it is. A failed write or
+# remove is said plainly, and the hold decision is the same either way. GOBLIN_HOLD_FILE and
+# goblin_hold_write are set before the prepare step (RULING (CTO) Q-HOLD-CHOWN (a)).
+# The reason code (the fixed set its readers accept) and, when the call site knows better ones than the
+# reason's own, the support steps of the next goblin_hold. Set just before that call.
+GOBLIN_HOLD_REASON=bridge_unknown
+GOBLIN_HOLD_STEPS=""
+# FINDING W9-HOLD-STEPS-NO-SHELL / RULING 1: a shipped box gives the customer no shell. The customer
+# step (admin_steps) is "restart" only where a test proves the start after a restart clears the cause
+# (tests/productization/image/test_amastan_stack_up_goblin_bridge.sh case 19); else "support". The
+# commands are support_steps, shown under "For Amastan support (support access, console menu 4)".
+GOBLIN_HOLD_CUSTOMER=support
+# 1 once the migration read a model with the session bridge to check; 1 once a hold was recorded.
+GOBLIN_BRIDGE_CHECKED=0
+GOBLIN_HELD=0
+# RULING (CTO) W9 HOLD-BELL OWN_STOP: what the hold's stop of this stack's own Goblin did (goblin_stop_own
+# sets it beside each line it logs): stopped | none_running | stop_failed | list_failed | project_unknown.
+# The readers show stop_failed, list_failed and project_unknown even while the remote browser answers
+# (the old Goblin may still run). It changes no decision.
+GOBLIN_OWN_STOP=""
+# grok review P3 (Lite): 1 once the compose model is known to run Goblin (the migration's "act": a service
+# on goblin-sessions; or, when the model cannot be read, a Goblin service in `compose config --services`,
+# the same question the migration's skip asks). A hold is recorded only then: Lite writes nothing new.
+GOBLIN_MODEL_HAS_GOBLIN=0
+
+# goblin_hold_record <detail>: writes the hold file (one JSON object: held, reason, detail, since in
+# UTC, release, admin_steps, support_steps, own_stop), at most 4 KiB, by goblin_hold_write.
+goblin_hold_record() {
+  local steps=$GOBLIN_HOLD_STEPS release="" customer
+  GOBLIN_HELD=1
+  ((GOBLIN_MODEL_HAS_GOBLIN == 1)) || return 0
+  if [[ -z $steps ]]; then
+    case $GOBLIN_HOLD_REASON in
+      bridge_remake_failed) steps="read the compose error in the start log (journalctl -u amastan-stack), fix it, then restart the services (systemctl restart amastan-stack): the next start makes the bridge again" ;;
+      bridge_icc_still_on) steps="check com.docker.network.bridge.enable_icc in the Goblin compose files (the start log: journalctl -u amastan-stack), then restart the services (systemctl restart amastan-stack)" ;;
+      *) steps="check that Docker answers (docker network ls) and read what could not be checked in the start log (journalctl -u amastan-stack), then restart the services (systemctl restart amastan-stack)" ;;
+    esac
+  fi
+  # The old Goblin may still run (its stop failed, or it could not be looked for): support stops it first.
+  case $GOBLIN_OWN_STOP in
+    stop_failed | list_failed | project_unknown)
+      steps="stop this appliance's own Goblin containers by hand (docker ps --filter label=com.docker.compose.service=goblin-control, the same for goblin-proxy, goblin-runner and goblin-turn, then docker stop <id>), then $steps" ;;
+  esac
+  # A restart is the customer step only where case 19 proves it, and never when the old Goblin could not
+  # even be looked for (list_failed, project_unknown).
+  customer="contact Amastan support; safe browsing stays off until Amastan support fixes it"
+  if [[ $GOBLIN_HOLD_CUSTOMER == restart ]]; then
+    case $GOBLIN_OWN_STOP in
+      stop_failed) customer="restart the appliance; the start then stops the old safe browser and makes the session bridge again. If this warning is still shown after the restart, contact Amastan support" ;;
+      stopped | none_running) customer="restart the appliance; the start then makes the session bridge again. If safe browsing is still off after the restart, contact Amastan support" ;;
+    esac
+  fi
+  if [[ -f ${RUNTIME%/*}/release.env ]]; then
+    release=$(sed -n 's/^AMASTAN_RELEASE_VERSION=//p' "${RUNTIME%/*}/release.env" 2>/dev/null | tail -n1) || release=""
+  fi
+  # The release comes only from release.env (the image build writes it); never from the environment.
+  if ! "$STACK_PYTHON" -I -c '
+import json, re, sys
+from datetime import datetime, timezone
+reason, detail, steps, release, own_stop, customer = sys.argv[1:7]
+if reason not in ("bridge_in_use", "bridge_unknown", "bridge_stop_failed", "bridge_remove_failed", "bridge_remake_failed", "bridge_icc_still_on"):
+    raise SystemExit(1)
+if own_stop not in ("stopped", "none_running", "stop_failed", "list_failed", "project_unknown"):
+    raise SystemExit(1)
+if re.search(r"docker|systemctl|journalctl|stack", customer, re.I):
+    raise SystemExit(1)
+release = release.strip().strip(chr(34) + chr(39))
+if not re.fullmatch(r"[rR]?[0-9]+(\.[0-9]+){0,2}(\+[0-9]+)?", release):
+    release = ""
+def clean(s, n):
+    s = re.sub(r"[\x00-\x1f\x7f-\x9f]", " ", s).strip()
+    return s if len(s) <= n else s[: n // 2 - 3] + "..." + s[-(n // 2):]
+n = 1500
+while True:
+    doc = {"held": True, "reason": reason, "detail": clean(detail, n), "since": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+           "release": release, "admin_steps": clean(customer, n), "support_steps": clean(steps, n), "own_stop": own_stop}
+    data = (json.dumps(doc, separators=(",", ":")) + "\n").encode("ascii")
+    if len(data) <= 4096:
+        break
+    n -= 100
+    if n < 200:
+        raise SystemExit(1)
+sys.stdout.buffer.write(data)' "$GOBLIN_HOLD_REASON" "$1" "$steps" "$release" "$GOBLIN_OWN_STOP" "$customer" 2>/dev/null \
+    | goblin_hold_write 2>/dev/null; then
+    log "the Goblin hold could not be recorded in $GOBLIN_HOLD_FILE (the console and amastan status then do not name it); the hold stands"
+  fi
+}
+
+# goblin_hold_clear: after a migration that checked the session bridge and needed no hold, a hold
+# recorded by an earlier start is removed (so it cannot outlive a good start). grok review P2: when it
+# cannot be removed it is overwritten (goblin_hold_write) with the cleared marker {"held":false}, which
+# every reader (the console, the bell, amastan status) takes as no hold; when that fails too, it is said
+# loudly for support (the readers may then still name the old hold).
+goblin_hold_clear() {
+  ((GOBLIN_BRIDGE_CHECKED == 1 && GOBLIN_HELD == 0)) || return 0
+  [[ -e $GOBLIN_HOLD_FILE || -L $GOBLIN_HOLD_FILE ]] || return 0
+  if rm -f -- "$GOBLIN_HOLD_FILE" 2>/dev/null && [[ ! -e $GOBLIN_HOLD_FILE && ! -L $GOBLIN_HOLD_FILE ]]; then
+    log "the Goblin hold recorded by an earlier start is cleared ($GOBLIN_HOLD_FILE): the session bridge needs no hold now"
+  elif printf '{"held":false}\n' | goblin_hold_write 2>/dev/null; then
+    log "the Goblin hold recorded by an earlier start could not be removed ($GOBLIN_HOLD_FILE); it was overwritten with the cleared marker {\"held\":false}, which the console and amastan status read as no hold"
+  else
+    log "AMASTAN SUPPORT: the Goblin hold recorded by an earlier start could neither be removed nor overwritten ($GOBLIN_HOLD_FILE): the console and amastan status may still name that old hold although the session bridge needs no hold now; remove it by hand (rm -f $GOBLIN_HOLD_FILE)"
+  fi
+}
 
 # goblin_compose_p: the value of -p in COMPOSE ("" when there is none).
 goblin_compose_p() {
@@ -441,10 +649,12 @@ goblin_stop_own() {
   local -a ids=()
   if [[ ! $project =~ ^[a-z0-9][a-z0-9_-]*$ ]]; then
     log "this stack's compose project name is unknown (the compose model could not be read and SWG_COMPOSE_CMD has no -p), so its Goblin containers were not looked for: the old Goblin may still be running (docker ps --filter label=com.docker.compose.service=goblin-control)"
+    GOBLIN_OWN_STOP=project_unknown
     return 0
   fi
   if ! out=$("$DOCKER" ps -q --no-trunc --filter "label=com.docker.compose.project=$project" 2>/dev/null); then
     log "the running containers of $project could not be listed, so its Goblin containers were not stopped: the old Goblin may still be running (docker ps --filter label=com.docker.compose.project=$project)"
+    GOBLIN_OWN_STOP=list_failed
     return 0
   fi
   while read -r cid; do
@@ -453,11 +663,14 @@ goblin_stop_own() {
       ids+=("$cid")
     fi
   done <<<"$out"
+  GOBLIN_OWN_STOP=none_running
   ((${#ids[@]} > 0)) || return 0
   if "$DOCKER" stop "${ids[@]}" >/dev/null 2>&1; then
     log "stopped this stack's own Goblin containers (${ids[*]}): safe browsing stays off until a start that can run it"
+    GOBLIN_OWN_STOP=stopped
   else
     log "this stack's own Goblin containers could not be stopped (docker stop ${ids[*]}): the old Goblin may still be running"
+    GOBLIN_OWN_STOP=stop_failed
   fi
 }
 
@@ -468,6 +681,7 @@ goblin_hold() {
   ((${#GOBLIN_UP_SERVICES[@]} > 0)) || die "safe browsing is off ($1), and the compose model has no other service to start"
   GOBLIN_UP_ARGS=("${GOBLIN_UP_SERVICES[@]}")
   log "safe browsing (the remote browser) is off: $1. The rest of the appliance starts; this start does not start or update the Goblin services (never on a session bridge with ICC on), and the console shows the remote browser as unavailable."
+  goblin_hold_record "$1"
 }
 
 # goblin_hold_unread: the compose model could not be read at the migration (a hold too). The
@@ -485,6 +699,7 @@ goblin_hold_unread() {
         GOBLIN_UP_SERVICES=()
         break
       fi
+      [[ " ${GOBLIN_SERVICES[*]} " != *" $s "* ]] || GOBLIN_MODEL_HAS_GOBLIN=1
       [[ " ${GOBLIN_SERVICES[*]} " == *" $s "* ]] || GOBLIN_UP_SERVICES+=("$s")
     done
   fi
@@ -581,6 +796,8 @@ print(" ".join(sorted(s for s in svcs if s not in goblin)))' "${GOBLIN_SERVICES[
     return 0
   }
   [[ $(sed -n 1p <<<"$model") == act ]] || return 0
+  GOBLIN_BRIDGE_CHECKED=1
+  GOBLIN_MODEL_HAS_GOBLIN=1
   name=$(sed -n 2p <<<"$model")
   project=$(sed -n 3p <<<"$model")
   read -r -a services <<<"$(sed -n 4p <<<"$model")"
@@ -626,6 +843,9 @@ print(" ".join(sorted(s for s in svcs if s not in goblin)))' "${GOBLIN_SERVICES[
   done < <(sed -n '2,$p' <<<"$state")
   if ((${#others[@]} > 0)); then
     log "$what ($name) still lets the containers on it reach each other (ICC on, made by an older release). This release needs it made again with ICC off, but containers other than this stack's own Goblin services are using it now: ${others[*]}. It is left as it is, and this stack's own Goblin containers are stopped (safe browsing is off until then). To finish: stop those containers (docker stop ${others[*]}), then restart the stack (systemctl restart amastan-stack): the start then removes the bridge and makes it again."
+    GOBLIN_HOLD_REASON=bridge_in_use
+    GOBLIN_HOLD_STEPS="stop the containers that use it (docker stop ${others[*]}), then restart the services (systemctl restart amastan-stack): the start then removes the bridge and makes it again"
+    GOBLIN_HOLD_CUSTOMER=restart
     goblin_hold "the session bridge $name still has ICC on and other containers use it (${others[*]})"
     return 0
   fi
@@ -633,6 +853,9 @@ print(" ".join(sorted(s for s in svcs if s not in goblin)))' "${GOBLIN_SERVICES[
     log "$what ($name) has ICC on: stopping this stack's own Goblin containers on it (${own_names[*]}) to make it again"
     if ! "$DOCKER" stop "${own_ids[@]}" >/dev/null 2>&1; then
       log "$what ($name) is left as it is: the Goblin containers on it could not be stopped (docker stop ${own_names[*]})"
+      GOBLIN_HOLD_REASON=bridge_stop_failed
+      GOBLIN_HOLD_STEPS="stop the Goblin containers on the session bridge (docker stop ${own_names[*]}), then restart the services (systemctl restart amastan-stack)"
+      GOBLIN_HOLD_CUSTOMER=restart
       goblin_hold "the Goblin containers on the session bridge $name could not be stopped, so it still has ICC on"
       return 0
     fi
@@ -645,18 +868,25 @@ print(" ".join(sorted(s for s in svcs if s not in goblin)))' "${GOBLIN_SERVICES[
     fi
     if ((rc != 0)) || [[ $(sed -n 1p <<<"$state") != on || -n $(sed -n '2,$p' <<<"$state") ]]; then
       log "$what ($name) is left as it is: after the stop it could not be read, or a container is still on it"
+      GOBLIN_HOLD_REASON=bridge_stop_failed
+      GOBLIN_HOLD_STEPS="see what is still on the session bridge (docker network inspect $name), stop it, then restart the services (systemctl restart amastan-stack)"
+      # A restart is proven for something still attached (case 19), not for an inspect that failed.
+      ((rc != 0)) || GOBLIN_HOLD_CUSTOMER=restart
       goblin_hold "the session bridge $name could not be emptied, so it still has ICC on"
       return 0
     fi
   fi
   if ! "$DOCKER" network rm "$name" >/dev/null 2>&1; then
     log "$what ($name) is left as it is: it has ICC on and nothing attached, but removing it failed (docker network rm $name)"
+    GOBLIN_HOLD_REASON=bridge_remove_failed
+    GOBLIN_HOLD_STEPS="remove the session bridge (docker network rm $name; the error says what holds it), then restart the services (systemctl restart amastan-stack)"
     goblin_hold "the session bridge $name still has ICC on (removing it failed)"
     return 0
   fi
   log "$what ($name) had ICC on and nothing attached: removed; compose makes it again from the shipped compose file"
   if ! "${COMPOSE[@]}" up --no-start --no-deps --no-build --pull never "${services[@]}" >&2; then
     log "$what ($name) was removed to turn ICC off, but compose could not make it again (see the compose error above); the next start tries again (systemctl restart amastan-stack)"
+    GOBLIN_HOLD_REASON=bridge_remake_failed
     goblin_hold "the session bridge $name could not be made again with ICC off"
     return 0
   fi
@@ -669,6 +899,7 @@ print(" ".join(sorted(s for s in svcs if s not in goblin)))' "${GOBLIN_SERVICES[
   fi
   if ((rc != 0)) || [[ $(sed -n 1p <<<"$state") != off ]]; then
     log "$what ($name) was made again but ICC is not off on it (check com.docker.network.bridge.enable_icc in the Goblin compose files)"
+    GOBLIN_HOLD_REASON=bridge_icc_still_on
     goblin_hold "the session bridge $name compose made does not have ICC off"
     return 0
   fi
@@ -685,6 +916,7 @@ amastan_mgmt_egress_gate "${COMPOSE[@]}"
 # W9 Goblin pins: before the up that starts Goblin (the prepare step starts only sidecar-a and its
 # dependencies), the session bridge gets ICC off.
 migrate_goblin_session_bridge
+goblin_hold_clear
 up_rc=0
 # Q-R2-DIE (B): under a Goblin hold (goblin_hold said why) GOBLIN_UP_ARGS names every service but
 # the Goblin ones; otherwise it is empty and every service starts.

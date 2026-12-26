@@ -13,7 +13,12 @@ import httpx
 from .. import database
 from ..cert_bands import cert_expiry_band, lifetime_band_thresholds as cert_band_thresholds
 from ..redis_call import redis_call_or_none
-from .catalog import EVENT_CATALOG, render_summary
+from .catalog import (
+    EVENT_CATALOG,
+    RBI_UNAVAILABLE_HOLD_RECORDED_SUMMARY,
+    RBI_UNAVAILABLE_HOLD_STOP_FAILED_SUMMARY,
+    render_summary,
+)
 from .policy import RoutingPolicy, load_routing_policy
 from .types import BANNER_REDIS_KEY, LDAP_LAST_TEST_REDIS_KEY
 
@@ -344,7 +349,37 @@ async def collect_notifications(policy: RoutingPolicy | None = None) -> dict[str
     except Exception:
         logger.warning("RBI availability probe failed", exc_info=True)
         rbi_available = False
-    if not rbi_available:
+    # W9 Goblin hold bell: a valid hold file names the recorded hold beside a failing probe (advice, read at
+    # most 4 KiB; anything unusable is ignored). RULING (CTO) W9 HOLD-BELL OWN_STOP: when the hold could not
+    # stop this stack's own Goblin, the old one may still run and the probe pass: shown then too. Same event
+    # id, severity and routing.
+    from ..rbi.goblin_hold import CAUSE as GOBLIN_HOLD_CAUSE, own_stop_failed, read_goblin_hold
+
+    hold = read_goblin_hold()
+    if hold is not None and (not rbi_available or own_stop_failed(hold)):
+        template = (
+            RBI_UNAVAILABLE_HOLD_STOP_FAILED_SUMMARY if own_stop_failed(hold) else RBI_UNAVAILABLE_HOLD_RECORDED_SUMMARY
+        )
+        add(
+            _item(
+                "rbi.unavailable",
+                sources=["rbi"],
+                fields={
+                    "available": bool(rbi_available),
+                    "cause": GOBLIN_HOLD_CAUSE,
+                    "reason": hold["reason"],
+                    "since": hold["since"],
+                    "admin_steps": hold["admin_steps"],
+                    "support_steps": hold["support_steps"],
+                    "own_stop": hold["own_stop"],
+                },
+                # RULING 1 (W9-HOLD-STEPS-NO-SHELL): the customer steps, then the commands under the support label.
+                summary=template.format(
+                    since=hold["since"], admin_steps=hold["admin_steps"], support_steps=hold["support_steps"]
+                ),
+            )
+        )
+    elif not rbi_available:
         add(_item("rbi.unavailable", sources=["rbi"], fields={"available": False}))
 
     if banner and banner.get("event_id") in EVENT_CATALOG:

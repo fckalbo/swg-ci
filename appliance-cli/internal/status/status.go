@@ -3,19 +3,23 @@ package status
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"math"
 	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/buildinfo"
@@ -80,11 +84,71 @@ type Report struct {
 	SelfTest      Field[SelfTestSummary]    `json:"last_selftest"`
 	Licence       Field[LicenceObservation] `json:"last_licence_observation"`
 	Resources     Resources                 `json:"resources"`
+	// SafeBrowsing is the Goblin hold amastan-stack-up recorded (W9 Goblin hold bell). Human output
+	// only: the --json schema (version 1) keeps its keys.
+	SafeBrowsing Field[string] `json:"-"`
+}
+
+// GoblinHoldMaxBytes bounds the hold file amastan-stack-up writes (config/goblin/session-bridge-hold.json).
+const GoblinHoldMaxBytes = 4096
+
+var goblinHoldReasons = map[string]bool{
+	"bridge_in_use": true, "bridge_unknown": true, "bridge_stop_failed": true,
+	"bridge_remove_failed": true, "bridge_remake_failed": true, "bridge_icc_still_on": true,
+}
+
+// goblinOwnStops: what the hold's stop of this stack's own Goblin did; true for the exact values that
+// mean the old Goblin may still run (RULING (CTO) W9 HOLD-BELL OWN_STOP).
+var goblinOwnStops = map[string]bool{
+	"stopped": false, "none_running": false, "stop_failed": true, "list_failed": true, "project_unknown": true,
+}
+
+// goblinHoldSupportLabel (FINDING W9-HOLD-STEPS-NO-SHELL / RULING 1): a shipped box gives the customer no
+// shell, so the detail and the commands come only after this label (the tty1 console's menu 4 is
+// "Support access": internal/console/menu.go).
+const goblinHoldSupportLabel = "For Amastan support (support access, console menu 4): "
+
+// grok review (W9 HOLD-BELL): config/goblin is the sidecar uid's (lib-stack-prepare.sh), so only root's
+// hold file (the writer: amastan-stack.service runs amastan-stack-up as root) with no group or other
+// write bit is read. Tests patch goblinHoldOwnerUID; no switch relaxes it.
+var goblinHoldOwnerUID uint32 = 0
+
+// goblinHoldShellWords is the writer's rule for the customer step (FINDING W9-HOLD-STEPS-NO-SHELL),
+// checked again on read: a hit gives goblinHoldSupportStep.
+var goblinHoldShellWords = regexp.MustCompile(`(?i)docker|systemctl|journalctl|stack`)
+
+const goblinHoldSupportStep = "contact Amastan support; safe browsing stays off until Amastan support fixes it"
+
+// readGoblinHoldFile reads the hold file following no symlink: a regular file owned by
+// goblinHoldOwnerUID, not writable by group or other, at most GoblinHoldMaxBytes (+1 read to see more).
+func readGoblinHoldFile(path string) ([]byte, error) {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, errors.New("not a regular file")
+	}
+	if st, ok := info.Sys().(*syscall.Stat_t); !ok || st.Uid != goblinHoldOwnerUID {
+		return nil, errors.New("not owned by root")
+	}
+	if info.Mode().Perm()&0o022 != 0 {
+		return nil, errors.New("writable by group or other")
+	}
+	return io.ReadAll(io.LimitReader(f, GoblinHoldMaxBytes+1))
 }
 
 // Dependencies makes collection deterministic and permits tests without Docker or host access.
 type Dependencies struct {
-	ReadFile       func(string) ([]byte, error)
+	ReadFile func(string) ([]byte, error)
+	// ReadHold reads the Goblin hold file (default readGoblinHoldFile: no symlink, root's, no group or
+	// other write).
+	ReadHold       func(string) ([]byte, error)
 	LoadRuntimeEnv func(string) (map[string]string, string)
 	Exec           func(string, ...string) ([]byte, error)
 	Statfs         func(string) (float64, error)
@@ -97,6 +161,7 @@ func DefaultDependencies() Dependencies {
 	runner := selftest.NewRunner(project, "", "")
 	return Dependencies{
 		ReadFile: os.ReadFile,
+		ReadHold: readGoblinHoldFile,
 		LoadRuntimeEnv: func(root string) (map[string]string, string) {
 			return selftest.LoadRuntimeEnv(selftest.RuntimeEnvPaths(root))
 		},
@@ -133,7 +198,87 @@ func Collect(root, stateDir string, deps Dependencies) Report {
 	report.Services = collectServices(deps.Exec, composeProject)
 	report.SelfTest, report.Licence = collectSelfTest(selftestPath(root, stateDir), now, deps.ReadFile)
 	report.Resources = collectResources(deps)
+	report.SafeBrowsing = safeBrowsingField(filepath.Join(root, "config", "goblin", "session-bridge-hold.json"), deps.ReadHold)
 	return report
+}
+
+// safeBrowsingField reads the Goblin hold amastan-stack-up recorded. It is advice: it says a hold was
+// recorded, never that it is the cause now (the Services line has the live state). No file is "no hold
+// recorded"; a file that cannot be read or is not a valid hold is "hold file unreadable", never "no hold".
+func safeBrowsingField(path string, readFile func(string) ([]byte, error)) Field[string] {
+	unreadable := Field[string]{Status: FieldUnavailable, Reason: "hold file unreadable (" + path + ")"}
+	data, err := readFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return available("no hold recorded")
+	}
+	if err != nil || len(data) > GoblinHoldMaxBytes {
+		return unreadable
+	}
+	// The cleared marker {"held":false} (a start that could not remove a hold left it) is no hold.
+	var marker struct {
+		Held *bool `json:"held"`
+	}
+	mdec := json.NewDecoder(bytes.NewReader(data))
+	mdec.DisallowUnknownFields()
+	if mdec.Decode(&marker) == nil && marker.Held != nil && !*marker.Held {
+		if _, err := mdec.Token(); errors.Is(err, io.EOF) {
+			return available("no hold recorded")
+		}
+	}
+	var hold struct {
+		Held         *bool   `json:"held"`
+		Reason       *string `json:"reason"`
+		Detail       *string `json:"detail"`
+		Since        *string `json:"since"`
+		Release      *string `json:"release"`
+		AdminSteps   *string `json:"admin_steps"`
+		SupportSteps *string `json:"support_steps"`
+		OwnStop      *string `json:"own_stop"`
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&hold); err != nil {
+		return unreadable
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return unreadable
+	}
+	if hold.Held == nil || !*hold.Held || hold.Reason == nil || !goblinHoldReasons[*hold.Reason] ||
+		hold.Detail == nil || hold.Since == nil || hold.Release == nil || hold.AdminSteps == nil || hold.SupportSteps == nil ||
+		hold.OwnStop == nil {
+		return unreadable
+	}
+	ownStopFailed, knownOwnStop := goblinOwnStops[*hold.OwnStop]
+	if !knownOwnStop {
+		return unreadable
+	}
+	since, err := time.Parse("2006-01-02T15:04:05Z", *hold.Since)
+	if err != nil || since.Format("2006-01-02T15:04:05Z") != *hold.Since {
+		return unreadable
+	}
+	detail, steps := strings.TrimSpace(*hold.Detail), strings.TrimSpace(*hold.AdminSteps)
+	support := strings.TrimSpace(*hold.SupportSteps)
+	if detail == "" || steps == "" || support == "" || hasControl(detail+steps+support+*hold.Release) {
+		return unreadable
+	}
+	if goblinHoldShellWords.MatchString(steps) {
+		steps = goblinHoldSupportStep // a shipped box gives the customer no shell
+	}
+	head := "a hold was recorded at " + *hold.Since
+	if ownStopFailed {
+		head += ", but the old safe browser could not be stopped and may still be running"
+	}
+	return available(head + " (own Goblin stop: " + *hold.OwnStop + "). To fix: " + steps + ". " +
+		goblinHoldSupportLabel + detail + ". " + support)
+}
+
+func hasControl(s string) bool {
+	for _, r := range s {
+		if r < 0x20 || r == 0x7f || (r >= 0x80 && r < 0xa0) {
+			return true
+		}
+	}
+	return false
 }
 
 // versionField reports the version linked into this binary by the image build,
@@ -154,6 +299,9 @@ func withDefaults(deps Dependencies) Dependencies {
 	defaults := DefaultDependencies()
 	if deps.ReadFile == nil {
 		deps.ReadFile = defaults.ReadFile
+	}
+	if deps.ReadHold == nil {
+		deps.ReadHold = defaults.ReadHold
 	}
 	if deps.LoadRuntimeEnv == nil {
 		deps.LoadRuntimeEnv = defaults.LoadRuntimeEnv
@@ -431,6 +579,7 @@ func Human(report Report) string {
 	writeField(&b, "Data IP", report.DataIP)
 	writeField(&b, "Version", report.Version)
 	writeField(&b, "Services", report.Services)
+	writeSafeBrowsing(&b, report.SafeBrowsing)
 	writeField(&b, "Last self-test", report.SelfTest)
 	writeField(&b, "Last licence observation", report.Licence)
 	writeField(&b, "CPU count", report.Resources.CPUCount)
@@ -454,6 +603,16 @@ func writeField[T any](b *strings.Builder, name string, field Field[T]) {
 		return
 	}
 	fmt.Fprintf(b, "%s: unavailable (%s)\n", name, field.Reason)
+}
+
+// writeSafeBrowsing prints the hold line as it reads ("unavailable" would say safe browsing is down).
+func writeSafeBrowsing(b *strings.Builder, field Field[string]) {
+	switch {
+	case field.Value != nil:
+		fmt.Fprintf(b, "Safe browsing: %s\n", *field.Value)
+	case field.Reason != "":
+		fmt.Fprintf(b, "Safe browsing: %s\n", field.Reason)
+	}
 }
 
 func envOr(key, fallback string) string {

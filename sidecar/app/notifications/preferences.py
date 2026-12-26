@@ -66,7 +66,7 @@ _NAME_CATEGORY: dict[str, str] = {
             "CircuitBreakerOpen", "CertificateExpiryCritical", "CertRenewalFailing", "CertRotatorDown",
             "DeviceControlPlaneCertificateExpiryWarning", "DeviceControlPlaneCertificateExpiryCritical",
             "DeviceControlPlaneCertificateUnreadable",
-            "InspectionCertificateUnreadable", "cert.leaf_unreadable", "Goblin hopUnreachable",
+            "InspectionCertificateUnreadable", "cert.leaf_unreadable", "RbiHopUnreachable",
             "BlockyDown", "ClamAVDown", "dataplane.envoy_not_ready", "cert.leaf_critical",
             "rbi.unavailable", "licence.expired", "licence.invalid", "identity.sync_held",
             "alert.delivery_failing", "alert.dispatch_crashing", "system.selftest_failed",

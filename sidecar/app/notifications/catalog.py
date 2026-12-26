@@ -126,6 +126,24 @@ _EVENT_CATALOG_CORE: dict[str, CatalogEntry] = {
     ),
 }
 
+# W9 Goblin hold bell (RULINGS (CTO) W9 GOBLIN HOLD DESIGN NOTE): the rbi.unavailable summary when the probe
+# fails and amastan-stack-up recorded a Goblin hold (rbi/goblin_hold.py). Same event id, severity and routing.
+# It says a hold was recorded, then the steps: never that the hold is the cause now.
+# FINDING W9-HOLD-STEPS-NO-SHELL / RULING 1: a shipped box gives the customer no shell. {admin_steps} is what a
+# customer can do; the commands ({support_steps}, from the hold file) come only after this plain label (the
+# tty1 console's menu 4 is "Support access": appliance-cli/internal/console/menu.go).
+GOBLIN_HOLD_SUPPORT_LABEL = "For Amastan support (support access, console menu 4): "
+RBI_UNAVAILABLE_HOLD_RECORDED_SUMMARY = (
+    "Remote browser isolation is unavailable. A hold was recorded at {since} when the appliance started its "
+    "services. To fix: {admin_steps}. " + GOBLIN_HOLD_SUPPORT_LABEL + "{support_steps}"
+)
+# RULING (CTO) W9 HOLD-BELL OWN_STOP: the hold could not stop this appliance's own Goblin, so the old one may
+# still run (shown even while the probe passes). The hold file's steps say how it is stopped.
+RBI_UNAVAILABLE_HOLD_STOP_FAILED_SUMMARY = (
+    "A hold was recorded at {since}, but the old safe browser could not be stopped and may still be running. "
+    "To fix: {admin_steps}. " + GOBLIN_HOLD_SUPPORT_LABEL + "{support_steps}"
+)
+
 _EVENT_CATALOG_SSO: dict[str, CatalogEntry] = {
     "identity.kerberos_unhealthy": CatalogEntry(
         domain=Domain.IDENTITY,
