@@ -197,6 +197,31 @@ class _ListsRedis:
         return 0
 
 
+class _RulesCollection:
+    """A Mongo collection stand-in for ``identity_rules`` and ``identity_rules_rev``: the builder's scoped-set
+    provider reads both (W11 M6, ``identity/rules.py`` ``read_rules`` / ``read_rules_rev``). This harness stores no
+    person or group rule and no rule counter, as on a box before its first rule write: no row, and rev 0."""
+
+    def __init__(self, docs: list[dict] | None = None):
+        self.docs = list(docs or [])
+
+    def _match(self, flt: dict) -> list[dict]:
+        return [dict(d) for d in self.docs if all(d.get(k) == v for k, v in flt.items())]
+
+    async def find_one(self, flt):
+        found = self._match(flt)
+        return found[0] if found else None
+
+    def find(self, flt):
+        rows = self._match(flt)
+
+        class _Cursor:
+            async def to_list(self, length=None):
+                return rows if length is None else rows[:length]
+
+        return _Cursor()
+
+
 def real_bundles(*, restore_counter_ahead: bool = False) -> list[dict]:
     """The inner Wasm bundles the real snapshot builder publishes for: unblocked, example.test blocked, unblocked."""
     from sidecar.app import config, database
@@ -206,6 +231,7 @@ def real_bundles(*, restore_counter_ahead: bool = False) -> list[dict]:
                                              "EDGE_POLICY_SNAPSHOT_MAX_DOMAINS", "EDGE_POLICY_BLOOM_BITS",
                                              "EDGE_POLICY_BLOOM_HASHES")}
     saved_redis = database.redis_client
+    saved_rules = (database.identity_rules_collection, database.identity_rules_rev_collection)
     policy_dir = Path(tempfile.mkdtemp(prefix="w2b1-aba-policy-", dir=os.environ.get("TMPDIR")))
     redis = _ListsRedis(set())
     try:
@@ -214,6 +240,9 @@ def real_bundles(*, restore_counter_ahead: bool = False) -> list[dict]:
                      ("EDGE_POLICY_BLOOM_HASHES", 5)):
             setattr(config, k, v)
         database.redis_client = redis
+        # W11 M6: the scoped-set provider reads the person and group rules; none here, so the bundle is unscoped.
+        database.identity_rules_collection = _RulesCollection()
+        database.identity_rules_rev_collection = _RulesCollection()
         bundles = []
         for step in ("unblocked", "blocked", "unblocked again"):
             redis.block = {"example.test"} if step == "blocked" else set()
@@ -229,6 +258,7 @@ def real_bundles(*, restore_counter_ahead: bool = False) -> list[dict]:
         for k, v in saved.items():
             setattr(config, k, v)
         database.redis_client = saved_redis
+        database.identity_rules_collection, database.identity_rules_rev_collection = saved_rules
         shutil.rmtree(policy_dir, ignore_errors=True)
 
 
@@ -344,6 +374,23 @@ class UnblockAbaLiveTests(unittest.TestCase):
         r = self._scenario(bundles, False)
         self.assertEqual(r["blocked_get"], 403, r)
         self.assertEqual(r["after_one_refresh"], 200, f"versions {(v0, v1, v2)}: {r}")
+        self.assertGreater(v2, v1 + 999_999, (v0, v1, v2))
+
+
+class UnblockAbaBundlesTests(unittest.TestCase):
+    """W11-ABA-HARNESS-IDENTITY-RULES: the three bundles the live proof serves, built by the real snapshot builder
+    with no docker. The live class above skips wherever its images are missing (CI among them), so a build this
+    harness cannot make must fail here, on every run, not only in a live gate run."""
+
+    def test_the_real_builder_publishes_unblocked_blocked_unblocked(self):
+        bundles = real_bundles()
+        versions = [b["version"] for b in bundles]
+        self.assertEqual(len(bundles), 3, versions)
+        self.assertLess(versions[0], versions[1], versions)
+        self.assertLess(versions[1], versions[2], versions)
+
+    def test_a_counter_restored_far_ahead_is_still_built(self):
+        v0, v1, v2 = (b["version"] for b in real_bundles(restore_counter_ahead=True))
         self.assertGreater(v2, v1 + 999_999, (v0, v1, v2))
 
 
