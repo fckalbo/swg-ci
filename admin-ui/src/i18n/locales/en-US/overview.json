@@ -198,7 +198,7 @@
       "security": "High-severity data leak cases, phishing or malware spikes",
       "licence": "Licence expiring, grace period, seats almost full",
       "identity": "Directory changes, LDAP slow or unreachable",
-      "devices": "Windows PCs not reporting",
+      "devices": "PCs not reporting",
       "reports": "Weekly summary"
     },
     "freq": {

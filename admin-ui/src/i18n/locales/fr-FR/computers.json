@@ -1,14 +1,16 @@
 {
   "fleet": {
     "title": "Ordinateurs",
-    "subtitle": "PC Windows avec l’agent Amastan. Chacun maintient son trafic web sur le chemin passerelle et utilise un siège de licence.",
+    "subtitle": "PC avec l’agent Amastan. Chacun maintient son trafic web sur le chemin passerelle et utilise un siège de licence.",
     "add": "Ajouter des ordinateurs",
     "search": "Rechercher un ordinateur",
     "searchPlaceholder": "Ordinateur, utilisateur signalé ou adresse IP",
     "loadError": "Impossible de charger les ordinateurs",
     "retry": "Réessayer",
     "emptyTitle": "Aucun ordinateur",
-    "emptyBody": "Générez un code d’inscription et installez l’agent Windows sur le premier PC.",
+    "emptyBody": "Générez un code d’inscription et installez l’agent Amastan sur le premier PC.",
+    "noMatchTitle": "Aucun ordinateur ne correspond à ce filtre",
+    "noMatchBody": "Choisissez Tous pour voir tous les ordinateurs.",
     "tableLabel": "Parc d’ordinateurs",
     "problemsFirst": "Problèmes en premier",
     "incompleteTitle": "Tous les ordinateurs ne sont pas comptés",
@@ -41,12 +43,21 @@
   },
   "cols": {
     "computer": "Ordinateur",
+    "os": "Système d’exploitation",
     "reportedUser": "Utilisateur signalé",
     "webPath": "Chemin web",
     "certificate": "Certificat",
     "lastSeen": "Vu pour la dernière fois",
     "agent": "Agent",
     "open": "Ouvrir l’ordinateur"
+  },
+  "os": {
+    "all": "Tous",
+    "windows": "Windows",
+    "linux": "Linux",
+    "macos": "macOS",
+    "unknownOrOther": "Autre ou inconnu",
+    "unknown": "Inconnu"
   },
   "path": {
     "onPath": "Sur le chemin",
@@ -128,7 +139,7 @@
     "reportedUser": "Utilisateur signalé",
     "reportedUserHint": "C’est le compte Windows que l’agent de ce PC signale, pas une connexion vérifiée.",
     "directoryName": "Nom annuaire",
-    "os": "Windows",
+    "os": "Système d’exploitation",
     "address": "Adresse",
     "agent": "Agent",
     "licence": "Licence",

@@ -145,7 +145,7 @@ GUIDANCE: dict[str, tuple[str, str]] = {
     "identity.directory_over_envelope": ("Directory too large for this appliance", "The directory is above what this appliance supports (10,000 people, 2,000 groups, 500,000 memberships). Group rules keep the last good copy: their block rules still apply, their allow rules stop after the stale limit. Import fewer OUs or groups, then run a sync (People & devices › Directory)."),
     "identity.sync_held": ("Directory sync held for review", "An automatic sync would remove many users at once (wrong OU or broken bind account?). Check, then press Sync now to apply."),
     "rbi.unavailable": ("Remote browser unavailable", ""),  # what to do: _RBI_HOP_WHAT_TO_DO at the end of the file
-    "endpoint.unreachable": ("Windows PCs not reporting", "Check those PCs are on and on the network (Endpoints)."),
+    "endpoint.unreachable": ("PCs not reporting", "Check those Windows or Linux PCs are on and on the network (Endpoints)."),
     "system.selftest_failed": (
         "Appliance self-test failed",
         "Open System › Service status, choose Run now under Self-test, review FAIL lines, and fix before go-live (or run from console: amastan selftest).",

@@ -36,6 +36,8 @@ _RANK = {OFF_PATH: 0, CONTROL_UNREACHABLE: 1, SILENT: 2, NEEDS_AGENT_UPDATE: 3, 
 _UNSUPPORTED_RE = re.compile(r"[a-z][a-z0-9_]*:unsupported_[a-z0-9_]+")
 _ERROR_RE = re.compile(r"[a-z][a-z0-9_]*:error_[a-z0-9_]+")
 SEARCH_FIELDS = ("hostname", "device_id", "ad_computer_name", "user", "upn", "os_user", "last_ip", "client_ip")
+# W7-LINUX row 24: the Computers OS filter (``?os=``), exact match on the normalised family.
+OS_FILTERS = frozenset({"windows", "linux", "macos", "unknown"})
 
 
 def _heartbeat_ts(value: Any) -> float | None:
@@ -150,6 +152,28 @@ def matches_health(row: dict[str, Any], health: str, now: float) -> bool:
     return True
 
 
+def os_family(row: dict[str, Any]) -> str:
+    """The PC's OS family, by the console's rule (``ComputersFleetPage.jsx`` ``osLabel``).
+
+    "windows" / "linux" anywhere in the reported value (enrolment, else heartbeat telemetry; the
+    alert rule of ``browser_catalog/reachability.py``), "darwin" / "macos" for macOS. Anything
+    else, or nothing, is "unknown": never guessed.
+    """
+    telem = row.get("telemetry") or {}
+    value = str(row.get("os") or telem.get("os") or "").strip().lower()
+    if "windows" in value:
+        return "windows"
+    if "linux" in value:
+        return "linux"
+    if "darwin" in value or "macos" in value:
+        return "macos"
+    return "unknown"
+
+
+def matches_os(row: dict[str, Any], family: str) -> bool:
+    return not family or os_family(row) == family
+
+
 def matches_search(row: dict[str, Any], q: str) -> bool:
     needle = (q or "").strip().lower()
     if not needle:
@@ -179,4 +203,13 @@ def health_counts(rows: Iterable[dict[str, Any]], now: float, *, samples: int = 
                 if key in names and len(names[key]) < samples and _host(row):
                     names[key].append(_host(row))
     out["samples"] = names
+    return out
+
+
+def os_counts(rows: list[dict[str, Any]]) -> dict[str, int]:
+    """PCs per OS family (``os_family``) over ``rows``: the console offers an OS filter only for a
+    family with at least one PC (W7-LINUX round 6). Every family is present, 0 when none."""
+    out = dict.fromkeys(("windows", "linux", "macos", "unknown"), 0)
+    for row in rows:
+        out[os_family(row)] += 1
     return out

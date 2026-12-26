@@ -1,14 +1,16 @@
 {
   "fleet": {
     "title": "Computers",
-    "subtitle": "Windows PCs with the Amastan agent. Each one keeps its web traffic on the gateway path and uses one licence seat.",
+    "subtitle": "PCs with the Amastan agent. Each one keeps its web traffic on the gateway path and uses one licence seat.",
     "add": "Add computers",
     "search": "Find a computer",
     "searchPlaceholder": "Find a computer, reported user or IP",
     "loadError": "Could not load computers",
     "retry": "Try again",
     "emptyTitle": "No computers yet",
-    "emptyBody": "Generate an enrolment code and install the Windows agent on the first PC.",
+    "emptyBody": "Generate an enrolment code and install the Amastan agent on the first PC.",
+    "noMatchTitle": "No computers match this filter",
+    "noMatchBody": "Choose All to see every computer.",
     "tableLabel": "Computer fleet",
     "problemsFirst": "Problems first",
     "incompleteTitle": "Not every computer is counted",
@@ -41,12 +43,21 @@
   },
   "cols": {
     "computer": "Computer",
+    "os": "Operating system",
     "reportedUser": "Reported user",
     "webPath": "Web path",
     "certificate": "Certificate",
     "lastSeen": "Last seen",
     "agent": "Agent",
     "open": "Open computer"
+  },
+  "os": {
+    "all": "All",
+    "windows": "Windows",
+    "linux": "Linux",
+    "macos": "macOS",
+    "unknownOrOther": "Other or unknown",
+    "unknown": "Unknown"
   },
   "path": {
     "onPath": "On the path",
@@ -128,7 +139,7 @@
     "reportedUser": "Reported user",
     "reportedUserHint": "This is the Windows account this PC's agent reports, not a verified sign-in.",
     "directoryName": "Directory name",
-    "os": "Windows",
+    "os": "Operating system",
     "address": "Address",
     "agent": "Agent",
     "licence": "Licence",

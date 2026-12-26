@@ -745,7 +745,7 @@ export const API_RESPONSE_FIXTURES = {
     },
   },
   'technician.agent': {
-    responseCite: 'sidecar/app/pilot/admin_routes.py:275',
+    responseCite: 'sidecar/app/pilot/admin_routes.py:287',
     keys: ['items', 'status', 'skip', 'limit', 'total', 'status_total', 'complete', 'health', 'utilization', 'license'],
     sample: {
       items: [],

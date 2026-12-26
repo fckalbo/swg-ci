@@ -10,6 +10,7 @@ import { FilterField } from '@/components/ksar/FilterField.jsx'
 import { MonoText } from '@/components/ksar/MonoText.jsx'
 import { Notice } from '@/components/ksar/Notice.jsx'
 import { PageHead } from '@/components/ksar/PageHead.jsx'
+import { Segmented } from '@/components/ksar/Segmented.jsx'
 import { State } from '@/components/ksar/State.jsx'
 import { Tabs } from '@/components/ksar/Tabs.jsx'
 import { Table, TableCell, TableFrame, TableHead, TablePager, TableRow, TableSkeleton, TableToolbar } from '@/components/ksar/Table.jsx'
@@ -30,6 +31,15 @@ import { formatRelativeHeartbeat } from './lib/formatRelative.js'
 import { parseUtilization } from './lib/utilization.js'
 
 const PAGE_SIZE = 10
+// W7-LINUX: GET /admin/endpoints?os= (sidecar fleet_health.OS_FILTERS); '' is every PC.
+const OS_FILTERS = ['', 'windows', 'linux', 'macos', 'unknown']
+// Round 6 (honesty): All and Windows always show. Linux, macOS and "Other or unknown" show only when
+// at least one PC of the view reports that OS (the server's whole-view os_counts); no counts, no guess.
+const OS_FILTERS_ALWAYS = new Set(['', 'windows'])
+
+function osFiltersShown(osCounts) {
+  return OS_FILTERS.filter((value) => OS_FILTERS_ALWAYS.has(value) || Number(osCounts?.[value] ?? 0) > 0)
+}
 const SEARCH_DEBOUNCE_MS = 250
 
 /**
@@ -66,6 +76,7 @@ export default function ComputersFleetPage() {
 
   const [registryView, setRegistryView] = useState('live')
   const [healthFilter, setHealthFilter] = useState(null)
+  const [osFilter, setOsFilter] = useState('')
   const [filter, setFilter] = useState(() => searchParams.get('q') || '')
   const [search, setSearch] = useState(() => (searchParams.get('q') || '').trim())
   const [page, setPage] = useState(1)
@@ -97,7 +108,7 @@ export default function ComputersFleetPage() {
 
   const listView = registryView === 'archive' ? 'archive' : 'live'
   const listQ = useQuery({
-    queryKey: ['admin-endpoints', 'page', listView, page, search, listView === 'live' ? healthFilter : null],
+    queryKey: ['admin-endpoints', 'page', listView, page, search, listView === 'live' ? healthFilter : null, osFilter],
     queryFn: () => {
       /** @type {Record<string, string | number>} */
       const params = {
@@ -108,6 +119,7 @@ export default function ComputersFleetPage() {
       }
       if (search) params.q = search
       if (listView === 'live' && healthFilter) params.health = healthFilter
+      if (osFilter) params.os = osFilter
       return fetchEndpoints(params)
     },
     enabled: registryView !== 'rollout',
@@ -148,6 +160,8 @@ export default function ComputersFleetPage() {
 
   const pageItems = useMemo(() => listQ.data?.items ?? [], [listQ.data])
   const listTotal = Number(listQ.data?.total ?? 0)
+  const osCounts = (listView === 'archive' ? archiveQ : liveQ).data?.os_counts
+  const osOptions = osFiltersShown(osCounts).map((value) => ({ value, label: osFilterLabel(value, t) }))
   const util = useMemo(() => parseUtilization(liveQ.data), [liveQ.data])
   const health = useMemo(() => serverHealth(liveQ.data?.health), [liveQ.data])
   // No server answer yet (or an error): show a dash, never a made-up 0.
@@ -156,8 +170,8 @@ export default function ComputersFleetPage() {
 
   const totalPages = Math.max(1, Math.ceil(listTotal / PAGE_SIZE))
 
-  useEffect(() => setPage(1), [registryView, healthFilter, search])
-  useEffect(() => setSelectedIds(new Set()), [registryView, page, healthFilter, search])
+  useEffect(() => setPage(1), [registryView, healthFilter, osFilter, search])
+  useEffect(() => setSelectedIds(new Set()), [registryView, page, healthFilter, osFilter, search])
   useEffect(() => {
     if (listQ.data && page > totalPages) setPage(totalPages)
   }, [listQ.data, page, totalPages])
@@ -293,6 +307,12 @@ export default function ComputersFleetPage() {
 
       {registryView !== 'rollout' ? (
       <TableToolbar className="justify-end">
+        <Segmented
+          label={t('cols.os')}
+          options={osOptions}
+          value={osFilter}
+          onChange={setOsFilter}
+        />
         <FilterField
           label={t('fleet.search')}
           value={filter}
@@ -302,7 +322,7 @@ export default function ComputersFleetPage() {
       </TableToolbar>
       ) : null}
 
-      {registryView !== 'rollout' && listQ.isPending ? <TableSkeleton rows={6} columns={6} /> : null}
+      {registryView !== 'rollout' && listQ.isPending ? <TableSkeleton rows={6} columns={7} /> : null}
       {registryView !== 'rollout' && listQ.isError ? (
         <State kind="error" title={t('fleet.loadError')} onAction={() => listQ.refetch()} actionLabel={t('fleet.retry')}>
           {formatApiError(listQ.error)}
@@ -313,7 +333,12 @@ export default function ComputersFleetPage() {
           {t('fleet.incompleteBody', { count: Number(listQ.data.status_total ?? 0) })}
         </Notice>
       ) : null}
-      {registryView !== 'rollout' && !listQ.isPending && !listQ.isError && listTotal === 0 ? (
+      {registryView !== 'rollout' && !listQ.isPending && !listQ.isError && listTotal === 0 && osFilter ? (
+        <State kind="empty" title={t('fleet.noMatchTitle')}>
+          {t('fleet.noMatchBody')}
+        </State>
+      ) : null}
+      {registryView !== 'rollout' && !listQ.isPending && !listQ.isError && listTotal === 0 && !osFilter ? (
         <State
           kind="empty"
           title={registryView === 'archive' ? t('archive.emptyTitle') : t('fleet.emptyTitle')}
@@ -336,6 +361,7 @@ export default function ComputersFleetPage() {
                     </TableCell>
                   ) : null}
                   <TableCell header>{t('cols.computer')}</TableCell>
+                  <TableCell header>{t('cols.os')}</TableCell>
                   <TableCell header>{t('cols.reportedUser')}</TableCell>
                   <TableCell header>{t('cols.webPath')}</TableCell>
                   <TableCell header>{t('cols.certificate')}</TableCell>
@@ -378,6 +404,9 @@ export default function ComputersFleetPage() {
                           <MonoText>{row.hostname || row.device_id}</MonoText>
                         </Link>
                         {isDup ? <span className="ms-2 text-xs text-safe">{t('fleet.duplicateHost')}</span> : null}
+                      </TableCell>
+                      <TableCell>
+                        <span title={reportedOs(row) || undefined}>{osLabel(reportedOs(row), t)}</span>
                       </TableCell>
                       <TableCell>{row.user || '—'}</TableCell>
                       <TableCell>
@@ -473,6 +502,31 @@ export default function ComputersFleetPage() {
       />
     </div>
   )
+}
+
+/** The OS the PC reported (enrolment, then heartbeat telemetry), as the sidecar reads it. */
+function reportedOs(row) {
+  return String(row.os || row.telemetry?.os || '').trim()
+}
+
+/**
+ * W7-LINUX row 24: Windows and Linux by the sidecar's alert rule (reachability.py), plus macOS; any other value as
+ * reported, never a guess; nothing reported is "Unknown".
+ */
+function osLabel(os, t) {
+  const v = os.toLowerCase()
+  if (!v) return t('os.unknown')
+  if (v.includes('windows')) return t('os.windows')
+  if (v.includes('linux')) return t('os.linux')
+  if (v.includes('darwin') || v.includes('macos')) return t('os.macos')
+  return os
+}
+
+/** Filter choice label; "unknown" also holds any OS the console does not name (sidecar os_family). */
+function osFilterLabel(value, t) {
+  if (!value) return t('os.all')
+  if (value === 'unknown') return t('os.unknownOrOther')
+  return t(`os.${value}`)
 }
 
 function archivePathLabel(row, t) {

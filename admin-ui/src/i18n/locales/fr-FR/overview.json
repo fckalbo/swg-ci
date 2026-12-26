@@ -198,7 +198,7 @@
       "security": "Cas de fuite de données graves, pics de phishing ou de malware",
       "licence": "Licence bientôt expirée, période de grâce, sièges presque pleins",
       "identity": "Changements d'annuaire, LDAP lent ou injoignable",
-      "devices": "PC Windows qui ne remontent plus",
+      "devices": "PC qui ne remontent plus",
       "reports": "Résumé hebdomadaire"
     },
     "freq": {

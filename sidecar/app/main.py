@@ -243,6 +243,7 @@ _LEADER_BACKGROUND_TASK_NAMES = frozenset(
         "directory_drift",
         # W8 slice 3: builds the directory member index after each sync (leader lock).
         "member_index_build",
+        "endpoint_reachability",
         "correlator",
         "report_scheduler",
         # notify_dispatch: Mongo lease (N25c-r2 / F-347) — not cancelled on Redis demotion
@@ -407,6 +408,10 @@ async def _start_leader_background_workers() -> None:
     from .identity.member_index import member_index_leader_task
 
     create_tracked_task(member_index_leader_task(), name="member_index_build")
+
+    from .browser_catalog.reachability import endpoint_reachability_task
+
+    create_tracked_task(endpoint_reachability_task(), name="endpoint_reachability")
     create_tracked_task(selftest_notification_task(), name="selftest_notify")
     from .licensing.clock_guard import licence_clock_tick_task
 
