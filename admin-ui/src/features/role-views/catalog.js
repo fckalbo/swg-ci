@@ -140,7 +140,7 @@ export const ROLE_VIEWS = {
         href: '/certificates',
         api: {
           route: 'GET /admin/certificates/status',
-          cite: 'sidecar/app/certificates.py:568',
+          cite: 'sidecar/app/certificates.py:571',
           gate: 'auditor',
         },
       },
@@ -287,7 +287,7 @@ export const ROLE_VIEWS = {
         href: '/certificates',
         api: {
           route: 'GET /admin/certificates/status',
-          cite: 'sidecar/app/certificates.py:568',
+          cite: 'sidecar/app/certificates.py:571',
           gate: 'auditor',
         },
       },

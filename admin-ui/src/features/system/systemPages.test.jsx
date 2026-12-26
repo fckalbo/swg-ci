@@ -112,9 +112,12 @@ describe('certExpiry and trust switch', () => {
 describe('CertificatesPanels switch control', () => {
   afterEach(() => {
     document.body.innerHTML = ''
+    authState.isSuperadmin = false
   })
 
   it('disables gateway switch when stale > 0', () => {
+    // W10 A9 (B-124): the CA buttons are shown to a superadmin only.
+    authState.isSuperadmin = true
     const statusQ = { isPending: false, data: { leaf: { days_left: 30 }, ca: {}, ca_rotation: { status: 'pending_confirm', subject_cn: 'Test CA' } } }
     const trustQ = { isPending: false, data: { endpoints: { stale: 2, unknown: 0, current: 5 } } }
     const { container, cleanup } = renderUi(

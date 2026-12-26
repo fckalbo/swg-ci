@@ -115,7 +115,7 @@ SESSION_GATE_ROUTES: dict[tuple[str, str], str] = {
 }
 
 # Console routes outside /admin/ and /api/: api_tokens.resolve_api_token never serves them
-# (api_tokens.py:143, 303), so a console API token is refused. Reviewed: a new console route outside
+# (api_tokens.py:148, 308), so a console API token is refused. Reviewed: a new console route outside
 # those prefixes is unclassified until it is listed here (W11 ruling #14: these stay refusing tokens).
 _NOT_SERVED = "a console route outside /admin and /api, so resolve_api_token never serves it"
 TOKENS_NOT_SERVED: dict[tuple[str, str], str] = {
@@ -140,10 +140,10 @@ _PREFIX = "; the path is also in api_tokens.TOKEN_INTERACTIVE_ONLY_PREFIXES"
 
 HANDLER_CHECKS: dict[tuple[str, str], HandlerCheck] = {
     # --- token refused in the handler -----------------------------------------------------------
-    ("GET", "/admin/api-tokens"): HandlerCheck(f"api_tokens.py:501 {_INTERACTIVE}{_PREFIX}", tokens_refused=True),
-    ("POST", "/admin/api-tokens"): HandlerCheck(f"api_tokens.py:535 {_INTERACTIVE}{_PREFIX}", tokens_refused=True),
+    ("GET", "/admin/api-tokens"): HandlerCheck(f"api_tokens.py:506 {_INTERACTIVE}{_PREFIX}", tokens_refused=True),
+    ("POST", "/admin/api-tokens"): HandlerCheck(f"api_tokens.py:540 {_INTERACTIVE}{_PREFIX}", tokens_refused=True),
     ("POST", "/admin/api-tokens/revoke"): HandlerCheck(
-        f"api_tokens.py:619 {_INTERACTIVE}{_PREFIX}", tokens_refused=True
+        f"api_tokens.py:624 {_INTERACTIVE}{_PREFIX}", tokens_refused=True
     ),
     ("POST", "/admin/audit/incomplete/acknowledge"): HandlerCheck(
         f"admin.py:1421 {_INTERACTIVE}{_PREFIX}", tokens_refused=True

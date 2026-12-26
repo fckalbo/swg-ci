@@ -11,7 +11,7 @@ from typing import Any
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from .admin_audit_chain import guarded_admin_change
 from .auth import Identity
@@ -342,6 +342,9 @@ class CaStageBody(BaseModel):
 
 
 class LeafRotateBody(BaseModel):
+    # W10 A33 (B-123): an unknown field (the console once sent ``sans``) is a 422, never dropped.
+    model_config = ConfigDict(extra="forbid")
+
     common_name: str | None = Field(default=None, max_length=64)
     dns_sans: list[str] | None = None
     ip_sans: list[str] | None = None
@@ -701,11 +704,12 @@ def _ca_change_task_id(remote: Any) -> str | None:
     return ca_task_id(fingerprint=fp, staged_at=staged_at)
 
 
+# W10 A9 (B-124, founder decision 8): stage, confirm and abort of the CA are superadmin only.
 @router.post("/ca/rotate/start")
 async def ca_rotate_start(
     body: CaStageBody,
     request: Request = None,
-    principal: Identity = Depends(require_role("admin")),
+    principal: Identity = Depends(require_role("superadmin")),
 ) -> dict[str, Any]:
     payload = body.model_dump(exclude_none=True)
 
@@ -758,7 +762,7 @@ async def ca_rotate_start(
 async def ca_rotate_confirm(
     body: ConfirmBody,
     request: Request = None,
-    principal: Identity = Depends(require_role("admin")),
+    principal: Identity = Depends(require_role("superadmin")),
 ) -> dict[str, Any]:
     if not body.confirm:
         raise HTTPException(status_code=400, detail="confirm=true required")
@@ -798,7 +802,7 @@ async def ca_rotate_confirm(
 @router.post("/ca/rotate/abort")
 async def ca_rotate_abort(
     request: Request = None,
-    principal: Identity = Depends(require_role("admin")),
+    principal: Identity = Depends(require_role("superadmin")),
 ) -> dict[str, Any]:
     """Discard staged CA. Live root unchanged. Does not delete .ca-rotate/backup."""
 

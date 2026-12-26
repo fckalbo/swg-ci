@@ -134,6 +134,11 @@ TOKEN_INTERACTIVE_ONLY_ROUTES: frozenset[tuple[str, str]] = frozenset(
         ("DELETE", "/api/v1/identity/rules/{rule_id}"),
         # Round 2b (D1): who accepted a person rule that gives more than the person's groups (admin gate).
         ("POST", "/api/v1/identity/rules/{rule_id}/acknowledge"),
+        # W10 A9 (B-124): staging, confirming or aborting a new CA changes trust: a superadmin's own act
+        # at the console (the gate is superadmin since W10 ca-certs). The CA reads stay token-readable.
+        ("POST", "/admin/certificates/ca/rotate/start"),
+        ("POST", "/admin/certificates/ca/rotate/confirm"),
+        ("POST", "/admin/certificates/ca/rotate/abort"),
     }
 )
 _INTERACTIVE_ONLY_ROUTE_PATTERNS: tuple[tuple[str, Any], ...] = tuple(

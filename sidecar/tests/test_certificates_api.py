@@ -67,19 +67,31 @@ def test_auditor_can_status_cannot_stage(monkeypatch: pytest.MonkeyPatch, certs_
         assert deny4.status_code == 403
 
 
-def test_admin_validation_empty_cn_and_bad_country(monkeypatch: pytest.MonkeyPatch, certs_client):
+def _superadmin(monkeypatch: pytest.MonkeyPatch, tmp_path) -> str:
+    """W10 A9 (B-124, decision 8): CA rotation start/confirm/abort are superadmin only."""
+    return _mint_bearer(monkeypatch, tmp_path, roles=["superadmin"], sub="root")
+
+
+def test_admin_validation_empty_cn_and_bad_country(monkeypatch: pytest.MonkeyPatch, certs_client, tmp_path):
     admin, _, _ = certs_client
+    superadmin = _superadmin(monkeypatch, tmp_path)
     with TestClient(app_main.app) as client:
-        r = client.post(
+        deny = client.post(
             "/admin/certificates/ca/rotate/start",
             json={"common_name": ""},
             headers={"Authorization": f"Bearer {admin}"},
+        )
+        assert deny.status_code == 403
+        r = client.post(
+            "/admin/certificates/ca/rotate/start",
+            json={"common_name": ""},
+            headers={"Authorization": f"Bearer {superadmin}"},
         )
         assert r.status_code == 422
         r2 = client.post(
             "/admin/certificates/ca/rotate/start",
             json={"common_name": "Lab CA", "country": "USA"},
-            headers={"Authorization": f"Bearer {admin}"},
+            headers={"Authorization": f"Bearer {superadmin}"},
         )
         assert r2.status_code == 422
 
@@ -101,8 +113,9 @@ def test_admin_leaf_bad_dns_and_ip_rejected(monkeypatch: pytest.MonkeyPatch, cer
         assert r2.status_code == 422
 
 
-def test_admin_abort_proxies_rotator(monkeypatch: pytest.MonkeyPatch, certs_client):
+def test_admin_abort_proxies_rotator(monkeypatch: pytest.MonkeyPatch, certs_client, tmp_path):
     admin, _, _ = certs_client
+    superadmin = _superadmin(monkeypatch, tmp_path)
 
     async def fake_post(path: str, payload=None):
         assert path == "/v1/certs/ca/rotate/abort"
@@ -111,21 +124,33 @@ def test_admin_abort_proxies_rotator(monkeypatch: pytest.MonkeyPatch, certs_clie
     monkeypatch.setattr(certs_mod, "_rotator_post", fake_post)
 
     with TestClient(app_main.app) as client:
-        r = client.post(
+        deny = client.post(
             "/admin/certificates/ca/rotate/abort",
             headers={"Authorization": f"Bearer {admin}"},
+        )
+        assert deny.status_code == 403
+        r = client.post(
+            "/admin/certificates/ca/rotate/abort",
+            headers={"Authorization": f"Bearer {superadmin}"},
         )
         assert r.status_code == 200
         assert r.json()["aborted"] is True
 
 
-def test_confirm_requires_true(monkeypatch: pytest.MonkeyPatch, certs_client):
+def test_confirm_requires_true(monkeypatch: pytest.MonkeyPatch, certs_client, tmp_path):
     admin, _, _ = certs_client
+    superadmin = _superadmin(monkeypatch, tmp_path)
     with TestClient(app_main.app) as client:
-        r = client.post(
+        deny = client.post(
             "/admin/certificates/ca/rotate/confirm",
             json={"confirm": False},
             headers={"Authorization": f"Bearer {admin}"},
+        )
+        assert deny.status_code == 403
+        r = client.post(
+            "/admin/certificates/ca/rotate/confirm",
+            json={"confirm": False},
+            headers={"Authorization": f"Bearer {superadmin}"},
         )
         assert r.status_code == 400
 

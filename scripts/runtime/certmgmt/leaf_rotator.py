@@ -7,6 +7,8 @@ import os
 from pathlib import Path
 from typing import Any, Callable
 
+from cryptography import x509
+
 from . import crypto as cert_crypto
 from .admin_ui_tls_probe import admin_ui_probe_target, poll_served_fingerprint
 from .ca_lifecycle import sync_envoy_certs_copy
@@ -36,6 +38,18 @@ def _expected_admin_ui_fingerprint(cfg: dict[str, Any]) -> str:
         raise FileNotFoundError(f"Admin UI certificate missing: {cert_path}")
     cert = load_pem_cert(Path(cert_path))
     return _normalize_fp(fingerprint_sha256(cert))
+
+
+def _leaf_sans(cert: x509.Certificate) -> tuple[list[str], list[str]]:
+    """DNS and IP names the leaf carries (empty lists when it has no SAN extension)."""
+    try:
+        san = cert.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
+    except x509.ExtensionNotFound:
+        return [], []
+    return (
+        [str(name) for name in san.get_values_for_type(x509.DNSName)],
+        [str(ip) for ip in san.get_values_for_type(x509.IPAddress)],
+    )
 
 
 def wait_admin_ui_serves_fingerprint(cfg: dict[str, Any], expected: str, timeout: float = _ADMIN_UI_TLS_POLL_TIMEOUT) -> bool:
@@ -82,6 +96,10 @@ def run_leaf_rotation(
     identity_override = bool(
         opts.get("common_name") or opts.get("dns_sans") or opts.get("ip_sans")
     )
+    if not identity_override:
+        # W10 A33 (B-123): a renewal (30-minute check, CA switch, renew without names) reissues
+        # every name the current leaf carries: none added, none dropped.
+        dns_sans, ip_sans = _leaf_sans(old_leaf)
 
     chain_pem, key_pem = cert_crypto.issue_leaf_pem(
         domain,
