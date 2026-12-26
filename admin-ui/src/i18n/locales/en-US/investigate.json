@@ -67,7 +67,7 @@
     "statusInvestigatingAssignee": "Investigating · {{name}}",
     "statusInvestigatingNoAssignee": "Investigating · assignee not available yet",
     "sourcesEmpty": "No sources reported for this case yet.",
-    "exportDone": "Evidence JSON downloaded.",
+    "exportDone": "Evidence ZIP downloaded.",
     "falseAlarmError": "Could not save false alarm",
     "investigatingToastWebhook": "Case {{id}} is now being investigated. A call was sent to your case webhook; its answer is under Reports › Case webhooks.",
     "investigatingToastNoWebhook": "Case {{id}} is now being investigated. No case webhook is set up, so no one outside this console was told."
@@ -536,7 +536,12 @@
         "ack": "Acknowledged a person exception",
         "ack_after_end": "Acknowledged a person exception after it ended",
         "ack_self": "Acknowledged by the person who made it"
-      }
+      },
+      "category_domains_add": "Added sites to a category",
+      "category_clear": "Cleared a category",
+      "shadow_it_accept_risk": "Accepted the risk of a cloud app",
+      "shadow_it_action": "Recorded a choice for a cloud app",
+      "case_status_change": "Changed the status of a case"
     }
   },
   "gate": {

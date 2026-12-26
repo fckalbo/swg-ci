@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ForceCommand-safe: R-LC-B / ff_7 auditor buyer-grade polish.
-# Ceiling: lab signature marker — not HSM-signed, not WORM, not legal-hold.
+# Ceiling: check value (SHA-256 of the file, not a signature) — not HSM-signed, not WORM, not legal-hold.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "${ROOT}"
@@ -69,7 +69,7 @@ summary=p.get("summary") or {}
 for key in ("policy_diffs_count", "backup_test_result", "visits_table", "case_counts", "honesty_marker"):
     assert key in summary, (key, summary.keys())
 marker=(summary.get("honesty_marker") or p.get("banner") or p.get("honesty") or "")
-assert "Lab signature marker" in marker, marker
+assert "Check value: the SHA-256 of this file" in marker and "not a signature" in marker, marker
 assert "not HSM-signed" in marker, marker
 assert "not WORM" in marker, marker
 assert "not legal-hold" in marker, marker
@@ -78,7 +78,7 @@ assert claims.get("hsm_signed") is False
 assert claims.get("worm") is False
 assert claims.get("legal_hold") is False
 assert claims.get("replaces_auditor_tool") is False
-print("OK: auditor preview five summary sections + lab marker")
+print("OK: auditor preview five summary sections + check value")
 PY
 
 grep -q 'data-testid="audit-bundle-summary"' admin-ui/src/features/audit/AuditBundlePage.jsx
@@ -92,7 +92,7 @@ grep -q 'FF_AUDIT_BUNDLE_ENABLED=\${FF_AUDIT_BUNDLE_ENABLED:-false}' docker-comp
 {
   echo "# lab-completable B ff_7 auditor polish ${STAMP}"
   echo
-  echo "- assembly=v1-lc-b; five summary sections; lab signature marker honesty"
+  echo "- assembly=v1-lc-b; five summary sections; check value honesty (not a signature)"
   echo "- Community FF_AUDIT_BUNDLE_ENABLED default remains false"
 } > "${ARTIFACT}"
 

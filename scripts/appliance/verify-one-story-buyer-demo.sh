@@ -73,12 +73,32 @@ grep -q '"source_type": "seed"\|"source_type":"seed"' /tmp/demo-case.json \
   || python3 -c 'import json; t=json.load(open("/tmp/demo-case.json"))["case"]["timeline"]; assert any(e.get("source_type")=="seed" for e in t), t'
 
 echo "==> 4) case evidence export"
-python3 ./scripts/ops/swg-admin.py configure cases export "${CASE_ID}" --confirm | tee /tmp/demo-export.json
-grep -q 'sha256' /tmp/demo-export.json
-grep -Eqi 'Fully secure|Protected estate|SIEM replacement' /tmp/demo-export.json && {
-  echo "FAIL: export honesty banned claim"
-  exit 1
-}
+OUT_ZIP="/tmp/demo-case-${CASE_ID}.zip"
+rm -f "${OUT_ZIP}"
+python3 ./scripts/ops/swg-admin.py configure cases export "${CASE_ID}" --confirm --output "${OUT_ZIP}" | tee /tmp/demo-export.json
+grep -q '"saved_to"' /tmp/demo-export.json
+python3 - "${OUT_ZIP}" <<'PY'
+import json
+import re
+import sys
+import zipfile
+
+# W10 A37/A10: the export is the case ZIP itself (format 2, check value), no longer JSON details.
+with zipfile.ZipFile(sys.argv[1]) as zf:
+    names = set(zf.namelist())
+    assert {"manifest.json", "README.txt", "summary.json"} <= names, names
+    manifest = json.loads(zf.read("manifest.json"))
+    readme = zf.read("README.txt").decode("utf-8")
+    summary_text = zf.read("summary.json").decode("utf-8")
+assert manifest.get("format_version") == 2, manifest
+assert manifest.get("check_alg") == "sha256", manifest
+line = "Check value: the SHA-256 of this file. It is not a signature; signing with the appliance key is on the roadmap."
+assert line in readme, readme
+assert json.loads(summary_text).get("honesty"), "summary.json has no honesty line"
+if re.search(r"Fully secure|Protected estate|SIEM replacement", summary_text, re.I):
+    raise SystemExit("FAIL: export honesty banned claim in summary.json")
+print("case ZIP: format_version 2, check-value line, no banned claim")
+PY
 
 echo "==> 5) Admin SPA surfaces"
 for path in "/honesty" "/cases" "/cases/${CASE_ID}"; do

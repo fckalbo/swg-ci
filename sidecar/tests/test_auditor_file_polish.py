@@ -1,7 +1,8 @@
-"""F — auditor file polish: preview fields + lab-signature honesty."""
+"""F — auditor file polish: preview fields + check-value honesty (W10 A10: no lab signature)."""
 
 from __future__ import annotations
 
+import hashlib
 from pathlib import Path
 from unittest.mock import AsyncMock
 
@@ -87,7 +88,11 @@ async def test_build_bundle_lab_marker(monkeypatch: pytest.MonkeyPatch, tmp_path
     monkeypatch.setattr(audit_bundle, "bump_bundle", lambda *_a, **_k: None)
 
     meta = await audit_bundle.build_bundle(tenant_id="global", created_by="test")
-    assert meta["signature_alg"] == "sha256-lab-marker"
+    # W10 A10 (decision 10): a check value (SHA-256 of the file), no salted "signature", no alias.
+    assert meta["check_alg"] == "sha256"
+    assert meta["check_value"] == hashlib.sha256((tmp_path / meta["filename"]).read_bytes()).hexdigest()
+    assert meta["format_version"] == 2
+    assert "signature" not in meta and "signature_alg" not in meta
     assert meta["assembly"] == "v1-auditor-f"
     assert "not HSM" in meta["honesty"]
     assert (tmp_path / meta["filename"]).is_file()

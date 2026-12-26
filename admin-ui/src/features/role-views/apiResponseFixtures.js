@@ -297,7 +297,7 @@ export const API_RESPONSE_FIXTURES = {
     },
   },
   'soc.cases': {
-    responseCite: 'sidecar/app/correlation/routes.py:70',
+    responseCite: 'sidecar/app/correlation/routes.py:74',
     keys: ['items', 'count', 'person_filter', 'ff_correlator_enabled', 'honesty'],
     sample: {
       items: [{ case_id: 'c1', status: 'open' }],
@@ -682,7 +682,7 @@ export const API_RESPONSE_FIXTURES = {
     },
   },
   'manager.cases': {
-    responseCite: 'sidecar/app/correlation/routes.py:70',
+    responseCite: 'sidecar/app/correlation/routes.py:74',
     keys: ['items', 'count', 'person_filter', 'ff_correlator_enabled', 'honesty'],
     sample: {
       items: [

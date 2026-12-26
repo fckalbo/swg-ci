@@ -651,9 +651,9 @@ async def audit_bundle_status(principal: Identity = Depends(require_role("audito
         "status": "ok" if enabled else "not_configured",
         "ff_audit_bundle_enabled": enabled,
         "assembly": "v1-auditor-f",
-        "signature_alg": "sha256-lab-marker",
+        "check_alg": audit_bundle.CHECK_ALG,
         "honesty": (
-            audit_bundle.HONESTY_LAB_SIG
+            audit_bundle.HONESTY_CHECK_VALUE
             if enabled
             else "Audit bundle is not enabled — FF_AUDIT_BUNDLE_ENABLED is false."
         ),

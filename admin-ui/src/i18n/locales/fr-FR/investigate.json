@@ -435,7 +435,12 @@
         "ack": "A pris en compte une exception personnelle",
         "ack_after_end": "A pris en compte une exception personnelle après sa fin",
         "ack_self": "Pris en compte par la personne qui l’a créée"
-      }
+      },
+      "category_domains_add": "Sites ajoutés à une catégorie",
+      "category_clear": "Catégorie vidée",
+      "shadow_it_accept_risk": "Risque d’une application cloud accepté",
+      "shadow_it_action": "Choix enregistré pour une application cloud",
+      "case_status_change": "Statut d’un dossier modifié"
     }
   },
   "gate": {
@@ -530,7 +535,7 @@
     "statusInvestigatingAssignee": "En cours · {{name}}",
     "statusInvestigatingNoAssignee": "En cours · assigné pas encore disponible",
     "sourcesEmpty": "Aucune source signalée pour ce dossier.",
-    "exportDone": "JSON des preuves téléchargé.",
+    "exportDone": "Archive ZIP des preuves téléchargée.",
     "exportError": "Export impossible : {{detail}}",
     "falseAlarmError": "Impossible d’enregistrer la fausse alerte"
   }

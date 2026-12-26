@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
+import json
 import zipfile
 from io import BytesIO
 from pathlib import Path
@@ -94,10 +96,13 @@ def test_pr13_export_api(monkeypatch: pytest.MonkeyPatch, jwt_key_paths, tmp_pat
             case_id = seed.json()["case"]["case_id"]
             exp = client.post(f"/api/v1/cases/{case_id}/export")
             assert exp.status_code == 200, exp.text
-            bundle = exp.json()["bundle"]
-            assert bundle["sha256"]
-            assert bundle["case_id"] == case_id
-            assert "Fully secure" not in bundle["honesty"]
+            # W10 A37 (B-152): the answer is the ZIP itself, not its metadata.
+            assert exp.headers["content-type"] == "application/zip"
+            assert exp.headers["x-amastan-check-value"] == hashlib.sha256(exp.content).hexdigest()
+            with zipfile.ZipFile(BytesIO(exp.content)) as zf:
+                summary = json.loads(zf.read("summary.json"))
+            assert summary["case_id"] == case_id
+            assert "Fully secure" not in summary["honesty"]
     finally:
         app_main.app.dependency_overrides.pop(admin_identity.get_admin_identity, None)
 

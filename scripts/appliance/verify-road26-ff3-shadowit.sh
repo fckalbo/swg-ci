@@ -32,7 +32,9 @@ d=json.load(open("/tmp/r26-ff3-action.json"))
 assert d.get("ok") is True
 assert d.get("action")=="block"
 delta=d.get("policy_delta") or {}
-assert delta.get("applied") is True
+# E-54: nothing reads the delta list, so the choice is recorded and never "applied".
+assert delta.get("applied") is False
+assert delta.get("state") == "recorded"
 claims=d.get("claims") or {}
 assert claims.get("full_saas_api_casb") is False
 assert claims.get("blocked_all_shadow_it") is False
@@ -55,7 +57,7 @@ PY
 
 {
   echo "# road_26 ff_3 shadow-it ${STAMP}"
-  echo "- action block → policy_delta applied; accept-risk retained"
+  echo "- action block → recorded, not enforced (applied false); accept-risk retained"
   echo "- not full SaaS API CASB; not blocked all shadow IT"
 } > "${ARTIFACT}"
 echo "PASS verify-road26-ff3-shadowit artifact=${ARTIFACT}"

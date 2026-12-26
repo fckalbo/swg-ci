@@ -5,7 +5,8 @@ from __future__ import annotations
 import time
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi.responses import Response
 from pydantic import BaseModel, Field, field_validator
 
 from .. import config
@@ -20,6 +21,9 @@ router = APIRouter(prefix="/api/v1", tags=["cases-m2"], dependencies=[require_mo
 class CasePatchBody(BaseModel):
     status: str | None = Field(default=None, max_length=32)
     person: str | None = Field(default=None, max_length=256)
+    # A37: required for false_positive (the console's "Mark false alarm"); stored with the case and
+    # written to the admin trail. Same limit as the SOAR case action's reason.
+    reason: str | None = Field(default=None, max_length=512)
 
 
 class SeedEventBody(BaseModel):
@@ -100,7 +104,10 @@ async def export_investigation_case(
     case_id: str,
     principal: Identity = Depends(require_role("admin")),
 ):
-    """PR13 — single-case evidence ZIP (hashes/timeline). Not SIEM / not HSM."""
+    """PR13 / A37 — answers the single-case evidence ZIP itself (hashes/timeline). Not SIEM / not HSM.
+
+    The check value (SHA-256 of the ZIP) is in ``X-Amastan-Check-Value``; it is not a signature.
+    """
     from . import case_export
 
     tenant = (principal.tenant_id or "global").strip() or "global"
@@ -114,17 +121,31 @@ async def export_investigation_case(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="case_not_found") from None
     except Exception as exc:
         raise HTTPException(status_code=503, detail=f"export_failed:{exc}") from exc
-    return {"ok": True, "bundle": bundle}
+    return Response(
+        content=bundle["zip_bytes"],
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": f'attachment; filename="{bundle["filename"]}"',
+            "X-Amastan-Check-Value": bundle["check_value"],
+            "X-Amastan-Check-Alg": bundle["check_alg"],
+        },
+    )
 
 
 @router.patch("/cases/{case_id}")
 async def patch_investigation_case(
     case_id: str,
     body: CasePatchBody,
+    request: Request,
     principal: Identity = Depends(require_role("admin_or_soc")),
 ):
-    """Operator status/person only — timeline remains correlator-owned."""
+    """Operator status/person only — timeline remains correlator-owned.
+
+    A37: a status change writes an admin-trail row before the case is touched (trail down: 503, no
+    change). ``false_positive`` needs a ``reason`` (422 without one) and works without SOAR.
+    """
     from .. import database
+    from ..admin_audit_chain import guarded_admin_change
 
     tenant = (principal.tenant_id or "global").strip() or "global"
     doc = await store.get_case(case_id, tenant_id=tenant)
@@ -134,19 +155,47 @@ async def patch_investigation_case(
     if coll is None:
         raise HTTPException(status_code=503, detail="mongo_unavailable")
     prev_status = str(doc.get("status") or "").strip().lower()
+    reason = (body.reason or "").strip()
+    operator = str(principal.user_id or "operator")
     fields: dict[str, Any] = {}
     if body.status is not None:
         st = body.status.strip().lower()
         if st not in store.CASE_STATUSES:
             raise HTTPException(status_code=422, detail=f"status must be one of {sorted(store.CASE_STATUSES)}")
+        if st == "false_positive" and not reason:
+            raise HTTPException(status_code=422, detail="reason_required")
         fields["status"] = st
+        if st == "false_positive":
+            # Same fields the SOAR case action writes.
+            fields["false_alarm_reason"] = reason
+            fields["false_alarm_by"] = operator[:128]
     if body.person is not None:
         fields["person"] = body.person.strip() or None
     if fields:
         from datetime import UTC, datetime
 
         fields["updated_at"] = datetime.now(UTC)
-        await coll.update_one({"_id": doc["_id"]}, {"$set": fields})
+
+        async def perform() -> None:
+            await coll.update_one({"_id": doc["_id"]}, {"$set": fields})
+
+        if "status" in fields:
+            await guarded_admin_change(
+                request,
+                user_id=principal.user_id,
+                tenant_id=tenant,
+                action="case_status_change",
+                started_details={
+                    "tenant_id": tenant,
+                    "case_id": str(doc["_id"]),
+                    "from_status": prev_status or "open",
+                    "to_status": fields["status"],
+                    **({"reason": reason} if reason else {}),
+                },
+                perform=perform,
+            )
+        else:
+            await perform()
     fresh = await store.get_case(case_id, tenant_id=tenant)
     case = store.serialize_case(fresh)
     # PR26: escalate notify when status moves to investigating

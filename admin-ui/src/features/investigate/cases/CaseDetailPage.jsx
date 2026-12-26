@@ -23,8 +23,9 @@ async function getCase(id) {
   return data
 }
 
-function downloadJson(filename, payload) {
-  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' })
+/** Save the evidence ZIP the server answers (A37: the file itself, not its metadata). */
+function downloadZip(filename, data) {
+  const blob = data instanceof Blob ? data : new Blob([data], { type: 'application/zip' })
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
@@ -102,11 +103,12 @@ export default function CaseDetailPage() {
     },
   })
 
+  // A37: through the case PATCH (status + reason, written to the admin trail), not the SOAR action route.
   const falseMut = useMutation({
     mutationFn: async () =>
       (
-        await api.post(`/api/v1/cases/${encodeURIComponent(caseId)}/actions`, {
-          action: 'false-alarm',
+        await api.patch(`/api/v1/cases/${encodeURIComponent(caseId)}`, {
+          status: 'false_positive',
           reason: falseReason.trim(),
         })
       ).data,
@@ -120,9 +122,9 @@ export default function CaseDetailPage() {
 
   const exportMut = useMutation({
     mutationFn: async () =>
-      (await api.post(`/api/v1/cases/${encodeURIComponent(caseId)}/export`, {})).data,
+      (await api.post(`/api/v1/cases/${encodeURIComponent(caseId)}/export`, {}, { responseType: 'blob' })).data,
     onSuccess: (data) => {
-      downloadJson(`case-${caseId}.json`, data?.bundle ?? data)
+      downloadZip(`case-${caseId}.zip`, data)
       toast(t('cases.exportDone'))
     },
     onError: (err) => {
@@ -241,6 +243,7 @@ export default function CaseDetailPage() {
           label={t('cases.falseAlarmReason')}
           value={falseReason}
           onChange={(e) => setFalseReason(e.target.value)}
+          maxLength={512}
           required
         />
       </Dialog>

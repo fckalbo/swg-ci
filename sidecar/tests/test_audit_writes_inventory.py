@@ -18,6 +18,7 @@ from typing import Any, Awaitable, Callable
 from unittest.mock import AsyncMock
 
 import pytest
+from bson import ObjectId
 from fastapi import FastAPI, Request, UploadFile
 from fastapi.routing import APIRoute
 
@@ -28,13 +29,19 @@ from sidecar.app import database as database_mod
 from sidecar.app import main as app_main
 from sidecar.app.async_runtime import write_gzip_json_backup
 from sidecar.app.auth import Identity
+from sidecar.app.categories import service as category_service
+from sidecar.app.correlation import routes as case_routes
 from sidecar.app.integrations import email_emitter as email_emitter_mod
 from sidecar.app.integrations import routes as integ_mod
 from sidecar.app.pilot import admin_routes as pilot_admin
 from sidecar.app.pilot import routes as pilot_routes
+from sidecar.app.routes import categories as categories_routes
 from sidecar.app.routes import dlp_policy_admin as dlp_mod
+from sidecar.app.routes import shadow_it as shadow_routes
 from sidecar.app import backup_api, logs_api
+from sidecar.tests.conftest import FakeRedis
 from sidecar.tests.test_audit_chain_verify_w2 import MemColl, MemMeta
+from sidecar.tests.test_correlation_m2 import _FakeCasesColl
 from sidecar.tests.test_restore_atomic import BACKUP_POLICIES, COUNTS, RestoreRedis
 
 SOURCE = "203.0.113.7"
@@ -252,6 +259,32 @@ def _setup_loki(mp, tmp) -> None:
     mp.setattr(classifier_mod, "http_client", _Client())
 
 
+# W10 A18, A39, A37: category changes, cloud-app accept-risk and actions, case status changes.
+CATEGORY_SITES = ["bet365.com", "pokerstars.com", "unibet.com", "betway.com", "888casino.com", "williamhill.com"]
+CASE_OID = "65a1b2c3d4e5f60718293a4b"
+
+
+def _setup_category_add(mp, _tmp) -> None:
+    _stub(mp, category_service, "add_domains_to_category", {"added": 6, "category": "gambling", "total": 6})
+
+
+def _setup_category_clear(mp, _tmp) -> None:
+    _stub(mp, category_service, "list_categories", [{"id": "gambling", "name": "Gambling", "domain_count": 6}])
+    _stub(mp, category_service, "list_category_domains", sorted(CATEGORY_SITES)[:5])
+    _stub(mp, category_service, "clear_category", {"category": "gambling", "removed_domains": 6})
+
+
+def _setup_shadow(mp, _tmp) -> None:
+    mp.setattr(config_mod, "FF_SHADOW_IT_POLISH", True)
+    mp.setattr(database_mod, "redis_client", FakeRedis())
+
+
+def _setup_case(mp, _tmp) -> None:
+    coll = _FakeCasesColl()
+    coll.docs.append({"_id": ObjectId(CASE_OID), "tenant_id": "global", "status": "open"})
+    mp.setattr(database_mod, "investigation_cases_collection", coll)
+
+
 CASES: list[Case] = [
     Case("POST", "/admin/endpoints/enrollment-codes", "enrollment_code_create",
          lambda: {"body": pilot_admin.EnrollmentCodeBody(ttl_minutes=60, max_uses=3)},
@@ -317,6 +350,27 @@ CASES: list[Case] = [
          {"service": LOG_SERVICE}, _setup_loki),
     Case("POST", "/api/logs/loki/purge", "loki_purge",
          lambda: {"body": logs_api.LokiPurgeBody(hours=1)}, {"hours": 1}, _setup_loki),
+    Case("POST", "/admin/categories/{cat_id}/domains", "category_domains_add",
+         lambda: {"cat_id": "Gambling", "body": categories_routes.CategoryDomainsBody(domains=CATEGORY_SITES),
+                  "_lic": None},
+         {"category": "gambling", "domain_count": 6, "domains_sample": sorted(CATEGORY_SITES)[:5], "added": 6},
+         _setup_category_add),
+    Case("DELETE", "/admin/categories/{cat_id}", "category_clear",
+         lambda: {"cat_id": "gambling", "_lic": None},
+         {"category": "gambling", "domain_count": 6, "domains_sample": sorted(CATEGORY_SITES)[:5]},
+         _setup_category_clear),
+    Case("POST", "/admin/shadow-it/accept", "shadow_it_accept_risk",
+         lambda: {"body": shadow_routes.AcceptRiskBody(host="dropbox.com", reason="Finance shares files"),
+                  "_lic": None},
+         {"host": "dropbox.com", "template": "accept_risk", "reason": "Finance shares files"}, _setup_shadow),
+    Case("POST", "/admin/shadow-it/action", "shadow_it_action",
+         lambda: {"body": shadow_routes.ActionBody(host="dropbox.com", action="block", reason="Not approved")},
+         {"host": "dropbox.com", "action": "block", "reason": "Not approved"}, _setup_shadow),
+    Case("PATCH", "/api/v1/cases/{case_id}", "case_status_change",
+         lambda: {"case_id": CASE_OID,
+                  "body": case_routes.CasePatchBody(status="false_positive", reason="Known test PC")},
+         {"case_id": CASE_OID, "from_status": "open", "to_status": "false_positive", "reason": "Known test PC"},
+         _setup_case),
 ]
 
 # Mutating routes in these routers that change nothing an auditor needs (reads, previews, a test send),
@@ -325,8 +379,14 @@ NOT_A_CHANGE = {
     ("POST", "/admin/integrations/log-export/test"): "sends sample events; changes no setting (a 2xx only resumes paused sending)",
     ("POST", "/admin/integrations/diagnostics/support-bundle"): "download of platform metadata only",
     ("POST", "/api/v1/admin/dlp/classify-preview"): "read-only preview",
+    ("POST", "/admin/categories/sync"): "rebuilds the gateway snapshot from the stored categories; changes no category",
 }
-AUDITED_ROUTERS = ("/admin/endpoints", "/admin/certificates", "/admin/integrations", "/api/backup", "/api/logs")
+# W10: the case PATCH is in CASES, but /api/v1/cases is not a prefix here: the same router holds the SOAR
+# case action (webhooks/inbound.py writes its own row; soar is out of W10 scope) and the lab seed.
+AUDITED_ROUTERS = (
+    "/admin/endpoints", "/admin/certificates", "/admin/integrations", "/api/backup", "/api/logs",
+    "/admin/categories", "/admin/shadow-it",
+)
 # W2-G owns ``dlp_policy_admin.py`` only: policy and fingerprints, not rules/events/partner routers.
 AUDITED_DLP_PREFIXES = ("/api/v1/admin/dlp/policy", "/api/v1/admin/dlp/fingerprints")
 

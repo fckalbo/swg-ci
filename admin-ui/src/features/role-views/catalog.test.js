@@ -31,7 +31,7 @@ describe('W4-VIEWS catalog', () => {
   it('SOC cases tile is measured (case scaffolding API exists)', () => {
     const cases = ROLE_VIEWS.soc.tiles.find((t) => t.id === 'soc.cases')
     expect(cases?.api?.route).toBe('GET /api/v1/cases')
-    expect(cases?.api?.cite).toBe('sidecar/app/correlation/routes.py:53')
+    expect(cases?.api?.cite).toBe('sidecar/app/correlation/routes.py:57')
   })
 
   it('manager open cases filters status=open; topBlocked is sites not categories', () => {

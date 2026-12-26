@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ForceCommand-safe: R27-E ff_7 auditor bundle buyer-grade polish.
-# Honesty: lab signature; not HSM/WORM/legal-hold; does not replace auditor tool.
+# Honesty: check value (not a signature); not HSM/WORM/legal-hold; does not replace auditor tool.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "${ROOT}"
@@ -62,7 +62,7 @@ if claims:
     assert claims.get("worm") is False
     assert claims.get("legally_binding") is False
 hon=((p.get("honesty") or "")+(p.get("banner") or "")).lower()
-assert "hsm" in hon or "worm" in hon or "lab signature" in hon, hon
+assert "hsm" in hon or "worm" in hon or "check value" in hon, hon
 assert "not" in hon
 # forbidden absolute claims without negation already gated
 for bad in ("legally binding",):
@@ -83,7 +83,7 @@ PY
 {
   echo "# road_27 ff_7 auditor polish ${STAMP}"
   echo
-  echo "- preview summary sections + lab-signature banner"
+  echo "- preview summary sections + check-value banner"
   echo "- claims: hsm_signed/worm/legal_hold/legally_binding/replaces_auditor_tool all false"
 } > "${ARTIFACT}"
 
