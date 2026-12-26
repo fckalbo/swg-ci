@@ -1,10 +1,8 @@
-//go:build linux
-
 package content
 
 // ScanText runs the same sensitive-information rules as ScanFileText on text held in memory (the
-// Linux clipboard channel: the text is never written to a temporary file). At most maxBytes are
-// scanned.
+// clipboard channels on Linux and Windows: the text is never written to a temporary file). At
+// most maxBytes are scanned.
 func ScanText(text string, maxBytes int) []Hit {
 	if maxBytes <= 0 {
 		maxBytes = 64 * 1024

@@ -52,12 +52,19 @@ jobs:
         run: |
           # Ratchet at today's measured floor (~59% → fail-under 58). Raise only after
           # coverage climbs; do not restore the stale 70% until .coveragerc matches surface.
-          python -m pytest sidecar/tests -q -o addopts= \
+          python -m pytest sidecar/tests -q -o addopts= --strict-markers \
             --cov=sidecar \
             --cov-config=.coveragerc \
             --cov-report=term \
             --cov-fail-under=58 \
-            -m "not integration"
+            -m "not integration and not perf"
+
+      # Timing ratios (pytest.ini marker perf) are load-sensitive: their own step, never a red merge gate.
+      - name: Sidecar perf tests (non-blocking)
+        continue-on-error: true
+        env:
+          PYTHONPATH: ${{ github.workspace }}
+        run: python -m pytest sidecar/tests -q -o addopts= --strict-markers -m perf -s
 
       # W9-6 ruling R3: the Python host agent's own tests (HA lab: network, Admin UI scheme, W9-2 metrics
       # push, W9-6 use my monitoring). No job ran them before. They need FastAPI, httpx and PyYAML, which
@@ -93,7 +100,7 @@ jobs:
         env:
           PYTHONPATH: ${{ github.workspace }}
         # Clear pytest.ini addopts (global --cov-fail-under) — this job is a contract gate, not coverage.
-        run: python -m pytest sidecar/tests/test_sidecar_route_contract_x4.py -q -o addopts=
+        run: python -m pytest sidecar/tests/test_sidecar_route_contract_x4.py -q -o addopts= --strict-markers
 
   sidecar-pytest-perfile:
     name: Sidecar pytest per-file (isolation smoke)

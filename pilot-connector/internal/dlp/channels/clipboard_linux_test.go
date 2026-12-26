@@ -25,7 +25,7 @@ import (
 )
 
 // W7-LINUX L5 item 3: the clipboard, X11 only, in the session helper. On Wayland the channel says
-// unsupported_wayland and never on. Log-only: Enforce changes nothing.
+// unsupported_wayland and never on. Log-only: the watcher has no enforce setting at all (W10 A25).
 
 func envOf(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
 
@@ -96,7 +96,7 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 func TestClipboardOnWaylandIsUnsupportedNeverOn(t *testing.T) {
 	rec := &statusRec{}
 	opened := false
-	w := NewClipboardWatcher(func(dlp.Event) { t.Error("an event on Wayland") }, false)
+	w := NewClipboardWatcher(func(dlp.Event) { t.Error("an event on Wayland") })
 	w.getenv = envOf(map[string]string{"WAYLAND_DISPLAY": "wayland-0", "DISPLAY": ":0"})
 	w.open = func(func(string) string) (ClipboardSource, error) { opened = true; return nil, errors.New("x") }
 	w.OnStatus = rec.add
@@ -116,7 +116,7 @@ func TestClipboardX11CopyIsTheWindowsEventWithoutTheText(t *testing.T) {
 	var mu sync.Mutex
 	var evs []dlp.Event
 	src := &fakeSource{copies: make(chan [3]any, 4)}
-	w := NewClipboardWatcher(func(ev dlp.Event) { mu.Lock(); evs = append(evs, ev); mu.Unlock() }, true) // Enforce: ignored
+	w := NewClipboardWatcher(func(ev dlp.Event) { mu.Lock(); evs = append(evs, ev); mu.Unlock() })
 	w.getenv = envOf(map[string]string{"DISPLAY": ":0", "XDG_SESSION_TYPE": "x11"})
 	w.open = func(func(string) string) (ClipboardSource, error) { return src, nil }
 	w.user = func() string { return "alice" }
@@ -161,7 +161,7 @@ func TestClipboardOpenFailuresAreNotOn(t *testing.T) {
 		{&clipboardStatusError{"unsupported_no_xfixes", errors.New("no XFIXES")}, "unsupported_no_xfixes"},
 	} {
 		rec := &statusRec{}
-		w := NewClipboardWatcher(nil, false)
+		w := NewClipboardWatcher(nil)
 		w.getenv = envOf(map[string]string{"DISPLAY": ":0"})
 		w.open = func(func(string) string) (ClipboardSource, error) { return nil, c.err }
 		w.OnStatus = rec.add

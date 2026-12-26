@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 from .. import config
 from ..control_plane_url import validate_control_plane_url
 from ..dlp import policy as policy_mod
+from ..endpoint_activity import policy as activity_policy
 from ..licensing.schema import Feature
 from ..licensing.store import resolve_license_context
 from .routes import get_pilot_device
@@ -403,20 +404,23 @@ async def build_desired_state(tenant_id: str, device_id: str) -> dict[str, Any]:
     overlay = _device_group_overlay(dlp_pol, device_doc)
     version = int(dlp_pol.get("version") or 1)
     from ..browser_catalog.policy import browser_policy_keys
-    from ..browser_catalog.deploy import desired_software
-    from .agent_update import is_linux_device
+    from ..browser_catalog.deploy import FORMAT_BY_OS, desired_software, device_platform
 
-    software = {"browsers": []}
-    if is_linux_device(device_doc):
-        # W7-LINUX round 3: the browser catalogue is Windows installers (.msi) only; a Linux PC
-        # is never offered its rows (it would download each one, then refuse it, every tick).
-        software = {"browsers": [], "available": []}
-    else:
+    software = {"browsers": [], "available": []}
+    platform = device_platform(device_doc)
+    if platform is not None:
+        # W7 row 14: each PC is offered the installers of its own platform only (.msi for Windows,
+        # .deb for Linux); every row says it, and the signature below binds it.
         try:
             # Relative URL: agent joins against its enrolled data-plane server (.79:8010).
-            software = await desired_software(tenant_id, device_id)
+            software = await desired_software(tenant_id, device_id, os_name=platform[0], arch=platform[1])
         except Exception:
             logger.debug("desired-state software lookup failed", exc_info=True)
+        fmt = FORMAT_BY_OS[platform[0]]
+        software = {
+            key: [r for r in (software.get(key) or []) if str(r.get("format") or "msi") == fmt]
+            for key in ("browsers", "available")
+        }
     # W7-LINUX L7 (row 17): a Linux PC is offered its own agent's update, signed below with the
     # other rows; Windows never sees the row (and never installs from "available").
     try:
@@ -467,6 +471,9 @@ async def build_desired_state(tenant_id: str, device_id: str) -> dict[str, Any]:
             "interval_sec": 60,
             "levels": ["action", "drift", "dlp"],
         },
+        # W7 AS-1: on only when every appliance switch is on; this PC's enabled users only. Off on
+        # any failure. Not in the bootstrap view (strict :8001), so the agent reads it off there.
+        "activity": await activity_policy.desired_block(tenant_id, device_doc, ctx),
     }
     # The agent installs a CA or a package only when the box key it pinned signed it (F-002).
     from .software_signing import sign_desired_state

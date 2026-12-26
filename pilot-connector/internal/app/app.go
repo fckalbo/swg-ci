@@ -11,9 +11,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Kabdi-Kalboddine/swg-project/pilot-connector/internal/activity"
 	"github.com/Kabdi-Kalboddine/swg-project/pilot-connector/internal/config"
 	"github.com/Kabdi-Kalboddine/swg-project/pilot-connector/internal/controlplane"
 	"github.com/Kabdi-Kalboddine/swg-project/pilot-connector/internal/dlp"
+	"github.com/Kabdi-Kalboddine/swg-project/pilot-connector/internal/dlp/channels"
 	"github.com/Kabdi-Kalboddine/swg-project/pilot-connector/internal/dlp/decision"
 	"github.com/Kabdi-Kalboddine/swg-project/pilot-connector/internal/domain"
 	"github.com/Kabdi-Kalboddine/swg-project/pilot-connector/internal/engine/browser"
@@ -44,6 +46,8 @@ type App struct {
 	IPC        *ipc.Server
 
 	trust *trust.Enforcer // CA files and the trust store (CA rotation, W2-PF15)
+
+	sensor *activity.Sensor // the endpoint activity sensor (W7 AS-4); the tray's notice acks reach it (AS-7)
 
 	justifyMu sync.Mutex
 	justifyCh map[string]chan decision.JustifyResponse
@@ -126,17 +130,32 @@ func New(cfg config.Config) (*App, error) {
 	trustEnf.Unstage = a.unstageNextCA
 	a.trust = trustEnf
 
+	// The pipe server first: its tray connections are the sensor's tray-alive signal (W7 AS-7).
+	a.IPC = ipc.NewServer(ipc.DefaultPipeName, a.handleIPC)
+	// The endpoint activity sensor (W7 AS-4): program starts (AS-5, Windows only) and DLP's file
+	// source (AS-6), the PC's signed-in sessions (the list DLP's hub reads) and each session's tray
+	// over the pipe (AS-7).
+	a.sensor = newSensor(sensorParts{
+		Dir:           state.Dir(),
+		Key:           dlp.DeviceSpoolKey,
+		DLP:           dlpEng,
+		Trays:         a.IPC.Trays(),
+		ProgramStarts: activity.NewProgramStartSource,
+	})
+
 	rec := &health.Reconciler{
-		Clients:             clients,
-		Identity:            store,
-		Network:             network.NewEnforcer(),
-		Trust:               trustEnf,
-		DNS:                 dns.NewEnforcer(),
-		Firewall:            firewall.NewEnforcer(),
-		Browser:             browser.NewEnforcer(),
-		Software:            soft,
-		DLP:                 dlpEng,
-		Journal:             journal,
+		Clients:  clients,
+		Identity: store,
+		Network:  network.NewEnforcer(),
+		Trust:    trustEnf,
+		DNS:      dns.NewEnforcer(),
+		Firewall: firewall.NewEnforcer(),
+		Browser:  browser.NewEnforcer(),
+		Software: soft,
+		DLP:      dlpEng,
+		Journal:  journal,
+		// The endpoint activity sensor (W7 AS-4), with the session list and tray signal (AS-7).
+		Activity:            a.sensor,
 		Health:              bus,
 		Interval:            cfg.ReconcileEvery,
 		MigrateControlPlane: a.MigrateControlPlane,
@@ -148,8 +167,54 @@ func New(cfg config.Config) (*App, error) {
 	if policy != nil {
 		policy.OnDownloadProgress = a.onDownloadProgress
 	}
-	a.IPC = ipc.NewServer(ipc.DefaultPipeName, a.handleIPC)
 	return a, nil
+}
+
+// sensorParts is what the endpoint activity sensor is wired to on this PC (W7 integration).
+type sensorParts struct {
+	Dir   string                 // the service's state folder
+	Key   func() ([]byte, error) // the device spool key
+	Now   func() time.Time       // nil: the clock
+	DLP   *enginedlp.Engine      // its file source (AS-6) and its session list (AS-6 + AS-7)
+	Trays activity.Trays         // the pipe server's tray connections (AS-7)
+	// ProgramStarts builds the ETW program-start source (activity.NewProgramStartSource, AS-5).
+	ProgramStarts func(activity.ProgramStartOptions) (activity.Source, error)
+}
+
+// newSensor wires the sensor. Its sources are the program-start source (Windows only; elsewhere
+// there is none, design §3.2) and DLP's file source on the same hub, so a write is never watched
+// twice. It reads the one session list DLP's hub reads: active and disconnected sessions count as
+// signed in, session 0 and service accounts never do. Every source asks the one Sensor.Wants
+// before it reads a file, so nothing is hashed for a kind or a person the sensor would drop.
+func newSensor(p sensorParts) *activity.Sensor {
+	var sensor *activity.Sensor // set below, before any source is started (the sensor starts them)
+	var sources []activity.Source
+	if p.ProgramStarts != nil {
+		src, err := p.ProgramStarts(activity.ProgramStartOptions{
+			Lost:    func(n int64) { sensor.NoteLost(n) },
+			Wants:   func(id int, sid string) bool { return sensor.Wants(activity.KindProgramStart, id, sid) },
+			Session: func(id int) bool { return sensor.WantsSession(activity.KindProgramStart, id) },
+		})
+		switch {
+		case err == nil:
+			sources = append(sources, src)
+		case errors.Is(err, activity.ErrProgramStartsUnsupported): // not Windows: no program starts
+		default:
+			log.Printf("swg-agent activity: program-start source: %v", err)
+		}
+	}
+	files := p.DLP.ActivityFileSource()
+	sources = append(sources, files)
+	sensor = activity.New(activity.Config{
+		Dir:      p.Dir,
+		Key:      p.Key,
+		Now:      p.Now,
+		Sources:  sources,
+		Sessions: channels.SensorSessions{Lister: p.DLP.Sessions()},
+		Trays:    p.Trays,
+	})
+	files.SetWants(sensor.Wants)
+	return sensor
 }
 
 func (a *App) promptJustify(ctx context.Context, req decision.JustifyRequest) (decision.JustifyResponse, error) {
@@ -189,8 +254,13 @@ func (a *App) handleIPC(msg ipc.Message) (*ipc.Message, error) {
 	case ipc.TypePing:
 		return &ipc.Message{Type: ipc.TypePong, ID: msg.ID}, nil
 	case ipc.TypeHealthGet:
-		body, _ := json.Marshal(a.healthBody())
+		h := a.healthBody()
+		h.Activity = a.activityHealth(msg.Client)
+		h.DLPChannels = a.dlpChannels()
+		body, _ := json.Marshal(h)
 		return &ipc.Message{Type: ipc.TypeHealth, ID: msg.ID, Body: body}, nil
+	case ipc.TypeActivityNoticeAck:
+		return a.ackActivityNotice(msg)
 	case ipc.TypeSoftwareGet:
 		snap, err := a.SoftwareSnapshot(context.Background())
 		if err != nil {
@@ -251,6 +321,63 @@ func (a *App) handleIPC(msg ipc.Message) (*ipc.Message, error) {
 		return &ipc.Message{Type: ipc.TypeStatus, ID: msg.ID, Body: []byte(`{"ok":true}`)}, nil
 	default:
 		return &ipc.Message{Type: ipc.TypeError, ID: msg.ID, Body: []byte(`{"error":"unknown type"}`)}, nil
+	}
+}
+
+// activityHealth is the activity record as the pipe client's own session sees it (W7 AS-7). The
+// session is the one the pipe server measured from the client's process, never one the client
+// named. A client whose session is unknown gets no block.
+func (a *App) activityHealth(client *ipc.ClientSession) *ipc.ActivityHealth {
+	if a.sensor == nil || client == nil {
+		return nil
+	}
+	v := a.sensor.TrayView(client.ID)
+	out := &ipc.ActivityHealth{PCState: v.State, Collecting: v.Collecting, NoticePending: v.NoticePending}
+	if v.Notice != nil {
+		out.Notice = &ipc.ActivityNotice{Version: v.Notice.Version, Contact: v.Notice.Contact, Lang: v.Notice.Lang, RetentionDays: v.RetentionDays}
+	}
+	return out
+}
+
+// ackActivityNotice takes the tray's "the notice was shown" for the pipe client's own session
+// (AG-T12): the body carries the version only, and any session it names is never read. A wrong
+// version, or an ack with no notice pending (off, expired, unlisted, already acked), is refused.
+// Only the installed tray binary acknowledges (CTO ruling W7 AS-5/AS-7 questions, point 1): any
+// other client the server measured is a CLI client and is refused.
+func (a *App) ackActivityNotice(msg ipc.Message) (*ipc.Message, error) {
+	if a.sensor == nil || msg.Client == nil || msg.Client.ID <= 0 {
+		return nil, errors.New("activity notice ack: the pipe client's session is unknown")
+	}
+	if !msg.Client.Tray {
+		return nil, errors.New("activity notice ack refused: the pipe client is not the installed tray")
+	}
+	var req ipc.ActivityNoticeAck
+	if err := json.Unmarshal(msg.Body, &req); err != nil || req.Version <= 0 {
+		return nil, errors.New("activity notice ack: no notice version")
+	}
+	n, pending := a.sensor.PendingNotice(msg.Client.ID)
+	if !pending || n.Version != req.Version || !a.sensor.AckNotice(msg.Client.ID, req.Version) {
+		return nil, errors.New("activity notice ack refused: no such notice pending for this session")
+	}
+	return &ipc.Message{Type: ipc.TypeStatus, ID: msg.ID, Body: []byte(`{"ok":true}`)}, nil
+}
+
+// dlpChannels: the session channels the tray may watch (W10 A30), from the desired state's DLP
+// policy, and all off until an authenticated answer was taken in this run of the service.
+func (a *App) dlpChannels() *ipc.DLPChannels {
+	if a.Reconciler == nil {
+		return dlpChannelsFor(domain.DLPPolicy{}, false)
+	}
+	return dlpChannelsFor(a.Reconciler.LastDesired().DLP, a.Reconciler.Admitted())
+}
+
+func dlpChannelsFor(p domain.DLPPolicy, admitted bool) *ipc.DLPChannels {
+	if !admitted {
+		return &ipc.DLPChannels{}
+	}
+	return &ipc.DLPChannels{
+		Clipboard: channels.ChannelEnabled(p, domain.DestClipboard),
+		Print:     channels.ChannelEnabled(p, domain.DestPrint),
 	}
 }
 

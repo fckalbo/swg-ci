@@ -22,6 +22,11 @@ import (
 // also cover counter and issued_at (control-plane also host:port — F-130). A v1 signature can
 // never verify as v2 or the reverse. Once a kind has accepted a v2 entry, a v1-only entry is
 // refused (no format downgrade).
+//
+// W7 row 14: software rows also have an OS-bound form, kind swg-agent-software-v3 in field
+// signature_v3, covering the v2 fields plus os, format and arch. The verifier builds it with its
+// OWN platform (never the wire fields), so a row for one OS or architecture never verifies on
+// another. Linux accepts only this form; Windows refuses the older forms once it has accepted it.
 const (
 	KindSoftware     = "swg-agent-software-v1"
 	KindTrust        = "swg-agent-trust-v1"
@@ -32,7 +37,14 @@ const (
 	KindTrustV2        = "swg-agent-trust-v2"
 	KindTrustNextV2    = "swg-agent-trust-next-v2"
 	KindControlPlaneV2 = "swg-agent-control-plane-v2"
+
+	KindSoftwareV3 = "swg-agent-software-v3"
 )
+
+// Platform is what an agent installs: its OS, installer format and CPU architecture.
+type Platform struct {
+	OS, Format, Arch string
+}
 
 // SoftwareMessage is the legacy signed form (v1 kind, no counter) — field signature.
 func SoftwareMessage(pkg domain.SoftwareBrowser) []byte {
@@ -65,6 +77,27 @@ func SoftwareMessageV2(pkg domain.SoftwareBrowser) []byte {
 		"args":      args,
 		"counter":   pkg.Counter,
 		"issued_at": strings.TrimSpace(pkg.IssuedAt),
+	})
+}
+
+// SoftwareMessageV3 is the OS-bound form for plat, the verifier's own platform — field signature_v3.
+func SoftwareMessageV3(pkg domain.SoftwareBrowser, plat Platform) []byte {
+	args := pkg.Args
+	if args == nil {
+		args = []string{}
+	}
+	return canonicalJSON(map[string]any{
+		"kind":      KindSoftwareV3,
+		"name":      pkg.ID,
+		"version":   pkg.Version,
+		"url":       pkg.URL,
+		"sha256":    pkg.SHA256,
+		"args":      args,
+		"counter":   pkg.Counter,
+		"issued_at": strings.TrimSpace(pkg.IssuedAt),
+		"os":        plat.OS,
+		"format":    plat.Format,
+		"arch":      plat.Arch,
 	})
 }
 
@@ -164,6 +197,46 @@ func (p Pin) VerifySoftware(pkg domain.SoftwareBrowser) error {
 		return p.verify(code, SoftwareMessageV2(pkg), pkg.SignatureV2)
 	}
 	return p.verify(code, SoftwareMessage(pkg), pkg.Signature)
+}
+
+// VerifySoftwareFor refuses, without recording anything, a row that is not for plat or that the
+// pinned box key did not sign in a form this agent accepts. legacy: whether the v1/v2 forms are
+// still accepted (Windows until it has accepted an OS-bound row; never on Linux).
+func (p Pin) VerifySoftwareFor(pkg domain.SoftwareBrowser, plat Platform, legacy bool, store *CounterStore) error {
+	code := "software:" + strings.ToLower(strings.TrimSpace(pkg.ID))
+	for _, f := range []struct{ name, wire, own string }{
+		{"wrong_os", pkg.OS, plat.OS}, {"wrong_format", pkg.Format, plat.Format}, {"wrong_arch", pkg.Arch, plat.Arch},
+	} {
+		if w := strings.ToLower(strings.TrimSpace(f.wire)); w != "" && w != f.own {
+			return &Refusal{Code: code + ":" + f.name, Reason: fmt.Sprintf("the row is for %q, this agent is %q", w, f.own)}
+		}
+	}
+	if strings.TrimSpace(pkg.SignatureV3) != "" {
+		return p.verify(code, SoftwareMessageV3(pkg, plat), pkg.SignatureV3)
+	}
+	if strings.TrimSpace(pkg.Signature) == "" && strings.TrimSpace(pkg.SignatureV2) == "" {
+		return p.verify(code, nil, "") // unsigned
+	}
+	if !legacy || (store != nil && store.Last(KindSoftwareV3) > 0) {
+		return &Refusal{Code: code + ":old_form", Reason: "a row without the OS-bound signature is refused"}
+	}
+	return p.VerifySoftware(pkg)
+}
+
+// AcceptSoftwareFor is VerifySoftwareFor plus F-115 freshness under the form that verified, and
+// records the counter.
+func (p Pin) AcceptSoftwareFor(pkg domain.SoftwareBrowser, plat Platform, legacy bool, store *CounterStore) error {
+	if err := p.VerifySoftwareFor(pkg, plat, legacy, store); err != nil {
+		return err
+	}
+	if strings.TrimSpace(pkg.SignatureV3) == "" {
+		return p.AcceptSoftware(pkg, store)
+	}
+	code := "software:" + strings.ToLower(strings.TrimSpace(pkg.ID))
+	if pkg.Counter <= 0 { // the OS-bound form always carries a counter
+		return &Refusal{Code: code + ":stale_counter", Reason: "OS-bound row without a counter"}
+	}
+	return acceptFresh(KindSoftwareV3, code, Freshness{Counter: pkg.Counter, IssuedAt: pkg.IssuedAt}, store)
 }
 
 // VerifyTrust refuses a desired-state CA the pinned box key did not sign.

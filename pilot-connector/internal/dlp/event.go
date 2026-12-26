@@ -62,7 +62,17 @@ func NewCorrelationID() string {
 	return "ep-" + hex.EncodeToString(b[:])
 }
 
+// NewFileEvent is a file event that names the process's own user (USERNAME): right for a sensor
+// that runs in the person's session (the CLI). The service names the session's user instead
+// (NewSessionFileEvent).
 func NewFileEvent(path, destClass, destLabel, action string) Event {
+	return NewSessionFileEvent(path, destClass, destLabel, action, os.Getenv("USERNAME"), 0)
+}
+
+// NewSessionFileEvent is a file event (streamed hash, 64 KiB content scan) that names user, the
+// interactive session's DOMAIN\name, and its session id. The service runs as LocalSystem in
+// session 0, so its own USERNAME is never the person (W7 AS-6, F-3). An empty user names nobody.
+func NewSessionFileEvent(path, destClass, destLabel, action, user string, sessionID int) Event {
 	name := path
 	for i := len(path) - 1; i >= 0; i-- {
 		if path[i] == '\\' || path[i] == '/' {
@@ -78,7 +88,8 @@ func NewFileEvent(path, destClass, destLabel, action string) Event {
 		DestLabel:     destLabel,
 		Action:        action,
 		OccurredAt:    time.Now().UTC().Format(time.RFC3339),
-		LocalUser:     os.Getenv("USERNAME"),
+		LocalUser:     user,
+		SessionID:     sessionID,
 	}
 	if h, sz, err := HashFile(path); err == nil {
 		ev.FileHash = h

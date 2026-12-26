@@ -50,7 +50,7 @@ Write-Host @"
 
 Manual checks:
   1) Copy a USB file → expect spool flush / dlp_events channel=endpoint dest_class=usb
-  2) Copy text with a test PAN (4111...) → clipboard bridge may clear if SWG_DLP_ENFORCE=1
+  2) Copy text with a test PAN (4111...) → expect a dest_class=clipboard event (flag only: the clipboard is never cleared; needs the DLP clipboard channel on)
   3) Print to Microsoft Print to PDF → dest_class=print event
   4) Disconnect network, copy again, reconnect → dlp-flush clears spool (batches <=100)
 

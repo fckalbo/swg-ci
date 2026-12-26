@@ -28,7 +28,9 @@ from sidecar.app import main as app_main
 from sidecar.app import metrics_api as metrics_mod
 from sidecar.app.admin_identity import get_admin_identity
 from sidecar.app.auth import Identity, get_tenant_key
+from sidecar.app.endpoint_activity import store as activity_store
 from sidecar.app.licensing import bootstrap as licence_bootstrap
+from sidecar.tests.activity_test_fakes import Coll as ActivityColl
 from sidecar.tests.conftest import FakeRedis, mint_classify_token
 
 REFUSED = "Error 111 connecting to redis-master:6379. Connection refused."
@@ -141,6 +143,10 @@ def no_redis(monkeypatch: pytest.MonkeyPatch) -> dict:
     monkeypatch.setattr(
         database_mod, "mongo_client", MagicMock(admin=MagicMock(command=AsyncMock(return_value={"ok": 1})))
     )
+    # Mongo is up in this world: the endpoint activity store (W7 AS-2) is a working in-memory store, so
+    # the start-up's install-flag-0 wipe is done at once and leaves no retry pending.
+    activity = ActivityColl("endpoint_activity", unique=("tenant_id", "device_id", "event_id"))
+    monkeypatch.setattr(activity_store, "_coll", lambda: activity)
     monkeypatch.setattr(classifier, "init_sentence_model", AsyncMock())
     monkeypatch.setattr(classifier, "init_milvus", AsyncMock())
     monkeypatch.setattr(classifier, "shutdown_milvus", AsyncMock())
@@ -176,7 +182,7 @@ def no_redis(monkeypatch: pytest.MonkeyPatch) -> dict:
 
     for key, (mod, attr, real) in _REAL_STEPS.items():
         monkeypatch.setattr(mod, attr, counted(key, real))
-    yield {"redis": rds, "calls": calls, "loops": loops}
+    yield {"redis": rds, "calls": calls, "loops": loops, "activity": activity}
     for mod in (whitelist_local, blocklist_local):
         mod._bulk.clear()
         mod._overlay.clear()

@@ -4,6 +4,7 @@
  * @param {(key: string, options?: object | string) => string} t
  */
 import { legacyRbiHealthComponentId } from '@/shared/lib/rbiLegacyIds.js'
+import { endpointActivityNote } from './healthPlainGroups.js'
 
 export function healthComponentLabel(id, status, t) {
   const labelId = id === legacyRbiHealthComponentId() ? 'goblin' : id
@@ -74,6 +75,9 @@ export function healthRowNote(row, t, clock = localClock) {
   if (row.id === 'triton' && row.detail === 'ai_checks_failing') return t('healthPage.aiChecksFailing')
   if (row.id === 'triton' && row.detail === 'ai_checks_not_measured') return t('healthPage.aiChecksNotMeasured')
   if (row.id === 'alerts_notify_path') return alertsNotifyPathNote(row, t)
+  // W7 rule 7: the Endpoint activity row says its reason in plain words, never the server's English detail.
+  const activity = row.id === 'endpoint_activity' ? endpointActivityNote(row, t) : null
+  if (activity) return activity
   if (row.status === 'unknown' && row.detail) return t('healthPage.unknownReason', { reason: row.detail })
   return null
 }

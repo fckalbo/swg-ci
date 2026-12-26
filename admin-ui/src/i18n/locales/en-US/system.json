@@ -748,7 +748,8 @@
       "audit_signing": "Admin trail signing",
       "internet": "Internet / upstream",
       "siem_export_path": "SIEM export path",
-      "alerts_notify_path": "Alert notices path"
+      "alerts_notify_path": "Alert notices path",
+      "endpoint_activity": "Endpoint activity"
     },
     "alertsNotifyPath": {
       "ready": "Alert notices leave by the management address.",
@@ -758,6 +759,29 @@
       "noOutbound": "No outside receiver (PagerDuty, Slack or a webhook) is set up: nothing waits on the management egress.",
       "cannotTellReceivers": "The appliance cannot tell which alert receivers are set up, so it cannot tell whether notices leave.",
       "cannotTellEgress": "The appliance cannot tell whether Alertmanager's management egress is open, so it cannot tell whether notices leave."
+    },
+    "endpointActivity": {
+      "ok": "Nothing waits to be deleted, no trail row was lost and the retention is applied.",
+      "offInstall": "Off on this box (installed with it off): nothing is collected and nothing waits to be deleted.",
+      "offBox": "Switched off on this box: nothing is collected and nothing waits to be deleted.",
+      "wipePending": "Rows an admin turned off are waiting to be deleted, because the database or the switch store does not answer. The appliance retries by itself every 30 seconds.",
+      "wipeOverdue": "Rows an admin turned off are still stored: their deletion has waited more than 10 minutes. Check that the database is working; the appliance retries by itself every 30 seconds.",
+      "trailLost": "Rows were deleted as asked, but no admin trail row could be kept for the deletion.",
+      "retentionFailing": "The retention could not be applied: rows older than it are not deleted on time.",
+      "bell": {
+        "wipeOverdue": {
+          "title": "Endpoint activity that was turned off is still stored",
+          "todo": "The deletion has waited more than 10 minutes because the database or the switch store does not answer. The appliance retries by itself every 30 seconds. Check System › Service status: the database must be working. This clears by itself once the rows are deleted."
+        },
+        "trailLost": {
+          "title": "Endpoint activity rows were deleted with no admin trail row",
+          "todo": "The rows were deleted as asked, but Admin changes does not show the deletion. Check the database and the appliance disk in System › Service status. This does not clear by itself: note it, then acknowledge it."
+        },
+        "retentionFailing": {
+          "title": "Old endpoint activity is not deleted on time",
+          "todo": "The Endpoint activity retention (Retention settings) could not be applied, so older rows stay stored. Check System › Service status: the database must be working. It is tried again at every start and every save; this clears by itself once it is applied."
+        }
+      }
     },
     "ssoUnknownTitle": "SSO switch has an unknown value",
     "ssoUnknownBody": "The SSO switch has an unknown value and is treated as off. Set SWG_SSO_ENABLED to 0 or 1 on the appliance.",

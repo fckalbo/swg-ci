@@ -58,10 +58,33 @@ export const PLAIN_HEALTH_GROUPS = [
       'cert_rotator',
       'host_agent',
       'optional_sensors',
+      // W7 rule 7: endpoint activity (pending deletions, lost trail rows, retention), an optional sensor.
+      'endpoint_activity',
       'blocky',
     ],
   },
 ]
+
+/** W7 rule 7: the Endpoint activity row's reasons (sidecar endpoint_activity/signals.py REASONS). */
+const ENDPOINT_ACTIVITY_NOTES = {
+  ok: 'ok',
+  off_install: 'offInstall',
+  off_box: 'offBox',
+  wipe_pending: 'wipePending',
+  wipe_overdue: 'wipeOverdue',
+  trail_lost: 'trailLost',
+  retention_failing: 'retentionFailing',
+}
+
+/**
+ * The console's words for the Endpoint activity row's reason, or null (an unknown row keeps the generic note).
+ * @param {{ reason?: string } | undefined} row
+ * @param {(key: string, options?: object | string) => string} t
+ */
+export function endpointActivityNote(row, t) {
+  const key = ENDPOINT_ACTIVITY_NOTES[String(row?.reason || '')]
+  return key ? t(`healthPage.endpointActivity.${key}`) : null
+}
 
 /** @param {string} id @param {(string | RegExp)[]} patterns */
 function matchesComponent(id, patterns) {

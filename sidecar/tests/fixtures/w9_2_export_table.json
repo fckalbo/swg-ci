@@ -259,6 +259,7 @@
    "swg_email_enqueued_total",
    "swg_email_messages_total",
    "swg_email_urls_classified_total",
+   "swg_endpoint_activity_wipe_pending_oldest_seconds",
    "swg_l1_hit_total_bloom",
    "swg_l1_hit_total_exact",
    "swg_l1_hit_total_miss",
@@ -343,6 +344,7 @@
    "swg_email_enqueued_total",
    "swg_email_messages_total",
    "swg_email_urls_classified_total",
+   "swg_endpoint_activity_wipe_pending_oldest_seconds",
    "swg_leader_lock_renewal_failures_total",
    "swg_policy_verdict_total",
    "swg_rbi_unreachable_total",
@@ -1362,6 +1364,18 @@
    "pull": true,
    "source": "email-ingester (ingesters/email/metrics.py)"
   },
+  "swg_endpoint_activity_wipe_pending_oldest_seconds": {
+   "family": "swg_endpoint_activity_wipe_pending_oldest_seconds",
+   "labels": [
+    "instance",
+    "job"
+   ],
+   "profiles": [
+    "operations"
+   ],
+   "pull": true,
+   "source": "sidecar"
+  },
   "swg_l1_hit_total_bloom": {
    "family": "swg_l1_hit_total_bloom",
    "labels": [
@@ -1989,6 +2003,22 @@
    "type": "gauge"
   },
   "swg_edge_snapshot_change_lag_seconds": {
+   "labels": [],
+   "type": "gauge"
+  },
+  "swg_endpoint_activity_events_too_old": {
+   "labels": [],
+   "type": "counter"
+  },
+  "swg_endpoint_activity_retention_drop_failures": {
+   "labels": [],
+   "type": "counter"
+  },
+  "swg_endpoint_activity_trail_lost": {
+   "labels": [],
+   "type": "counter"
+  },
+  "swg_endpoint_activity_wipe_pending_oldest_seconds": {
    "labels": [],
    "type": "gauge"
   },

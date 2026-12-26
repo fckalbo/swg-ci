@@ -52,6 +52,8 @@ _PROGRAMME_HEALTH_IDS = {
     "siem_export_path",
     # W9-5b part 4 round 2 (ruling R6): the alert notices path, on non-Lite boxes, independent of SSO.
     "alerts_notify_path",
+    # W7 rule 7: endpoint activity deletions still pending, lost trail rows, retention not applied; independent of SSO.
+    "endpoint_activity",
 }
 _PROGRAMME_CATALOG = {
     "cert.leaf_expiring",

@@ -31,6 +31,9 @@ var (
 // RemovableWatcher uses PnP-ish polling + ReadDirectoryChangesW per mounted root.
 type RemovableWatcher struct {
 	OnEvent func(dlp.Event)
+	// OnFile, when set, takes each file written on a drive instead of OnEvent, before anything
+	// reads it: the hub hashes and scans it only for a switch that asks (W7 AS-6).
+	OnFile  func(path, destClass, label, action string)
 	mu      sync.Mutex
 	known   map[string]string
 	cancels map[string]context.CancelFunc
@@ -144,17 +147,25 @@ func (w *RemovableWatcher) watchDir(ctx context.Context, root, destClass, label 
 	// ReadDirectoryChangesW via polling walk of recent files as Day-1 fallback when
 	// exclusive handle fails; also try native notify.
 	if err := watchReadDirectoryChanges(ctx, root, func(path, action string) {
-		if w.OnEvent == nil {
+		if w.OnEvent == nil && w.OnFile == nil {
 			return
 		}
 		st, err := os.Stat(path)
 		if err != nil || st.IsDir() {
 			return
 		}
+		if w.OnFile != nil {
+			w.OnFile(path, destClass, label, action)
+			return
+		}
 		ev := dlp.NewFileEvent(path, destClass, label, action)
 		w.OnEvent(ev)
 	}); err != nil {
 		// Fallback: light poll of new files under root.
+		if w.OnFile != nil {
+			pollPaths(ctx, root, 3*time.Second, func(p string) { w.OnFile(p, destClass, label, "write") })
+			return
+		}
 		pollNewFiles(ctx, root, destClass, label, w.OnEvent)
 	}
 }

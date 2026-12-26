@@ -7,6 +7,12 @@ Bundle contents (not a full appliance image):
   - AI Guard policy when loadable
   - ``integrity.sha256`` over the payload excluding the integrity object itself
 
+Never in a bundle (``NEVER_IN_BACKUP``): ``endpoint_activity``, the endpoint activity store (W7 AS-10;
+reports/w7-endpoint-activity-plan.md §3.10, E33). A backup would outlive its retention, so a restore
+brings back no activity row; create refuses to write a file that would hold it, and the nightly
+mongodump (scripts/appliance/run-automated-backup.sh) excludes it by name. ``endpoint_switches`` (the
+switch document) is configuration and is not excluded.
+
 Cryptographic integrity is SHA-256 today. An optional ``integrity.signature`` field is reserved
 for W4-S signed release verification; absence is allowed. Offline *update* bundles are W4-U.
 """
@@ -68,6 +74,27 @@ BACKUP_UPLOAD_MAX_DECOMPRESSED_BYTES = int(
 BACKUP_AUDIT_EXPORT_LIMIT = 2000
 BACKUP_ENTRY_HEADROOM = 500_000
 BACKUP_ENTRY_DEFAULT = 2_000_000
+# W7 AS-10 (design §3.10, E33): stores no backup, support bundle or SIEM export ever carries. The
+# endpoint activity store exists from AS-2 on; it is excluded by name before it exists.
+# scripts/appliance/run-automated-backup.sh passes each to mongodump as --excludeCollection.
+NEVER_IN_BACKUP: frozenset[str] = frozenset({"endpoint_activity"})
+
+
+def refuse_never_in_backup(payload: dict[str, Any]) -> None:
+    """Raise ``ValueError`` naming the store when ``payload`` would carry one of ``NEVER_IN_BACKUP``
+    (as a section, in the manifest, or in ``bundle_contents``)."""
+    manifest = payload.get("manifest")
+    contents = payload.get("bundle_contents")
+    named = set(payload)
+    if isinstance(manifest, dict):
+        named |= set(manifest)
+    if isinstance(contents, list):
+        named |= {str(c) for c in contents}
+    hit = sorted(named & NEVER_IN_BACKUP)
+    if hit:
+        raise ValueError(f"a backup never holds {', '.join(hit)} (endpoint activity is not backed up)")
+
+
 # Ops readiness r1.1.0 row 16: what a configuration backup never holds, named on every restore answer
 # (success and partial). Stable ids, in this order; the console builds on them. Not a bundle change.
 NOT_IN_BACKUP: tuple[str, ...] = (
@@ -781,6 +808,13 @@ async def create_backup(
                     "or trim the allow/block lists."
                 ),
             )
+        try:
+            refuse_never_in_backup(payload)
+        except ValueError as exc:
+            logger.error("backup: not written: %s", exc)
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Backup not written: {exc}."
+            ) from exc
         attach_backup_integrity(payload)
         size_bytes, inflated_bytes = await run_blocking(write_gzip_json_backup_sized, path, payload)
         if size_bytes > BACKUP_UPLOAD_MAX_COMPRESSED_BYTES:

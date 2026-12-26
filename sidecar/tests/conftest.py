@@ -817,6 +817,33 @@ def _alerts_notify_path_non_lite_default(monkeypatch: pytest.MonkeyPatch) -> Non
 
 
 @pytest.fixture(autouse=True)
+def _endpoint_activity_signals_fresh():
+    """W7 rule 7: the endpoint activity state is per process (the failure counters in ``signals``, the pending
+    deletions in ``off_paths``). A test that fails a deletion, a trail row or a retention, or starts the app with
+    the install flag 0 and no store (its retry task dies with the test's loop), must not colour the Service status
+    row of the next one (test_w7_activity_rule7.py ``test_state_leak_probe_*``)."""
+    try:
+        from sidecar.app.endpoint_activity import off_paths as _op
+        from sidecar.app.endpoint_activity import signals as _sig
+    except ImportError:
+        yield
+        return
+
+    def _fresh() -> None:
+        _sig.reset()
+        _op._pending_tenants.clear()
+        _op._pending_since.clear()
+        _op._install_wipe_pending = False
+        _op._install_wipe_since = 0.0
+        if _op._retry_task is not None and _op._retry_task.done():  # a live task (shared loop) is left running
+            _op._retry_task = None
+
+    _fresh()
+    yield
+    _fresh()
+
+
+@pytest.fixture(autouse=True)
 def _siem_export_in_process_for_tests(monkeypatch: pytest.MonkeyPatch) -> None:
     """W9-1 R2: the code default of SIEM_EXPORT_IN_PROCESS is 0 (only the exporter sends).
     Unit tests that drive the forwarder in this process opt in here; the W9-1e tests override it.

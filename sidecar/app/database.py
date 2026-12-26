@@ -732,6 +732,24 @@ async def init_mongo():
     await db["directory_sync_policy"].create_index("tenant_id", unique=True)
     await db["directory_sync_snapshot"].create_index("tenant_id", unique=True)
     await db["browser_packages"].create_index([("tenant_id", 1), ("browser_id", 1)], unique=True)
+    # W7 AS-2: endpoint activity store (design §3.10). One row per (tenant, device, event_id); the TTL on
+    # occurred_at_box follows Settings > Retention (collMod at save and at every start), so a restart
+    # keeps the saved value here and the start-up step moves it.
+    activity = db["endpoint_activity"]
+    await activity.create_index(
+        [("tenant_id", 1), ("device_id", 1), ("event_id", 1)], unique=True, name="tenant_device_event_unique"
+    )
+    await activity.create_index([("tenant_id", 1), ("person", 1), ("occurred_at_box", -1)])
+    await activity.create_index([("tenant_id", 1), ("device_id", 1), ("occurred_at_box", -1)])
+    await activity.create_index([("tenant_id", 1), ("program.sha256", 1)])
+    await activity.create_index([("tenant_id", 1), ("file.sha256", 1)])
+    await ensure_ttl_index(
+        activity,
+        keys=[("occurred_at_box", 1)],
+        expire_after_seconds=30 * 86400,
+        name="occurred_at_box_1_ttl",
+        keep_existing_ttl=True,
+    )
     from .rbi.migrations import migrate_legacy_rbi_session_ids
 
     await migrate_legacy_rbi_session_ids(rbi_sessions_collection)

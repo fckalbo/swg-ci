@@ -23,15 +23,40 @@ type Engine struct {
 	clients           ports.PolicyGetter
 	runtime           *decision.Runtime
 	policy            domain.DLPPolicy
+	fileSource        *channels.ActivitySource
 	Prompt            decision.PromptFunc
 	OnDecisionApplied func([]decision.Applied)
 }
 
 func NewEngine(store *identity.Store, clients ports.PolicyGetter) *Engine {
+	return newEngine(store, clients, channels.NewHub)
+}
+
+// NewEngineForTest is an engine on the hub newHub makes (channels.NewHubForTest), for the wiring
+// tests of other packages. Product code never calls it.
+func NewEngineForTest(store *identity.Store, clients ports.PolicyGetter, newHub func(channels.EventHandler) *channels.Hub) *Engine {
+	return newEngine(store, clients, newHub)
+}
+
+func newEngine(store *identity.Store, clients ports.PolicyGetter, newHub func(channels.EventHandler) *channels.Hub) *Engine {
 	e := &Engine{store: store, clients: clients}
 	e.runtime = decision.New(nil)
-	e.hub = channels.NewHub(e.onChannelEvent)
+	e.hub = newHub(e.onChannelEvent)
+	e.fileSource = channels.NewActivitySource(e.hub)
 	return e
+}
+
+// ActivityFileSource is the endpoint activity sensor's file source (W7 AS-6): USB and sync-folder
+// writes from the same watchers DLP uses, with no content scan when DLP is off. One per engine;
+// the sensor starts and stops it.
+func (e *Engine) ActivityFileSource() *channels.ActivitySource {
+	return e.fileSource
+}
+
+// Sessions is the PC's session list the hub names writes with; the activity sensor reads the same
+// list (W7 integration: one list for DLP and the sensor). Nil off Windows.
+func (e *Engine) Sessions() channels.SessionLister {
+	return e.hub.Sessions()
 }
 
 // SetPrompt wires tray justify prompts (via IPC from app).
@@ -47,12 +72,15 @@ func (e *Engine) onChannelEvent(ev dlp.Event) {
 	if err != nil || id.DeviceToken == "" {
 		return
 	}
-	if !channels.ChannelEnabled(e.policy, ev.DestClass) {
+	e.mu.Lock()
+	policy := e.policy
+	e.mu.Unlock()
+	if !channels.ChannelEnabled(policy, ev.DestClass) {
 		return
 	}
 	// Offline local matrix hint when enforce without round-trip.
-	if e.policy.Enforce && ev.Label != "" {
-		action := decision.LocalMatrixAction(e.policy.Matrix, ev.Label, "endpoint", true)
+	if policy.Enforce && ev.Label != "" {
+		action := decision.LocalMatrixAction(policy.Matrix, ev.Label, "endpoint", true)
 		if action == "block" {
 			log.Printf("dlp local BLOCK dest=%s path=%s", ev.DestClass, ev.Path)
 		}
@@ -179,23 +207,22 @@ func (e *Engine) QuarantineDroppedCount(ctx context.Context) (int, error) {
 	return dlp.QuarantineDroppedCount()
 }
 
+// StartSensors runs the DLP channel watchers for policy. The reconciler calls it on every tick
+// with visibility on; the hub then follows a changed channel list or sync-root list. The hub is
+// called without the engine's lock: a watcher's event takes that lock (onChannelEvent).
 func (e *Engine) StartSensors(ctx context.Context, policy domain.DLPPolicy) error {
 	e.mu.Lock()
 	e.policy = policy
 	e.mu.Unlock()
 	if !policy.Visibility {
-		e.StopSensors(ctx)
-		return nil
-	}
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if e.running {
-		return nil
+		return e.StopSensors(ctx)
 	}
 	if err := e.hub.Start(ctx, policy); err != nil {
 		return err
 	}
+	e.mu.Lock()
 	e.running = true
+	e.mu.Unlock()
 	return nil
 }
 
@@ -206,14 +233,18 @@ func (e *Engine) policyClient() ports.PolicyClient {
 	return e.clients.Get()
 }
 
+// StopSensors turns DLP's channels off (F-1: the reconciler calls it on the tick visibility turns
+// off). Nothing is recorded for DLP after it, the tray's forwarded events included. The watchers
+// the activity sensor still uses keep running for it. Safe when already stopped.
 func (e *Engine) StopSensors(ctx context.Context) error {
 	_ = ctx
 	e.mu.Lock()
-	defer e.mu.Unlock()
+	e.policy.Visibility = false
+	e.running = false
+	e.mu.Unlock()
 	if e.hub != nil {
 		e.hub.Stop()
 	}
-	e.running = false
 	return nil
 }
 

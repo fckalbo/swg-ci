@@ -129,6 +129,8 @@ from .preferences_ssh import router as preferences_ssh_router
 from .preferences_admin_ui import router as preferences_admin_ui_router
 from .pilot.dlp_routes import router as pilot_dlp_router
 from .pilot.desired_state import router as pilot_desired_state_router
+from .endpoint_activity.routes import router as endpoint_activity_router
+from .pilot.activity_routes import router as pilot_activity_router
 from .browser_catalog.routes import admin_router as browsers_admin_router
 from .browser_catalog.routes import pilot_router as browsers_pilot_router
 from .pilot_saas_seed import load_pilot_saas_seed_domains
@@ -802,6 +804,8 @@ ROUTER_GROUPS = [
         ("control", preferences_admin_ui_router),
         ("control", pilot_dlp_router),
         ("control", pilot_desired_state_router),
+        ("control", endpoint_activity_router),  # W7 AS-1
+        ("control", pilot_activity_router),  # W7 AS-2: POST /pilot/activity/events (TLS listener only)
         ("control", browsers_admin_router),
         ("control", browsers_pilot_router),
         ("control", integrations_router),

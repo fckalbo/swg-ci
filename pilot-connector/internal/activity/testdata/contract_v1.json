@@ -1,0 +1,158 @@
+{
+  "about": "W7 endpoint activity sensor, wire contract v1 (reports/w7-endpoint-activity-plan.md sections 3.4, 3.6, 3.7, 3.8; RULING W7 AS PLAN). Owner: W7 lead. Read by the agent tests (internal/activity) and the appliance tests (sidecar/tests/test_endpoint_activity_*.py). A change here is a reviewed contract change: both sides' tests must change with it. Every example is synthetic: no real person, SID, PC or file.",
+  "version": 1,
+
+  "desired_state": {
+    "key": "activity",
+    "fields": ["v", "on", "users", "kinds", "retention_days", "notice", "changed_at"],
+    "user_fields": ["sid", "account"],
+    "notice_fields": ["version", "contact", "lang"],
+    "kinds": ["program_start", "file_usb_write", "file_sync_write"],
+    "retention_days": {"default": 30, "min": 7, "max": 90},
+    "langs": ["en", "fr", "ar"],
+    "rules": [
+      "No activity key, on=false, an unknown v, an unknown kind, or a value that does not parse: the agent reads off.",
+      "users lists only this PC's enabled people (the users the PC reported in session_users). A PC never learns who else is monitored.",
+      "on=true with an empty users list is armed for nobody: nothing runs."
+    ],
+    "examples": {
+      "on": {
+        "v": 1,
+        "on": true,
+        "users": [{"sid": "S-1-5-21-1000000001-1000000002-1000000003-1105", "account": "EXAMPLE\\user.one"}],
+        "kinds": ["program_start", "file_usb_write", "file_sync_write"],
+        "retention_days": 30,
+        "notice": {"version": 3, "contact": "IT desk, extension 1234", "lang": "fr"},
+        "changed_at": "2027-01-12T08:00:00.000Z"
+      },
+      "off_flag": {"v": 1, "on": false},
+      "off_unknown_version": {
+        "v": 2,
+        "on": true,
+        "users": [{"sid": "S-1-5-21-1000000001-1000000002-1000000003-1105", "account": "EXAMPLE\\user.one"}],
+        "kinds": ["program_start"],
+        "retention_days": 30,
+        "notice": {"version": 1, "contact": "x", "lang": "en"},
+        "changed_at": "2027-01-12T08:00:00.000Z"
+      },
+      "off_unknown_kind": {
+        "v": 1,
+        "on": true,
+        "users": [{"sid": "S-1-5-21-1000000001-1000000002-1000000003-1105", "account": "EXAMPLE\\user.one"}],
+        "kinds": ["keystrokes"],
+        "retention_days": 30,
+        "notice": {"version": 1, "contact": "x", "lang": "en"},
+        "changed_at": "2027-01-12T08:00:00.000Z"
+      },
+      "off_retention_out_of_range": {
+        "v": 1,
+        "on": true,
+        "users": [{"sid": "S-1-5-21-1000000001-1000000002-1000000003-1105", "account": "EXAMPLE\\user.one"}],
+        "kinds": ["program_start"],
+        "retention_days": 365,
+        "notice": {"version": 1, "contact": "x", "lang": "en"},
+        "changed_at": "2027-01-12T08:00:00.000Z"
+      }
+    }
+  },
+
+  "heartbeat": {
+    "fields": ["activity_state", "session_users", "activity_sensor"],
+    "activity_state": ["off", "armed", "notice_pending", "collecting", "expired"],
+    "session_user_fields": ["sid", "account", "session_id", "state"],
+    "session_user_states": ["not_listed", "notice_pending", "collecting", "tray_closed"],
+    "sensor_fields": ["etw_lost", "dropped_full", "dropped_age", "deleted_on_off", "storm_collapsed", "source_restarts"],
+    "rules": [
+      "activity_state is always sent; off when the desired state reads off.",
+      "session_users is sent only while the desired state carries an activity key with on=true (the box switch is on). Interactive sessions only: never service accounts (S-1-5-18, S-1-5-19, S-1-5-20, S-1-5-80-*, S-1-5-90-*, S-1-5-96-*), never session 0.",
+      "session_users[].state: not_listed (not enabled by the appliance), notice_pending, collecting (that session's tray is running and acked the current notice), tray_closed (enabled, but the session's tray is not running: nothing is recorded there).",
+      "An answer that did not come over the pinned HTTPS (or recorded-CA) channel is never acted on: it turns the sensor neither on nor off. The PC keeps the last authenticated block; 24 hours after the last authenticated answer it reports expired, records nothing new and keeps its encrypted spool, until an authenticated answer turns it on (the spool flushes) or off (the spool is deleted). Spool rows older than the retention maximum (90 days) are deleted on the PC in every state."
+    ],
+    "examples": {
+      "off": {"activity_state": "off"},
+      "collecting": {
+        "activity_state": "collecting",
+        "session_users": [{"sid": "S-1-5-21-1000000001-1000000002-1000000003-1105", "account": "EXAMPLE\\user.one", "session_id": 2, "state": "collecting"}],
+        "activity_sensor": {"etw_lost": 0, "dropped_full": 0, "dropped_age": 0, "deleted_on_off": 0, "storm_collapsed": 0, "source_restarts": 0}
+      }
+    }
+  },
+
+  "events": {
+    "route": "POST /pilot/activity/events",
+    "listener": "the TLS control-plane listener only (SIDECAR_PILOT_TLS_PORT), read from the socket; never :8010 and never on a header",
+    "auth": "the device token, as for the other /pilot/* calls",
+    "batch_fields": ["v", "sent_at", "boot_id", "sensor", "events"],
+    "event_fields": ["event_id", "seq", "kind", "occurred_at", "last_at", "count", "user_sid", "user_account", "session_id", "program", "file", "storm"],
+    "program_fields": ["name", "path", "sha256", "hash_status", "size", "signature", "publisher", "original_name", "from_removable"],
+    "file_fields": ["name", "path", "size", "sha256", "hash_status", "dest_class", "dest_label", "user_confidence"],
+    "hash_status": ["ok", "too_large", "unavailable", "pending"],
+    "signature": ["embedded", "catalog", "unsigned", "invalid", "unknown"],
+    "dest_class": ["usb", "sync_folder"],
+    "user_confidence": ["session", "console_guess"],
+    "limits": {"max_events": 200, "max_bytes": 262144, "min_interval_seconds": 10, "max_rows_per_hour": 5000, "max_path": 1024, "max_name": 256},
+    "rules": [
+      "program_start carries program and no file; file_usb_write and file_sync_write carry file and no program.",
+      "Unknown fields are refused (422) on both the batch and each event. A new field needs a reviewed v change.",
+      "event_id is the idempotency key: a re-sent event counts as a duplicate, never a second row.",
+      "The agent commits from its spool only the events the answer counts as accepted or duplicates.",
+      "Off (box switch off, install flag off, or licence feature endpoint_activity off): 403 with code ACTIVITY_OFF for the whole batch. The agent deletes its unsent spool when its desired state reads off; it does not rely on the 403.",
+      "A user not enabled now: that event is dropped and counted in refused_not_enabled; the rest are stored."
+    ],
+    "example_batch": {
+      "v": 1,
+      "sent_at": "2027-01-12T09:30:00.000Z",
+      "boot_id": "6f1c2b9e-0d4a-4d7e-9a51-3c2f8e0b7a10",
+      "sensor": {"etw_lost": 0, "dropped_full": 0, "dropped_age": 0, "deleted_on_off": 0, "storm_collapsed": 1, "source_restarts": 0},
+      "events": [
+        {
+          "event_id": "0b6f6c8e-6c2a-4f7e-8d5b-2a9e1f4c3d21",
+          "seq": 18234,
+          "kind": "program_start",
+          "occurred_at": "2027-01-12T09:14:58.120Z",
+          "last_at": "2027-01-12T09:21:40.002Z",
+          "count": 3,
+          "user_sid": "S-1-5-21-1000000001-1000000002-1000000003-1105",
+          "user_account": "EXAMPLE\\user.one",
+          "session_id": 2,
+          "program": {
+            "name": "example.exe",
+            "path": "%PROGRAMFILES%\\Example\\example.exe",
+            "sha256": "0000000000000000000000000000000000000000000000000000000000000001",
+            "hash_status": "ok",
+            "size": 1843200,
+            "signature": "embedded",
+            "publisher": "Example Publisher",
+            "original_name": "Example.exe",
+            "from_removable": false
+          },
+          "storm": false
+        },
+        {
+          "event_id": "5d0e9a3b-7c41-4b2e-9f60-8a1d2c3b4e5f",
+          "seq": 18235,
+          "kind": "file_usb_write",
+          "occurred_at": "2027-01-12T09:25:01.500Z",
+          "last_at": "2027-01-12T09:25:01.500Z",
+          "count": 1,
+          "user_sid": "S-1-5-21-1000000001-1000000002-1000000003-1105",
+          "user_account": "EXAMPLE\\user.one",
+          "session_id": 2,
+          "file": {
+            "name": "report.xlsx",
+            "path": "E:\\report.xlsx",
+            "size": 40960,
+            "sha256": "0000000000000000000000000000000000000000000000000000000000000002",
+            "hash_status": "ok",
+            "dest_class": "usb",
+            "dest_label": "EXAMPLE USB",
+            "user_confidence": "session"
+          },
+          "storm": false
+        }
+      ]
+    },
+    "example_answer": {"accepted": 2, "duplicates": 0, "refused_not_enabled": 0},
+    "example_off_answer": {"status": 403, "code": "ACTIVITY_OFF"}
+  }
+}

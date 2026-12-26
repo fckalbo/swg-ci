@@ -369,8 +369,10 @@ async def test_desired_state_of_a_linux_pc_carries_the_signed_agent_row(applianc
     body = await ds.build_desired_state("global", "dev-1")
     rows = [r for r in body["software"]["available"] if r["id"] == "amastan-agent"]
     assert len(rows) == 1
-    _verify(box, sw.software_message(rows[0]), rows[0]["signature"])
-    _verify(box, sw.software_message_v2(rows[0], counter=rows[0]["counter"], issued_at=rows[0]["issued_at"]), rows[0]["signature_v2"])
+    # W7 row 14 (CTO Q2): the OS-bound form only, bound to linux/deb/amd64; no legacy form.
+    assert (rows[0]["os"], rows[0]["format"], rows[0]["arch"]) == ("linux", "deb", "amd64")
+    _verify(box, sw.software_message_v3(rows[0]), rows[0]["signature_v3"])
+    assert "signature" not in rows[0] and "signature_v2" not in rows[0]
     monkeypatch.setattr("sidecar.app.database.authenticated_collection", lambda _name: _Coll("windows"))
     body = await ds.build_desired_state("global", "dev-1")
     assert not [r for r in body["software"]["available"] if r["id"] == "amastan-agent"]

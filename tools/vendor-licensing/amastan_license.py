@@ -42,8 +42,9 @@ DAY = 86400
 GRACE_DAYS = 30
 
 # doc 24 §5 — pack slug: (max_users, pack_type, base features)
+# W7 AS-1: endpoint_activity is in every pack (EDITION PRINCIPLE, CTO Q2 (a)).
 _PACKS_CORE: dict[str, tuple[int, str, list[str]]] = {
-    "community-lite": (25, "community_lite", ["category_blocking"]),
+    "community-lite": (25, "community_lite", ["category_blocking", "endpoint_activity"]),
     "community-standard": (
         25,
         "community_standard",
@@ -54,13 +55,14 @@ _PACKS_CORE: dict[str, tuple[int, str, list[str]]] = {
             "dlp_endpoint_visibility",
             "shadow_it_analytics",
             "genai_usage_report",
+            "endpoint_activity",
         ],
     ),
-    "business-50": (50, "business", ["category_blocking", "email_filtering"]),
-    "business-100": (100, "business", ["category_blocking", "email_filtering"]),
-    "company-300": (300, "company", ["category_blocking", "email_filtering"]),
-    "company-500": (500, "company", ["category_blocking", "email_filtering"]),
-    "company-1000": (1000, "company", ["category_blocking", "email_filtering"]),
+    "business-50": (50, "business", ["category_blocking", "email_filtering", "endpoint_activity"]),
+    "business-100": (100, "business", ["category_blocking", "email_filtering", "endpoint_activity"]),
+    "company-300": (300, "company", ["category_blocking", "email_filtering", "endpoint_activity"]),
+    "company-500": (500, "company", ["category_blocking", "email_filtering", "endpoint_activity"]),
+    "company-1000": (1000, "company", ["category_blocking", "email_filtering", "endpoint_activity"]),
 }
 # One-release aliases (legacy doc 05 names).
 PACKS: dict[str, tuple[int, str, list[str]]] = {

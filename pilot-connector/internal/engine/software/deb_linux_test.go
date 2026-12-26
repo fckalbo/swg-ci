@@ -5,6 +5,7 @@ package software
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"crypto/sha256"
 	"crypto/tls"
 	"encoding/hex"
@@ -15,6 +16,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -239,14 +241,23 @@ func newRig(t *testing.T, body []byte) *rig {
 
 // entry signs a catalogue row. A Linux catalogue row names a .deb in its signed URL (round 3);
 // the agent's own row keeps the appliance's /pilot/packages/amastan-agent/<version>_<arch> form.
+// W7 row 14: signed as the appliance signs a Linux row, with the OS-bound form only.
 func (r *rig) entry(id, version string, body []byte) domain.SoftwareBrowser {
 	url := "/pilot/packages/" + id + "/" + version
 	if id != SelfPackage {
 		url += ".deb"
 	}
-	return pintest.SignSoftware(r.b.Key, domain.SoftwareBrowser{
+	return pintest.SignSoftwareV3(r.b.Key, domain.SoftwareBrowser{
 		ID: id, Version: version, URL: url, SHA256: sumHex(body),
+		OS: "linux", Format: "deb", Arch: runtime.GOARCH, Counter: 1_800_000_000_000, IssuedAt: "2026-12-18T12:00:00Z",
 	})
+}
+
+// signLinux signs pkg as the appliance signs a Linux row (W7 row 14): OS-bound form only.
+func signLinux(key ed25519.PrivateKey, pkg domain.SoftwareBrowser) domain.SoftwareBrowser {
+	pkg.OS, pkg.Format, pkg.Arch = "linux", "deb", runtime.GOARCH
+	pkg.Counter, pkg.IssuedAt = 1_800_000_000_000, "2026-12-18T12:00:00Z"
+	return pintest.SignSoftwareV3(key, pkg)
 }
 
 func refusalCode(t *testing.T, err error) string {
@@ -324,15 +335,15 @@ func TestAFailedCheckNeverInstalls(t *testing.T) {
 	}{
 		{"unsigned", good, func(r *rig) domain.SoftwareBrowser {
 			e := r.entry("chrome", "1", good)
-			e.Signature = ""
+			e.SignatureV3 = ""
 			return e
 		}, "google-chrome-stable", "software:chrome:unsigned", false},
 		{"signed by another key", good, func(r *rig) domain.SoftwareBrowser {
 			other := pintest.New(t, "")
-			return pintest.SignSoftware(other.Key, domain.SoftwareBrowser{ID: "chrome", Version: "1", URL: "/pilot/packages/chrome/1.deb", SHA256: sumHex(good)})
+			return signLinux(other.Key, domain.SoftwareBrowser{ID: "chrome", Version: "1", URL: "/pilot/packages/chrome/1.deb", SHA256: sumHex(good)})
 		}, "google-chrome-stable", "software:chrome:bad_signature", false},
 		{"signed installer args", good, func(r *rig) domain.SoftwareBrowser {
-			return pintest.SignSoftware(r.b.Key, domain.SoftwareBrowser{ID: "chrome", Version: "1", URL: "/pilot/packages/chrome/1.deb", SHA256: sumHex(good), Args: []string{"--force-all"}})
+			return signLinux(r.b.Key, domain.SoftwareBrowser{ID: "chrome", Version: "1", URL: "/pilot/packages/chrome/1.deb", SHA256: sumHex(good), Args: []string{"--force-all"}})
 		}, "google-chrome-stable", "software:chrome:args_not_supported", false},
 		{"not in the Linux catalogue", good, func(r *rig) domain.SoftwareBrowser {
 			return r.entry("notepadplusplus", "1", good)
@@ -343,14 +354,19 @@ func TestAFailedCheckNeverInstalls(t *testing.T) {
 		{"a signed MSI is not a .deb", msi, func(r *rig) domain.SoftwareBrowser {
 			return r.entry("chrome", "1", msi)
 		}, "google-chrome-stable", "software:chrome:not_a_deb", true},
-		// Round 3 (pack review P2): a row of the appliance's Windows catalogue (its signed URL
-		// names no .deb: /pilot/packages/<id>/<version> serves <version>.msi) is refused before
+		// Round 3 (pack review P2): a row of the appliance's Windows catalogue is refused before
 		// the download, with the per-item code, every tick, without fetching it with the token.
+		// W7 row 14: it is now refused by the OS binding (signed as the appliance signs a Windows
+		// row: v1 + v2 + the windows/msi form); the URL check stays as the second line.
 		{"a Windows catalogue row is refused before the download", msi, func(r *rig) domain.SoftwareBrowser {
-			return pintest.SignSoftware(r.b.Key, domain.SoftwareBrowser{ID: "chrome", Version: "131.0.6778.85", URL: "/pilot/packages/chrome/131.0.6778.85", SHA256: sumHex(msi)})
-		}, "google-chrome-stable", "software:chrome:no_deb_for_linux", false},
-		{"a Windows catalogue row on the pinned origin is refused before the download", msi, func(r *rig) domain.SoftwareBrowser {
-			return pintest.SignSoftware(r.b.Key, domain.SoftwareBrowser{ID: "firefox", Version: "128.5.0", URL: r.app.srv.URL + "/pilot/packages/firefox/128.5.0", SHA256: sumHex(msi)})
+			w := pintest.SignSoftware(r.b.Key, domain.SoftwareBrowser{ID: "chrome", Version: "131.0.6778.85", URL: "/pilot/packages/chrome/131.0.6778.85", SHA256: sumHex(msi),
+				OS: "windows", Format: "msi", Arch: runtime.GOARCH, Counter: 1_800_000_000_000, IssuedAt: "2026-12-18T12:00:00Z"})
+			v3 := pintest.SignSoftwareV3(r.b.Key, w)
+			w.SignatureV3 = v3.SignatureV3
+			return w
+		}, "google-chrome-stable", "software:chrome:wrong_os", false},
+		{"a signed URL that names no .deb is refused before the download", msi, func(r *rig) domain.SoftwareBrowser {
+			return signLinux(r.b.Key, domain.SoftwareBrowser{ID: "firefox", Version: "128.5.0", URL: r.app.srv.URL + "/pilot/packages/firefox/128.5.0", SHA256: sumHex(msi)})
 		}, "firefox", "software:firefox:no_deb_for_linux", false},
 		{"a .deb of another package", good, func(r *rig) domain.SoftwareBrowser {
 			return r.entry("chrome", "1", good)
@@ -401,7 +417,7 @@ func TestNeverOverAnUnpinnedChannelOrToAnotherHost(t *testing.T) {
 	t.Run("a signed URL on another host", func(t *testing.T) {
 		r := newRig(t, body)
 		other := newAppliance(t, nil, body)
-		e := pintest.SignSoftware(r.b.Key, domain.SoftwareBrowser{ID: "chrome", Version: "1", URL: other.srv.URL + "/pilot/packages/chrome/1.deb", SHA256: sumHex(body)})
+		e := signLinux(r.b.Key, domain.SoftwareBrowser{ID: "chrome", Version: "1", URL: other.srv.URL + "/pilot/packages/chrome/1.deb", SHA256: sumHex(body)})
 		err := r.e.Install(context.Background(), e, "tok")
 		if got := refusalCode(t, err); got != "software:chrome:foreign_url" {
 			t.Fatalf("code %q (%v)", got, err)
@@ -413,7 +429,7 @@ func TestNeverOverAnUnpinnedChannelOrToAnotherHost(t *testing.T) {
 
 	t.Run("an absolute URL on the pinned control plane is fine", func(t *testing.T) {
 		r := newRig(t, body)
-		e := pintest.SignSoftware(r.b.Key, domain.SoftwareBrowser{ID: "chrome", Version: "1", URL: r.app.srv.URL + "/pilot/packages/chrome/1.deb", SHA256: sumHex(body)})
+		e := signLinux(r.b.Key, domain.SoftwareBrowser{ID: "chrome", Version: "1", URL: r.app.srv.URL + "/pilot/packages/chrome/1.deb", SHA256: sumHex(body)})
 		if err := r.e.Install(context.Background(), e, "tok"); err != nil {
 			t.Fatal(err)
 		}

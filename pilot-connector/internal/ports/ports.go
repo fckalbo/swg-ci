@@ -2,6 +2,7 @@ package ports
 
 import (
 	"context"
+	"encoding/json"
 
 	"github.com/Kabdi-Kalboddine/swg-project/pilot-connector/internal/domain"
 )
@@ -15,6 +16,20 @@ type PolicyClient interface {
 	PostDLPEventsFull(ctx context.Context, deviceToken string, events []domain.DLPEvent) (domain.DLPEventsResponse, error)
 	PostDLPJustify(ctx context.Context, deviceToken string, correlationID, justification string) error
 	PostDLPDecisionOutcomes(ctx context.Context, deviceToken string, outcomes []domain.DLPDecisionOutcome) error
+}
+
+// ActivityPoster posts one batch of endpoint activity rows (W7 AS-4). Only the HTTPS control-plane
+// client implements it; the reconciler flushes through nothing else.
+type ActivityPoster interface {
+	PostActivityEvents(ctx context.Context, deviceToken string, batch domain.ActivityBatch) (domain.ActivityAnswer, error)
+}
+
+// ActivitySensor is the endpoint activity sensor (internal/activity). Apply reads the desired
+// state's activity block each tick (authenticated: it came over the pinned HTTPS channel) and
+// reports the state for the heartbeat; Flush sends unsent rows after a good report.
+type ActivitySensor interface {
+	Apply(ctx context.Context, raw json.RawMessage, authenticated bool) domain.ActivityReport
+	Flush(ctx context.Context, post ActivityPoster, deviceToken string) error
 }
 
 // PolicyGetter is the live control-plane client. Reconcile must not cache the pointer.

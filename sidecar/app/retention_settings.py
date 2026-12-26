@@ -11,6 +11,10 @@ every reader takes the effective value (overlay over install value) at use time:
 - Logs (admin sign-in): the TTL index is moved with ``collMod`` on save, at every start and
   before each janitor run. The page shows the value the index actually holds.
 - Evidence: the MinIO bucket expiry rule is set from it on the next evidence write.
+- Endpoint activity (W7 AS-2): default 30, range 7–90, superadmin only, one trail row per change.
+  The ``endpoint_activity`` TTL index is moved with ``collMod`` on save and at every start; the
+  answer says how many rows are older than the new value (the TTL removes them within a minute).
+  Readers clamp a saved value to 7–90; the PCs get it in the desired state.
 
 Backups have no product retention knob — reported as not configured. Never claims deletion that
 does not happen.
@@ -20,14 +24,16 @@ from __future__ import annotations
 
 import json
 import logging
+import uuid
+from datetime import datetime, timezone
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from . import config, database
 from .auth import Identity
-from .rbac import require_role
+from .rbac import principal_has_required_role, require_role
 from .redis_call import REDIS_OUTAGE_ERRORS
 
 logger = logging.getLogger(__name__)
@@ -45,6 +51,7 @@ HONESTY = (
     "The admin sign-in log expiry index is updated when you save (and checked at every start). "
     "The evidence bucket expiry rule is set on the next evidence write (retried by the janitor); "
     "when it cannot be set, this page says so. "
+    "Endpoint activity rows expire with their index, updated when you save (and at every start). "
     "Backups have no automatic deletion setting. "
     "Changing a value does not claim past rows were already deleted."
 )
@@ -54,7 +61,14 @@ _STORES = (
     ("activity", "TRAFFIC_RETENTION_DAYS", "TRAFFIC_RETENTION_DAYS", "Activity"),
     ("logs", "ADMIN_AUTH_LOG_RETENTION_DAYS", "ADMIN_AUTH_LOG_RETENTION_DAYS", "Logs (admin auth)"),
     ("evidence", "DLP_EVIDENCE_RETENTION_DAYS", "DLP_EVIDENCE_RETENTION_DAYS", "Evidence"),
+    # W7 AS-2: set in the console only (no install value): default 30, range 7–90 (founder D14).
+    ("endpoint_activity", None, None, "Endpoint activity"),
 )
+ENDPOINT_ACTIVITY = "endpoint_activity"
+ENDPOINT_ACTIVITY_RETENTION_ACTION = "endpoint_activity.retention"
+ENDPOINT_ACTIVITY_DEFAULT_DAYS = 30
+ENDPOINT_ACTIVITY_MIN_DAYS = 7
+ENDPOINT_ACTIVITY_MAX_DAYS = 90
 _STORE_IDS = frozenset(sid for sid, *_rest in _STORES)
 
 
@@ -66,10 +80,19 @@ class RetentionPutBody(BaseModel):
     activity: int | None = Field(default=None, ge=1, le=3650)
     logs: int | None = Field(default=None, ge=1, le=3650)
     evidence: int | None = Field(default=None, ge=1, le=3650)
+    endpoint_activity: int | None = Field(
+        default=None, ge=ENDPOINT_ACTIVITY_MIN_DAYS, le=ENDPOINT_ACTIVITY_MAX_DAYS
+    )
+
+
+def _clamp_endpoint_activity(days: int) -> int:
+    return max(ENDPOINT_ACTIVITY_MIN_DAYS, min(ENDPOINT_ACTIVITY_MAX_DAYS, int(days)))
 
 
 def install_days(store_id: str) -> int:
     """The install (env) value of a store, read from ``config`` now."""
+    if store_id == ENDPOINT_ACTIVITY:
+        return ENDPOINT_ACTIVITY_DEFAULT_DAYS
     if store_id == "evidence":
         from .dlp.evidence_store import evidence_retention_days
 
@@ -217,7 +240,13 @@ async def apply_retention_overlay_at_start() -> None:
 
     A Redis outage propagates so the step waits for Redis; any other problem is logged and the
     index is left as it is (never reset to the install value over a saved one).
+
+    W7 AS-2: the endpoint activity store first (install flag 0 deletes its rows, then its TTL index
+    follows the saved value; ``endpoint_activity.off_paths.at_start``).
     """
+    from .endpoint_activity import off_paths
+
+    await off_paths.at_start()
     try:
         days = await effective_days("logs")
     except RetentionOverlayUnreadable as exc:
@@ -259,6 +288,101 @@ async def _evidence_row(days: int) -> tuple[int | None, str]:
     return days, f"{days} days"
 
 
+async def _endpoint_activity_row(saved: int) -> tuple[int | None, str]:
+    """``(in_force_days, status)``: what the ``endpoint_activity`` TTL index holds now."""
+    from .endpoint_activity import store as activity_store
+
+    days = _clamp_endpoint_activity(saved)
+    status = f"{days} days" if days == saved else f"{saved} days saved; {days} days applied (allowed 7-90)"
+    held = await activity_store.ttl_days_in_force()
+    if held is None:
+        return None, f"{status}; the endpoint activity expiry index could not be read"
+    if held != days:
+        return held, f"{status}; the expiry index still holds {held} days (retried at the next start)"
+    return held, status
+
+
+async def _keep_endpoint_activity_row(
+    days: int, request: Request | None, principal: Identity, previous: int | None
+) -> tuple[int | None, dict[str, Any]]:
+    """Superadmin, interactive session. ``(rows older than days, the kept trail row)``.
+
+    W7 AS-2 review P3 (CTO ruling): never a trail row for an unsaved change, never an untrailed saved
+    change. The row is kept on the box (the endpoint activity late-row file) before the save, written
+    to the trail after it (``_trail_endpoint_activity_row``) and cancelled when the save fails. No
+    kept row, no change: 503 before anything is saved."""
+    from .api_tokens import require_interactive_session
+    from .endpoint_activity import store as activity_store
+    from .endpoint_activity import trail
+    from .http_client_ip import client_ip_for_rate_limit
+
+    if not principal_has_required_role(principal, "superadmin"):
+        raise HTTPException(status_code=403, detail="Only a superadmin can change the Endpoint activity retention.")
+    require_interactive_session(principal)
+    older = await activity_store.count_older_than(days)
+    await trail.flush_quietly()  # rows kept earlier go first, so the trail keeps the order of changes
+    now = datetime.now(timezone.utc)
+    row: dict[str, Any] = {
+        "id": uuid.uuid4().hex,
+        "at": f"{now:%Y-%m-%dT%H:%M:%S}.{now.microsecond // 1000:03d}Z",
+        "user_id": str(principal.user_id or "unknown"),
+        "tenant_id": (principal.tenant_id or "global").strip() or "global",
+        "action": ENDPOINT_ACTIVITY_RETENTION_ACTION,
+        "details": {
+            "days": int(days),
+            "previous_days": previous,
+            "rows_older": older,
+            "source_ip": client_ip_for_rate_limit(request) if request is not None else "unknown",
+        },
+    }
+    try:
+        await trail._keep(row)  # noqa: SLF001 - the late-row file's own writer (flock, fsync, 0600)
+    except OSError as exc:
+        logger.error("endpoint activity retention trail row cannot be kept; not saved: %s", type(exc).__name__)
+        raise HTTPException(
+            status_code=503, detail="The admin trail is unavailable; the retention was not changed."
+        ) from exc
+    return older, row
+
+
+async def _trail_endpoint_activity_row(request: Request | None, row: dict[str, Any]) -> None:
+    """After the save: the kept row goes to the trail now, or stays kept and is written late (the
+    endpoint activity retry loop; "change recorded late" until then)."""
+    from .admin_audit_chain import record_admin_change
+    from .endpoint_activity import off_paths, trail
+
+    if trail.pending_count() == 1:  # only this row is kept: nothing earlier has to go first
+        details = {k: v for k, v in row["details"].items() if k != "source_ip"}
+        try:
+            await record_admin_change(
+                request, user_id=row["user_id"], tenant_id=row["tenant_id"], action=row["action"], details=details
+            )
+        except Exception as exc:  # noqa: BLE001 - saved: the kept row is written late
+            logger.warning("endpoint activity retention saved; trail row kept, written late: %s", type(exc).__name__)
+        else:
+            try:
+                await trail._keep({"done": row["id"]})  # noqa: SLF001 - in the trail now: never written again
+            except OSError as exc:  # written once more later (at least once, never zero times)
+                logger.error("endpoint activity retention trail row not marked written: %s", type(exc).__name__)
+            return
+    else:
+        logger.warning("endpoint activity retention saved; trail row kept after earlier late rows")
+    off_paths.ensure_retry()
+
+
+async def _cancel_endpoint_activity_row(row: dict[str, Any]) -> None:
+    """The save failed: the kept row is never written (no trail row for a change that did not happen)."""
+    from .endpoint_activity import trail
+
+    await trail.cancel(row["id"])
+
+
+async def apply_endpoint_activity_ttl(days: int) -> None:
+    from .endpoint_activity import store as activity_store
+
+    await activity_store.apply_ttl(_clamp_endpoint_activity(days))
+
+
 async def _stores_payload(raw: dict[str, Any]) -> list[dict[str, Any]]:
     valid, invalid = _split_overlay(raw)
     stores: list[dict[str, Any]] = []
@@ -293,6 +417,9 @@ async def _stores_payload(raw: dict[str, Any]) -> list[dict[str, Any]]:
                 )
         elif sid == "evidence":
             in_force, status = await _evidence_row(days)
+        elif sid == ENDPOINT_ACTIVITY:
+            in_force, status = await _endpoint_activity_row(days)
+            days = _clamp_endpoint_activity(days)
         stores.append(
             {
                 "id": sid,
@@ -341,13 +468,20 @@ async def get_retention(principal: Identity = Depends(require_role("admin"))):
 async def put_retention(
     body: RetentionPutBody,
     principal: Identity = Depends(require_role("admin")),
+    request: Request = None,
 ):
-    _ = principal
     overlay = await _overlay_or_503()
+    older: int | None = None
+    kept: dict[str, Any] | None = None
+    if body.endpoint_activity is not None:
+        prev = overlay.get(ENDPOINT_ACTIVITY)
+        previous = prev if isinstance(prev, int) and not isinstance(prev, bool) else install_days(ENDPOINT_ACTIVITY)
+        older, kept = await _keep_endpoint_activity_row(int(body.endpoint_activity), request, principal, previous)
     updates = {
         "activity": body.activity,
         "logs": body.logs,
         "evidence": body.evidence,
+        ENDPOINT_ACTIVITY: body.endpoint_activity,
     }
     for sid, days in updates.items():
         if days is None:
@@ -356,11 +490,32 @@ async def put_retention(
     try:
         await _save_overlay(overlay)  # other stores' saved values, valid or not, are kept as saved
     except Exception as exc:  # noqa: BLE001
+        if kept is not None:
+            await _cancel_endpoint_activity_row(kept)
         raise HTTPException(status_code=503, detail=f"retention not saved: {type(exc).__name__}") from exc
+    if kept is not None:
+        await _trail_endpoint_activity_row(request, kept)
     if body.logs is not None:
         # The page then reports the index value, so a failure here is shown, not hidden.
         try:
             await apply_auth_log_ttl(int(body.logs))
         except Exception:  # noqa: BLE001
             logger.warning("Sign-in log expiry index not updated to %s days", body.logs, exc_info=True)
-    return {"stores": await _stores_payload(overlay), "honesty": HONESTY}
+    if body.endpoint_activity is not None:
+        from .endpoint_activity import signals as activity_signals
+
+        try:
+            await apply_endpoint_activity_ttl(int(body.endpoint_activity))
+        except Exception as exc:  # noqa: BLE001 - the row then shows the value the index still holds
+            logger.warning("Endpoint activity expiry index not updated: %s", type(exc).__name__)
+            await activity_signals.retention_drop_failed("index_not_moved")  # W7 rule 7: Service status, metric, bell
+        else:
+            await activity_signals.retention_drop_applied()
+    stores = await _stores_payload(overlay)
+    if body.endpoint_activity is not None:
+        for row in stores:
+            if row["id"] == ENDPOINT_ACTIVITY:
+                row["rows_older"] = older
+                if older:
+                    row["status"] += f"; {older} older rows are deleted within a minute"
+    return {"stores": stores, "honesty": HONESTY}

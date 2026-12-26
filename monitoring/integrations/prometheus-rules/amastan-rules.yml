@@ -135,6 +135,16 @@ groups:
     annotations:
       summary: Windows PC control certificate (data :8443) missing or unreadable
       description: 'cert-rotator cannot read certs/sidecar-8443.pem at two checks in a row, so its expiry is not watched. Restart the appliance: its start re-issues the certificate from the same CA. A missing or damaged file is re-created and the file is given back to the certificate manager.'
+- name: amastan-endpoint-activity
+  rules:
+  - alert: EndpointActivityWipePending
+    expr: max without (pid) (swg_endpoint_activity_wipe_pending_oldest_seconds) > 0
+    for: 10m
+    labels:
+      severity: critical
+    annotations:
+      summary: Endpoint activity that an admin turned off is still stored
+      description: 'An admin turned endpoint activity off (or this appliance was installed with it off) and the collected rows are still stored: their deletion has waited {{ $value | humanizeDuration }} because the database or the switch store does not answer. The sidecar retries by itself every 30 seconds and this clears once the rows are deleted. Check System › Service status: the database must be working.'
 - name: amastan-swg-dataplane
   rules:
   - alert: SyntheticGatewayDown

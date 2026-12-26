@@ -58,7 +58,7 @@ fi
 if docker ps --format '{{.Names}}' | grep -qx "${MONGO_C}"; then
   ARCHIVE="${STAMP_DIR}/mongo-${DB}-${TS}.archive.gz"
   if docker exec "${MONGO_C}" mongodump --quiet --uri="${MONGO_LOCAL_URI}" --db="${DB}" \
-      --archive="/tmp/swg-auto-backup.gz" --gzip; then
+      --excludeCollection=endpoint_activity --archive="/tmp/swg-auto-backup.gz" --gzip; then
     docker cp "${MONGO_C}:/tmp/swg-auto-backup.gz" "${ARCHIVE}"
     docker exec "${MONGO_C}" rm -f /tmp/swg-auto-backup.gz 2>/dev/null || true
     mongo_ok=1

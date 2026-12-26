@@ -22,6 +22,13 @@ strings (``…-v2``) that also cover ``counter`` and ``issued_at`` (and for cont
 ``host`` / ``port`` — F-130). Old agents ignore ``signature_v2``. New agents verify v2 when
 present; once a v2 entry has been accepted for a kind they refuse a v1-only entry.
 
+W7 row 14 (docs/design/w7-software-sign-v2.md): a software row that says its platform (``os``,
+``format``, ``arch``: windows/msi or linux/deb) also gets ``signature_v3`` under
+``swg-agent-software-v3``, which covers the v2 fields plus that platform. Each agent rebuilds it
+with its OWN platform, so a row for one OS never verifies on another. A Linux row carries the v3
+form only: an agent that does not know it refuses the row as unsigned. Windows rows keep the v1
+and v2 signatures over the same bytes as before.
+
 Canonical JSON is ``json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=True)``.
 The agent writes the same bytes (``pilot-connector/internal/pin/signed.go``); both test suites
 pin one shared vector. The private key is used only through ``BoxIdentity.sign``.
@@ -49,6 +56,7 @@ TRUST_NEXT_KIND = "swg-agent-trust-next-v1"
 CONTROL_PLANE_KIND = "swg-agent-control-plane-v1"
 
 SOFTWARE_KIND_V2 = "swg-agent-software-v2"
+SOFTWARE_KIND_V3 = "swg-agent-software-v3"
 TRUST_KIND_V2 = "swg-agent-trust-v2"
 TRUST_NEXT_KIND_V2 = "swg-agent-trust-next-v2"
 CONTROL_PLANE_KIND_V2 = "swg-agent-control-plane-v2"
@@ -112,6 +120,33 @@ def software_message_v2(
         "issued_at": str(issued or "").strip(),
     }
     return canonical_bytes(obj)
+
+
+def software_message_v3(
+    entry: dict[str, Any],
+    *,
+    counter: int | None = None,
+    issued_at: str | None = None,
+) -> bytes:
+    """OS-bound signed form (v2 fields + os/format/arch) — field ``signature_v3`` (W7 row 14)."""
+    args = entry.get("args") or []
+    c = counter if counter is not None else entry.get("counter")
+    issued = issued_at if issued_at is not None else entry.get("issued_at")
+    return canonical_bytes(
+        {
+            "kind": SOFTWARE_KIND_V3,
+            "name": str(entry.get("id") or ""),
+            "version": str(entry.get("version") or ""),
+            "url": str(entry.get("url") or ""),
+            "sha256": str(entry.get("sha256") or ""),
+            "args": [str(a) for a in args],
+            "counter": int(c or 0),
+            "issued_at": str(issued or "").strip(),
+            "os": str(entry.get("os") or ""),
+            "format": str(entry.get("format") or ""),
+            "arch": str(entry.get("arch") or ""),
+        }
+    )
 
 
 def trust_message(ca_cert_pem: str, interception_ca_pem: str = "") -> bytes:
@@ -260,7 +295,8 @@ def sign_software(
     counter: int | None = None,
     issued_at: str | None = None,
 ) -> dict[str, Any]:
-    """Copy of desired-state ``software`` with legacy ``signature`` and optional ``signature_v2``."""
+    """Copy of desired-state ``software`` with legacy ``signature`` and optional ``signature_v2``;
+    a row that says its platform also gets ``signature_v3``, and a Linux row gets only that."""
     out = copy.deepcopy(software)
     issued = issued_at or _issued_at_now()
     for key in ("browsers", "available"):
@@ -270,13 +306,23 @@ def sign_software(
         for row in rows:
             if not isinstance(row, dict):
                 continue
-            row["signature"] = _b64(sign(software_message(row)))
+            platform = str(row.get("os") or "")
+            linux = platform == "linux"
+            for stale in ("signature", "signature_v2", "signature_v3"):
+                row.pop(stale, None)
+            if not linux:
+                row["signature"] = _b64(sign(software_message(row)))
             if counter is not None and int(counter) > 0:
                 row["counter"] = int(counter)
                 row["issued_at"] = issued
-                row["signature_v2"] = _b64(
-                    sign(software_message_v2(row, counter=row["counter"], issued_at=row["issued_at"]))
-                )
+                if not linux:
+                    row["signature_v2"] = _b64(
+                        sign(software_message_v2(row, counter=row["counter"], issued_at=row["issued_at"]))
+                    )
+                if platform:
+                    row["signature_v3"] = _b64(
+                        sign(software_message_v3(row, counter=row["counter"], issued_at=row["issued_at"]))
+                    )
     return out
 
 

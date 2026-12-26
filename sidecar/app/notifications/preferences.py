@@ -113,6 +113,11 @@ _NAME_CATEGORY: dict[str, str] = {
     "SwgNotifyEmailDrill": "system",
     "system.directory_unreachable": "system",  # LABA-11: reaches chat (dispatch.CHAT_CATEGORIES)
     **dict.fromkeys(("rules.more_than_group", "rules.more_than_group.import"), "rules"),  # W11 s4 D1
+    # W7 rule 7: endpoint activity rows turned off but still stored, a lost trail row, a retention not applied.
+    **dict.fromkeys(
+        ("endpoint_activity.wipe_overdue", "endpoint_activity.trail_lost", "endpoint_activity.retention_failing"),
+        "system",
+    ),
 }
 
 

@@ -1,7 +1,9 @@
 package health
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"log"
 	"os"
@@ -34,6 +36,8 @@ type Reconciler struct {
 	Software ports.SoftwareEnforcer
 	DLP      ports.DLPEngine
 	Journal  ports.ActionJournal
+	// Activity is the endpoint activity sensor (W7 AS-4). Nil: the heartbeat says off.
+	Activity ports.ActivitySensor
 	Health   ports.HealthSink
 
 	Interval time.Duration
@@ -68,6 +72,10 @@ type Reconciler struct {
 	// then nothing authenticated says what proxy, DNS, firewall or browser policy this PC should
 	// have, and the agent leaves them as they are.
 	unsignedAdmitted bool
+
+	// activityAuth: this tick's answer came over the pinned HTTPS (or recorded-CA) channel. Only
+	// then may the sensor act on the activity block, reset its expiry, or flush.
+	activityAuth bool
 }
 
 func (r *Reconciler) policy() ports.PolicyClient {
@@ -145,6 +153,7 @@ func (r *Reconciler) Once(ctx context.Context) error {
 		// Offline: keep enforcing last-good desired if we have one.
 		r.mu.Lock()
 		desired = r.lastDesired
+		r.activityAuth = false // no answer this tick: the sensor's expiry clock keeps running
 		r.mu.Unlock()
 		if desired.Version == 0 {
 			return err
@@ -254,6 +263,17 @@ func (r *Reconciler) Once(ctx context.Context) error {
 	r.mu.Unlock()
 
 	summary := r.summary(desired, observed, postDiff)
+	r.mu.Lock()
+	activityAuth := r.activityAuth
+	r.mu.Unlock()
+	if r.Activity != nil {
+		rep := r.Activity.Apply(ctx, desired.Activity, activityAuth)
+		if rep.State != "" {
+			summary.ActivityState = rep.State
+		}
+		summary.SessionUsers = rep.SessionUsers
+		summary.ActivitySensor = rep.Sensor
+	}
 	if r.Health != nil {
 		r.Health.Publish(summary)
 	}
@@ -293,8 +313,27 @@ func (r *Reconciler) Once(ctx context.Context) error {
 	r.appliedVersion = desired.Version
 	r.mu.Unlock()
 
-	if r.DLP != nil && desired.DLP.Visibility {
-		_ = r.DLP.StartSensors(ctx, desired.DLP)
+	// Activity rows go after a good report only, never on the tick that swapped the control-plane
+	// address (its first-tick revert must see nothing else), only on an authenticated answer, and
+	// only through a client that posts over HTTPS. A failed flush keeps the rows and changes
+	// nothing else.
+	if r.Activity != nil && activityAuth && ackErr == nil && hbErr == nil && undoMigrate == nil {
+		if post, ok := pol.(ports.ActivityPoster); ok {
+			if err := r.Activity.Flush(ctx, post, id.DeviceToken); err != nil {
+				log.Printf("swg-agent activity flush: %v", err)
+			}
+		}
+	}
+
+	// DLP's sensors follow the visibility on every tick: on starts them, off stops them on the
+	// tick it arrives (F-1; StopSensors is safe when they are already stopped). After the report,
+	// so the ack, the heartbeat and the first-tick revert are as they were.
+	if r.DLP != nil {
+		if desired.DLP.Visibility {
+			_ = r.DLP.StartSensors(ctx, desired.DLP)
+		} else {
+			_ = r.DLP.StopSensors(ctx)
+		}
 	}
 	return nil
 }
@@ -370,6 +409,7 @@ func (r *Reconciler) admit(pol ports.PolicyClient, got domain.DesiredState) (dom
 	if pinned || caFile {
 		r.mu.Lock()
 		r.unsignedAdmitted = true
+		r.activityAuth = true
 		r.mu.Unlock()
 		return got, nil
 	}
@@ -385,6 +425,7 @@ func (r *Reconciler) admit(pol ports.PolicyClient, got domain.DesiredState) (dom
 	}
 	r.mu.Lock()
 	admitted := r.lastDesired
+	r.activityAuth = false
 	r.mu.Unlock()
 	// Only what is signed, plus the version the ack reports, comes from this answer.
 	admitted.Version, admitted.ETag = got.Version, got.ETag
@@ -392,6 +433,8 @@ func (r *Reconciler) admit(pol ports.PolicyClient, got domain.DesiredState) (dom
 	admitted.Trust = got.Trust
 	admitted.Software = got.Software
 	admitted.RBILaunch = nil
+	// admitted.Activity stays the last authenticated block: an unauthenticated answer turns the
+	// sensor neither on nor off (CTO ruling AS-4 6.3); the sensor's own expiry handles staleness.
 
 	var refused []string
 	for _, section := range unsignedSections(got) {
@@ -399,7 +442,30 @@ func (r *Reconciler) admit(pol ports.PolicyClient, got domain.DesiredState) (dom
 		log.Printf("swg-agent %v", refusal)
 		refused = append(refused, refusal.Code)
 	}
+	if activityRefused(got.Activity, admitted.Activity) {
+		refusal := &pin.Refusal{Code: "activity:" + why, Reason: reason}
+		log.Printf("swg-agent %v", refusal)
+		refused = append(refused, refusal.Code)
+	}
 	return admitted, refused
+}
+
+// activityRefused: an unauthenticated activity block is reported as refused when it would have
+// changed something that matters: it asks for on, or it differs from a kept block that is on (a
+// forged off). An absent or off block with nothing on kept is not worth a refusal.
+func activityRefused(got, kept json.RawMessage) bool {
+	if !activityAsksOn(got) && !activityAsksOn(kept) {
+		return false
+	}
+	return !bytes.Equal(bytes.TrimSpace(got), bytes.TrimSpace(kept))
+}
+
+// activityAsksOn: the activity block asks the sensor to run.
+func activityAsksOn(raw json.RawMessage) bool {
+	var b struct {
+		On bool `json:"on"`
+	}
+	return len(raw) > 0 && json.Unmarshal(raw, &b) == nil && b.On
 }
 
 // unsignedSections names the unsigned sections an answer carries, as the ack reports them.
@@ -727,6 +793,7 @@ func (r *Reconciler) summary(desired domain.DesiredState, observed domain.Observ
 		PinnedCASHA256:            pinnedCA,
 		NextCASHA256:              nextCA,
 		Refused:                   append([]string(nil), r.refused...),
+		ActivityState:             domain.ActivityOff,
 	}
 }
 

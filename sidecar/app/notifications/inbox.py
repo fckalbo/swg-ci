@@ -645,7 +645,7 @@ async def sync_alertmanager(client: httpx.AsyncClient, am_url: str) -> int | Non
         return None
     firing: set[str] = set()
     edge_alert: dict[str, Any] | None = None  # W11 s05b round 3: the alert that folds into edge:bundle_trimmed
-    for a in alerts:
+    for a in _without_sidecar_bell_alerts(alerts):  # W7 rule 7: one row per event (end of file)
         labels = a.get("labels") or {}
         name = str(labels.get("alertname") or "alert")
         if name == EDGE_BUNDLE_TRIMMED_ALERT:
@@ -1584,6 +1584,42 @@ GUIDANCE["rules.more_than_group.import"] = (
     "it.",
 )
 
+
+# W7 rule 7 (RULING (CTO) W7 RULE 7 SELF-CHECK, W7 WIPE ALERT PATH): the endpoint activity family
+# (endpoint_activity/signals.py). The sidecar opens all three where the failure happens, on every pack, with no
+# Prometheus needed. English only, like every entry. Kept at the end of the file so the line cites above stay valid.
+GUIDANCE["endpoint_activity.wipe_overdue"] = (
+    "Endpoint activity that was turned off is still stored",
+    "An admin turned endpoint activity off (or this appliance was installed with it off) and the collected rows "
+    "were to be deleted, but the deletion has waited more than 10 minutes: the database or the switch store does "
+    "not answer. Until it is done, the rows the admin turned off are still kept on the appliance. The appliance "
+    "retries by itself every 30 seconds. Check System › Service status: the database must be working. This clears "
+    "by itself once the rows are deleted.",
+)
+GUIDANCE["endpoint_activity.trail_lost"] = (
+    "Endpoint activity rows were deleted with no admin trail row",
+    "Endpoint activity rows were deleted as asked, but neither the admin trail nor the copy kept on the appliance "
+    "could take the record of the deletion, so Admin changes does not show it. Check System › Service status: the "
+    "database and the appliance disk. This does not clear by itself: note it, then acknowledge it.",
+)
+GUIDANCE["endpoint_activity.retention_failing"] = (
+    "Old endpoint activity is not deleted on time",
+    "The appliance could not apply the endpoint activity retention (the Endpoint activity row of the Retention "
+    "settings), so rows older than it "
+    "stay stored. Check System › Service status: the database must be working. It is tried again at every start "
+    "and at every save of the retention; this clears by itself when it is applied.",
+)
+
+# W7 rule 7 (RULING (CTO) W7 WIPE ALERT PATH): alerts whose bell row the sidecar writes itself. On HA the rule
+# EndpointActivityWipePending fires for the same event as the sidecar's endpoint_activity:wipe_overdue row:
+# Alertmanager still pages it, the bell keeps one row (the sidecar's, which is also there on the Community boxes,
+# whose Prometheus does not load the rule). Not listed as firing, so an earlier row of it is resolved.
+SIDECAR_BELL_ALERTS = frozenset({"EndpointActivityWipePending"})
+
+
+def _without_sidecar_bell_alerts(alerts: Any) -> list[Any]:
+    """Alertmanager's alerts less those in ``SIDECAR_BELL_ALERTS`` (``sync_alertmanager``)."""
+    return [a for a in alerts if str((a.get("labels") or {}).get("alertname") or "") not in SIDECAR_BELL_ALERTS]
 
 # W11 (b): EdgePolicySnapshotStale (alert-rules.yml), the gateways' policy not built or re-checked.
 # Kept at the end of the file so the line cites above stay valid.

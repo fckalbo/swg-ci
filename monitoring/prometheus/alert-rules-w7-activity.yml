@@ -1,0 +1,23 @@
+# W7 rule 7 (RULING (CTO) W7 RULE 7 SELF-CHECK, P1): endpoint activity rows an admin turned off (box off,
+# group off with "Delete now", install flag 0) that cannot be deleted yet (switch store or activity store
+# down) stay stored. The sidecar keeps the deletion pending and retries it every 30 s
+# (sidecar/app/endpoint_activity/off_paths.py); swg_endpoint_activity_wipe_pending_oldest_seconds is the
+# age of the oldest pending one in any live worker (livemax; at least 1 while pending), 0 when none.
+# for: 10m is the grace, sidecar/app/endpoint_activity/signals.py GRACE_SECONDS (20 retries), pinned by
+# sidecar/tests/test_w7_activity_rule7.py. Its Alertmanager alert is the bell row (inbox GUIDANCE).
+#
+# Loaded by every Prometheus configuration that scrapes the sidecar and lists the other alert-rules-w*.yml
+# (prometheus.yml, prometheus-standard.yml, prometheus-ha.yml).
+# promtool: tests/prometheus/alert-rules-w7-activity.test.yml.
+groups:
+  - name: amastan-endpoint-activity
+    rules:
+      - alert: EndpointActivityWipePending
+        # Reports the present (no range): never held after a clock step back.
+        expr: max without (pid) (swg_endpoint_activity_wipe_pending_oldest_seconds) > 0
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Endpoint activity that an admin turned off is still stored"
+          description: "An admin turned endpoint activity off (or this appliance was installed with it off) and the collected rows are still stored: their deletion has waited {{ $value | humanizeDuration }} because the database or the switch store does not answer. The sidecar retries by itself every 30 seconds and this clears once the rows are deleted. Check System › Service status: the database must be working."

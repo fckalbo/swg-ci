@@ -13,7 +13,8 @@ from .models import MEMBER_CAP, DirectoryGroupRecord, InventoryRecord, OuNode
 logger = logging.getLogger(__name__)
 
 _KEEP_CONTAINERS = frozenset({"CN=USERS", "CN=COMPUTERS"})
-_USER_ATTRS = ["objectGUID", "cn", "sAMAccountName", "distinguishedName", "userAccountControl"]
+# objectSid: W7 AS-1 matches endpoint activity group members by SID (the SID a PC reports).
+_USER_ATTRS = ["objectGUID", "objectSid", "cn", "sAMAccountName", "distinguishedName", "userAccountControl"]
 _UAC_ACCOUNTDISABLE = 0x2
 _COMPUTER_ATTRS = [
     "objectGUID",
@@ -42,8 +43,11 @@ _MAX_PAGES = 2000
 _LDAP_NO_SUCH_OBJECT = 32  # RFC 4511 resultCode noSuchObject
 # W11 slice 3 (Q3): AD LDAP_MATCHING_RULE_IN_CHAIN, every member through nested groups, worked out by the DC.
 _IN_CHAIN_OID = "1.2.840.113556.1.4.1941"
-# What a person read through a picked group keeps (rule matching only): id, login, name, DN, disabled flag.
-_PICKED_MEMBER_ATTRS = ["objectGUID", "sAMAccountName", "cn", "displayName", "distinguishedName", "userAccountControl"]
+# What a person read through a picked group keeps (rule matching only): id, SID, login, name, DN, disabled
+# flag. The SID is what W7 endpoint activity matches group members by.
+_PICKED_MEMBER_ATTRS = [
+    "objectGUID", "objectSid", "sAMAccountName", "cn", "displayName", "distinguishedName", "userAccountControl",
+]
 _OU_READS = frozenset({"users", "computers", "group_members"})
 # W11 round 3b: the DN-only read of a domain's groups (ldap3 NO_ATTRIBUTES: the DN and nothing else).
 _ALL_GROUPS_FILTER = "(objectCategory=group)"
@@ -655,6 +659,7 @@ def list_inventory_sync(
                         ou_dn=parent_of_dn(_entry_attr(entry, "distinguishedName")) or dn,
                         last_seen=last_seen,
                         disabled=_account_disabled(entry),
+                        sid=_sid_from_entry(entry),
                         samaccountname=_entry_attr(entry, "sAMAccountName"),
                     )
                     key = rec.identity_key()
@@ -725,6 +730,7 @@ def list_inventory_sync(
                         ou_dn=parent_of_dn(udn),
                         last_seen=last_seen,
                         disabled=_account_disabled(entry),
+                        sid=_sid_from_entry(entry),
                         samaccountname=_entry_attr(entry, "sAMAccountName"),
                         source="picked_group",
                         dn=udn,

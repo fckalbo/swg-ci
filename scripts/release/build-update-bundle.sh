@@ -41,6 +41,7 @@ UPDATE_CONFIG_PATHS=(
   compose/community/appliance-services.yml
   compose/layout/lite.yml
   compose/layout/standard.yml
+  compose/modules/activity-sensor-env.yml
   compose/modules/alertmanager-pagerduty.yml
   compose/modules/goblin.yml
   compose/modules/keycloak-broker.yml
@@ -76,6 +77,7 @@ UPDATE_CONFIG_PATHS=(
   monitoring/prometheus/alert-rules-w3p-redis.yml
   monitoring/prometheus/alert-rules-w6f-outage.yml
   monitoring/prometheus/alert-rules-w6r-cert.yml
+  monitoring/prometheus/alert-rules-w7-activity.yml
   monitoring/prometheus/alert-rules.yml
   monitoring/prometheus/prometheus-ha.yml
   monitoring/prometheus/prometheus-standard.yml

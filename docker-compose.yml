@@ -649,6 +649,7 @@ services:
       - ./monitoring/prometheus/alert-rules.yml:/etc/prometheus/alert-rules.yml
       - ./monitoring/prometheus/alert-rules-w3k-ca.yml:/etc/prometheus/alert-rules-w3k-ca.yml
       - ./monitoring/prometheus/alert-rules-w3p-redis.yml:/etc/prometheus/alert-rules-w3p-redis.yml
+      - ./monitoring/prometheus/alert-rules-w7-activity.yml:/etc/prometheus/alert-rules-w7-activity.yml
       - ./monitoring/prometheus/secrets:/etc/prometheus/secrets:ro
       - prometheus_data:/prometheus
     ports:
@@ -1833,6 +1834,7 @@ services:
       # W6R-CERT: only the configs that scrape cert-rotator load it (absent() rule).
       - ./monitoring/prometheus/alert-rules-w6r-cert.yml:/etc/prometheus/alert-rules-w6r-cert.yml:ro
       - ./monitoring/prometheus/alert-rules-w6f-outage.yml:/etc/prometheus/alert-rules-w6f-outage.yml:ro
+      - ./monitoring/prometheus/alert-rules-w7-activity.yml:/etc/prometheus/alert-rules-w7-activity.yml:ro
       - ./monitoring/prometheus/secrets:/etc/prometheus/secrets:ro
     depends_on:
       alertmanager:

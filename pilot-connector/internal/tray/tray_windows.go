@@ -16,6 +16,7 @@ import (
 	"github.com/Kabdi-Kalboddine/swg-project/pilot-connector/internal/agent"
 	"github.com/Kabdi-Kalboddine/swg-project/pilot-connector/internal/dlp"
 	"github.com/Kabdi-Kalboddine/swg-project/pilot-connector/internal/dlp/channels"
+	"github.com/Kabdi-Kalboddine/swg-project/pilot-connector/internal/domain"
 	"github.com/Kabdi-Kalboddine/swg-project/pilot-connector/internal/engine/network"
 	"github.com/Kabdi-Kalboddine/swg-project/pilot-connector/internal/hiddenexec"
 	"github.com/Kabdi-Kalboddine/swg-project/pilot-connector/internal/ipc"
@@ -42,6 +43,8 @@ var (
 	mEmail         *systray.MenuItem
 	mHeartbeat     *systray.MenuItem
 	mDLP           *systray.MenuItem
+	mActivity      *systray.MenuItem // W7 AS-7: "Activity record: on" (click: the notice)
+	mActivityWhen  *systray.MenuItem // the ruled sentence under it
 	mSoftOpen      *systray.MenuItem
 	mSoftChrome    *systray.MenuItem
 	mSoftFF        *systray.MenuItem
@@ -50,6 +53,9 @@ var (
 	trayMutex      windows.Handle
 	lastJob        ipc.SoftwareJob
 	pendingJustify ipc.JustifyReq
+	lastActivity   *ipc.ActivityHealth // this session's block from the last health answer
+	notices        noticeTracker
+	watchers       *watcherSet // W10 A30: the DLP watchers, run per the service's DLP flags
 )
 
 // Run blocks and runs the Windows system tray agent (UI + session-channel bridges only).
@@ -95,6 +101,11 @@ func onReady() {
 	mDLP.Disable()
 	mHeartbeat = systray.AddMenuItem("Last heartbeat: …", "")
 	mHeartbeat.Disable()
+	mActivity = systray.AddMenuItem("Activity record: on", "")
+	mActivity.Hide()
+	mActivityWhen = systray.AddMenuItem("", "")
+	mActivityWhen.Disable()
+	mActivityWhen.Hide()
 	systray.AddSeparator()
 	mRefresh := systray.AddMenuItem("Refresh now", "Poll server status")
 	mBeat := systray.AddMenuItem("Send heartbeat", "POST /pilot/heartbeat")
@@ -107,9 +118,9 @@ func onReady() {
 	mAdmin := systray.AddMenuItem("Open admin console", "Open appliance admin UI in browser")
 	mQuit := systray.AddMenuItem("Quit", "Exit tray agent")
 
+	startSessionChannels() // nothing runs until the service says a DLP channel is on (A30)
 	go connectIPC()
 	go refreshLoop()
-	go sessionChannelLoop()
 	go watchOpenRequest()
 	consumeOpenRequest()
 	// Second SetIcon after the shell is ready — Win11 can drop the first one.
@@ -155,6 +166,8 @@ func onReady() {
 				requestSoftwareInstall("brave")
 			case <-mOpen.ClickedCh:
 				OpenDashboard()
+			case <-mActivity.ClickedCh:
+				openNotice()
 			case <-mQuit.ClickedCh:
 				systray.Quit()
 				return
@@ -172,6 +185,10 @@ func onExit() {
 	}
 }
 
+// connectIPC holds the tray's connection to the service. tray.hello makes it this session's tray
+// connection (the activity record's tray-alive signal, W7 AS-7); the service measures the session
+// from this process. When the service goes away the tray stops its DLP watchers, hides the
+// activity line, and dials again.
 func connectIPC() {
 	for {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -186,8 +203,18 @@ func connectIPC() {
 		ipcClient = c
 		mu.Unlock()
 		systray.SetTooltip("Amastan Endpoint Agent — connected to service")
-		// Block until disconnect
-		select {}
+		if err := c.Call(ipc.Message{Type: ipc.TypeTrayHello, ID: "tray-hello"}); err != nil {
+			log.Printf("tray.hello: %v", err)
+		}
+		_ = c.GetHealth()
+		<-c.Done()
+		mu.Lock()
+		if ipcClient == c {
+			ipcClient = nil
+		}
+		mu.Unlock()
+		onServiceGone()
+		time.Sleep(3 * time.Second)
 	}
 }
 
@@ -202,9 +229,13 @@ func handleIPCNotify(msg ipc.Message) {
 		}
 	case ipc.TypeHealth:
 		var h ipc.HealthBody
-		if json.Unmarshal(msg.Body, &h) == nil && mDLP != nil {
+		if json.Unmarshal(msg.Body, &h) != nil {
+			return
+		}
+		if mDLP != nil {
 			mDLP.SetTitle(fmt.Sprintf("DLP spool: %d", h.DLPSpoolDepth))
 		}
+		onServiceHealth(h)
 	case ipc.TypeDLPJustifyReq:
 		var req ipc.JustifyReq
 		if json.Unmarshal(msg.Body, &req) != nil {
@@ -235,9 +266,17 @@ func handleIPCNotify(msg ipc.Message) {
 	}
 }
 
-func sessionChannelLoop() {
-	ctx := context.Background()
-	enforce := os.Getenv("SWG_DLP_ENFORCE") == "1"
+// sessionWatchers builds the tray's DLP watchers, one per session channel (a test swaps it).
+var sessionWatchers = func(forward func(dlp.Event)) map[string]func(context.Context) {
+	return map[string]func(context.Context){
+		domain.DestClipboard: channels.NewClipboardWatcher(forward).Run,
+		domain.DestPrint:     channels.NewPrintWatcher(forward).Run,
+	}
+}
+
+// startSessionChannels builds the DLP watchers without starting any (W10 A30): each runs only
+// while the DLP flags of the service's health answer have its channel on.
+func startSessionChannels() {
 	forward := func(ev dlp.Event) {
 		mu.Lock()
 		c := ipcClient
@@ -247,9 +286,60 @@ func sessionChannelLoop() {
 		}
 		_ = c.PostDLPEvent(ev)
 	}
-	go channels.NewClipboardWatcher(forward, enforce).Run(ctx)
-	go channels.NewPrintWatcher(forward).Run(ctx)
+	set := newWatcherSet(sessionWatchers(forward))
+	mu.Lock()
+	watchers = set
+	mu.Unlock()
 }
+
+// onServiceHealth applies one health answer: the DLP watchers follow the DLP flags (A30), and the
+// activity line and notice follow this session's activity block (W7 AS-7).
+func onServiceHealth(h ipc.HealthBody) {
+	mu.Lock()
+	set := watchers
+	lastActivity = h.Activity
+	line := notices.next(h.Activity)
+	mu.Unlock()
+	if set != nil {
+		set.apply(channelsOn(h.DLPChannels))
+	}
+	showActivityLine(line)
+	if line.AutoOpen {
+		openNotice()
+	}
+}
+
+// onServiceGone: the pipe to the service closed. Its policy is unknown, so every DLP watcher
+// stops and the activity line is hidden until the next answer.
+func onServiceGone() {
+	mu.Lock()
+	set := watchers
+	lastActivity = nil
+	mu.Unlock()
+	if set != nil {
+		set.stopAll()
+	}
+	showActivityLine(activityLine{})
+}
+
+func showActivityLine(l activityLine) {
+	if mActivity == nil || mActivityWhen == nil {
+		return
+	}
+	if !l.Show {
+		mActivity.Hide()
+		mActivityWhen.Hide()
+		return
+	}
+	mActivity.SetTitle(l.Title)
+	mActivity.SetTooltip(l.Hint)
+	mActivityWhen.SetTitle(l.When)
+	mActivity.Show()
+	mActivityWhen.Show()
+}
+
+// openNotice opens the notice page (a test swaps it).
+var openNotice = OpenDashboardNotice
 
 func refreshLoop() {
 	applySnapshot(currentSnapshot())

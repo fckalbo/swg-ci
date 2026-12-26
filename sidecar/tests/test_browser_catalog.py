@@ -98,6 +98,10 @@ def test_software_for_device_requires_ready_hash() -> None:
             "version": "fetched-1",
             "sha256": "abc",
             "url": "http://192.168.122.79:8010/pilot/packages/chrome/fetched-1",
+            # W7 row 14: every row says its platform (bound by the OS-bound signature).
+            "os": "windows",
+            "format": "msi",
+            "arch": "amd64",
         }
     ]
 

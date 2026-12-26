@@ -127,7 +127,7 @@ def is_linux_device(device_doc: dict[str, Any] | None) -> bool:
 
 async def linux_update_row(device_doc: dict[str, Any] | None) -> dict[str, str] | None:
     """The ``amastan-agent`` row for a Linux PC's ``software.available`` (unsigned: the desired
-    state signs it with the other rows), or ``None``."""
+    state signs it with the other rows, OS-bound form only), or ``None``."""
     if not is_linux_device(device_doc):
         return None
     arch = str((device_doc or {}).get("arch") or "")
@@ -140,6 +140,10 @@ async def linux_update_row(device_doc: dict[str, Any] | None) -> dict[str, str] 
         "version": version,
         "sha256": sha,
         "url": f"/pilot/packages/{SELF_PACKAGE}/{version}_{arch}",
+        # W7 row 14: signed with the OS-bound form only (software_signing.sign_software).
+        "os": "linux",
+        "format": "deb",
+        "arch": arch,
     }
 
 

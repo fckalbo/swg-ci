@@ -10,11 +10,10 @@ import (
 
 type ClipboardWatcher struct {
 	OnEvent func(dlp.Event)
-	Enforce bool
 }
 
-func NewClipboardWatcher(on func(dlp.Event), enforce bool) *ClipboardWatcher {
-	return &ClipboardWatcher{OnEvent: on, Enforce: enforce}
+func NewClipboardWatcher(on func(dlp.Event)) *ClipboardWatcher {
+	return &ClipboardWatcher{OnEvent: on}
 }
 
 func (w *ClipboardWatcher) Run(ctx context.Context) { <-ctx.Done() }
