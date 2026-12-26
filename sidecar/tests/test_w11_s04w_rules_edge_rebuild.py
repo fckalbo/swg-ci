@@ -159,10 +159,98 @@ def test_a_rebuild_that_cannot_be_scheduled_never_fails_the_committed_write(edge
 # --- restore: the counter never repeats -----------------------------------------------------------------------
 
 
+def _restore_touch_problems(src: str) -> list[str]:
+    """What in ``backup_api.py`` source could reach the rules (RULING (CTO) Q-R16-ASSERT (3), W11's spec).
+
+    The only ``identity_rule`` text allowed is the string ``"identity_rules"`` as an element of the module-level
+    ``NOT_IN_BACKUP`` tuple: the restore answer names what a configuration backup never holds (row 16).
+    (i) no identifier contains ``identity_rule``; (ii) every string constant containing it is exactly
+    ``"identity_rules"`` and an element of ``NOT_IN_BACKUP`` (membership, not position); (iii) no import from a
+    module with an ``identity`` path segment; (iv) no attribute named ``db`` or ``get_collection`` on any object,
+    and no ``getattr(...)`` whose first argument is anything but the name ``config`` (W11 owner read: a computed
+    collection name must not get round (i) and (ii)).
+    """
+    import ast
+
+    tree = ast.parse(src)
+    allowed: set[int] = set()
+    for node in tree.body:
+        targets = node.targets if isinstance(node, ast.Assign) else [node.target] if isinstance(node, ast.AnnAssign) else []
+        if any(isinstance(t, ast.Name) and t.id == "NOT_IN_BACKUP" for t in targets) and isinstance(node.value, ast.Tuple):
+            allowed |= {id(e) for e in node.value.elts if isinstance(e, ast.Constant)}
+    problems: list[str] = []
+    for node in ast.walk(tree):
+        names: list[str] = []
+        if isinstance(node, ast.Name):
+            names = [node.id]
+        elif isinstance(node, ast.Attribute):
+            names = [node.attr]
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            names = [node.name]
+        elif isinstance(node, ast.arg):
+            names = [node.arg]
+        elif isinstance(node, ast.keyword) and node.arg:
+            names = [node.arg]
+        elif isinstance(node, ast.alias):
+            names = [node.name, node.asname or ""]
+        problems += [f"(i) identifier {n!r} line {node.lineno}" for n in names if "identity_rule" in n]
+        if isinstance(node, ast.Constant) and isinstance(node.value, str) and "identity_rule" in node.value:
+            if node.value != "identity_rules" or id(node) not in allowed:
+                problems.append(f"(ii) string {node.value[:60]!r} line {node.lineno} outside NOT_IN_BACKUP")
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            mod = (node.module or "") if isinstance(node, ast.ImportFrom) else ""
+            segments = mod.split(".") + [s for a in node.names for s in a.name.split(".")]
+            if "identity" in segments:
+                problems.append(f"(iii) import from an identity module line {node.lineno}")
+        if isinstance(node, ast.Attribute) and node.attr in ("db", "get_collection"):
+            problems.append(f"(iv) attribute .{node.attr} line {node.lineno}")
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "getattr"
+            and not (node.args and isinstance(node.args[0], ast.Name) and node.args[0].id == "config")
+        ):
+            problems.append(f"(iv) getattr on something other than config line {node.lineno}")
+    return problems
+
+
 def test_the_console_restore_never_touches_the_rules_or_their_counter() -> None:
     """``POST /api/backup/restore`` restores Redis policy keys, flags and the AI policy; nothing of identity_rules."""
     text = (REPO / "sidecar" / "app" / "backup_api.py").read_text(encoding="utf-8")
-    assert "identity_rule" not in text
+    assert _restore_touch_problems(text) == []
+
+
+_GUARD_BASE = 'NOT_IN_BACKUP = ("identity_rules", "siem_destination")\n'
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "rows = database.identity_rules_collection.find({})\n",
+        "from .identity import rules\n",
+        'coll = database.db["identity_" + "rules"]\n',
+        'coll = getattr(database, "x")\n',
+        'also = "identity_rules"\n',
+        'x = db["identity_rules"]\n',
+        'coll = database.db.get_collection("identity_" + "rules")\n',
+        'from . import database as d\ncoll = getattr(d, "identity_" + "rules_collection")\n',
+    ],
+    ids=[
+        "collection_attr",
+        "identity_import",
+        "db_subscript_concat",
+        "getattr_database",
+        "second_string",
+        "plain_subscript",
+        "get_collection_concat",
+        "getattr_alias_concat",
+    ],
+)
+def test_every_planted_restore_touch_fails_the_guard(fault: str) -> None:
+    real = (REPO / "sidecar" / "app" / "backup_api.py").read_text(encoding="utf-8")
+    assert _restore_touch_problems(_GUARD_BASE) == []
+    assert _restore_touch_problems(_GUARD_BASE + fault) != []
+    assert _restore_touch_problems(real + "\n" + fault) != []
 
 
 def test_only_the_whole_database_dump_carries_the_counter() -> None:

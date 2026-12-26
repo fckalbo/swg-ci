@@ -297,7 +297,7 @@ export const ROLE_VIEWS = {
         api: {
           // backup_api.py router prefix is /api; there is no /admin/backups route.
           route: 'GET /api/backups',
-          cite: 'sidecar/app/backup_api.py:836',
+          cite: 'sidecar/app/backup_api.py:858',
           gate: 'superadmin',
         },
       },
