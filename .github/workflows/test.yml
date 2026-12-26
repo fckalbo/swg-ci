@@ -261,6 +261,8 @@ jobs:
             test_build_images_no_export_skip.sh \
             test_build_images_tls_bump.sh \
             test_build_qcow2_edition.sh \
+            test_community_disk_floor.sh \
+            test_community_disk_floor_twin.sh \
             test_e2e_harness_images.sh \
             test_export_images_test_switches.sh \
             test_goblin_tls_ca_signed.sh \

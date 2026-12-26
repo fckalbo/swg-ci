@@ -6,7 +6,9 @@ Produces a **sanitized Community Standard** qcow2 from a **git ref** (never from
 
 - Ubuntu 22.04+ or similar with `/dev/kvm`
 - `packer` 1.9+, `qemu-system-x86_64`, `docker`, `zstd`, `git`, **`ovmf`** (UEFI firmware)
-- Enough disk for ~80G qcow2 + image bundle
+- Enough disk for the image and the image bundle. The images are 150G virtual (Community) and 80G (Lite). The qcow2
+  is thin, but the raw export takes the full size on a filesystem without sparse files (for example ntfs3), so a
+  Community build can need well over 150G free at its peak (the raw file plus the qcow2 and the other exports)
 
 The image targets **UEFI** (fgh-design §4.2), not legacy BIOS. The build VM uses **q35 + OVMF**
 (`OVMF_CODE_4M.fd` / `OVMF_VARS_4M.fd` on Ubuntu). Customer and acceptance VMs need **UEFI firmware**

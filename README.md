@@ -20,7 +20,7 @@ It is an appliance you install, not a cloud service. It does not replace antivir
 | Email link protection | no | yes |
 | Investigation case (person, PC, site, file, email) | no | started; the full one-screen view is on the roadmap |
 | Licence | none needed | ships in the image |
-| Minimum VM | 4 CPU, 12 GB RAM, 80 GB disk | 6 CPU, 16 GB RAM, 120 GB disk |
+| Minimum VM | 4 CPU, 12 GB RAM, 150 GB disk (the image ships at 80 GB: grow it before the first boot) | 6 CPU, 16 GB RAM, 150 GB disk |
 
 Both editions include the Admin UI, live health, Windows agent enrolment, and HTTPS inspection with the
 appliance's own certificate authority. Full list: https://amastansolution.com/features
@@ -30,7 +30,8 @@ appliance's own certificate authority. Full list: https://amastansolution.com/fe
 Each edition is a disk image for a KVM or libvirt host (Proxmox, virt-manager, QEMU). The VM needs UEFI firmware
 and a TPM 2.0 (emulated is fine).
 
-1. Check the image with its `.sha256` file, copy it to the VM storage, and grow it to the minimum disk size.
+1. Check the image with its `.sha256` file and copy it to the VM storage. The Community image is already 150 GB, so it
+   needs no resize; grow the Lite image to 150 GB before the first boot.
 2. Create the VM (UEFI, TPM 2.0, virtio disk and network) and start it. The first boot opens **Amastan Setup** on
    the console.
 3. In Setup, enter the network (a management address and a data address), the accounts and the certificates, and

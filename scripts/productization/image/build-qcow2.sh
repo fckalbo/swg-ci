@@ -53,11 +53,11 @@ resolve_edition() {
       EXPORT_PACK=lite EXPORT_SKU_FILE=community-lite.env DISK_SIZE=80G OVF_CPUS=4
       ;;
     community)
-      EXPORT_PACK=community EXPORT_SKU_FILE=community-standard.env DISK_SIZE=120G OVF_CPUS=6
+      EXPORT_PACK=community EXPORT_SKU_FILE=community-standard.env DISK_SIZE=150G OVF_CPUS=6
       ;;
     "")
       [[ $DEV_BUILD -eq 1 || $PRINT_ONLY -eq 1 ]] || die "release builds need --edition lite|community"
-      EXPORT_PACK=community EXPORT_SKU_FILE=community-standard.env DISK_SIZE=120G OVF_CPUS=6
+      EXPORT_PACK=community EXPORT_SKU_FILE=community-standard.env DISK_SIZE=150G OVF_CPUS=6
       ;;
     *) die "unknown edition: $EDITION (want lite|community)" ;;
   esac
@@ -163,8 +163,8 @@ Options:
   --edition lite|community
                        release edition (plan D2). lite: no AI weights, no licence token,
                        no Community-only container images, 80G disk. community: shipped
-                       Community Standard token and AI weights, 120G disk. Setup skips
-                       its Pack screen (the image carries /etc/amastan/edition).
+                       Community Standard token and AI weights, 150G disk (Setup's floor).
+                       Setup skips its Pack screen (the image carries /etc/amastan/edition).
                        Output: amastan-<edition>-<version>.qcow2 + .sha256
   --licence-token PATH built-in Community licence token (also IMAGE_COMMUNITY_TOKEN_FILE)
   --breakglass-pub PATH vendor breakglass verify key (also IMAGE_BREAKGLASS_PUBKEY_FILE)
