@@ -517,7 +517,7 @@ async def test_r2_q3_members_outside_the_ous_are_read_in_chain_users_only(ad) ->
     (chain,) = [c for c in ad["dir"].calls if c["kind"] == "picked_group_members"]
     assert chain["filter"] == f"(&(objectClass=user)(!(objectClass=computer))(memberOf:{IN_CHAIN_OID}:={VPN}))"
     assert chain["base"] == DOMAIN and chain["scope"] == "SUBTREE" and chain["paged_size"]
-    assert sorted(chain["attributes"]) == sorted(["objectGUID", "sAMAccountName", "cn", "displayName",
+    assert sorted(chain["attributes"]) == sorted(["objectGUID", "objectSid", "sAMAccountName", "cn", "displayName",
                                                    "distinguishedName", "userAccountControl"])
 
 
@@ -528,7 +528,8 @@ async def test_r2_q3_picked_people_keep_only_the_rule_matching_fields(ad) -> Non
     row = next(u for u in dave if u["object_guid"] == "u-dave")
     assert row == {"object_guid": "u-dave", "kind": "user", "name": "dave", "ou_dn": EXTERNAL,
                    "last_seen": row["last_seen"], "dns_hostname": "", "operating_system": "", "disabled": False,
-                   "samaccountname": "dave", "source": "picked_group", "picked_by": [VPN], "dn": f"CN=dave,{EXTERNAL}"}
+                   "sid": "", "samaccountname": "dave", "source": "picked_group", "picked_by": [VPN],
+                   "dn": f"CN=dave,{EXTERNAL}"}
     assert "mail" not in repr(dave) and "555" not in repr(dave)
 
 

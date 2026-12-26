@@ -141,6 +141,14 @@ func SignSoftware(key ed25519.PrivateKey, pkg domain.SoftwareBrowser) domain.Sof
 	return pkg
 }
 
+// SignSoftwareV3 returns pkg with only the OS-bound signature (W7 row 14), over pkg's own OS,
+// Format and Arch, as the appliance signs a Linux row.
+func SignSoftwareV3(key ed25519.PrivateKey, pkg domain.SoftwareBrowser) domain.SoftwareBrowser {
+	pkg.Signature, pkg.SignatureV2 = "", ""
+	pkg.SignatureV3 = Sign(key, pin.SoftwareMessageV3(pkg, pin.Platform{OS: pkg.OS, Format: pkg.Format, Arch: pkg.Arch}))
+	return pkg
+}
+
 // SignTrust returns t with the legacy signature, and signature_v2 when Counter > 0.
 func SignTrust(key ed25519.PrivateKey, t domain.TrustPolicy) domain.TrustPolicy {
 	t.Signature = Sign(key, pin.TrustMessage(t.CACertPEM, t.InterceptionCAPEM))

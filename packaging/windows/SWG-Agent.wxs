@@ -128,6 +128,10 @@
          fails if the pin moves. Residual: with the state folder already there, a device
          enrolled by this install before a later action failed stays in that folder (no undo of an
          enrolment; revoke it in the Admin UI).
+         W7 AS-10 (design E24): both rows, like SwgUninstall, leave no endpoint activity spool and no
+         Amastan-Activity ETW trace session: the uninstaller removes the activity spool and stops the
+         session on both of its paths (with and without -PurgeState). No action of its own is needed.
+         An upgrade runs no uninstaller: the running agent keeps its spool and session (design E23).
          Output: C:\Windows\Logs\Amastan-Agent-Rollback.log (named on the line in the /l*v log).
          wixl drops Execute="rollback": the build sets the type. -->
     <CustomAction Id="SwgRollback" Property="SWGCMD" Execute="rollback" Impersonate="no" Return="check"

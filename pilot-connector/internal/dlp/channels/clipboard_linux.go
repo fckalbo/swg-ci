@@ -28,13 +28,10 @@ import (
 // matched) and sends the Windows event (dest_class "clipboard", action "copy").
 // On Wayland a background program cannot watch the clipboard: the channel says
 // dlp_clipboard:unsupported_wayland, never on.
-// Log-only: Enforce is ignored and the clipboard is never cleared or taken over (on Windows,
-// SWG_DLP_ENFORCE=1 clears it; that is not carried over).
+// Log-only: the clipboard is never cleared or taken over. The same holds on Windows since the
+// hidden local enforce switch of the Windows tray was removed (W10 A25, W7 AS-7).
 
-const (
-	clipboardScanBytes = 64 * 1024
-	sessionStatusEvery = time.Minute
-)
+const sessionStatusEvery = time.Minute
 
 // ClipboardSource is the session's clipboard as the helper's display connection sees it.
 type ClipboardSource interface {
@@ -55,7 +52,6 @@ func (e *clipboardStatusError) Error() string { return e.status + ": " + e.err.E
 // ClipboardWatcher watches the session's clipboard.
 type ClipboardWatcher struct {
 	OnEvent func(dlp.Event)
-	Enforce bool // ignored: the Linux channel is log-only
 	// OnStatus hears the channel's status: on, unsupported_<reason> or error_<reason>.
 	OnStatus func(status string)
 
@@ -65,10 +61,9 @@ type ClipboardWatcher struct {
 	retry  time.Duration
 }
 
-func NewClipboardWatcher(on func(dlp.Event), enforce bool) *ClipboardWatcher {
+func NewClipboardWatcher(on func(dlp.Event)) *ClipboardWatcher {
 	return &ClipboardWatcher{
 		OnEvent: on,
-		Enforce: enforce,
 		getenv:  os.Getenv,
 		open:    openX11Clipboard,
 		user:    sessionUser,
@@ -210,7 +205,7 @@ func RunSessionClipboard(ctx context.Context, c Caller) {
 		if err == nil {
 			_ = c.Call(ipc.Message{Type: ipc.TypeDLPEvent, Body: raw})
 		}
-	}, false)
+	})
 	w.getenv, w.open = sessionGetenv, sessionOpen
 	w.OnStatus = func(st string) {
 		mu.Lock()

@@ -14,7 +14,7 @@ cd "${ROOT}"
 
 # Clear pytest.ini addopts (global --cov-fail-under) so single-file runs are contract/isolation
 # gates, not coverage gates. Merge-gate coverage stays on the full sidecar-pytest job.
-EXTRA=(-q -m "not integration" -o addopts=)
+EXTRA=(-q -m "not integration" -o addopts= --strict-markers)
 
 if [[ "$#" -gt 0 ]]; then
   files=("$@")

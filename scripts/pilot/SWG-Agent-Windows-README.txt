@@ -91,6 +91,10 @@ Uninstall
   is listed under "Could not remove" (exit 1): restart the PC, then run the
   uninstall again.
   Enrolment state in C:\ProgramData\AI-SWG\pilot is kept unless -PurgeState.
+  The endpoint activity record (activity-spool.v1.enc, activity-spool.quarantine
+  in that folder) is always removed, with or without -PurgeState, and the
+  Amastan-Activity trace session is stopped; what was there is listed under
+  "Removed".
   Exit code: 0 = uninstalled, 1 = something could not be removed, or the run
   stopped on an error (listed under "Could not remove"; run it again after a fix).
   After a failure the window waits up to 10 minutes (or until a key is pressed)

@@ -1536,7 +1536,7 @@ async def dashboard_health_details(principal: Identity = Depends(require_role("a
         logger.warning("internet health detail failed", exc_info=True)
         out["internet"] = {"healthy": None, "message": "check_stale"}
 
-    return out
+    return {**out, "endpoint_activity_trail": await _endpoint_activity_trail_health()}  # W7 AS-2 (end of file)
 
 
 # HAProxy / first-hop probes can exceed 2s on cold starts; keep a tight bound for the BFF.
@@ -2646,7 +2646,7 @@ async def dashboard_system_health(principal: Identity = Depends(get_admin_identi
         components.append(mv_row)
         _record_system_health_metrics("milvus", mv_st, mv_ms)
 
-    components.extend([_audit_signing_row(), await _siem_export_path_health(), *(await _alerts_notify_path_rows())])
+    components.extend([_audit_signing_row(), await _siem_export_path_health(), *(await _alerts_notify_path_rows()), await _endpoint_activity_health_row()])  # W7 rule 7 (end of file)
     # W6F LABA-05: "Internet / upstream" from the sidecar's own check (upstream_probe). Never green without
     # a fresh check; never part of edge_ready (a cut line is not a proxy that is down).
     try:
@@ -3581,3 +3581,37 @@ async def _alerts_notify_path_rows() -> list[dict[str, Any]]:
     _record_system_health_metrics("alerts_notify_path", status, 0.0)
     return [row]
 
+async def _endpoint_activity_trail_health() -> dict[str, Any]:
+    """W7 AS-2, the Health page row: an endpoint activity off applied while the admin trail was down
+    ("change recorded late" until its trail row is written). Counts only; unknown (``None``), never
+    green, when the kept rows cannot be read. Kept at the end of the file: the console cites lines above."""
+    try:
+        from .endpoint_activity import trail as activity_trail
+
+        late = await asyncio.wait_for(asyncio.to_thread(activity_trail.status), timeout=2.0)
+        count = late["recorded_late"]
+        return {
+            "healthy": None if count is None else count == 0,
+            "recorded_late": count,
+            **({"message": late["message"]} if late["message"] else {}),
+        }
+    except Exception as exc:  # noqa: BLE001 - never 500 the Health page
+        logger.warning("endpoint activity trail health unreadable: %s", type(exc).__name__)
+        return {"healthy": None, "recorded_late": None, "message": "check_stale"}
+
+
+async def _endpoint_activity_health_row() -> dict[str, Any]:
+    """W7 rule 7: the "Endpoint activity" row of dashboard_system_health (group ``sensor``: never gates
+    edge_ready). A deletion an off asked for and still pending (count, age; ``fail`` past the 10-minute grace),
+    lost trail rows, a retention that cannot be applied, or plainly off (``endpoint_activity.signals``). Never
+    raises: unknown on error. Records the gauge. Kept at the end of the file: the console cites lines above."""
+    try:
+        from .endpoint_activity import signals as activity_signals
+
+        row = await asyncio.wait_for(activity_signals.health_row(), timeout=3.0)
+    except Exception as exc:  # noqa: BLE001 - never 500 Service status, never green on error
+        logger.warning("endpoint activity health row failed: %s", type(exc).__name__)
+        row = {"name": "Endpoint activity", "id": "endpoint_activity", "group": "sensor", "status": "unknown",
+               "latency_ms": 0.0, "detail": "check_stale", "reason": "status_unreadable"}
+    _record_system_health_metrics("endpoint_activity", str(row.get("status") or "unknown"), 0.0)
+    return row

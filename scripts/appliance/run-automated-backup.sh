@@ -150,10 +150,19 @@ if [[ "${policy_ok}" -eq 0 ]]; then
   log "FAIL: sidecar configuration backup failed (API URL ${SIDECAR})"
 fi
 
+# W7 AS-10 (design §3.10, E33): the endpoint activity store is never in a backup (a backup would
+# outlive its retention). The same names as NEVER_IN_BACKUP in sidecar/app/backup_api.py;
+# sidecar/tests/test_w7_as10_backup_never_activity.py runs this dump and checks them.
+NEVER_IN_BACKUP=(endpoint_activity)
+MONGO_EXCLUDE=()
+for coll in "${NEVER_IN_BACKUP[@]}"; do
+  MONGO_EXCLUDE+=("--excludeCollection=${coll}")
+done
+
 if docker ps --format '{{.Names}}' 2>/dev/null | grep -qx "${MONGO_C}"; then
   ARCHIVE="${STAMP_DIR}/mongo-${DB}-${TS}.archive.gz"
   if docker exec "${MONGO_C}" mongodump --quiet --uri="${MONGO_LOCAL_URI}" --db="${DB}" \
-      --archive="/tmp/swg-auto-backup.gz" --gzip; then
+      "${MONGO_EXCLUDE[@]}" --archive="/tmp/swg-auto-backup.gz" --gzip; then
     docker cp "${MONGO_C}:/tmp/swg-auto-backup.gz" "${ARCHIVE}"
     docker exec "${MONGO_C}" rm -f /tmp/swg-auto-backup.gz 2>/dev/null || true
     mongo_ok=1

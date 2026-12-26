@@ -1,0 +1,22 @@
+# W7 AS-10: the endpoint activity install flag (reports/w7-endpoint-activity-plan.md §3.8 switch 1),
+# read by sidecar/app/config.py. Set at install in the stack .env (AMASTAN_ACTIVITY_SENSOR_ALLOWED=1);
+# the console never sets it. Off (0, the default) means the box can never turn the sensor on.
+# lib-modules.sh appends this file on the standard and HA layouts and on the Community pack, never on
+# the Lite pack or lab layout lite (Lite is frozen; a Lite sidecar reads the config default, off).
+# No port, no bind: an environment line only.
+services:
+  sidecar-a:
+    environment:
+      - AMASTAN_ACTIVITY_SENSOR_ALLOWED=${AMASTAN_ACTIVITY_SENSOR_ALLOWED:-0}
+
+  sidecar-b:
+    environment:
+      - AMASTAN_ACTIVITY_SENSOR_ALLOWED=${AMASTAN_ACTIVITY_SENSOR_ALLOWED:-0}
+
+  sidecar-c:
+    environment:
+      - AMASTAN_ACTIVITY_SENSOR_ALLOWED=${AMASTAN_ACTIVITY_SENSOR_ALLOWED:-0}
+
+  sidecar-d:
+    environment:
+      - AMASTAN_ACTIVITY_SENSOR_ALLOWED=${AMASTAN_ACTIVITY_SENSOR_ALLOWED:-0}

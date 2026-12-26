@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -32,6 +33,21 @@ type Enforcer struct {
 	// Pin loads the appliance pin. A package is installed only when the pinned box key signed
 	// its entry (name, version, url, sha256, args); without a pin every package is refused (F-002).
 	Pin func() (pin.Pin, error)
+
+	// platform the OS-bound signature is checked against (W7 row 14); zero = this Windows MSI
+	// enforcer. osBoundOnly: the v1/v2 forms are never accepted (the Linux .deb enforcer).
+	platform    pin.Platform
+	osBoundOnly bool
+}
+
+// windowsMSI is what this enforcer installs.
+var windowsMSI = pin.Platform{OS: "windows", Format: "msi", Arch: runtime.GOARCH}
+
+func (e *Enforcer) plat() pin.Platform {
+	if e.platform.OS == "" {
+		return windowsMSI
+	}
+	return e.platform
 }
 
 func (e *Enforcer) progress(phase string, percent int, bytes, total int64) {
@@ -121,7 +137,8 @@ func (e *Enforcer) verify(pkg domain.SoftwareBrowser) error {
 	if err != nil {
 		return &pin.Refusal{Code: code + ":no_pin", Reason: err.Error()}
 	}
-	if err := p.VerifySoftware(pkg); err != nil {
+	// W7 row 14: the row must be for this platform and signed in a form this agent accepts.
+	if err := p.VerifySoftwareFor(pkg, e.plat(), !e.osBoundOnly, pin.Counters()); err != nil {
 		return err
 	}
 	if len(pkg.Args) > 0 {
@@ -131,7 +148,7 @@ func (e *Enforcer) verify(pkg domain.SoftwareBrowser) error {
 		return err
 	}
 	// F-115: record the counter only after every other check passed.
-	return p.AcceptSoftware(pkg, pin.Counters())
+	return p.AcceptSoftwareFor(pkg, e.plat(), !e.osBoundOnly, pin.Counters())
 }
 
 func (e *Enforcer) sleep(d time.Duration) {

@@ -365,6 +365,10 @@
    "instance",
    "job"
   ],
+  "swg_endpoint_activity_wipe_pending_oldest_seconds": [
+   "instance",
+   "job"
+  ],
   "swg_l1_hit_total_bloom": [
    "instance",
    "job"
@@ -545,6 +549,7 @@
    "swg_email_enqueued_total",
    "swg_email_messages_total",
    "swg_email_urls_classified_total",
+   "swg_endpoint_activity_wipe_pending_oldest_seconds",
    "swg_l1_hit_total_bloom",
    "swg_l1_hit_total_exact",
    "swg_l1_hit_total_miss",

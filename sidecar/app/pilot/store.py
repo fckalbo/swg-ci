@@ -439,7 +439,9 @@ async def record_heartbeat(
     last_ip: str | None = None,
     hostname: str | None = None,
     os_user: str | None = None,
+    activity: dict[str, Any] | None = None,
 ) -> bool:
+    """``activity``: W7 AS-1 endpoint activity fields to set; a ``None`` value unsets that field."""
     coll = _endpoints_coll()
     if coll is None:
         return False
@@ -476,9 +478,16 @@ async def record_heartbeat(
             fields["protection_state"] = compute_protection_state(merged)
         except Exception:
             logger.debug("protection_state compute skipped", exc_info=True)
+    update: dict[str, Any] = {"$set": fields}
+    if activity:
+        # Unset only what is stored: today's agents keep today's plain $set.
+        unset = {k: "" for k, v in activity.items() if v is None and k.startswith("activity_") and k in existing}
+        fields.update({k: v for k, v in activity.items() if v is not None and k.startswith("activity_")})
+        if unset:
+            update["$unset"] = unset
     result = await coll.update_one(
         {"device_id": device_id, "tenant_id": tenant_id, "status": "active"},
-        {"$set": fields},
+        update,
     )
     ok = result.modified_count > 0
     if ok and ip:

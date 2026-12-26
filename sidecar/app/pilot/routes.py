@@ -289,6 +289,17 @@ async def pilot_enroll(request: Request, body: EnrollBody) -> dict[str, Any]:
     }
 
 
+async def _heartbeat_activity(tenant_id: str, raw: Any) -> dict[str, Any] | None:
+    """Endpoint activity fields of a heartbeat (``None`` value = unset). ``session_users`` are kept
+    only while the box switch is on; service accounts and session 0 are dropped here too."""
+    if not isinstance(raw, dict):
+        return None
+    from ..endpoint_activity import policy as activity_policy
+
+    storable = "session_users" in raw and await activity_policy.session_users_storable(tenant_id)
+    return activity_policy.heartbeat_fields(raw, storable=storable)
+
+
 @router.post("/heartbeat")
 async def pilot_heartbeat(
     request: Request,
@@ -304,12 +315,16 @@ async def pilot_heartbeat(
         )
         raise
     body: HeartbeatBody | None = None
+    raw: Any = None
     try:
         raw = await request.json()
         if isinstance(raw, dict):
             body = HeartbeatBody.model_validate(raw)
     except Exception:
         body = None
+    # W7 AS-1: activity_state / session_users / activity_sensor (contract heartbeat section), read
+    # apart from HeartbeatBody so a malformed one never costs the rest of the heartbeat.
+    activity = await _heartbeat_activity(device["tenant_id"], raw)
     telem: dict[str, Any] | None = None
     if body is not None:
         telem = {}
@@ -348,6 +363,7 @@ async def pilot_heartbeat(
         last_ip=last_ip,
         hostname=(body.hostname.strip()[:255] if body is not None and body.hostname else None),
         os_user=(body.os_user.strip()[:128] if body is not None and body.os_user else None),
+        activity=activity,
     )
     if not ok:
         raise HTTPException(status_code=404, detail="Device not found or revoked")

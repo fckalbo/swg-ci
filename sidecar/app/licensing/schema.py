@@ -29,6 +29,8 @@ class Feature(str, Enum):
     MSP_FLEET = "msp_fleet"
     SHADOW_IT = "shadow_it_analytics"
     GENAI_USAGE_REPORT = "genai_usage_report"
+    #: W7 AS-1: endpoint activity sensor, in every pack (CTO Q2 (a)). A licence without it reads off.
+    ENDPOINT_ACTIVITY = "endpoint_activity"
 
 
 class LicenseStatus(str, Enum):
@@ -95,6 +97,7 @@ FEATURE_CATALOGUE: list[dict[str, str]] = [
     {"id": "shadow_it_analytics", "label": "See unofficial cloud apps"},
     {"id": "msp_fleet", "label": "MSP fleet view"},
     {"id": "genai_usage_report", "label": "Gen-AI usage report (who uses ChatGPT, Copilot, …)"},
+    {"id": "endpoint_activity", "label": "Endpoint activity record (off until a superadmin turns it on)"},
 ]
 
 

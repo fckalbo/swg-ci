@@ -21,7 +21,6 @@ var (
 	procCloseClipboard             = user32.NewProc("CloseClipboard")
 	procIsClipboardFormatAvailable = user32.NewProc("IsClipboardFormatAvailable")
 	procGetClipboardData           = user32.NewProc("GetClipboardData")
-	procEmptyClipboard             = user32.NewProc("EmptyClipboard")
 	kernel32Clipboard              = windows.NewLazySystemDLL("kernel32.dll")
 	procGlobalLock                 = kernel32Clipboard.NewProc("GlobalLock")
 	procGlobalUnlock               = kernel32Clipboard.NewProc("GlobalUnlock")
@@ -29,14 +28,16 @@ var (
 
 const cfUnicodeText = 13
 
-// ClipboardWatcher polls clipboard sequence numbers (interactive session helper / tray).
+// ClipboardWatcher polls clipboard sequence numbers (interactive session helper / tray). Detect and
+// flag only: it never clears or changes the clipboard (W10 A25), and it scans the text in memory,
+// never in a temporary file. The tray runs it only while the DLP policy has the clipboard channel
+// on (W10 A30).
 type ClipboardWatcher struct {
 	OnEvent func(dlp.Event)
-	Enforce bool
 }
 
-func NewClipboardWatcher(on func(dlp.Event), enforce bool) *ClipboardWatcher {
-	return &ClipboardWatcher{OnEvent: on, Enforce: enforce}
+func NewClipboardWatcher(on func(dlp.Event)) *ClipboardWatcher {
+	return &ClipboardWatcher{OnEvent: on}
 }
 
 func (w *ClipboardWatcher) Run(ctx context.Context) {
@@ -57,8 +58,7 @@ func (w *ClipboardWatcher) Run(ctx context.Context) {
 			if !ok || text == "" {
 				continue
 			}
-			hits := scanText(text)
-			sig, label := content.PrimaryHit(hits)
+			sig, label := content.PrimaryHit(content.ScanText(text, clipboardScanBytes))
 			ev := dlp.Event{
 				CorrelationID: dlp.NewCorrelationID(),
 				Path:          "clipboard://text",
@@ -75,23 +75,8 @@ func (w *ClipboardWatcher) Run(ctx context.Context) {
 			if w.OnEvent != nil {
 				w.OnEvent(ev)
 			}
-			if w.Enforce && (label == "Restricted" || label == "Confidential") {
-				clearClipboard()
-			}
 		}
 	}
-}
-
-func scanText(text string) []content.Hit {
-	f, err := os.CreateTemp("", "swg-clip-*.txt")
-	if err != nil {
-		return nil
-	}
-	name := f.Name()
-	_, _ = f.WriteString(text)
-	_ = f.Close()
-	defer os.Remove(name)
-	return content.ScanFileText(name, 64*1024)
 }
 
 func readClipboardText() (string, bool) {
@@ -114,13 +99,4 @@ func readClipboardText() (string, bool) {
 	}
 	defer procGlobalUnlock.Call(h)
 	return windows.UTF16PtrToString((*uint16)(unsafe.Pointer(p))), true
-}
-
-func clearClipboard() {
-	r, _, _ := procOpenClipboard.Call(0)
-	if r == 0 {
-		return
-	}
-	procEmptyClipboard.Call()
-	procCloseClipboard.Call()
 }

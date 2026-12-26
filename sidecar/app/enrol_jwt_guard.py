@@ -40,6 +40,7 @@ _METRIC_PREFIXES = (
     "/pilot/dlp",
     "/pilot/software",
     "/pilot/packages",
+    "/pilot/activity",  # W7 AS-2: endpoint activity ingest (TLS listener only)
     "/health",
 )
 

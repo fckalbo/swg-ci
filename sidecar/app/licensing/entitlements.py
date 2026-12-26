@@ -11,6 +11,9 @@ COMMUNITY_LITE_PACK = "community_lite"
 COMMUNITY_STANDARD_PACK = "community_standard"
 FREE_PACKS = frozenset({"lite", "community", COMMUNITY_LITE_PACK, COMMUNITY_STANDARD_PACK, "oss"})
 
+# W7: endpoint_activity is in every minted pack (EDITION PRINCIPLE, CTO Q2 (a)) and in the Standard
+# set below, never here: this set is also the no-licence and expired-licence fallback
+# (effective_enabled_features), and no licence grants nothing (FINDING W7-NO-LICENCE-IMPLICIT-GRANT).
 COMMUNITY_LITE_FEATURES: frozenset[str] = frozenset({Feature.CATEGORY_BLOCKING.value})
 
 # Community Standard: all product modules at 25 seats (O1); minted once offline for the image.
@@ -22,6 +25,7 @@ COMMUNITY_STANDARD_FEATURES: frozenset[str] = frozenset(
         Feature.DLP_ENDPOINT_VISIBILITY.value,
         Feature.SHADOW_IT.value,
         Feature.GENAI_USAGE_REPORT.value,
+        Feature.ENDPOINT_ACTIVITY.value,
     }
 )
 

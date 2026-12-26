@@ -63,20 +63,32 @@ async def list_packages(tenant: str) -> list[dict[str, Any]]:
     return list(_memory_packages.get(tid) or [])
 
 
+def _fmt(pkg: dict[str, Any]) -> str:
+    # W7 row 14: one record per browser and installer format; a record without one is the .msi.
+    return str(pkg.get("format") or "msi").strip().lower()
+
+
 async def upsert_package(tenant: str, package: dict[str, Any]) -> dict[str, Any]:
     tid = _tid(tenant)
-    payload = {**package, "tenant_id": tid}
+    fmt = _fmt(package)
+    payload = {**package, "format": fmt, "tenant_id": tid}
     coll = database.authenticated_collection(PACKAGES_COLLECTION)
     if coll is not None:
         try:
+            # The .msi key also matches a record from before the format field (no duplicate).
+            fmt_q: Any = {"$in": [None, "msi"]} if fmt == "msi" else fmt
             await coll.update_one(
-                {"tenant_id": tid, "browser_id": payload["browser_id"]},
+                {"tenant_id": tid, "browser_id": payload["browser_id"], "format": fmt_q},
                 {"$set": payload},
                 upsert=True,
             )
         except Exception:
             pass
-    rows = [p for p in await list_packages(tid) if p.get("browser_id") != payload["browser_id"]]
+    rows = [
+        p
+        for p in await list_packages(tid)
+        if (p.get("browser_id"), _fmt(p)) != (payload["browser_id"], fmt)
+    ]
     rows.append(payload)
     if database.redis_client is not None:
         await redis_call_or_none(
@@ -88,10 +100,11 @@ async def upsert_package(tenant: str, package: dict[str, Any]) -> dict[str, Any]
     return payload
 
 
-async def get_package(tenant: str, browser_id: str) -> dict[str, Any] | None:
+async def get_package(tenant: str, browser_id: str, fmt: str = "msi") -> dict[str, Any] | None:
+    """The record of ``browser_id`` in installer format ``fmt`` (never another format's)."""
     bid = (browser_id or "").strip().lower()
     for row in await list_packages(tenant):
-        if str(row.get("browser_id") or "") == bid:
+        if str(row.get("browser_id") or "") == bid and _fmt(row) == fmt:
             return row
     return None
 

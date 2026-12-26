@@ -407,6 +407,15 @@ function Invoke-SWGReg {
   return $LASTEXITCODE
 }
 
+# logman.exe, returning its exit code (0 = done). Same rule as Invoke-SWGReg: its messages are
+# translated, and a redirected native error line would throw under Stop; only the code is read.
+function Invoke-SWGLogman {
+  param([Parameter(Mandatory = $true)][string[]]$LogmanArgs)
+  $ErrorActionPreference = 'Continue'
+  & logman.exe @LogmanArgs 2>&1 | Out-Null
+  return $LASTEXITCODE
+}
+
 # Users who are not signed in have no hive under HKEY_USERS, yet their NTUSER.DAT keeps what the
 # installer and the agent wrote while they were (proxy values, Run SWG-Agent, user Root, the
 # SOFTWARE\AI-SWG fallback): Intune and the MSI run this script as SYSTEM, often with nobody signed
@@ -530,6 +539,18 @@ if ($svc) {
   }
 }
 
+# W7 AS-10 (design E24): the endpoint activity ETW trace session (pilot-connector/internal/activity
+# SessionName) outlives the service when the service is killed. With the service gone, stop it by
+# name, with and without -PurgeState. Not running is the usual case (logman then exits non-zero):
+# only a session still there after the stop fails the run.
+$activitySession = 'Amastan-Activity'
+$stopRc = Invoke-SWGLogman -LogmanArgs @('stop', $activitySession, '-ets')
+if ((Invoke-SWGLogman -LogmanArgs @('query', $activitySession, '-ets')) -eq 0) {
+  $script:Failed.Add("ETW trace session $activitySession (still running after logman stop, exit $stopRc)")
+} elseif ($stopRc -eq 0) {
+  $script:Removed.Add("ETW trace session $activitySession (stopped)")
+}
+
 # --- 3. Scheduled tasks the product creates -----------------------------------------------------------
 # 'SWG Agent' and 'SWG Agent Tray <user>' (SWG-Agent-Common.ps1 Register-SWGTrayLogonTask /
 # Register-SWGTrayUserPersistence), 'SWG Lab Proxy' (Install-SWG-Agent.ps1), 'SWG-RBI-Launch' (the
@@ -647,6 +668,29 @@ if (Test-Path -LiteralPath $dir) {
     $script:Failed.Add("$dir (a file is in use or a window is open in it)")
   } else {
     $script:Removed.Add($dir)
+  }
+}
+
+# W7 AS-10 (design E24): the endpoint activity spool (pilot-connector/internal/activity/spool.go
+# SpoolFile, QuarantineFile, and a .activity-*.tmp that a crash can leave from writeAtomic) is the
+# activity recorded on this PC: personal data, not enrolment state. It goes with and without
+# -PurgeState and is listed; one that stays fails the run.
+$activitySpool = @('activity-spool.v1.enc', 'activity-spool.quarantine' | ForEach-Object { Join-Path $stateDir $_ })
+if (Test-Path -LiteralPath $stateDir) {
+  $activitySpool += @(Get-ChildItem -LiteralPath $stateDir -Filter '.activity-*.tmp' -Force -File -ErrorAction SilentlyContinue |
+      ForEach-Object { $_.FullName })
+}
+foreach ($spool in $activitySpool) {
+  if (-not (Test-Path -LiteralPath $spool)) { continue }
+  if (Test-Path -LiteralPath $spool -PathType Container) {
+    $script:Failed.Add("$spool (endpoint activity spool: a folder, not the agent's file; remove it by hand)")
+    continue
+  }
+  Remove-Item -LiteralPath $spool -Force -ErrorAction SilentlyContinue
+  if (Test-Path -LiteralPath $spool) {
+    $script:Failed.Add("$spool (endpoint activity spool; a file is in use)")
+  } else {
+    $script:Removed.Add("$spool (endpoint activity spool)")
   }
 }
 

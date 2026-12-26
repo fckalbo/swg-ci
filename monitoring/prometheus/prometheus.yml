@@ -14,6 +14,8 @@ rule_files:
   - /etc/prometheus/alert-rules.yml
   - /etc/prometheus/alert-rules-w3k-ca.yml
   - /etc/prometheus/alert-rules-w3p-redis.yml
+  # W7 rule 7: endpoint activity rows turned off but still stored (the sidecar's pending deletion gauge).
+  - /etc/prometheus/alert-rules-w7-activity.yml
 
 alerting:
   alertmanagers:

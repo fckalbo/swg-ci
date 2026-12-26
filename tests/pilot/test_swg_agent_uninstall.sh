@@ -865,6 +865,144 @@ else
   fail "README Uninstall section must say the agent's gateway comes from appliance.json / runtime-status.json, what happens when no gateway record can be read, and the hand removal (netsh winhttp reset proxy)"
 fi
 
+# --- 12. W7 AS-10 DV-T02 (design E24, E25): endpoint activity, with and without -PurgeState ---------
+# The activity spool is the activity recorded on the PC: personal data, not enrolment state. It is
+# always deleted and listed as removed; the ETW trace session is always stopped by name ("not running"
+# is not a failure; a session still there after the stop is). Everything else about -PurgeState stays
+# as it was (#308 rules, exit codes): its two blocks are pinned to the bytes they had on 7bf1419ff.
+# Names come from the agent's own source (pilot-connector/internal/activity): spool.go here; the
+# session name from AS-5's etwabi.go (SessionName), a hard check: a missing etwabi.go, no SessionName, or a
+# name other than the one the uninstaller stops fails (no SKIP, no fallback name).
+ACT_DIR="${REPO_ROOT}/pilot-connector/internal/activity"
+if ! command -v python3 >/dev/null 2>&1; then
+  fail "python3 is needed for section 12 (a check that cannot run must fail)"
+else
+  out12="$(python3 -I - "${PS1}" "${ACT_DIR}" 2>&1 <<'PY'
+import hashlib
+import os
+import re
+import sys
+
+ps1, act = sys.argv[1], sys.argv[2]
+lines = open(ps1, encoding="utf-8").read().split("\n")
+
+
+def say(good, msg):
+    print(("ok: " if good else "FAIL: ") + msg)
+
+
+def go_const(path, name):
+    if not os.path.isfile(path):
+        return None
+    m = re.search(r"\b%s\s*=\s*\"([^\"]+)\"" % name, open(path, encoding="utf-8").read())
+    return m.group(1) if m else None
+
+
+spool_go = os.path.join(act, "spool.go")
+spool, quar = go_const(spool_go, "SpoolFile"), go_const(spool_go, "QuarantineFile")
+tmp_m = re.search(r'os\.CreateTemp\(dir, "([^"]+)"\)', open(spool_go, encoding="utf-8").read()) if os.path.isfile(spool_go) else None
+tmp_pat = tmp_m.group(1) if tmp_m else None
+say(spool == "activity-spool.v1.enc" and quar == "activity-spool.quarantine" and tmp_pat == ".activity-*.tmp",
+    "spool.go names the spool %r, the quarantine %r and the writeAtomic temp %r" % (spool, quar, tmp_pat))
+etwabi_go = os.path.join(act, "etwabi.go")
+session = go_const(etwabi_go, "SessionName")
+ps1_sessions = [m.group(1) for m in (re.match(r"^\$activitySession = '([^']*)'$", ln) for ln in lines) if m]
+say(os.path.isfile(etwabi_go) and session is not None and ps1_sessions == [session],
+    "AS-5's SessionName in etwabi.go (%r, file present: %s) is the one session the uninstaller stops (%r)"
+    % (session, os.path.isfile(etwabi_go), ps1_sessions))
+
+
+def line_no(pred):
+    hits = [i for i, ln in enumerate(lines) if pred(ln)]
+    return hits[0] if len(hits) == 1 else None
+
+
+def block(start):
+    """Lines of the column-0 block that starts at ``start``, up to its column-0 closing brace."""
+    if start is None:
+        return []
+    for j in range(start, len(lines)):
+        if lines[j] == "}":
+            return lines[start : j + 1]
+    return lines[start:]
+
+
+def sha(ls):
+    return hashlib.sha256(("\n".join(ls) + "\n").encode()).hexdigest()
+
+
+purge_at = line_no(lambda ln: ln == "if ($PurgeState) {")
+purge = block(purge_at)
+tail_at = line_no(lambda ln: ln == "if (-not $PurgeState -and (Test-Path -LiteralPath $stateDir)) {")
+tail = list(lines[tail_at:]) if tail_at is not None else []
+while tail and tail[-1] == "":
+    tail.pop()
+
+# a) -PurgeState is unchanged: its block, and the kept-state line, report and exit codes after it.
+say(sha(purge) == "45e52feaf5a148ad6e03c0de3477abc140959ab23e52bf265f5e6ef4bcf56980",
+    "the if ($PurgeState) block is byte for byte the one on 7bf1419ff (sha256 %s)" % sha(purge)[:12])
+say(sha(tail) == "abab9979f2867e4062e72a158e73771dddb6b6be216237a9af155e68b43476c8",
+    "the kept-state line, the report and the exit codes (0 done, 1 not finished) are those of 7bf1419ff "
+    "(sha256 %s)" % sha(tail)[:12])
+uses = [ln for ln in lines if "$PurgeState" in ln and not re.match(r"^\s*#", ln)]
+say(uses == ["  [switch]$PurgeState,", "if ($PurgeState) {",
+             "if (-not $PurgeState -and (Test-Path -LiteralPath $stateDir)) {", "if (-not $PurgeState) {"],
+    "nothing new depends on -PurgeState (the same four lines read it): %r" % uses)
+
+# b) The trace session: stopped by name, on both paths, after the service is gone.
+fn = block(line_no(lambda ln: ln == "function Invoke-SWGLogman {"))
+say("  $ErrorActionPreference = 'Continue'" in fn and "  & logman.exe @LogmanArgs 2>&1 | Out-Null" in fn
+    and "  return $LASTEXITCODE" in fn,
+    "Invoke-SWGLogman runs logman.exe with its translated messages dropped (no throw under Stop) and returns its exit code")
+name_at = line_no(lambda ln: ln == "$activitySession = '%s'" % session)
+stop_at = line_no(lambda ln: ln == "$stopRc = Invoke-SWGLogman -LogmanArgs @('stop', $activitySession, '-ets')")
+query_at = line_no(lambda ln: ln == "if ((Invoke-SWGLogman -LogmanArgs @('query', $activitySession, '-ets')) -eq 0) {")
+svc_at = line_no(lambda ln: ln.strip() == "& sc.exe delete SWGAgent | Out-Null")
+say(None not in (name_at, stop_at, query_at, svc_at, purge_at) and svc_at < name_at < stop_at < query_at < purge_at,
+    "the session %r is stopped by name at top level (both paths), after sc delete SWGAgent and before -PurgeState "
+    "(svc=%s name=%s stop=%s query=%s purge=%s)" % (session, svc_at, name_at, stop_at, query_at, purge_at))
+q = block(query_at)
+say(len(q) >= 4 and q[1].startswith('  $script:Failed.Add("ETW trace session $activitySession')
+    and q[2] == "} elseif ($stopRc -eq 0) {" and q[3].startswith('  $script:Removed.Add("ETW trace session $activitySession'),
+    "a session still there after the stop is Could not remove (exit 1); one that stopped is listed as removed; "
+    "not running is neither: %r" % q)
+
+# c) The spool: deleted and listed on both paths, before -PurgeState removes the folder.
+list_at = line_no(lambda ln: ln.startswith("$activitySpool = @("))
+lst = lines[list_at] if list_at is not None else ""
+say(list_at is not None and "'%s'" % spool in lst and "'%s'" % quar in lst and "Join-Path $stateDir $_" in lst,
+    "the spool list holds %s and %s in the agent state folder: %r" % (spool, quar, lst))
+near = lines[list_at : list_at + 4] if list_at is not None else []
+say(tmp_pat is not None and any("-Filter '%s'" % tmp_pat in ln and "-LiteralPath $stateDir" in ln for ln in near),
+    "a writeAtomic temp (%s) a crash left in the state folder is on the list too" % tmp_pat)
+loop_at = line_no(lambda ln: ln == "foreach ($spool in $activitySpool) {")
+loop = block(loop_at)
+loop_text = "\n".join(loop)
+dir_rm_at = line_no(lambda ln: ln == "  Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue")
+say(None not in (loop_at, dir_rm_at, purge_at, list_at) and dir_rm_at < list_at < loop_at and loop_at + len(loop) <= purge_at,
+    "the spool goes at top level after the agent's files and before if ($PurgeState) (dir=%s list=%s loop=%s purge=%s)"
+    % (dir_rm_at, list_at, loop_at, purge_at))
+say("Remove-Item -LiteralPath $spool -Force -ErrorAction SilentlyContinue" in loop_text and "-Recurse" not in loop_text
+    and '$script:Removed.Add("$spool (endpoint activity spool)")' in loop_text
+    and loop_text.count("$script:Failed.Add(") == 2 and "-PathType Container" in loop_text,
+    "each spool file is removed (never -Recurse; a folder in its place is not touched), listed as removed, "
+    "and one that stays is Could not remove")
+say(purge and not any(x in "\n".join(purge) for x in ("activity", "logman")),
+    "the -PurgeState block itself names no activity step (the spool and the session are on both paths)")
+PY
+)"
+  py12_rc=$?
+  while IFS= read -r line; do
+    case "${line}" in
+      "ok: "*) ok "${line#ok: }" ;;
+      "FAIL: "*) fail "${line#FAIL: }" ;;
+      "") ;;
+      *) fail "python3: ${line}" ;;
+    esac
+  done <<<"${out12}"
+  if ((py12_rc != 0)); then fail "section 12 check exited ${py12_rc}"; fi
+fi
+
 if ((failures > 0)); then
   printf 'test_swg_agent_uninstall: %d FAILED\n' "${failures}"
   exit 1

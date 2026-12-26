@@ -29,6 +29,7 @@ import re
 import secrets
 import textwrap
 import time
+import typing
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -38,6 +39,7 @@ import pytest
 from fastapi import Depends, FastAPI
 from fastapi.responses import Response
 from fastapi.testclient import TestClient
+from pydantic import BaseModel
 
 from sidecar.app import admin_rate_limit
 from sidecar.app import api_tokens
@@ -341,14 +343,11 @@ def _reads_roles(fn_node: ast.AST) -> bool:
     )
 
 
-def _handler_check_calls(fn: Any) -> set[str]:
-    """The access-deciding calls a handler makes, itself or through helpers of its own module."""
-    node = _func_node(fn)
-    found = _called(node) & _HANDLER_CHECK_CALLS
-    if _reads_roles(node):
-        found.add(_ROLES_READ)
+def _check_calls_from(fn: Any, direct: set[str]) -> set[str]:
+    """The access-deciding calls among ``direct`` (calls written in ``fn``) and in the helpers of fn's module they reach."""
+    found = direct & _HANDLER_CHECK_CALLS
     seen: set[str] = set()
-    todo = [(name, name) for name in _called(node) - _HANDLER_CHECK_CALLS]
+    todo = [(name, name) for name in direct - _HANDLER_CHECK_CALLS]
     while todo:
         name, chain = todo.pop()
         if name in seen:
@@ -365,6 +364,109 @@ def _handler_check_calls(fn: Any) -> set[str]:
             found.add(f"{chain}->{hit}")
         todo.extend((n, f"{chain}->{n}") for n in inner - _HANDLER_CHECK_CALLS)
     return found
+
+
+def _handler_check_calls(fn: Any) -> set[str]:
+    """The access-deciding calls a handler makes, itself or through helpers of its own module."""
+    node = _func_node(fn)
+    found = _check_calls_from(fn, _called(node))
+    if _reads_roles(node):
+        found.add(_ROLES_READ)
+    return found
+
+
+def _refuses_tokens(calls: set[str]) -> bool:
+    return any(c.endswith("require_interactive_session") for c in calls)
+
+
+def _pos(node: ast.AST) -> tuple[int, int]:
+    return (node.lineno, node.col_offset)  # type: ignore[attr-defined]
+
+
+def _called_outside(fn_node: ast.AST, left_out: tuple[ast.AST, ...]) -> set[str]:
+    """The calls written under ``fn_node``, leaving out the subtrees in ``left_out``."""
+    out: set[str] = set()
+    todo = [fn_node]
+    while todo:
+        n = todo.pop()
+        if any(n is x for x in left_out):
+            continue
+        if isinstance(n, ast.Call) and (name := _call_name(n)):
+            out.add(name)
+        todo.extend(ast.iter_child_nodes(n))
+    return out
+
+
+def _body_params(fn: Any) -> dict[str, set[str]]:
+    """The handler's request-body parameters (pydantic models): name -> the model's fields."""
+    hints = typing.get_type_hints(inspect.unwrap(fn))
+    return {
+        name: set(t.model_fields)
+        for name, t in hints.items()
+        if name != "return" and isinstance(t, type) and issubclass(t, BaseModel)
+    }
+
+
+def _field_branch(fn_node: ast.AST, params: set[str], field: str) -> ast.If | None:
+    """The ``if`` whose test holds the handler's first read of ``<body>.field``, or None (read first elsewhere)."""
+    reads = sorted(
+        (
+            n
+            for n in ast.walk(fn_node)
+            if isinstance(n, ast.Attribute) and n.attr == field and isinstance(n.value, ast.Name) and n.value.id in params
+        ),
+        key=_pos,
+    )
+    if not reads:
+        return None
+    return next(
+        (n for n in ast.walk(fn_node) if isinstance(n, ast.If) and any(m is reads[0] for m in ast.walk(n.test))),
+        None,
+    )
+
+
+def _handler_check_problems(key: tuple[str, str], check: Any, fn: Any) -> list[str]:
+    """What is wrong with one HANDLER_CHECKS entry against its handler (empty: it matches).
+
+    ``field_tokens_refused`` (RULING (CTO) W7 RETENTION ROW): each named field is a field of the route's body, the
+    handler's first read of it is the test of an ``if`` whose branch calls require_interactive_session (itself or
+    through helpers of its module), and the handler reads nothing of the body before the first such ``if``. Those
+    branches are then left out when asking whether the whole route refuses tokens; a refusal anywhere else still
+    needs ``tokens_refused``."""
+    found = _handler_check_calls(fn)
+    outside = found
+    problems: list[str] = []
+    if check.field_tokens_refused:
+        node = _func_node(fn)
+        params = _body_params(fn)
+        branches: list[ast.If] = []
+        for field in check.field_tokens_refused:
+            names = {p for p, fields in params.items() if field in fields}
+            branch = _field_branch(node, names, field) if names else None
+            if not names:
+                problems.append(f"field {field}: not a field of the route's request body")
+            elif branch is None:
+                problems.append(f"field {field}: the handler does not read it first in an if")
+            elif not _refuses_tokens(_check_calls_from(fn, _called_outside(ast.Module(body=branch.body, type_ignores=[]), ()))):
+                problems.append(f"field {field}: the branch that reads it does not call require_interactive_session")
+            else:
+                branches.append(branch)
+        if branches:
+            first = min(branches, key=_pos)
+            body_names = set(params)
+            uses = sorted((n for n in ast.walk(node) if isinstance(n, ast.Name) and n.id in body_names), key=_pos)
+            if uses and not any(m is uses[0] for m in ast.walk(first.test)):
+                problems.append("the handler reads the body before it refuses tokens for a listed field")
+            outside = _check_calls_from(fn, _called_outside(node, tuple(s for b in branches for s in b.body)))
+    if check.tokens_refused and not check.gate and not _refuses_tokens(found):
+        problems.append("listed as refusing tokens but the handler does not call require_interactive_session")
+    if _refuses_tokens(outside) and not (
+        check.tokens_refused or api_tokens.path_requires_interactive_session(key[1])
+    ):
+        problems.append("the handler refuses tokens but the table would say allowed")
+    if check.walk_skip and not check.gate:
+        problems.append("only a handler-gated route may be left out of the walk")
+    return problems
 
 
 def _console_endpoints() -> dict[tuple[str, str], Any]:
@@ -388,16 +490,112 @@ def test_handler_check_list_matches_the_handlers() -> None:
     assert not unlisted, f"handlers that check access themselves, not in role_table.HANDLER_CHECKS: {unlisted}"
     assert not stale, f"HANDLER_CHECKS entries whose handler no longer checks anything: {stale}"
     for key, check in role_table.HANDLER_CHECKS.items():
-        refuses = any(c.endswith("require_interactive_session") for c in found[key])
-        if check.tokens_refused and not check.gate:
-            assert refuses, (key, "listed as refusing tokens but the handler does not call require_interactive_session")
-        if refuses:
-            assert check.tokens_refused or api_tokens.path_requires_interactive_session(key[1]), (
-                key,
-                "the handler refuses tokens but the table would say allowed",
-            )
-        if check.walk_skip:
-            assert check.gate, (key, "only a handler-gated route may be left out of the walk")
+        problems = _handler_check_problems(key, check, endpoints[key])
+        assert not problems, (key, problems)
+
+
+# RULING (CTO) W7 RETENTION ROW: one body field of a route refuses API tokens while the route's other fields take
+# them (field_tokens_refused). Toy handlers, never served: the checks read their source.
+
+
+class _ToyFieldBody(BaseModel):
+    days: int | None = None
+    secret: int | None = None
+
+
+async def _toy_keep_secret(principal: Identity) -> None:
+    api_tokens.require_interactive_session(principal)
+
+
+async def _toy_note_secret(principal: Identity) -> None:
+    rbac.principal_has_required_role(principal, "superadmin")
+
+
+async def _toy_field_ok(body: _ToyFieldBody, principal: Identity = Depends(rbac.require_role("admin"))) -> dict:
+    if body.secret is not None:
+        await _toy_keep_secret(principal)
+    return {"days": body.days, "secret": body.secret}
+
+
+async def _toy_field_branch_no_refusal(body: _ToyFieldBody, principal: Identity = Depends(rbac.require_role("admin"))) -> dict:
+    if body.secret is not None:
+        await _toy_note_secret(principal)
+    return {"days": body.days, "secret": body.secret}
+
+
+async def _toy_field_and_whole_route(body: _ToyFieldBody, principal: Identity = Depends(rbac.require_role("admin"))) -> dict:
+    api_tokens.require_interactive_session(principal)
+    if body.secret is not None:
+        await _toy_keep_secret(principal)
+    return {"days": body.days}
+
+
+async def _toy_field_read_first_elsewhere(body: _ToyFieldBody, principal: Identity = Depends(rbac.require_role("admin"))) -> dict:
+    saved = {"secret": body.secret}
+    if body.secret is not None:
+        await _toy_keep_secret(principal)
+    return saved
+
+
+async def _toy_body_read_before_refusal(body: _ToyFieldBody, principal: Identity = Depends(rbac.require_role("admin"))) -> dict:
+    data = body.model_dump()
+    if body.secret is not None:
+        await _toy_keep_secret(principal)
+    return data
+
+
+_TOY_FIELD_KEY = ("PUT", "/admin/toy-field")
+
+
+def _toy_field_check(**kw: Any) -> Any:
+    return role_table.HandlerCheck("toy.py:1 a toy field rule", **{"field_tokens_refused": ("secret",), **kw})
+
+
+def test_a_field_whose_branch_refuses_tokens_matches_and_the_route_still_takes_tokens(monkeypatch) -> None:
+    check = _toy_field_check()
+    assert _handler_check_problems(_TOY_FIELD_KEY, check, _toy_field_ok) == []
+    toy = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    toy.put(_TOY_FIELD_KEY[1])(_toy_field_ok)
+    monkeypatch.setitem(role_table.HANDLER_CHECKS, _TOY_FIELD_KEY, check)
+    (row,) = role_table.build_rows(toy)
+    assert (row["check"], row["tokens"], row["gate"]) == ("dependency+handler", "allowed", "admin")
+
+
+@pytest.mark.parametrize(
+    "handler,problem",
+    [
+        (_toy_field_branch_no_refusal, "field secret: the branch that reads it does not call require_interactive_session"),
+        (_toy_field_read_first_elsewhere, "field secret: the handler does not read it first in an if"),
+        (_toy_body_read_before_refusal, "the handler reads the body before it refuses tokens for a listed field"),
+        (_toy_field_and_whole_route, "the handler refuses tokens but the table would say allowed"),
+    ],
+)
+def test_a_field_marker_the_handler_does_not_back_fails(handler: Any, problem: str) -> None:
+    assert problem in _handler_check_problems(_TOY_FIELD_KEY, _toy_field_check(), handler)
+
+
+def test_a_whole_route_refusal_still_needs_tokens_refused() -> None:
+    """The field marker never stands in for tokens_refused: the unconditional refusal fails without it."""
+    problems = _handler_check_problems(_TOY_FIELD_KEY, _toy_field_check(), _toy_field_and_whole_route)
+    assert problems == ["the handler refuses tokens but the table would say allowed"]
+
+
+def test_a_field_marker_naming_no_body_field_fails() -> None:
+    problems = _handler_check_problems(_TOY_FIELD_KEY, _toy_field_check(field_tokens_refused=("secrets",)), _toy_field_ok)
+    # A marker that backs nothing leaves the branch's refusal counted for the whole route, so that is reported too.
+    assert problems == [
+        "field secrets: not a field of the route's request body",
+        "the handler refuses tokens but the table would say allowed",
+    ]
+
+
+@pytest.mark.parametrize("extra", [{"tokens_refused": True}, {"gate": "admin"}])
+def test_a_field_marker_on_a_route_that_refuses_tokens_or_has_a_handler_gate_is_unclassified(monkeypatch, extra) -> None:
+    toy = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    toy.put(_TOY_FIELD_KEY[1])(_toy_field_ok)
+    monkeypatch.setitem(role_table.HANDLER_CHECKS, _TOY_FIELD_KEY, _toy_field_check(**extra))
+    with pytest.raises(role_table.UnclassifiedRoute, match="field_tokens_refused"):
+        role_table.build_rows(toy)
 
 
 def _first_statement_refuses_tokens(fn: Any) -> bool:
@@ -593,6 +791,10 @@ _BODIES: dict[tuple[str, str], dict[str, Any]] = {
     },
     ("PUT", "/admin/monitoring/own"): {"on": False},
     ("PUT", "/api/admin/console/switch"): {"on": False},  # ConsoleSwitchBody (W8 #360)
+    # W7 endpoint activity (endpoint_activity/routes.py BoxBody, GroupBody, NoticeBody).
+    ("PUT", "/admin/endpoint-activity/box"): {"on": False},
+    ("PUT", "/admin/endpoint-activity/groups/{group_key}"): {"on": False},
+    ("PUT", "/admin/endpoint-activity/notice"): {"contact": "walk", "lang": "en"},
 }
 
 
@@ -708,3 +910,12 @@ def test_permissions_refuses_a_principal_with_no_console_role(walk_env, monkeypa
     finally:
         app_main.app.dependency_overrides.pop(get_admin_identity, None)
     assert r.status_code == 403, r.text
+
+
+def test_a_field_marker_on_a_route_api_tokens_already_refuses_is_unclassified(monkeypatch) -> None:
+    toy = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    toy.put(_TOY_FIELD_KEY[1])(_toy_field_ok)
+    monkeypatch.setitem(role_table.HANDLER_CHECKS, _TOY_FIELD_KEY, _toy_field_check())
+    monkeypatch.setattr(api_tokens, "route_requires_interactive_session", lambda m, p: (m, p) == _TOY_FIELD_KEY)
+    with pytest.raises(role_table.UnclassifiedRoute, match="refuses API tokens already"):
+        role_table.build_rows(toy)

@@ -26,6 +26,7 @@ _DEV_FEATURES = [
     "dlp_partner_ingest",
     "msp_fleet",
     "genai_usage_report",
+    "endpoint_activity",
 ]
 
 

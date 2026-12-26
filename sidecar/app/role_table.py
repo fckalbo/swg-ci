@@ -67,6 +67,12 @@ class HandlerCheck:
     gate: str | None = None  # set when the handler is the gate (the dependency tree has none)
     tokens_refused: bool = False
     walk_skip: str | None = None  # why the behavioural walk cannot cover it (handler-gated routes)
+    # Body fields that refuse API tokens on their own while the route's other fields take them (RULING (CTO) W7
+    # RETENTION ROW). The handler reads each one first in an ``if`` whose branch calls require_interactive_session,
+    # before it reads anything else of the body (pinned by test_w11_a35_role_table). The row stays tokens "allowed"
+    # with check "...+handler": a token may still change the other fields. Only for a dependency-gated route that
+    # takes tokens; a route that refuses them all uses ``tokens_refused``.
+    field_tokens_refused: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -172,6 +178,25 @@ HANDLER_CHECKS: dict[tuple[str, str], HandlerCheck] = {
     ),
     ("GET", "/api/admin/console/switch"): HandlerCheck(f"console_switch.py:161 {_INTERACTIVE}", tokens_refused=True),
     ("PUT", "/api/admin/console/switch"): HandlerCheck(f"console_switch.py:172 {_INTERACTIVE}", tokens_refused=True),
+    # W7 endpoint activity (build plan §19; ruling #10): superadmin only, never through a console API token.
+    ("GET", "/admin/endpoint-activity"): HandlerCheck(
+        f"endpoint_activity/routes.py:196 {_INTERACTIVE}", tokens_refused=True
+    ),
+    ("PUT", "/admin/endpoint-activity/box"): HandlerCheck(
+        f"endpoint_activity/routes.py:204 {_INTERACTIVE}", tokens_refused=True
+    ),
+    ("PUT", "/admin/endpoint-activity/groups/{group_key}"): HandlerCheck(
+        f"endpoint_activity/routes.py:232 {_INTERACTIVE}", tokens_refused=True
+    ),
+    ("PUT", "/admin/endpoint-activity/notice"): HandlerCheck(
+        f"endpoint_activity/routes.py:274 {_INTERACTIVE}", tokens_refused=True
+    ),
+    # W7 AS-2: only the endpoint_activity field (superadmin, interactive session); the other retention fields
+    # keep the route's admin gate and still take API tokens (RULING (CTO) W7 RETENTION ROW).
+    ("PUT", "/admin/settings/retention"): HandlerCheck(
+        "retention_settings.py:321 the endpoint_activity field is superadmin only and refuses a console API token",
+        field_tokens_refused=("endpoint_activity",),
+    ),
     # --- user accounts: rank checks in the handler (and token refused) ---------------------------
     ("POST", "/admin/users"): HandlerCheck(
         f"admin.py:1482 _guard_user_change: no grant above the caller's own rank{_PREFIX}"
@@ -421,6 +446,11 @@ def classify_route(method: str, path: str, dependant: Any) -> dict[str, Any]:
     credentials = sorted({CREDENTIAL_DEPENDENCIES[n] for n in names if n in CREDENTIAL_DEPENDENCIES})
     handler = HANDLER_CHECKS.get((method, path))
     where = f"{method} {path}"
+    if handler is not None and handler.field_tokens_refused and (handler.gate or handler.tokens_refused):
+        raise UnclassifiedRoute(
+            f"{where}: field_tokens_refused is for a dependency-gated route that takes API tokens "
+            "(not with a handler gate or tokens_refused)"
+        )
     if console and (credentials or other):
         raise UnclassifiedRoute(f"{where}: a console check and also {credentials or other.credential}")
     if credentials or other:
@@ -449,6 +479,8 @@ def classify_route(method: str, path: str, dependant: Any) -> dict[str, Any]:
         or api_tokens.route_requires_interactive_session(method, path)
         or bool(handler and handler.tokens_refused)
     )
+    if handler is not None and handler.field_tokens_refused and refused:
+        raise UnclassifiedRoute(f"{where}: field_tokens_refused on a route that refuses API tokens already")
     if handler is not None and handler.gate:
         check = "handler"
     elif declared:

@@ -13,7 +13,7 @@ from ..pilot.routes import get_pilot_device
 from ..pilot import store as endpoint_store
 from . import packages, store
 from .catalog import catalog_public, get_entry
-from .deploy import available_software, software_for_device
+from .deploy import FORMAT_BY_OS, available_software, device_platform, software_for_device
 from .inventory import fleet_summary, normalize_installed
 from .reachability import classify_windows_endpoints, sync_unreachable_notification
 
@@ -25,6 +25,8 @@ class DeployBody(BaseModel):
     browser_ids: list[str] = Field(default_factory=list)
     target: str = "all"
     device_ids: list[str] = Field(default_factory=list)
+    # W7 row 14: the installer formats each browser must be ready in (msi = Windows, deb = Linux).
+    formats: list[str] = Field(default_factory=lambda: ["msi"])
 
 
 class DeviceSoftwareBody(BaseModel):
@@ -88,10 +90,11 @@ async def browsers_packages(principal: Identity = Depends(require_role("admin"))
 @admin_router.post("/packages/{browser_id}/fetch")
 async def browsers_fetch(
     browser_id: str,
+    format: str = "msi",
     principal: Identity = Depends(require_role("admin")),
 ) -> dict[str, Any]:
     try:
-        rec = await packages.fetch_official(_tenant(principal), browser_id)
+        rec = await packages.fetch_official(_tenant(principal), browser_id, (format or "msi").strip().lower())
     except KeyError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     except ValueError as exc:
@@ -130,6 +133,9 @@ async def browsers_deploy_post(
     body: DeployBody,
     principal: Identity = Depends(require_role("admin")),
 ) -> dict[str, Any]:
+    formats = sorted({str(f).strip().lower() for f in body.formats})
+    if not formats or not set(formats) <= {"msi", "deb"}:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="formats must be msi and/or deb")
     ids: list[str] = []
     for raw in body.browser_ids:
         try:
@@ -141,12 +147,13 @@ async def browsers_deploy_post(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail="edge is inventory-only",
             )
-        pkg = await store.get_package(_tenant(principal), entry.id)
-        if not pkg or not pkg.get("ready") or not pkg.get("sha256"):
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail=f"{entry.id} package is not ready (fetch or upload first)",
-            )
+        for fmt in formats:
+            pkg = await store.get_package(_tenant(principal), entry.id, fmt)
+            if not pkg or not pkg.get("ready") or not pkg.get("sha256"):
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=f"{entry.id} {fmt} package is not ready (fetch or upload first)",
+                )
         ids.append(entry.id)
     target = (body.target or "all").strip().lower()
     if target not in {"all", "devices"}:
@@ -157,7 +164,8 @@ async def browsers_deploy_post(
     )
 
 
-async def _require_ready_browser(tenant: str, raw_id: str) -> str:
+async def _require_ready_browser(tenant: str, raw_id: str, device_doc: dict[str, Any] | None) -> str:
+    """The browser id when its package is ready in the format of this PC's platform."""
     try:
         entry = get_entry(raw_id)
     except KeyError as exc:
@@ -167,11 +175,13 @@ async def _require_ready_browser(tenant: str, raw_id: str) -> str:
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="edge is inventory-only",
         )
-    pkg = await store.get_package(tenant, entry.id)
+    platform = device_platform(device_doc)
+    fmt = FORMAT_BY_OS[platform[0]] if platform else ""
+    pkg = await store.get_package(tenant, entry.id, fmt) if fmt else None
     if not pkg or not pkg.get("ready") or not pkg.get("sha256"):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail=f"{entry.id} package is not ready (fetch or upload first)",
+            detail=f"{entry.id} package is not ready for this computer (fetch or upload first)",
         )
     return entry.id
 
@@ -204,13 +214,18 @@ async def _device_software_payload(tenant: str, device_id: str) -> dict[str, Any
     packages = await store.list_packages(tenant)
     overlay = await store.load_device_overlay(tenant, device_id)
     deploy = await store.load_deploy(tenant)
-    assigned = software_for_device(
-        deploy=deploy,
-        packages=packages,
-        device_id=device_id,
-        extra_ids=overlay,
-    )
-    available = available_software(packages)
+    platform = device_platform(doc)
+    assigned, available = [], []
+    if platform is not None:  # the rows this PC's desired state offers (its own platform only)
+        assigned = software_for_device(
+            deploy=deploy,
+            packages=packages,
+            device_id=device_id,
+            extra_ids=overlay,
+            os_name=platform[0],
+            arch=platform[1],
+        )
+        available = available_software(packages, os_name=platform[0], arch=platform[1])
     assigned_ids = {row["id"] for row in assigned}
     available_by = {row["id"]: row for row in available}
     reachable_rows, _missing = classify_windows_endpoints([doc])
@@ -269,7 +284,7 @@ async def device_software_put(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="endpoint not found")
     ids: list[str] = []
     for raw in body.browser_ids:
-        ids.append(await _require_ready_browser(tenant, raw))
+        ids.append(await _require_ready_browser(tenant, raw, doc))
     await store.save_device_overlay(tenant, device_id, ids)
     return await _device_software_payload(tenant, device_id)
 
@@ -279,7 +294,8 @@ async def pilot_software_request(
     body: SoftwareRequestBody,
     device: dict[str, Any] = Depends(get_pilot_device),
 ) -> dict[str, Any]:
-    bid = await _require_ready_browser(device["tenant_id"], body.browser_id)
+    doc = await endpoint_store.get_endpoint(device_id=device["device_id"], tenant_id=device["tenant_id"])
+    bid = await _require_ready_browser(device["tenant_id"], body.browser_id, doc)
     ids = await store.add_device_browser(device["tenant_id"], device["device_id"], bid)
     return {"status": "ok", "device_id": device["device_id"], "browser_ids": ids}
 
@@ -301,6 +317,23 @@ async def pilot_package_download(
         get_entry(browser_id)
     except KeyError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    if version.endswith(".deb"):
+        # W7 row 14: a Linux catalogue .deb, on the data TLS listener (:8443) only, to a Linux PC
+        # only (as agent_update.serve). The Linux agent fetches nothing over :8010.
+        from .. import config
+
+        port = (request.scope.get("server") or (None, None))[1]
+        tls_port = int(getattr(config, "SIDECAR_PILOT_TLS_PORT", 0) or 0)
+        doc = await endpoint_store.get_endpoint(
+            device_id=str(device.get("device_id") or ""), tenant_id=str(device.get("tenant_id") or "")
+        )
+        plat = device_platform(doc) if doc else None
+        if not tls_port or port != tls_port or plat is None or plat[0] != "linux":
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
+        path = packages.resolve_file(browser_id, version[: -len(".deb")], "deb")
+        if path is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="package not cached")
+        return FileResponse(path, filename=path.name, media_type="application/vnd.debian.binary-package")
     path = packages.resolve_file(browser_id, version)
     if path is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="package not cached")

@@ -1,0 +1,66 @@
+# promtool unit tests for W7 rule 7 EndpointActivityWipePending (endpoint activity rows an admin turned off are
+# still stored: their deletion waits on the switch store or the activity store; the sidecar retries every 30 s).
+# Run by tests/scripts/test_alert_rules_promtool_live.py (or: promtool test rules this-file).
+# The grace (for: 10m) is sidecar/app/endpoint_activity/signals.py GRACE_SECONDS, pinned by
+# sidecar/tests/test_w7_activity_rule7.py. The gauge reads 0 when nothing is pending.
+rule_files:
+  - alert-rules-w7-activity.yml
+evaluation_interval: 1m
+tests:
+  - name: a deletion pending for more than 10 minutes fires, with its age
+    interval: 1m
+    input_series:
+      # The sidecar writes the oldest pending deletion's age at every 30 s retry: 60, 120, ... seconds.
+      - series: 'swg_endpoint_activity_wipe_pending_oldest_seconds{instance="sidecar-a:8000",job="sidecar"}'
+        values: '60+60x15'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: EndpointActivityWipePending
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: EndpointActivityWipePending
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              instance: sidecar-a:8000
+              job: sidecar
+            exp_annotations:
+              summary: "Endpoint activity that an admin turned off is still stored"
+              description: "An admin turned endpoint activity off (or this appliance was installed with it off) and the collected rows are still stored: their deletion has waited 12m 0s because the database or the switch store does not answer. The sidecar retries by itself every 30 seconds and this clears once the rows are deleted. Check System › Service status: the database must be working."
+  - name: nothing pending stays quiet
+    interval: 1m
+    input_series:
+      - series: 'swg_endpoint_activity_wipe_pending_oldest_seconds{instance="sidecar-a:8000",job="sidecar"}'
+        values: '0x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: EndpointActivityWipePending
+        exp_alerts: []
+  - name: a deletion done within the grace never fires
+    interval: 1m
+    input_series:
+      - series: 'swg_endpoint_activity_wipe_pending_oldest_seconds{instance="sidecar-a:8000",job="sidecar"}'
+        values: '60+60x7 0x12'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: EndpointActivityWipePending
+        exp_alerts: []
+  - name: the alert clears once the retry has deleted the rows
+    interval: 1m
+    input_series:
+      - series: 'swg_endpoint_activity_wipe_pending_oldest_seconds{instance="sidecar-a:8000",job="sidecar"}'
+        values: '60+60x12 0x5'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: EndpointActivityWipePending
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              instance: sidecar-a:8000
+              job: sidecar
+            exp_annotations:
+              summary: "Endpoint activity that an admin turned off is still stored"
+              description: "An admin turned endpoint activity off (or this appliance was installed with it off) and the collected rows are still stored: their deletion has waited 13m 0s because the database or the switch store does not answer. The sidecar retries by itself every 30 seconds and this clears once the rows are deleted. Check System › Service status: the database must be working."
+      - eval_time: 15m
+        alertname: EndpointActivityWipePending
+        exp_alerts: []

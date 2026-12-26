@@ -22,6 +22,7 @@ type Client struct {
 	r        *bufio.Reader
 	w        *bufio.Writer
 	OnNotify func(Message) // unsolicited (justify req, etc.)
+	done     chan struct{}
 }
 
 func Dial(ctx context.Context, pipeName string) (*Client, error) {
@@ -50,6 +51,7 @@ func Dial(ctx context.Context, pipeName string) (*Client, error) {
 		conn:     conn,
 		r:        bufio.NewReader(conn),
 		w:        bufio.NewWriter(conn),
+		done:     make(chan struct{}),
 	}
 	go c.readLoop()
 	return c, nil
@@ -64,7 +66,12 @@ func (c *Client) Close() error {
 	return nil
 }
 
+// Done is closed when the connection to the service ends (W7 AS-7: the tray dials again, so its
+// session's tray-alive signal comes back after a service restart).
+func (c *Client) Done() <-chan struct{} { return c.done }
+
 func (c *Client) readLoop() {
+	defer close(c.done)
 	for {
 		line, err := c.r.ReadBytes('\n')
 		if err != nil {

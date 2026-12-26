@@ -21,6 +21,8 @@ rule_files:
   # W6F-LABA-ALERTS: MongoDB / single sign-on down, appliance restarted, clock set back, monitoring not
   # recording. Reads the sidecar, node-exporter and Prometheus's own jobs (all scraped here).
   - /etc/prometheus/alert-rules-w6f-outage.yml
+  # W7 rule 7: endpoint activity rows turned off but still stored (the sidecar's pending deletion gauge).
+  - /etc/prometheus/alert-rules-w7-activity.yml
 
 alerting:
   alertmanagers:

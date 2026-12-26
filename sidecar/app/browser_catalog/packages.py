@@ -1,4 +1,5 @@
-"""Fetch/upload enterprise MSI packages; hash before they are marked ready."""
+"""Fetch/upload enterprise MSI packages (Windows) and .deb packages (Linux, amd64, W7 row 14);
+hash before they are marked ready."""
 
 from __future__ import annotations
 
@@ -42,26 +43,54 @@ def file_sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def package_path(browser_id: str, version: str) -> Path:
-    return packages_dir() / browser_id / f"{sanitize_version(version)}.msi"
+def msi_version(raw: str) -> str:
+    """A sanitized .msi version, refused when it ends in ".deb": its URL would be the .deb route's
+    path (/pilot/packages/<id>/<version> vs <version>.deb, review P3)."""
+    version = sanitize_version(raw)
+    if version.lower().endswith(".deb"):
+        raise ValueError("an MSI version cannot end in .deb (rename the file)")
+    return version
+
+
+def package_path(browser_id: str, version: str, fmt: str = "msi") -> Path:
+    ext = "deb" if fmt == "deb" else "msi"
+    return packages_dir() / browser_id / f"{sanitize_version(version)}.{ext}"
+
+
+def check_deb(entry, data: bytes) -> str:
+    """The version of a .deb that is this catalogue item's amd64 package, or ``ValueError``.
+
+    The agent checks the Package name again before apt-get runs (deb_linux.go checkDeb)."""
+    from ..pilot.debpack import read_control
+
+    fields = read_control(data)
+    name = fields.get("Package", "")
+    if name not in entry.deb_packages:
+        raise ValueError(f"the .deb is package {name!r}, not {' or '.join(entry.deb_packages) or 'a Linux package'}")
+    if fields.get("Architecture", "") != "amd64":
+        raise ValueError("only amd64 .deb packages are offered")
+    return sanitize_version(fields.get("Version", ""))
 
 
 def max_bytes() -> int:
     return int(getattr(config, "BROWSER_PACKAGE_MAX_BYTES", 400_000_000) or 400_000_000)
 
 
-async def fetch_official(tenant: str, browser_id: str) -> dict:
+async def fetch_official(tenant: str, browser_id: str, fmt: str = "msi") -> dict:
     entry = get_entry(browser_id)
-    if entry.upload_only or not entry.official_url:
+    if fmt not in ("msi", "deb"):
+        raise ValueError("format must be msi or deb")
+    official = entry.official_deb_url if fmt == "deb" else entry.official_url
+    if (entry.upload_only and fmt == "msi") or not official:
         raise ValueError("this browser is upload-only")
     import httpx
 
-    version = sanitize_version(datetime.now(timezone.utc).strftime("fetched-%Y%m%dT%H%M%SZ"))
-    dest = package_path(entry.id, version)
+    version = msi_version(datetime.now(timezone.utc).strftime("fetched-%Y%m%dT%H%M%SZ"))
+    dest = package_path(entry.id, version, fmt)
     dest.parent.mkdir(parents=True, exist_ok=True)
     limit = max_bytes()
     async with httpx.AsyncClient(follow_redirects=True, timeout=110.0) as client:
-        async with client.stream("GET", entry.official_url) as resp:
+        async with client.stream("GET", official) as resp:
             if resp.status_code >= 400:
                 raise RuntimeError(f"vendor fetch HTTP {resp.status_code}")
             written = 0
@@ -72,10 +101,20 @@ async def fetch_official(tenant: str, browser_id: str) -> dict:
                         dest.unlink(missing_ok=True)
                         raise ValueError("package exceeds size limit")
                     fh.write(chunk)
+    if fmt == "deb":
+        try:
+            deb_version = check_deb(entry, dest.read_bytes())
+        except ValueError:
+            dest.unlink(missing_ok=True)
+            raise
+        final = package_path(entry.id, deb_version, fmt)
+        dest.replace(final)
+        dest, version = final, deb_version
     sha = file_sha256(dest)
     rec = {
         "browser_id": entry.id,
         "version": version,
+        "format": fmt,
         "sha256": sha,
         "size": dest.stat().st_size,
         "filename": dest.name,
@@ -90,14 +129,19 @@ async def save_upload(tenant: str, browser_id: str, filename: str, data: bytes) 
     entry = get_entry(browser_id)
     if not entry.deployable:
         raise ValueError("edge is inventory-only")
-    if not (filename or "").lower().endswith(".msi"):
-        raise ValueError("upload must be an MSI")
+    lower = (filename or "").lower()
+    if not lower.endswith((".msi", ".deb")):
+        raise ValueError("upload must be an MSI (Windows) or a .deb (Linux)")
+    fmt = "deb" if lower.endswith(".deb") else "msi"
     if len(data) > max_bytes():
         raise ValueError("package exceeds size limit")
     if not data:
         raise ValueError("empty upload")
-    version = sanitize_version(Path(filename or "upload").stem or "upload")
-    dest = package_path(entry.id, version)
+    if fmt == "deb":
+        version = check_deb(entry, data)
+    else:
+        version = msi_version(Path(filename or "upload").stem or "upload")
+    dest = package_path(entry.id, version, fmt)
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest.write_bytes(data)
     sha = file_sha256(dest)
@@ -107,6 +151,7 @@ async def save_upload(tenant: str, browser_id: str, filename: str, data: bytes) 
         "sha256": sha,
         "size": dest.stat().st_size,
         "filename": dest.name,
+        "format": fmt,
         "source": "upload",
         "ready": True,
         "fetched_at": datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
@@ -114,6 +159,6 @@ async def save_upload(tenant: str, browser_id: str, filename: str, data: bytes) 
     return await store.upsert_package(tenant, rec)
 
 
-def resolve_file(browser_id: str, version: str) -> Path | None:
-    path = package_path(browser_id, version)
+def resolve_file(browser_id: str, version: str, fmt: str = "msi") -> Path | None:
+    path = package_path(browser_id, version, fmt)
     return path if path.is_file() else None

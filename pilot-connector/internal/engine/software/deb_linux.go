@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -157,10 +158,9 @@ func (e *DebEnforcer) Install(ctx context.Context, pkg domain.SoftwareBrowser, d
 	if err := e.verify(pkg); err != nil {
 		return err
 	}
-	// Round 3 (pack review P2): the appliance's catalogue serves Windows installers
-	// (/pilot/packages/<id>/<version> is <version>.msi). Until the signed row carries the OS or
-	// format, a Linux row names its .deb in the signed URL; any other row is refused here, before
-	// it is fetched with the device token, every tick.
+	// Round 3 (pack review P2): a Linux row names its .deb in the signed URL; any other row is
+	// refused here, before it is fetched with the device token. Since W7 row 14 the OS-bound
+	// signature (verify above) is the check; this stays as a second line.
 	if !namesADeb(pkg.URL) {
 		return refusal(id, "no_deb_for_linux", "the appliance offers this item as a Windows installer (its signed URL names no .deb); nothing was downloaded")
 	}
@@ -195,9 +195,13 @@ func namesADeb(raw string) bool {
 	return err == nil && strings.HasSuffix(strings.ToLower(u.Path), ".deb")
 }
 
-// verify is the Windows check: box-key signature, no signed args, F-115 counter.
+// linuxDeb is what this enforcer installs.
+var linuxDeb = pin.Platform{OS: "linux", Format: "deb", Arch: runtime.GOARCH}
+
+// verify is the Windows check (box-key signature, no signed args, F-115 counter) under the
+// OS-bound form only, bound to linux/deb/this architecture (W7 row 14): no older form is accepted.
 func (e *DebEnforcer) verify(pkg domain.SoftwareBrowser) error {
-	return (&Enforcer{Pin: e.Pin}).verify(pkg)
+	return (&Enforcer{Pin: e.Pin, platform: linuxDeb, osBoundOnly: true}).verify(pkg)
 }
 
 // checkDeb refuses a file that is not a Debian package, or not one of the expected names. It

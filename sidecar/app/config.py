@@ -734,6 +734,14 @@ PILOT_FORBIDDEN_CONTROL_PLANE_PORTS = (os.getenv("PILOT_FORBIDDEN_CONTROL_PLANE_
 PILOT_DEVICE_TOKEN_TTL_SECONDS = int(os.getenv("PILOT_DEVICE_TOKEN_TTL_SECONDS", str(86400 * 30)))
 PILOT_TOKEN_GEN_GRACE_SECONDS = int(os.getenv("PILOT_TOKEN_GEN_GRACE_SECONDS", "600"))
 PILOT_ENROLL_RATE_LIMIT_PER_HOUR = int(os.getenv("PILOT_ENROLL_RATE_LIMIT_PER_HOUR", "10"))
+# W7 AS-1: endpoint activity sensor install flag (design §3.8 switch 1). Set at install; the console
+# cannot override it. Off (default): the desired state always says off and the box switch cannot go on.
+AMASTAN_ACTIVITY_SENSOR_ALLOWED = (os.getenv("AMASTAN_ACTIVITY_SENSOR_ALLOWED") or "0").strip().lower() in (
+    "1",
+    "true",
+    "yes",
+    "on",
+)
 # Must match gunicorn ``-w`` / compose ``GUNICORN_WORKERS`` (F-151 Redis-down share).
 GUNICORN_WORKERS = max(
     1, int(os.getenv("GUNICORN_WORKERS") or os.getenv("WEB_CONCURRENCY") or "1")

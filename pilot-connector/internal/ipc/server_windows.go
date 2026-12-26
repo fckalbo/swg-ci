@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"log"
 	"net"
+	"os"
+	"path/filepath"
 	"sync"
 	"syscall"
 	"unsafe"
@@ -22,14 +24,34 @@ type Server struct {
 	Handler  Handler
 	mu       sync.Mutex
 	clients  map[net.Conn]struct{}
+	trays    *TrayRegistry
+	trayExe  string // the installed tray binary, next to this service's executable ("": none)
+}
+
+// trayExeName is the tray binary the installer puts in the service's install folder.
+const trayExeName = "SWG-Agent.exe"
+
+// installedTrayPath is the tray binary in the folder this service runs from: the admin-only
+// install folder. It comes from the service's own executable only, never from a client, the
+// registry or the environment. "" (no tray counts) when the executable cannot be read.
+func installedTrayPath() string {
+	exe, err := os.Executable()
+	if err != nil || exe == "" {
+		log.Printf("swg-agent pipe: own executable unknown, no client counts as the tray (%v)", err)
+		return ""
+	}
+	return filepath.Join(filepath.Dir(exe), trayExeName)
 }
 
 func NewServer(pipeName string, h Handler) *Server {
 	if pipeName == "" {
 		pipeName = DefaultPipeName
 	}
-	return &Server{PipeName: pipeName, Handler: h, clients: map[net.Conn]struct{}{}}
+	return &Server{PipeName: pipeName, Handler: h, clients: map[net.Conn]struct{}{}, trays: NewTrayRegistry(), trayExe: installedTrayPath()}
 }
+
+// Trays says which sessions have their tray connected (W7 AS-7): the activity sensor's Trays.
+func (s *Server) Trays() *TrayRegistry { return s.trays }
 
 func (s *Server) Run(ctx context.Context) error {
 	cfg := &winio.PipeConfig{
@@ -74,7 +96,41 @@ func (s *Server) serveConn(conn net.Conn) {
 		s.mu.Unlock()
 		_ = conn.Close()
 	}()
-	ServeConn(conn, s.Handler)
+	ServeClient(conn, s.trays, pipeClient(conn, s.trayExe), s.Handler)
+}
+
+// pipeClient measures the pipe client's process (W7 AS-7): its session and whether its image is
+// the installed tray, the facts the service gives a client's messages, never ones the client
+// names. nil when the pid or the session cannot be read; such a client is never a tray and its
+// acks are refused.
+func pipeClient(conn net.Conn, trayExe string) *ClientSession {
+	fc, ok := conn.(interface{ Fd() uintptr })
+	if !ok {
+		return nil
+	}
+	var pid uint32
+	if err := windows.GetNamedPipeClientProcessId(windows.Handle(fc.Fd()), &pid); err != nil || pid == 0 {
+		return nil
+	}
+	return MeasureClient(pid, winProcs{}, trayExe)
+}
+
+// winProcs reads a process's session and full image path.
+type winProcs struct{}
+
+func (winProcs) SessionOf(pid uint32) (int, error) {
+	var session uint32
+	if err := windows.ProcessIdToSessionId(pid, &session); err != nil {
+		return 0, err
+	}
+	return int(session), nil
+}
+
+func (winProcs) ImageOf(pid uint32) (string, error) {
+	if image := pipeClientImage(pid); image != "" {
+		return image, nil
+	}
+	return "", fmt.Errorf("pid %d: image not readable", pid)
 }
 
 func logPipeClient(conn net.Conn) {

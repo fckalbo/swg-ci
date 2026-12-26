@@ -765,7 +765,8 @@
       "audit_signing": "Signature du journal des admins",
       "internet": "Internet / accès extérieur",
       "siem_export_path": "Envoi des journaux au SIEM",
-      "alerts_notify_path": "Envoi des notifications d’alerte"
+      "alerts_notify_path": "Envoi des notifications d’alerte",
+      "endpoint_activity": "Activité des ordinateurs"
     },
     "alertsNotifyPath": {
       "ready": "Les notifications d’alerte partent par l’adresse de gestion.",
@@ -775,6 +776,29 @@
       "noOutbound": "Aucun destinataire extérieur (PagerDuty, Slack ou un webhook) n’est configuré : rien n’attend la sortie de gestion.",
       "cannotTellReceivers": "L’appliance ne peut pas dire quels destinataires d’alerte sont configurés, donc ni si les notifications partent.",
       "cannotTellEgress": "L’appliance ne peut pas dire si la sortie de gestion d’Alertmanager est ouverte, donc ni si les notifications partent."
+    },
+    "endpointActivity": {
+      "ok": "Rien n’attend d’être supprimé, aucune ligne du journal des admins n’a été perdue et la durée de conservation est appliquée.",
+      "offInstall": "Désactivée sur cet appareil (installé sans cette fonction) : rien n’est collecté et rien n’attend d’être supprimé.",
+      "offBox": "Désactivée sur cet appareil : rien n’est collecté et rien n’attend d’être supprimé.",
+      "wipePending": "Des données qu’un admin a désactivées attendent leur suppression, car la base de données ou le stockage des réglages ne répond pas. L’appareil réessaie de lui-même toutes les 30 secondes.",
+      "wipeOverdue": "Des données qu’un admin a désactivées sont toujours conservées : leur suppression attend depuis plus de 10 minutes. Vérifiez que la base de données fonctionne ; l’appareil réessaie de lui-même toutes les 30 secondes.",
+      "trailLost": "Les données ont bien été supprimées, mais aucune ligne n’a pu être gardée dans le journal des admins pour cette suppression.",
+      "retentionFailing": "La durée de conservation n’a pas pu être appliquée : les données plus anciennes ne sont pas supprimées à temps.",
+      "bell": {
+        "wipeOverdue": {
+          "title": "Des données d’activité désactivées sont toujours conservées",
+          "todo": "Leur suppression attend depuis plus de 10 minutes, car la base de données ou le stockage des réglages ne répond pas. L’appareil réessaie de lui-même toutes les 30 secondes. Vérifiez Système › État des services : la base de données doit fonctionner. Cette alerte disparaît d’elle-même une fois les données supprimées."
+        },
+        "trailLost": {
+          "title": "Des données d’activité ont été supprimées sans ligne au journal des admins",
+          "todo": "Les données ont été supprimées comme demandé, mais Changements des administrateurs ne montre pas cette suppression. Vérifiez la base de données et le disque de l’appareil dans Système › État des services. Cette alerte ne disparaît pas d’elle-même : notez-la, puis acquittez-la."
+        },
+        "retentionFailing": {
+          "title": "Les anciennes données d’activité ne sont pas supprimées à temps",
+          "todo": "La durée de conservation de l’activité des ordinateurs (réglages de Conservation) n’a pas pu être appliquée : les données plus anciennes restent conservées. Vérifiez Système › État des services : la base de données doit fonctionner. Une nouvelle tentative a lieu à chaque démarrage et à chaque enregistrement de la durée ; cette alerte disparaît d’elle-même une fois la durée appliquée."
+        }
+      }
     },
     "ssoUnknownTitle": "Valeur inconnue pour le commutateur SSO",
     "ssoUnknownBody": "Le commutateur SSO a une valeur inconnue et est traité comme désactivé. Définissez SWG_SSO_ENABLED sur 0 ou 1 sur l’appliance.",

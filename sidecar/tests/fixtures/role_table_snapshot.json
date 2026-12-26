@@ -710,6 +710,38 @@
    "tokens": "allowed"
   },
   {
+   "check": "dependency+handler",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "GET",
+   "path": "/admin/endpoint-activity",
+   "tokens": "refused"
+  },
+  {
+   "check": "dependency+handler",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "PUT",
+   "path": "/admin/endpoint-activity/box",
+   "tokens": "refused"
+  },
+  {
+   "check": "dependency+handler",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "PUT",
+   "path": "/admin/endpoint-activity/groups/{group_key}",
+   "tokens": "refused"
+  },
+  {
+   "check": "dependency+handler",
+   "gate": "superadmin",
+   "kind": "console",
+   "method": "PUT",
+   "path": "/admin/endpoint-activity/notice",
+   "tokens": "refused"
+  },
+  {
    "check": "dependency",
    "gate": "endpoint_reader",
    "kind": "console",
@@ -1926,7 +1958,7 @@
    "tokens": "allowed"
   },
   {
-   "check": "dependency",
+   "check": "dependency+handler",
    "gate": "admin",
    "kind": "console",
    "method": "PUT",
@@ -4435,6 +4467,14 @@
    "kind": "public",
    "method": "GET",
    "path": "/openapi.json",
+   "tokens": "n/a"
+  },
+  {
+   "check": "dependency",
+   "gate": "pilot device JWT (aud swg-pilot-device)",
+   "kind": "pilot",
+   "method": "POST",
+   "path": "/pilot/activity/events",
    "tokens": "n/a"
   },
   {

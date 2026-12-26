@@ -1,5 +1,7 @@
 package domain
 
+import "encoding/json"
+
 // DesiredState is the versioned appliance → agent control-plane contract.
 type DesiredState struct {
 	Version                  int64  `json:"version"`
@@ -23,6 +25,9 @@ type DesiredState struct {
 	Telemetry            TelemetryPolicy `json:"telemetry"`
 	// RBILaunch is a one-shot Kasm URL when CONNECT fail-closed (Edge hides 403 HTML).
 	RBILaunch *RBILaunch `json:"rbi_launch,omitempty"`
+	// Activity is the endpoint activity sensor's block (W7 AS-4, contract v1), kept as it came:
+	// internal/activity parses it and reads off on anything it does not fully understand.
+	Activity json.RawMessage `json:"activity,omitempty"`
 }
 
 // FirewallPolicy is soft anti-bypass via Windows Firewall (no kernel driver).
@@ -117,9 +122,16 @@ type SoftwareBrowser struct {
 	// Signature is the legacy box-key signature (v1 kind). SignatureV2 is the F-115 form.
 	Signature   string `json:"signature,omitempty"`
 	SignatureV2 string `json:"signature_v2,omitempty"`
-	// Counter and IssuedAt are covered by SignatureV2 only.
+	// Counter and IssuedAt are covered by SignatureV2 and SignatureV3.
 	Counter  int64  `json:"counter,omitempty"`
 	IssuedAt string `json:"issued_at,omitempty"`
+	// W7 row 14: the platform the row is for (windows/msi or linux/deb, and the CPU architecture)
+	// and the OS-bound signature over it. Each agent rebuilds that signature with its OWN
+	// platform; these fields only let it refuse a row for another one before the download.
+	OS          string `json:"os,omitempty"`
+	Format      string `json:"format,omitempty"`
+	Arch        string `json:"arch,omitempty"`
+	SignatureV3 string `json:"signature_v3,omitempty"`
 }
 
 type InstalledBrowser struct {
@@ -238,4 +250,11 @@ type TelemetrySummary struct {
 	// DLPSpoolQuarantineDropped counts quarantined records dropped: the oldest when the 5 MiB
 	// quarantine was full, or new ones that could not be written (full disk).
 	DLPSpoolQuarantineDropped int `json:"dlp_spool_quarantine_dropped"`
+	// ActivityState is the endpoint activity sensor's state (off, armed, notice_pending,
+	// collecting), always sent. SessionUsers lists this PC's interactive users, only while the
+	// appliance's activity block is on, so the appliance can say which of them are enabled.
+	// ActivitySensor counts what the sensor lost or deleted (W7 AS-4, contract v1).
+	ActivityState  string          `json:"activity_state"`
+	SessionUsers   []SessionUser   `json:"session_users,omitempty"`
+	ActivitySensor *ActivitySensor `json:"activity_sensor,omitempty"`
 }

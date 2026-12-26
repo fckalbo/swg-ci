@@ -246,6 +246,8 @@ class InventoryRecord:
     operating_system: str = ""
     # AD userAccountControl ACCOUNTDISABLE (0x2): disabled users get no group-based access (P5).
     disabled: bool = False
+    # AD objectSid (users; W7 AS-1). Empty for snapshots synced before it and for non-AD LDAP.
+    sid: str = ""
     # W8 slice 3: the member index maps sAMAccountName (per domain) to the GUID; ``name`` may be the CN.
     samaccountname: str = ""
     # W11 slice 3 (Q3): ``source="picked_group"`` is a person outside the selected OUs, read because a
@@ -282,6 +284,7 @@ class InventoryRecord:
             dns_hostname=str(raw.get("dns_hostname") or ""),
             operating_system=str(raw.get("operating_system") or ""),
             disabled=bool(raw.get("disabled") or False),
+            sid=str(raw.get("sid") or ""),
             samaccountname=str(raw.get("samaccountname") or ""),
             source=str(raw.get("source") or "ou"),
             picked_by=_str_list(raw.get("picked_by") or []),

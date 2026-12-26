@@ -488,6 +488,68 @@ else
   fail "add 'run: bash tests/pilot/test_swg_agent_msi_rollback.sh' to the pilot-connect job"
 fi
 
+# --- 9. W7 AS-10 (design E24): a rolled-back install leaves no activity spool and no trace session ------
+# Both rollback rows (SwgRollback without -PurgeState, SwgRollbackPurge with it) and msiexec /x
+# (SwgUninstall) run Uninstall-SWG-Agent.ps1, so the rule holds when that script stops the session and
+# deletes the spool on both of its paths, outside if ($PurgeState). No new custom action, no new binary:
+# the MSI keeps the actions and the one JScript it had on 7bf1419ff. An upgrade never runs the
+# uninstaller (sections 1 and 5): the running agent keeps its spool and session (design E23).
+if ! command -v python3 >/dev/null 2>&1; then
+  fail "python3 is needed for section 9 (a check that cannot run must fail)"
+else
+  out9="$(python3 -I - "${WXS}" "${UNINST}" 2>&1 <<'PY'
+import re
+import sys
+import xml.etree.ElementTree as ET
+
+W = "{http://schemas.microsoft.com/wix/2006/wi}"
+wxs_text = open(sys.argv[1], encoding="utf-8").read()
+root = ET.fromstring(wxs_text)
+lines = open(sys.argv[2], encoding="utf-8").read().split("\n")
+
+
+def say(good, msg):
+    print(("ok: " if good else "FAIL: ") + msg)
+
+
+cas = {ca.get("Id"): ca for ca in root.iter(W + "CustomAction")}
+bins = sorted(b.get("Id") for b in root.iter(W + "Binary"))
+say(sorted(cas) == sorted(["SetPsPath", "SetCmdPath", "SwgInstall", "SwgEnrollData", "SwgEnroll", "SwgPrecheckData",
+                           "SwgPrecheck", "SwgUninstall", "SwgRollback", "SwgRollbackPurge"]) and bins == ["SwgEnrollJs"],
+    "no new custom action and no new binary in the MSI (actions %s, binaries %s)" % (sorted(cas), bins))
+for cid in ("SwgRollback", "SwgRollbackPurge", "SwgUninstall"):
+    cmd = (cas[cid].get("ExeCommand") or "") if cid in cas else ""
+    say('-File "[INSTALLDIR]Uninstall-SWG-Agent.ps1"' in cmd, "%s runs Uninstall-SWG-Agent.ps1" % cid)
+
+
+def at(pred):
+    hits = [i for i, ln in enumerate(lines) if pred(ln)]
+    return hits[0] if len(hits) == 1 else None
+
+
+purge = at(lambda ln: ln == "if ($PurgeState) {")
+stop = at(lambda ln: ln == "$stopRc = Invoke-SWGLogman -LogmanArgs @('stop', $activitySession, '-ets')")
+spool = at(lambda ln: ln == "foreach ($spool in $activitySpool) {")
+say(None not in (purge, stop, spool) and stop < purge and spool < purge,
+    "the uninstaller stops the trace session and deletes the spool at top level, before if ($PurgeState), so "
+    "SwgRollback (no -PurgeState) leaves neither (stop=%s spool=%s purge=%s)" % (stop, spool, purge))
+comments = "\n".join(re.findall(r"<!--(.*?)-->", wxs_text, re.S))
+say("Amastan-Activity" in comments and "activity spool" in comments,
+    "the .wxs rollback notes say every rollback row removes the activity spool and stops Amastan-Activity")
+PY
+)"
+  py9_rc=$?
+  while IFS= read -r line; do
+    case "${line}" in
+      "ok: "*) ok "${line#ok: }" ;;
+      "FAIL: "*) fail "${line#FAIL: }" ;;
+      "") ;;
+      *) fail "python3: ${line}" ;;
+    esac
+  done <<<"${out9}"
+  if ((py9_rc != 0)); then fail "section 9 check exited ${py9_rc}"; fi
+fi
+
 if ((failures > 0)); then
   printf 'test_swg_agent_msi_rollback: %d failure(s)\n' "${failures}"
   exit 1
