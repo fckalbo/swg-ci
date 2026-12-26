@@ -11,7 +11,11 @@ from pathlib import Path
 from typing import Any
 
 from .. import config, database
+from ..m3.audit_bundle import CHECK_ALG, CHECK_VALUE_LINE
 from . import store
+
+# W10 A10: format 2 carries check_value + check_alg (format 1 had a salted "signature" and no version).
+FORMAT_VERSION = 2
 
 
 def _sha256_bytes(data: bytes) -> str:
@@ -24,7 +28,7 @@ async def build_case_bundle(
     tenant_id: str = "global",
     created_by: str = "admin",
 ) -> dict[str, Any]:
-    """Write a one-case ZIP under AUDIT_BUNDLE_DIR/cases/; return metadata."""
+    """Write a one-case ZIP under AUDIT_BUNDLE_DIR/cases/; return metadata and the ZIP bytes (``zip_bytes``)."""
     doc = await store.get_case(case_id, tenant_id=tenant_id)
     if doc is None:
         raise LookupError("case_not_found")
@@ -35,14 +39,15 @@ async def build_case_bundle(
     out_dir.mkdir(parents=True, exist_ok=True)
     now = datetime.now(UTC)
     stamp = now.strftime("%Y%m%dT%H%M%SZ")
-    safe_id = (case_id or "unknown")[:24]
+    # The stored id, never the raw path value: the file name goes into a Content-Disposition header.
+    safe_id = str(doc.get("_id") or "unknown")[:24]
     filename = f"amastan-case-{safe_id}-{stamp}.zip"
     path = out_dir / filename
 
     honesty = (
         "Single-case evidence summary — hashes and timeline only. "
         "Not a SIEM export, not WORM storage, and not an HSM/CA-signed auditor file. "
-        "Lab signature marker only."
+        f"{CHECK_VALUE_LINE}"
     )
     summary: dict[str, Any] = {
         "product": "Amastan AI-SWG",
@@ -65,6 +70,7 @@ async def build_case_bundle(
         "Amastan AI-SWG case evidence bundle (PR13).\n"
         "Contains summary.json with investigation_cases projection only.\n"
         "No private keys, JWTs, or raw file bytes.\n"
+        f"{CHECK_VALUE_LINE}\n"
         "Not a SIEM replacement. Not HSM-signed.\n"
     )
     summary_bytes = json.dumps(summary, indent=2, default=str).encode()
@@ -73,6 +79,8 @@ async def build_case_bundle(
         "files": ["summary.json", "README.txt"],
         "created_at": now.isoformat(),
         "case_id": case_id,
+        "format_version": FORMAT_VERSION,
+        "check_alg": CHECK_ALG,
     }
     manifest_bytes = json.dumps(manifest, indent=2).encode()
 
@@ -82,16 +90,17 @@ async def build_case_bundle(
         zf.writestr("manifest.json", manifest_bytes)
         zf.writestr("README.txt", readme_bytes)
     blob = buf.getvalue()
+    # Check value = SHA-256 of the ZIP's bytes. It signs nothing (decision 10).
     digest = _sha256_bytes(blob)
-    sig = _sha256_bytes((digest + "|amastan-lab-case").encode())
     path.write_bytes(blob)
 
     meta = {
         "filename": filename,
         "path": str(path),
         "sha256": digest,
-        "signature": sig,
-        "signature_alg": "sha256-lab-marker",
+        "check_value": digest,
+        "check_alg": CHECK_ALG,
+        "format_version": FORMAT_VERSION,
         "size_bytes": len(blob),
         "tenant_id": tenant_id,
         "case_id": case_id,
@@ -106,10 +115,12 @@ async def build_case_bundle(
     return {
         "filename": filename,
         "sha256": digest,
-        "signature": sig,
-        "signature_alg": "sha256-lab-marker",
+        "check_value": digest,
+        "check_alg": CHECK_ALG,
+        "format_version": FORMAT_VERSION,
         "size_bytes": len(blob),
         "case_id": case_id,
         "honesty": honesty,
         "counts": summary["counts"],
+        "zip_bytes": blob,
     }

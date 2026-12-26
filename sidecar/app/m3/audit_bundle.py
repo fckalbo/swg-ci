@@ -1,7 +1,8 @@
-"""Auditor file (ff_7) — signed ZIP of non-secret evidence summaries.
+"""Auditor file (ff_7) — ZIP of non-secret evidence summaries, with a check value.
 
 Buyer polish (F): policy sizes/backups + visit verdict counts + case counts.
-Signature remains a lab marker — not HSM / not WORM / not a SIEM replacement.
+W10 A10 (decision 10): the file carries a check value (the SHA-256 of its bytes), not a signature;
+signing with the appliance key is on the roadmap. Not HSM / not WORM / not a SIEM replacement.
 """
 
 from __future__ import annotations
@@ -18,14 +19,23 @@ from .. import config, database
 from ..auth import get_tenant_key
 from .metrics import bump_bundle
 
-HONESTY_LAB_SIG = (
-    "Lab signature marker — not HSM-signed, not WORM, not legal-hold. "
+# Format 2 (W10 A10): check_value + check_alg replace the salted "signature"; format 1 had no version field.
+FORMAT_VERSION = 2
+CHECK_ALG = "sha256"
+# Same line in the auditor file README and the case ZIP README.
+CHECK_VALUE_LINE = (
+    "Check value: the SHA-256 of this file. It is not a signature; "
+    "signing with the appliance key is on the roadmap."
+)
+
+HONESTY_CHECK_VALUE = (
+    f"{CHECK_VALUE_LINE} The file is not HSM-signed, not WORM, not legal-hold. "
     "Verifiable by your own process."
 )
 
 HONESTY_SIGNER = (
-    "signature_alg=sha256-lab-marker. cert-rotator renews MITM leaf/CA on the appliance; "
-    "it does not HSM-sign auditor ZIPs in this band. Not a replacement for auditor tooling."
+    "No signer yet: the check value is a plain SHA-256 of the file. The appliance does not sign "
+    "auditor ZIPs with its key or an HSM in this release. Not a replacement for auditor tooling."
 )
 
 
@@ -221,7 +231,7 @@ async def collect_preview(
     diffs = await _admin_policy_diffs(tenant, 10)
     visits = await _visit_counts(tenant, from_ts=from_ts, to_ts=to_ts)
     counts = await _case_counts(tenant)
-    banner = HONESTY_LAB_SIG
+    banner = HONESTY_CHECK_VALUE
     summary_sections = {
         "policy_diffs_count": len(diffs),
         "policy_backups_count": len(backups),
@@ -238,11 +248,11 @@ async def collect_preview(
         "preview_at": now.isoformat(),
         "from_ts": from_ts,
         "to_ts": to_ts,
-        "honesty": HONESTY_LAB_SIG,
+        "honesty": HONESTY_CHECK_VALUE,
         "banner": banner,
         "summary": summary_sections,
         "signer": {
-            "signature_alg": "sha256-lab-marker",
+            "check_alg": CHECK_ALG,
             "honesty": HONESTY_SIGNER,
         },
         "flags": {
@@ -320,17 +330,17 @@ async def build_bundle(
             "README.txt",
         ],
         "created_at": now.isoformat(),
-        "signature_alg": "sha256-lab-marker",
-        "honesty": HONESTY_LAB_SIG,
+        "format_version": FORMAT_VERSION,
+        "check_alg": CHECK_ALG,
+        "honesty": HONESTY_CHECK_VALUE,
     }
     readme = (
         "Amastan AI-SWG audit bundle (auditor file polish).\n"
         "Evidence summary only — policy sizes, visit verdict counts, case counts,\n"
         "recent policy backup metadata, and admin policy-change summaries.\n"
         "No private keys, JWTs, or customer file contents.\n"
-        f"{HONESTY_LAB_SIG}\n"
-        f"{HONESTY_SIGNER}\n"
-        "Does not replace SIEM. Does not claim WORM retention.\n"
+        f"{CHECK_VALUE_LINE}\n"
+        "Not HSM-signed. Does not replace SIEM. Does not claim WORM retention.\n"
     )
     summary_bytes = json.dumps(summary, indent=2, default=str).encode()
     backups_bytes = json.dumps({"items": backups}, indent=2, default=str).encode()
@@ -346,22 +356,22 @@ async def build_bundle(
         zf.writestr("manifest.json", manifest_bytes)
         zf.writestr("README.txt", readme_bytes)
     blob = buf.getvalue()
+    # Check value = SHA-256 of the file's bytes. It signs nothing (decision 10).
     digest = _sha256_bytes(blob)
-    # Soft "signature": digest marker (not a CA / HSM claim)
-    sig = _sha256_bytes((digest + "|amastan-lab-audit").encode())
     path.write_bytes(blob)
 
     meta = {
         "filename": filename,
         "path": str(path),
         "sha256": digest,
-        "signature": sig,
-        "signature_alg": "sha256-lab-marker",
+        "check_value": digest,
+        "check_alg": CHECK_ALG,
+        "format_version": FORMAT_VERSION,
         "size_bytes": len(blob),
         "tenant_id": tenant,
         "created_at": now,
         "created_by": created_by,
-        "honesty": HONESTY_LAB_SIG,
+        "honesty": HONESTY_CHECK_VALUE,
         "signer_honesty": HONESTY_SIGNER,
         "assembly": "v1-auditor-f",
         "counts": summary["counts"],
@@ -382,8 +392,8 @@ async def build_bundle(
             size_bytes=len(blob),
             sha256=digest,
             created_by=created_by,
-            honesty_markers=[HONESTY_LAB_SIG, HONESTY_SIGNER],
-            extra_manifest={"signature": sig, "signature_alg": "sha256-lab-marker"},
+            honesty_markers=[HONESTY_CHECK_VALUE, HONESTY_SIGNER],
+            extra_manifest={"check_value": digest, "check_alg": CHECK_ALG, "format_version": FORMAT_VERSION},
         )
     except Exception:
         pass
@@ -391,10 +401,11 @@ async def build_bundle(
     return {
         "filename": filename,
         "sha256": digest,
-        "signature": sig,
-        "signature_alg": "sha256-lab-marker",
+        "check_value": digest,
+        "check_alg": CHECK_ALG,
+        "format_version": FORMAT_VERSION,
         "size_bytes": len(blob),
-        "honesty": HONESTY_LAB_SIG,
+        "honesty": HONESTY_CHECK_VALUE,
         "signer_honesty": HONESTY_SIGNER,
         "assembly": "v1-auditor-f",
         "counts": summary["counts"],

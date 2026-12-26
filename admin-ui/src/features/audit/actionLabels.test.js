@@ -53,3 +53,35 @@ describe('Admin Changes labels for refused enrolments (W6-R)', () => {
     )
   })
 })
+
+/** W10 A18, A39, A37: the new trail actions have plain labels in en, fr and ar; others fall back to English. */
+const W10_CODES = {
+  category_domains_add: 'Added sites to a category',
+  category_clear: 'Cleared a category',
+  shadow_it_accept_risk: 'Accepted the risk of a cloud app',
+  shadow_it_action: 'Recorded a choice for a cloud app',
+  case_status_change: 'Changed the status of a case',
+}
+
+describe('Admin Changes labels for the W10 trail actions', () => {
+  it.each(['en-US', 'fr-FR', 'ar-SA'])('%s has a written label for each new action', (loc) => {
+    for (const code of Object.keys(W10_CODES)) {
+      const label = actions(loc)[code]
+      expect(label, `${loc} ${code}`).toBeTruthy()
+      expect(plainActionLabel(code, tFor(loc)), `${loc} ${code}`).toBe(label)
+      expect(label, `${loc} ${code}`).not.toBe(code.replace(/[._]/g, ' '))
+    }
+  })
+
+  it('en-US says what happened in plain words; fr-FR and ar-SA are written, not copied', () => {
+    for (const [code, en] of Object.entries(W10_CODES)) {
+      expect(actions('en-US')[code], code).toBe(en)
+      for (const loc of ['fr-FR', 'ar-SA']) expect(actions(loc)[code], `${loc} ${code}`).not.toBe(en)
+    }
+  })
+
+  it('falls back to the English label, not the raw code, when a locale has none', () => {
+    const none = (key, opts) => opts?.defaultValue ?? key
+    for (const [code, en] of Object.entries(W10_CODES)) expect(plainActionLabel(code, none), code).toBe(en)
+  })
+})

@@ -31,6 +31,8 @@ HONESTY = (
 )
 
 _ACCEPT_KEY = "shadow:accept_risk:{tenant}"
+# Longest reason kept (the API body limit): the same cap for the stored entry and the admin trail row.
+REASON_MAX = 2000
 
 
 def _ff() -> bool:
@@ -137,14 +139,12 @@ async def list_accepts(*, tenant_id: str = "global", limit: int = 50) -> list[di
     return out
 
 
-async def accept_risk(
-    *,
-    host: str,
-    reason: str,
-    tenant_id: str = "global",
-    operator: str = "operator",
-    template: str = "accept_risk",
-) -> dict[str, Any]:
+def check_accept(*, host: str, reason: str, template: str = "accept_risk") -> dict[str, str]:
+    """Validate an accept-risk request before anything is written (admin trail or Redis).
+
+    Raises what ``accept_risk`` raises (RuntimeError not_configured / redis_unavailable, ValueError);
+    returns the normalised host, the reason (capped at ``REASON_MAX``) and the template.
+    """
     if not _ff():
         raise RuntimeError("not_configured")
     h = (host or "").strip().lower().rstrip(".")
@@ -158,6 +158,19 @@ async def accept_risk(
         raise ValueError(f"template must be one of {sorted(POLICY_TEMPLATES)}")
     if database.redis_client is None:
         raise RuntimeError("redis_unavailable")
+    return {"host": h, "reason": reason_s[:REASON_MAX], "template": tmpl}
+
+
+async def accept_risk(
+    *,
+    host: str,
+    reason: str,
+    tenant_id: str = "global",
+    operator: str = "operator",
+    template: str = "accept_risk",
+) -> dict[str, Any]:
+    checked = check_accept(host=host, reason=reason, template=template)
+    h, reason_s, tmpl = checked["host"], checked["reason"], checked["template"]
     matched, tier, _ = lookup_baseline(h)
     row = {
         "host": h,
@@ -165,7 +178,7 @@ async def accept_risk(
         "category": category_for(h),
         "baseline_tier": tier.value if tier else "unknown",
         "template": tmpl,
-        "reason": reason_s[:2000],
+        "reason": reason_s,
         "operator": (operator or "operator")[:128],
         "accepted_at": datetime.now(timezone.utc).isoformat(),
         "honesty": HONESTY,
@@ -177,17 +190,10 @@ async def accept_risk(
     return {"accepted": True, "entry": row, "honesty": HONESTY, "claims": _claims()}
 
 
-async def apply_action(
-    *,
-    host: str,
-    action: str,
-    reason: str,
-    tenant_id: str = "global",
-    operator: str = "operator",
-) -> dict[str, Any]:
-    """ff_3: allow|block|monitor|accept_risk → audit + optional allowlist/blocklist delta.
+def check_action(*, host: str, action: str, reason: str) -> dict[str, str]:
+    """Validate a cloud-app action before anything is written (admin trail or Redis).
 
-    Not full SaaS API CASB. Not “blocked all shadow IT”. Not CRM.
+    Raises what ``apply_action`` raises; returns the normalised host, action and reason (capped).
     """
     if not _ff():
         raise RuntimeError("not_configured")
@@ -200,9 +206,30 @@ async def apply_action(
         raise ValueError("reason required (min 3 chars)")
     if act not in POLICY_TEMPLATES:
         raise ValueError(f"action must be one of {sorted(POLICY_TEMPLATES)}")
+    if database.redis_client is None:
+        raise RuntimeError("redis_unavailable")
+    return {"host": h, "action": act, "reason": reason_s[:REASON_MAX]}
 
-    # Persist policy intent as Redis delta (lab). Full allowlist/blocklist Admin APIs remain available.
-    policy_delta: dict[str, Any] = {"action": act, "host": h, "applied": False, "via": None}
+
+async def apply_action(
+    *,
+    host: str,
+    action: str,
+    reason: str,
+    tenant_id: str = "global",
+    operator: str = "operator",
+) -> dict[str, Any]:
+    """ff_3: allow|block|monitor|accept_risk → the choice is recorded (accept-risk list + delta list).
+
+    Recorded, not enforced (E-54): nothing reads the delta list, so ``applied`` is always False.
+    Approve and Block on the console go through the allow and block lists. Not full SaaS API CASB.
+    Not “blocked all shadow IT”. Not CRM.
+    """
+    checked = check_action(host=host, action=action, reason=reason)
+    h, act, reason_s = checked["host"], checked["action"], checked["reason"]
+
+    # Record the choice as a Redis delta. Nothing reads this list: the answer never says "applied".
+    policy_delta: dict[str, Any] = {"action": act, "host": h, "applied": False, "state": "not_recorded", "via": None}
     try:
         dkey = f"swg:shadow:policy_delta:{tenant_id}"
         entry = {
@@ -214,7 +241,7 @@ async def apply_action(
         }
         await redis_call(database.redis_client.lpush, dkey, json.dumps(entry, sort_keys=True))
         await redis_call(database.redis_client.ltrim, dkey, 0, 199)
-        policy_delta["applied"] = True
+        policy_delta["state"] = "recorded"
         policy_delta["via"] = "shadow_policy_delta"
     except Exception as exc:
         logger.debug("shadow action policy delta soft-fail: %s", exc)

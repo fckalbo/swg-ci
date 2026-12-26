@@ -136,7 +136,7 @@ const SOC_NAV_SERVER = [
     path: '/cases',
     route: 'GET /api/v1/cases',
     gate: 'soc_reader',
-    cite: 'sidecar/app/correlation/routes.py:54',
+    cite: 'sidecar/app/correlation/routes.py:58',
   },
   {
     path: '/data-leaks',

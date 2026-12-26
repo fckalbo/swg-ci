@@ -417,7 +417,12 @@
         "ack": "تم تأكيد الاطلاع على استثناء شخصي",
         "ack_after_end": "تم تأكيد الاطلاع على استثناء شخصي بعد انتهائه",
         "ack_self": "أكّد الشخص الذي أنشأه الاطلاع عليه"
-      }
+      },
+      "category_domains_add": "أُضيفت مواقع إلى فئة",
+      "category_clear": "أُفرغت فئة",
+      "shadow_it_accept_risk": "قُبل خطر تطبيق سحابي",
+      "shadow_it_action": "سُجّل اختيار لتطبيق سحابي",
+      "case_status_change": "تغيّرت حالة قضية"
     }
   },
   "gate": {
@@ -512,7 +517,7 @@
     "statusInvestigatingAssignee": "قيد التحقيق · {{name}}",
     "statusInvestigatingNoAssignee": "قيد التحقيق · المكلّف غير متاح بعد",
     "sourcesEmpty": "لم تُبلَغ أي مصادر لهذه القضية بعد.",
-    "exportDone": "تم تنزيل JSON للأدلة.",
+    "exportDone": "تم تنزيل ملف ZIP للأدلة.",
     "exportError": "تعذّر التصدير: {{detail}}",
     "falseAlarmError": "تعذّر حفظ الإنذار الخاطئ"
   }

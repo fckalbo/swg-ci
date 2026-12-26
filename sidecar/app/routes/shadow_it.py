@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from .. import config
+from ..admin_audit_chain import guarded_admin_change
 from ..analytics import shadow_polish
 from ..auth import Identity
 from ..licensing.guard import require_feature
@@ -22,9 +23,14 @@ def _tenant(principal: Identity) -> str:
     return (principal.tenant_id or "global").strip() or "global"
 
 
+def _operator(principal: Identity) -> str:
+    """F3: the signed-in user (``Identity`` has no ``sub``; reading it made every row say "operator")."""
+    return str(principal.user_id or "operator")
+
+
 class AcceptRiskBody(BaseModel):
     host: str = Field(..., min_length=1, max_length=253)
-    reason: str = Field(..., min_length=3, max_length=2000)
+    reason: str = Field(..., min_length=3, max_length=shadow_polish.REASON_MAX)
     template: str = Field(default="accept_risk", max_length=32)
 
 
@@ -78,23 +84,37 @@ async def list_accept_risk(
 class ActionBody(BaseModel):
     host: str = Field(..., max_length=256)
     action: str = Field(..., max_length=32)
-    reason: str = Field(..., min_length=3, max_length=2000)
+    reason: str = Field(..., min_length=3, max_length=shadow_polish.REASON_MAX)
 
 
 @router.post("/action")
 async def shadow_it_action(
     body: ActionBody,
+    request: Request,
     principal: Identity = Depends(require_role("admin")),
 ):
-    """ff_3: allow|block|monitor|accept_risk with reason — policy delta + audit (not full SaaS CASB)."""
+    """ff_3: allow|block|monitor|accept_risk with reason — recorded in the admin trail, not enforced (E-54).
+
+    Validated first (no row when refused); the trail row is written before anything is stored
+    (trail down: 503, nothing stored). Not full SaaS CASB.
+    """
     tid = (principal.tenant_id or "global").strip() or "global"
+    operator = _operator(principal)
     try:
-        return await shadow_polish.apply_action(
-            host=body.host,
-            action=body.action,
-            reason=body.reason,
+        checked = shadow_polish.check_action(host=body.host, action=body.action, reason=body.reason)
+        return await guarded_admin_change(
+            request,
+            user_id=principal.user_id,
             tenant_id=tid,
-            operator=getattr(principal, "sub", None) or "operator",
+            action="shadow_it_action",
+            started_details={"tenant_id": tid, **checked},
+            perform=lambda: shadow_polish.apply_action(
+                host=checked["host"],
+                action=checked["action"],
+                reason=checked["reason"],
+                tenant_id=tid,
+                operator=operator,
+            ),
         )
     except RuntimeError as exc:
         if str(exc) == "not_configured":
@@ -115,19 +135,33 @@ async def shadow_it_action(
 @router.post("/accept")
 async def accept_shadow_risk(
     body: AcceptRiskBody,
+    request: Request,
     principal: Identity = Depends(require_role("admin")),
     _lic: LicenseContext = Depends(require_feature(Feature.SHADOW_IT)),
 ) -> dict[str, Any]:
-    """PR17c: operator accept-risk with reason — audit row, not CRM ticket."""
+    """PR17c / A39: operator accept-risk with reason — written to the admin trail, not a CRM ticket.
+
+    Validated first (no row when refused); the trail row is written before anything is stored
+    (trail down: 503, nothing stored). Nothing is blocked or approved.
+    """
     _ = _lic
     tid = _tenant(principal)
+    operator = _operator(principal)
     try:
-        return await shadow_polish.accept_risk(
-            host=body.host,
-            reason=body.reason,
+        checked = shadow_polish.check_accept(host=body.host, reason=body.reason, template=body.template)
+        return await guarded_admin_change(
+            request,
+            user_id=principal.user_id,
             tenant_id=tid,
-            operator=str(getattr(principal, "user_id", None) or "operator"),
-            template=body.template,
+            action="shadow_it_accept_risk",
+            started_details={"tenant_id": tid, **checked},
+            perform=lambda: shadow_polish.accept_risk(
+                host=checked["host"],
+                reason=checked["reason"],
+                tenant_id=tid,
+                operator=operator,
+                template=checked["template"],
+            ),
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

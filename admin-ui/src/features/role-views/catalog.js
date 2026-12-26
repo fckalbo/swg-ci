@@ -178,7 +178,7 @@ export const ROLE_VIEWS = {
         href: '/cases',
         api: {
           route: 'GET /api/v1/cases',
-          cite: 'sidecar/app/correlation/routes.py:53',
+          cite: 'sidecar/app/correlation/routes.py:57',
           gate: 'soc_reader',
         },
       },
@@ -473,7 +473,7 @@ export const ROLE_VIEWS = {
         href: '/cases',
         api: {
           route: 'GET /api/v1/cases?status=open',
-          cite: 'sidecar/app/correlation/routes.py:70',
+          cite: 'sidecar/app/correlation/routes.py:74',
           gate: 'soc_reader',
         },
       },

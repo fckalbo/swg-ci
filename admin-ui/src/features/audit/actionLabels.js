@@ -34,6 +34,11 @@ const LABELS = {
   backup_create: 'Created a backup',
   backup_restore: 'Restored a backup',
   audit_incomplete_acknowledged: 'Acknowledged unfinished trail rows',
+  category_domains_add: 'Added sites to a category',
+  category_clear: 'Cleared a category',
+  shadow_it_accept_risk: 'Accepted the risk of a cloud app',
+  shadow_it_action: 'Recorded a choice for a cloud app',
+  case_status_change: 'Changed the status of a case',
 }
 
 /** Common filter choices including removals and account changes (F-055). */

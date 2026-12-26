@@ -24,8 +24,9 @@ export default function AuditEvidencePage() {
   const enabled = Boolean(statusQ.data?.ff_audit_bundle_enabled || statusQ.data?.configured)
   // P-n: never paint the raw feature-flag name from the API honesty string when evidence is off.
   const offHonesty = t('auditEvidence.offBody')
+  // A10: the console's own words (check value, not a signature), never the API's English text.
   const pageHonesty = enabled
-    ? statusQ.data?.honesty || t('auditEvidence.honesty')
+    ? `${t('auditEvidence.checkValue')} ${t('auditEvidence.honesty')}`
     : statusQ.isSuccess
       ? offHonesty
       : t('auditEvidence.honesty')

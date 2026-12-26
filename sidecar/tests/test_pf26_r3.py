@@ -323,6 +323,14 @@ async def test_category_routes_add_clear_bump_and_schedule(monkeypatch) -> None:
     monkeypatch.setattr(database_mod, "redis_client", redis)
     monkeypatch.setattr(config_mod, "EDGE_POLICY_ENABLED", True)
     monkeypatch.setattr(category_service, "get_active_lic_id", AsyncMock(return_value="lic-test"))
+    # W10 A18: the routes write the admin trail first and refuse without it; give them one.
+    from fastapi import Request
+
+    from sidecar.tests.test_audit_chain_verify_w2 import MemColl, MemMeta
+
+    monkeypatch.setattr(database_mod, "admin_audit_collection", MemColl())
+    monkeypatch.setattr(database_mod, "admin_audit_meta_collection", MemMeta())
+    request = Request({"type": "http", "headers": [], "client": ("203.0.113.5", 50123)})
 
     scheduled: list[str] = []
     monkeypatch.setattr(
@@ -332,12 +340,12 @@ async def test_category_routes_add_clear_bump_and_schedule(monkeypatch) -> None:
 
     principal = Identity(user_id="admin", tenant_id="global", claims={}, roles=["policy_editor"])
     body = cat_routes.CategoryDomainsBody(domains=["cat-block.example"])
-    await cat_routes.add_category_domains("phishing", body, principal, _lic=object())  # type: ignore[arg-type]
+    await cat_routes.add_category_domains("phishing", body, request=request, principal=principal, _lic=object())  # type: ignore[arg-type]
     assert await redis.get("tenant:global:swg:policy_generation") == "1"
     assert "global" in scheduled
 
     scheduled.clear()
-    await cat_routes.clear_category("phishing", principal, _lic=object())  # type: ignore[arg-type]
+    await cat_routes.clear_category("phishing", request=request, principal=principal, _lic=object())  # type: ignore[arg-type]
     assert await redis.get("tenant:global:swg:policy_generation") == "2"
     assert "global" in scheduled
 

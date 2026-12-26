@@ -1300,7 +1300,23 @@ def cmd_configure_cases(args: argparse.Namespace) -> int:
         if not case_id:
             print("error: configure cases export requires <case_id>", file=sys.stderr)
             return 2
-        return _json_call_and_print("POST", f"/api/v1/cases/{case_id}/export", body={})
+        # W10 A37: the route answers the case ZIP itself. Save it under the name the appliance sends,
+        # else case-<id>.zip, or --output; print {"saved_to", "bytes"}. A refusal saves nothing.
+        try:
+            token = _require_token()
+        except RuntimeError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+        status, payload = _http_download(
+            "POST",
+            f"/api/v1/cases/{case_id}/export",
+            body={},
+            output_path=getattr(args, "output", None) or None,
+            token=token,
+            default_filename=f"case-{case_id}.zip",
+        )
+        _json_dumps(payload)
+        return _status_to_code(status)
     if args.cases_cmd == "patch":
         _require_confirm(bool(getattr(args, "confirm", False)), "configure cases patch")
         case_id = (getattr(args, "case_id", None) or "").strip()
@@ -1317,6 +1333,13 @@ def cmd_configure_cases(args: argparse.Namespace) -> int:
         if not body:
             print("error: configure cases patch requires --status and/or --person", file=sys.stderr)
             return 2
+        # W10 A37: a false alarm needs a reason (the appliance answers 422 reason_required without one).
+        reason = (getattr(args, "reason", None) or "").strip()
+        if st == "false_positive" and not reason:
+            print("error: configure cases patch --status false_positive requires --reason", file=sys.stderr)
+            return 2
+        if reason:
+            body["reason"] = reason
         return _json_call_and_print("PATCH", f"/api/v1/cases/{case_id}", body=body)
     if args.cases_cmd == "action":
         _require_confirm(bool(getattr(args, "confirm", False)), "configure cases action")
@@ -3584,6 +3607,12 @@ def build_parser(interactive: bool = False) -> argparse.ArgumentParser:
         help="POST /api/v1/cases/{id}/export (single-case ZIP; not SIEM/HSM)",
     )
     cfg_cases_export.add_argument("case_id", help="investigation case ObjectId")
+    cfg_cases_export.add_argument(
+        "--output",
+        "-o",
+        default=None,
+        help="where to save the ZIP (default: the name the appliance sends, else case-<id>.zip)",
+    )
     cfg_cases_export.add_argument("--confirm", action="store_true", help="required safety confirmation")
     cfg_cases_patch = cfg_cases_sub.add_parser(
         "patch",
@@ -3596,6 +3625,9 @@ def build_parser(interactive: bool = False) -> argparse.ArgumentParser:
         choices=("", "open", "investigating", "resolved", "false_positive"),
     )
     cfg_cases_patch.add_argument("--person", default="")
+    cfg_cases_patch.add_argument(
+        "--reason", default="", help="why (required with --status false_positive; at most 512 characters)"
+    )
     cfg_cases_patch.add_argument("--confirm", action="store_true", help="required safety confirmation")
     cfg_cases_action = cfg_cases_sub.add_parser(
         "action",
