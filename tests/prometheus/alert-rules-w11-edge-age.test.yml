@@ -1,0 +1,125 @@
+# promtool unit tests for W11 (b) EdgePolicySnapshotStale (the gateway policy not built or re-checked).
+# Run by tests/scripts/test_alert_rules_promtool_live.py (or: promtool test rules this-file).
+# The sidecar sets swg_edge_snapshot_age_seconds from current.json at every scrape; under Gunicorn each
+# worker's sample carries a pid label, so the series here do too. Round 3: an age that cannot be read
+# reads the process uptime, so it jumps up after a long uptime and rises 1 a second after a fresh start.
+rule_files: [alert-rules.yml]
+evaluation_interval: 1m
+tests:
+  - name: an age of 1000 s held past 1m fires, with the summary
+    interval: 1m
+    input_series:
+      - series: 'swg_edge_snapshot_age_seconds{instance="sidecar-a:8000",job="sidecar",pid="101"}'
+        values: '1000x5'
+    alert_rule_test:
+      - eval_time: 0m
+        alertname: EdgePolicySnapshotStale
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: EdgePolicySnapshotStale
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              instance: sidecar-a:8000
+              job: sidecar
+            exp_annotations:
+              summary: "Gateway policy has not been checked for 15 minutes, or its age cannot be read"
+              description: "The appliance has not built or re-checked the gateways' policy for more than 15 minutes (it does so every 10 minutes), or it cannot read when it last did. New allow and block changes may not reach the gateways, and the gateways' sign-in to the appliance is no longer renewed: once it runs out, sites the gateways must check with the appliance are blocked. Check the sidecar log for edge_policy_snapshot and the Redis build lock (swg:edge_snapshot:build:*)."
+  - name: an age of 650 s (one heartbeat and a slow build) stays quiet
+    interval: 1m
+    input_series:
+      - series: 'swg_edge_snapshot_age_seconds{instance="sidecar-a:8000",job="sidecar",pid="101"}'
+        values: '650x5'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: EdgePolicySnapshotStale
+        exp_alerts: []
+  - name: a fresh 0 stays quiet
+    interval: 1m
+    input_series:
+      - series: 'swg_edge_snapshot_age_seconds{instance="sidecar-a:8000",job="sidecar",pid="101"}'
+        values: '0x5'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: EdgePolicySnapshotStale
+        exp_alerts: []
+  - name: two workers at 0 and 1000 s fire once (max without pid)
+    interval: 1m
+    input_series:
+      - series: 'swg_edge_snapshot_age_seconds{instance="sidecar-a:8000",job="sidecar",pid="101"}'
+        values: '0x5'
+      - series: 'swg_edge_snapshot_age_seconds{instance="sidecar-a:8000",job="sidecar",pid="102"}'
+        values: '1000x5'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: EdgePolicySnapshotStale
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              instance: sidecar-a:8000
+              job: sidecar
+            exp_annotations:
+              summary: "Gateway policy has not been checked for 15 minutes, or its age cannot be read"
+              description: "The appliance has not built or re-checked the gateways' policy for more than 15 minutes (it does so every 10 minutes), or it cannot read when it last did. New allow and block changes may not reach the gateways, and the gateways' sign-in to the appliance is no longer renewed: once it runs out, sites the gateways must check with the appliance are blocked. Check the sidecar log for edge_policy_snapshot and the Redis build lock (swg:edge_snapshot:build:*)."
+  - name: exactly 900 s stays quiet (the threshold is strict)
+    interval: 1m
+    input_series:
+      - series: 'swg_edge_snapshot_age_seconds{instance="sidecar-a:8000",job="sidecar",pid="101"}'
+        values: '900x5'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: EdgePolicySnapshotStale
+        exp_alerts: []
+  - name: an age back to 0 after a heartbeat resolves it
+    interval: 1m
+    input_series:
+      - series: 'swg_edge_snapshot_age_seconds{instance="sidecar-a:8000",job="sidecar",pid="101"}'
+        values: '1000x3 0x3'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: EdgePolicySnapshotStale
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              instance: sidecar-a:8000
+              job: sidecar
+            exp_annotations:
+              summary: "Gateway policy has not been checked for 15 minutes, or its age cannot be read"
+              description: "The appliance has not built or re-checked the gateways' policy for more than 15 minutes (it does so every 10 minutes), or it cannot read when it last did. New allow and block changes may not reach the gateways, and the gateways' sign-in to the appliance is no longer renewed: once it runs out, sites the gateways must check with the appliance are blocked. Check the sidecar log for edge_policy_snapshot and the Redis build lock (swg:edge_snapshot:build:*)."
+      - eval_time: 5m
+        alertname: EdgePolicySnapshotStale
+        exp_alerts: []
+  - name: "unreadable after a long uptime: an age that jumps from 100 to 86400 fires after 1m"
+    interval: 1m
+    input_series:
+      - series: 'swg_edge_snapshot_age_seconds{instance="sidecar-a:8000",job="sidecar",pid="101"}'
+        values: '100x2 86400x4'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: EdgePolicySnapshotStale
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: EdgePolicySnapshotStale
+        exp_alerts: []
+      - eval_time: 4m
+        alertname: EdgePolicySnapshotStale
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              instance: sidecar-a:8000
+              job: sidecar
+            exp_annotations:
+              summary: "Gateway policy has not been checked for 15 minutes, or its age cannot be read"
+              description: "The appliance has not built or re-checked the gateways' policy for more than 15 minutes (it does so every 10 minutes), or it cannot read when it last did. New allow and block changes may not reach the gateways, and the gateways' sign-in to the appliance is no longer renewed: once it runs out, sites the gateways must check with the appliance are blocked. Check the sidecar log for edge_policy_snapshot and the Redis build lock (swg:edge_snapshot:build:*)."
+  - name: "fresh start: an age rising 1 a second from 0 for 10 minutes stays quiet"
+    interval: 1m
+    input_series:
+      - series: 'swg_edge_snapshot_age_seconds{instance="sidecar-a:8000",job="sidecar",pid="101"}'
+        values: '0+60x10'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: EdgePolicySnapshotStale
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: EdgePolicySnapshotStale
+        exp_alerts: []

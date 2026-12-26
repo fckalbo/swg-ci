@@ -387,13 +387,17 @@ groups:
       - alert: EdgePolicySnapshotStale
         # max without (pid): under Gunicorn multiproc each sample carries a pid label;
         # collapse so a dead-worker series cannot keep the alert up on its own.
-        expr: max without (pid) (swg_edge_snapshot_age_seconds) > 300
-        for: 5m
+        # W11 (b): min(age of current.json, sidecar uptime) at every scrape. The leader rebuilds or re-checks it
+        # every 600 s (EDGE_POLICY_SNAPSHOT_SECONDS on the compose layouts), so a healthy age reaches
+        # 600 s plus the build. The filter's classify token runs out no sooner than 600 + 600 s (Envoy's
+        # drain) + skew after the last heartbeat (classify_service_token.py), so 900 for 1m fires before.
+        expr: max without (pid) (swg_edge_snapshot_age_seconds) > 900
+        for: 1m
         labels:
           severity: warning
         annotations:
-          summary: "Edge policy snapshot is stale"
-          description: "On-disk edge policy snapshot age exceeded 300s for 5m. Check leader edge_policy_snapshot worker and Redis list feeds."
+          summary: "Gateway policy has not been checked for 15 minutes, or its age cannot be read"
+          description: "The appliance has not built or re-checked the gateways' policy for more than 15 minutes (it does so every 10 minutes), or it cannot read when it last did. New allow and block changes may not reach the gateways, and the gateways' sign-in to the appliance is no longer renewed: once it runs out, sites the gateways must check with the appliance are blocked. Check the sidecar log for edge_policy_snapshot and the Redis build lock (swg:edge_snapshot:build:*)."
 
       # W2-PF26 / F-331: a list or override change must reach the edge. When builds cannot
       # run (lost Redis build lock, etc.) the change-lag gauge rises; alert past 60s.

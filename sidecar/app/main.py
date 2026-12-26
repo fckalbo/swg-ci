@@ -853,13 +853,45 @@ async def get_hardware_metrics():
 @app.get("/metrics", dependencies=_metrics_route_dependencies(require_metrics_reader))
 async def metrics():
     """Prometheus text exposition for scrape targets."""
+    global _snapshot_age_refresh_failing
     from .classifier_metrics import refresh_redis_memory_gauges
     from .dlp.metrics import refresh_queue_backpressure_gauge
+    from .edge_policy.snapshot_builder import (
+        process_uptime_seconds,
+        refresh_snapshot_age_at_scrape,
+        swg_edge_snapshot_age_seconds,
+    )
 
     await refresh_queue_backpressure_gauge()
     await refresh_redis_memory_gauges()
+    if config.EDGE_POLICY_ENABLED:
+        # W11 (b): the worker serving the scrape sets min(age of current.json, process uptime), so
+        # EdgePolicySnapshotStale fires when builds and heartbeats stop or the age cannot be read (round 3;
+        # livemax: a frozen leader value cannot hide it). Never the last value kept.
+        try:
+            await run_blocking(refresh_snapshot_age_at_scrape)
+            _snapshot_age_refresh_failing = False
+        except Exception as exc:  # noqa: BLE001 - a belt (the refresh does not raise); the scrape answers 200
+            try:
+                swg_edge_snapshot_age_seconds.set(process_uptime_seconds())
+                fallback = "it reads the process uptime"
+            except Exception:  # noqa: BLE001 - named in the warning below
+                fallback = "setting the process uptime failed too"
+            if not _snapshot_age_refresh_failing:
+                _snapshot_age_refresh_failing = True
+                logger.warning(
+                    "edge_policy_snapshot: swg_edge_snapshot_age_seconds not refreshed at scrape (%s: %.120s); "
+                    "%s (logged once until a refresh works)",
+                    type(exc).__name__,
+                    str(exc),
+                    fallback,
+                )
     payload = await run_blocking(prometheus_metrics_payload)
     return Response(content=payload, media_type=CONTENT_TYPE_LATEST)
+
+
+# True while the scrape-time age refresh above fails: one warning per failure, not one per scrape.
+_snapshot_age_refresh_failing = False
 
 
 async def _ai_health_state() -> str:
