@@ -199,7 +199,7 @@ def test_fleet_keeps_recent_windows_only() -> None:
 def test_endpoint_unreachable_catalog() -> None:
     assert "endpoint.unreachable" in EVENT_CATALOG
     assert render_summary("endpoint.unreachable", {"detail": "WIN11-01 (last never)"}) == (
-        "Windows endpoint unreachable: WIN11-01 (last never)"
+        "PC unreachable: WIN11-01 (last never)"
     )
 
 

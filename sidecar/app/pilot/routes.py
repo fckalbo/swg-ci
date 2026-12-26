@@ -368,14 +368,14 @@ async def pilot_heartbeat(
     if not ok:
         raise HTTPException(status_code=404, detail="Device not found or revoked")
     try:
-        from ..browser_catalog.reachability import is_windows_os, sync_unreachable_notification
+        from ..browser_catalog.reachability import is_alert_os, sync_unreachable_notification
 
         os_name = (
             (body.os if body is not None else None)
             or device.get("os")
             or (device.get("telemetry") or {}).get("os")
         )
-        if is_windows_os(os_name):
+        if is_alert_os(os_name):  # W7-LINUX row 7: Windows and Linux
             await sync_unreachable_notification(device["tenant_id"])
     except Exception:
         logger.debug("endpoint.unreachable refresh after heartbeat skipped", exc_info=True)

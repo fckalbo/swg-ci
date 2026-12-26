@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from datetime import timedelta
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import StreamingResponse
@@ -175,12 +175,14 @@ async def list_endpoints(
     health: str = Query(""),
     order: str = Query("heartbeat"),
     principal: Identity = Depends(require_role("endpoint_reader")),
+    os_family: Annotated[str, Query(alias="os", max_length=16)] = "",
 ) -> dict[str, Any]:
     """List enrolled pilot endpoints (W4-H: helpdesk may read agent status).
 
     C-06 / AG-06: the console pages on the server. ``q`` (hostname, device id, AD name, user, UPN, IP)
     and ``health`` (onPath | silent | offPath | controlUnreachable | oldCert | agentRefusing) filter every row of the
-    view, ``order=problems`` sorts problems first (default: last heartbeat first). ``total`` counts the
+    view, ``os`` (windows | linux | macos | unknown, W7-LINUX) keeps one OS family, ``order=problems``
+    sorts problems first (default: last heartbeat first). ``total`` counts the
     rows that match, ``status_total`` the whole view, ``health`` the tiles over the whole view.
     """
     from . import fleet_health
@@ -197,11 +199,18 @@ async def list_endpoints(
     order_key = (order or "heartbeat").strip().lower()
     if order_key not in ("heartbeat", "problems"):
         raise HTTPException(status_code=400, detail="order must be heartbeat or problems")
+    os_key = (os_family or "").strip()
+    if os_key and os_key not in fleet_health.OS_FILTERS:
+        raise HTTPException(
+            status_code=400,
+            detail="os must be one of: " + ", ".join(sorted(fleet_health.OS_FILTERS)),
+        )
     return await query_endpoints(
         tenant_id=principal.tenant_id or "global",
         status=kind,
         q=q,
         health=health_key,
+        os_family=os_key,
         order=order_key,
         skip=skip,
         limit=min(limit, 500),
@@ -214,6 +223,7 @@ async def query_endpoints(
     status: str,
     q: str = "",
     health: str = "",
+    os_family: str = "",
     order: str = "heartbeat",
     skip: int = 0,
     limit: int = 100,
@@ -266,7 +276,9 @@ async def query_endpoints(
     matched = [
         r
         for r in rows
-        if fleet_health.matches_search(r, q) and (not health_key or fleet_health.matches_health(r, health_key, now))
+        if fleet_health.matches_search(r, q)
+        and (not health_key or fleet_health.matches_health(r, health_key, now))
+        and fleet_health.matches_os(r, os_family)
     ]
     if order_key == "problems":
         matched.sort(key=lambda r: fleet_health.problems_first_key(r, now))
@@ -281,6 +293,7 @@ async def query_endpoints(
         "status_total": len(rows),
         "complete": len(raw_items) < _FLEET_SCAN_MAX,
         "health": fleet_health.health_counts(rows, now),
+        "os_counts": fleet_health.os_counts(rows),  # whole view, like health (round 6)
         "utilization": {"active": active, "max": max_endpoints, "licensed": licensed_seats},
         "license": _license_summary(ctx),
     }

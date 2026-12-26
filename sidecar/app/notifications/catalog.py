@@ -96,7 +96,7 @@ _EVENT_CATALOG_CORE: dict[str, CatalogEntry] = {
     "endpoint.unreachable": CatalogEntry(
         domain=Domain.ENDPOINTS,
         default_severity=Severity.WARNING,
-        summary_template="Windows endpoint unreachable: {detail}",
+        summary_template="PC unreachable: {detail}",  # W7-LINUX: Windows or Linux, named in the detail
     ),
     "system.selftest_failed": CatalogEntry(
         domain=Domain.SYSTEM,
