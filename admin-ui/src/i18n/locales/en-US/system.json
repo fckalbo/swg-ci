@@ -256,8 +256,21 @@
     "colRules": "Rules",
     "rulesNotAvailable": "Not available yet",
     "restored": "Restored",
+    "restoredWithProblems": "Restored, with problems: read the notes below.",
+    "restoreWarningsTitle": "Notes from this restore",
     "restoredDetail": "Policy keys were updated. Refresh policy pages if needed.",
     "notFullRestore": "This is not a full appliance restore.",
+    "notInBackup": {
+      "title": "What a backup does not hold",
+      "body": "A restore leaves these as they are on this appliance.",
+      "items": {
+        "identity_rules": "Person and group web rules",
+        "siem_destination": "SIEM destination",
+        "pagerduty_key": "PagerDuty key",
+        "metrics_push_destinations": "Metrics push destinations",
+        "chat_channels": "Chat channels"
+      }
+    },
     "createdToast": "Backup created",
     "saveFailed": "Nothing changed — {{detail}}",
     "saveFailedTitle": "Save failed",

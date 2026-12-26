@@ -247,8 +247,21 @@
     "colRules": "Règles",
     "rulesNotAvailable": "Pas encore disponible",
     "restored": "Restauré",
+    "restoredWithProblems": "Restauré, avec des problèmes : lisez les remarques ci-dessous.",
+    "restoreWarningsTitle": "Remarques sur cette restauration",
     "restoredDetail": "Les clés de stratégie ont été mises à jour. Actualisez les pages de stratégie si nécessaire.",
     "notFullRestore": "Ce n'est pas une restauration complète de l'appliance.",
+    "notInBackup": {
+      "title": "Ce qu’une sauvegarde ne contient pas",
+      "body": "Une restauration les laisse tels qu’ils sont sur cet appliance.",
+      "items": {
+        "identity_rules": "Règles web par personne et par groupe",
+        "siem_destination": "Destination SIEM",
+        "pagerduty_key": "Clé PagerDuty",
+        "metrics_push_destinations": "Destinations d’envoi des métriques",
+        "chat_channels": "Canaux de discussion"
+      }
+    },
     "createdToast": "Sauvegarde créée",
     "saveFailed": "Rien n'a changé — {{detail}}",
     "saveFailedTitle": "Échec de l'enregistrement",
