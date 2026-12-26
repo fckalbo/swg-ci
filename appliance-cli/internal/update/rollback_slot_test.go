@@ -17,7 +17,10 @@ import (
 const (
 	envN      = "GOBLIN_CONTROL_IMAGE=goblin@sha256:n\nAMASTAN_PRODUCT_IMAGE_TAG=r1.1.0-n\nAMASTAN_RELEASE_VERSION=1.1.0\n"
 	envNMinus = "AMASTAN_PRODUCT_IMAGE_TAG=r1.0.0-old\nAMASTAN_RELEASE_VERSION=1.0.0\n"
-	envNext   = "GOBLIN_CONTROL_IMAGE=goblin@sha256:n\nAMASTAN_PRODUCT_IMAGE_TAG=deadbeef\nAMASTAN_RELEASE_VERSION=1.2.0\n"
+	// W9 Goblin pins (RULING (CTO) Q-GOBLIN-BRIDGE (B)): the update writes the bundle's Goblin pins
+	// (fixtureGoblinImage) into release.env, no longer keeping N's; every other line is kept.
+	envNext = "GOBLIN_CONTROL_IMAGE=goblin-control:1111111\nAMASTAN_PRODUCT_IMAGE_TAG=deadbeef\nAMASTAN_RELEASE_VERSION=1.2.0\n" +
+		"GOBLIN_VENDORED_COMMIT=1111111111111111111111111111111111111111\nGOBLIN_RUNNER_IMAGE=goblin-runner:1111111\n"
 )
 
 func liveEnvPath(root string) string { return filepath.Join(root, "etc/amastan/release.env") }

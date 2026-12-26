@@ -95,6 +95,11 @@ func VerifyBundle(bundleDir string, deps Deps, installedVersion string) (*Verify
 	if err := m.ValidateConfigModes(); err != nil {
 		return nil, err
 	}
+	// W9 Goblin pins: a bundle without its Goblin image pins, or with pins that do not parse, is
+	// refused here (Apply reads them again from the staged copy for release.env).
+	if _, err := bundleGoblinPins(bundleDir, m); err != nil {
+		return nil, err
+	}
 
 	sum := sha256.Sum256(raw)
 	manHex := hex.EncodeToString(sum[:])

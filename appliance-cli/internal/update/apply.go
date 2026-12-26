@@ -192,6 +192,11 @@ func Apply(opts ApplyOptions) (*Task, error) {
 	if err := reverifyStagedOrWipe(stageDir, vr.Manifest); err != nil {
 		return fail(err)
 	}
+	// W9 Goblin pins: what release.env gets, from the re-verified staged copy (refused at verify
+	// when missing or malformed; a staged copy that no longer parses refuses here, before any load).
+	if vr.Manifest.goblinPins, err = bundleGoblinPins(stageDir, vr.Manifest); err != nil {
+		return fail(err)
+	}
 
 	for i, img := range vr.Manifest.Images {
 		tarPath := filepath.Join(stageDir, img.Bundle)
@@ -536,10 +541,10 @@ func mkdirChainAt(rootFd int, dir string, m *Manifest) (int, error) {
 	return fd, nil
 }
 
-// writeReleaseEnvAtomic sets AMASTAN_PRODUCT_IMAGE_TAG and AMASTAN_RELEASE_VERSION in release.env and
-// keeps every other line (GOBLIN_CONTROL_IMAGE, GOBLIN_RUNNER_IMAGE, GOBLIN_VENDORED_COMMIT, comments)
-// as it is. A missing or unreadable release.env refuses: writing only the two keys would drop the
-// Goblin image pins the stack start merges from this file.
+// writeReleaseEnvAtomic sets AMASTAN_PRODUCT_IMAGE_TAG and AMASTAN_RELEASE_VERSION in release.env, then
+// the bundle's Goblin image pins Apply read from it (m.goblinPins, bundleGoblinPins: W9 Goblin pins),
+// and keeps every other line (comments, keys the update does not own) as it is. A missing or
+// unreadable release.env refuses: writing only these keys would drop the rest of the file.
 func writeReleaseEnvAtomic(m *Manifest) error {
 	if m == nil {
 		return fmt.Errorf("update: release.env: manifest missing")
@@ -554,10 +559,10 @@ func writeReleaseEnvAtomic(m *Manifest) error {
 	if err != nil {
 		return fmt.Errorf("update: read %s before rewrite (its other keys must be kept): %w", path, err)
 	}
-	body := mergeReleaseEnv(string(raw), [][2]string{
+	body := mergeReleaseEnv(string(raw), append([][2]string{
 		{"AMASTAN_PRODUCT_IMAGE_TAG", tag},
 		{"AMASTAN_RELEASE_VERSION", ver},
-	})
+	}, m.goblinPins...))
 	return atomicWrite(path, []byte(body), 0o644)
 }
 
