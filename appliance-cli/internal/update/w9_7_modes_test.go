@@ -25,6 +25,8 @@ func w97Modes() map[string]string {
 	return map[string]string{
 		"app.yaml": "0664", "policy/": "0775", "policy/extra.yaml": "0775",
 		"config/": "0775", "config/my_wasm_filter.wasm": "0644",
+		// W9 Goblin pins: every fixture bundle ships config/goblin/IMAGE (buildBundle).
+		"config/goblin/": "0755", "config/goblin/IMAGE": "0644",
 	}
 }
 

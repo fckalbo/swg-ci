@@ -76,9 +76,12 @@ func w97fBundle(t *testing.T, root string) string {
 	w97fWrite(t, filepath.Join(dir, "sbom/cyclonedx.json"), string(sbom), 0o644)
 	w97fWrite(t, filepath.Join(dir, "RELEASE.pub"), "NOT-THE-PINNED-KEY\n", 0o644)
 	w97fWrite(t, filepath.Join(dir, "migrations/manifest.json"), "[]\n", 0o644)
+	// W9 Goblin pins: every bundle ships config/goblin/IMAGE (a bundle without it is refused).
+	w97fWrite(t, filepath.Join(dir, "config/config/goblin/IMAGE"), "GOBLIN_VENDORED_COMMIT=1111111111111111111111111111111111111111\n"+
+		"GOBLIN_CONTROL_IMAGE=goblin-control:1111111\nGOBLIN_RUNNER_IMAGE=goblin-runner:1111111\n", 0o644)
 	members := map[string]string{}
 	var size int64
-	for _, rel := range []string{"images/sidecar.tar.zst", "wasm/my_wasm_filter.wasm", "sbom/cyclonedx.json", "RELEASE.pub", "migrations/manifest.json"} {
+	for _, rel := range []string{"images/sidecar.tar.zst", "wasm/my_wasm_filter.wasm", "sbom/cyclonedx.json", "RELEASE.pub", "migrations/manifest.json", "config/config/goblin/IMAGE"} {
 		members[rel] = w97fSHA(t, filepath.Join(dir, rel))
 		st, err := os.Stat(filepath.Join(dir, rel))
 		if err != nil {
@@ -92,7 +95,8 @@ func w97fBundle(t *testing.T, root string) string {
 		CreatedAt:   time.Now().UTC().Format(time.RFC3339),
 		Images:      []update.ImageEntry{{Name: "amastan/sidecar", Digest: imgDigest, Bundle: "images/sidecar.tar.zst"}},
 		Wasm:        &update.WasmEntry{SHA256: members["wasm/my_wasm_filter.wasm"], Path: "wasm/my_wasm_filter.wasm"},
-		ConfigModes: map[string]string{"config/": "0755", "config/my_wasm_filter.wasm": "0644"},
+		ConfigPaths: []string{"config/goblin/IMAGE"},
+		ConfigModes: map[string]string{"config/": "0755", "config/my_wasm_filter.wasm": "0644", "config/goblin/": "0755", "config/goblin/IMAGE": "0644"},
 		SBOM:        []string{"sbom/cyclonedx.json"},
 		Migrations:  []update.MigrationStep{{Name: "ensure_indexes", Reversible: true}},
 		SizeBytes:   size, Members: members,

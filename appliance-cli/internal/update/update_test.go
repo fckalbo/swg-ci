@@ -111,7 +111,23 @@ func signManifest(t *testing.T, key, artifact, sig string) {
 	}
 }
 
+// fixtureGoblinImage: the Goblin image pins every fixture bundle ships as config/goblin/IMAGE (W9
+// Goblin pins, RULING (CTO) Q-GOBLIN-BRIDGE (B): an update puts the bundle's pins into release.env,
+// and a bundle without them is refused).
+const fixtureGoblinImage = "# Vendored Goblin stack (fixture).\n" +
+	"GOBLIN_VENDORED_COMMIT=1111111111111111111111111111111111111111\n" +
+	"GOBLIN_CONTROL_IMAGE=goblin-control:1111111\n" +
+	"GOBLIN_RUNNER_IMAGE=goblin-runner:1111111\n"
+
 func buildBundle(t *testing.T, root, edition, version string, keys fixtureKeys, irreversible bool) string {
+	t.Helper()
+	image := fixtureGoblinImage
+	return buildBundleGoblin(t, root, edition, version, keys, irreversible, &image)
+}
+
+// buildBundleGoblin is buildBundle with the bytes of config/goblin/IMAGE given (nil: the bundle
+// ships no IMAGE at all).
+func buildBundleGoblin(t *testing.T, root, edition, version string, keys fixtureKeys, irreversible bool, goblinImage *string) string {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "bundle")
 	writeFile(t, filepath.Join(dir, "images/sidecar.tar.zst"), "fake-image-bytes-"+version)
@@ -147,6 +163,15 @@ func buildBundle(t *testing.T, root, edition, version string, keys fixtureKeys, 
 		"RELEASE.pub":              shaFile(t, filepath.Join(dir, "RELEASE.pub")),
 		"migrations/manifest.json": shaFile(t, filepath.Join(dir, "migrations/manifest.json")),
 	}
+	var configPaths []string
+	configModes := map[string]string{"config/": "0755", "config/my_wasm_filter.wasm": "0644"}
+	if goblinImage != nil {
+		writeFile(t, filepath.Join(dir, "config/config/goblin/IMAGE"), *goblinImage)
+		members["config/config/goblin/IMAGE"] = shaFile(t, filepath.Join(dir, "config/config/goblin/IMAGE"))
+		configPaths = append(configPaths, "config/goblin/IMAGE")
+		configModes["config/goblin/"] = "0755"
+		configModes["config/goblin/IMAGE"] = "0644"
+	}
 	var sizeBytes int64
 	for rel := range members {
 		fi, err := os.Stat(filepath.Join(dir, rel))
@@ -168,7 +193,8 @@ func buildBundle(t *testing.T, root, edition, version string, keys fixtureKeys, 
 		},
 		Wasm: &update.WasmEntry{SHA256: wasmHex, Path: "wasm/my_wasm_filter.wasm"},
 		// W9 item 7 round 2 (Q-MODE): every installed path and directory has its image mode.
-		ConfigModes:  map[string]string{"config/": "0755", "config/my_wasm_filter.wasm": "0644"},
+		ConfigPaths:  configPaths,
+		ConfigModes:  configModes,
 		SBOM:         []string{"sbom/cyclonedx.json"},
 		Migrations:   migrations,
 		SizeBytes:    sizeBytes,
@@ -1020,8 +1046,8 @@ func buildBundleWithConfig(t *testing.T, root, edition, version string, keys fix
 	if err := json.Unmarshal(raw, &man); err != nil {
 		t.Fatal(err)
 	}
-	man.ConfigPaths = []string{"app.yaml"}
-	man.ConfigModes["app.yaml"] = "0644" // W9 item 7 round 2 (Q-MODE)
+	man.ConfigPaths = append(man.ConfigPaths, "app.yaml") // beside config/goblin/IMAGE (W9 Goblin pins)
+	man.ConfigModes["app.yaml"] = "0644"                  // W9 item 7 round 2 (Q-MODE)
 	man.Members[cfgRel] = shaFile(t, filepath.Join(bundle, cfgRel))
 	var size int64
 	for rel := range man.Members {

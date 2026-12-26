@@ -287,6 +287,11 @@ jobs:
           echo "== test_w5f_keycloak_pgdata_owner.py"
           python3 tests/scripts/test_w5f_keycloak_pgdata_owner.py -v
 
+      # W9 Goblin pins (RULING (CTO) Q-GOBLIN-BRIDGE (B)): the stack start's Goblin session bridge
+      # migration, against a fake docker on PATH (never a daemon).
+      - name: Stack start migrates the Goblin session bridge (fake docker)
+        run: bash tests/productization/image/test_amastan_stack_up_goblin_bridge.sh
+
   pilot-connect:
     name: Go pilot connector tests
     runs-on: ubuntu-latest

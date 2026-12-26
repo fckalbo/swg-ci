@@ -59,6 +59,7 @@ UPDATE_CONFIG_PATHS=(
   config/envoy-standard.yaml.tmpl
   config/envoy.yaml.tmpl
   config/envoy/lua/pr15_response_scan.lua
+  config/goblin/IMAGE
   config/haproxy.cfg
   config/haproxy/haproxy-standard.cfg
   config/packs/gateway-reserve.json

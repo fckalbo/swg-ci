@@ -388,14 +388,307 @@ print("on" if "ai-guard" in (d.get("services") or {}) else "off")' <<<"$json" 2>
   return 0
 }
 
+# W9 Goblin pins (RULING (CTO) Q-GOBLIN-BRIDGE (B); RULINGS (CTO) W9 ROUND 2 Q-R2-DIE (B) and
+# Q-R2-RUNNING (A)): the Goblin session bridge gets ICC off. A box made before 572d823 has the
+# goblin-sessions bridge with ICC (container-to-container traffic) on; the shipped Goblin compose
+# files declare it off, and the 572d823 goblin-control refuses a bridge with ICC on
+# (third_party/goblin/control/network.py). Docker cannot change ICC on an existing bridge, and
+# compose does not make again a network that exists. So, before the up that starts Goblin:
+#   - only when the compose model has the goblin-sessions network, used by a service, not
+#     external, with ICC declared off, and only on the name the model gives it (compose's name,
+#     exact match, no pattern) and a bridge this compose project made;
+#   - when its inspect reads and ICC is not off: this stack's own Goblin containers on it (compose
+#     project label = this project AND compose service label in GOBLIN_SERVICES) are stopped; any
+#     other container on it (a browser session, an unlabelled or foreign one) leaves the bridge as
+#     it is, and the log says what the admin does;
+#   - with nothing attached it is removed, and compose makes it again (`up --no-start` of the
+#     services on it: no hand-made network options); ICC must then be off.
+# Whenever the bridge is not known to have ICC off after that (anything unknown, a refusal, a failed
+# stop, remove or re-make), the final up starts every service but the Goblin ones: the rest of the
+# appliance starts, Goblin never starts or is updated on an ICC-on bridge, and one log line says
+# safe browsing is off and why. The console's remote-browser health shows it as it shows any
+# Goblin outage (rbi.unavailable, rbi_unavailable): no new alert. RULINGS (CTO) W9 BUNDLE FIX
+# ROUND 2 READY, Q-R2-HOLD-RUNNING (A): every hold (and a compose model that cannot be read here)
+# also stops this stack's own running Goblin containers by the same both-label match, so that line
+# is true; a container that is not ours is never touched.
+GOBLIN_SERVICES=(goblin-volume-init goblin-control goblin-runner goblin-proxy goblin-turn-render goblin-turn)
+# The model's services but the Goblin ones (set by the migration).
+GOBLIN_UP_SERVICES=()
+# The final up's service arguments: none (every service), or GOBLIN_UP_SERVICES under a hold.
+GOBLIN_UP_ARGS=()
+# This stack's compose project, for the hold's stop: the model's name when the model is read, else
+# the -p of SWG_COMPOSE_CMD (COMPOSE runs with it; stackenv.ComposeProjectName reads the same).
+GOBLIN_PROJECT=""
+
+# goblin_compose_p: the value of -p in COMPOSE ("" when there is none).
+goblin_compose_p() {
+  local i
+  for ((i = 2; i + 1 < ${#COMPOSE[@]}; i++)); do
+    if [[ ${COMPOSE[i]} == -p ]]; then
+      printf '%s' "${COMPOSE[i + 1]}"
+      return 0
+    fi
+  done
+}
+
+# goblin_stop_own: RULINGS (CTO) W9 BUNDLE FIX ROUND 2 READY, Q-R2-HOLD-RUNNING (A). Under a hold,
+# stop this stack's own running Goblin containers, so safe browsing is really off: Docker lists the
+# project's running containers (by its compose project label, no model needed) and only those whose
+# labels match both (project = GOBLIN_PROJECT AND service in GOBLIN_SERVICES) are stopped. Nothing
+# else is ever touched. Anything that cannot be done is said plainly; the hold stays either way.
+goblin_stop_own() {
+  local project=$GOBLIN_PROJECT out cid labels
+  local -a ids=()
+  if [[ ! $project =~ ^[a-z0-9][a-z0-9_-]*$ ]]; then
+    log "this stack's compose project name is unknown (the compose model could not be read and SWG_COMPOSE_CMD has no -p), so its Goblin containers were not looked for: the old Goblin may still be running (docker ps --filter label=com.docker.compose.service=goblin-control)"
+    return 0
+  fi
+  if ! out=$("$DOCKER" ps -q --no-trunc --filter "label=com.docker.compose.project=$project" 2>/dev/null); then
+    log "the running containers of $project could not be listed, so its Goblin containers were not stopped: the old Goblin may still be running (docker ps --filter label=com.docker.compose.project=$project)"
+    return 0
+  fi
+  while read -r cid; do
+    [[ $cid =~ ^[A-Za-z0-9]{1,128}$ ]] || continue
+    if labels=$("$DOCKER" inspect --format '{{json .Config.Labels}}' "$cid" 2>/dev/null) && goblin_own_container "$project" "$labels"; then
+      ids+=("$cid")
+    fi
+  done <<<"$out"
+  ((${#ids[@]} > 0)) || return 0
+  if "$DOCKER" stop "${ids[@]}" >/dev/null 2>&1; then
+    log "stopped this stack's own Goblin containers (${ids[*]}): safe browsing stays off until a start that can run it"
+  else
+    log "this stack's own Goblin containers could not be stopped (docker stop ${ids[*]}): the old Goblin may still be running"
+  fi
+}
+
+# goblin_hold <why>: this start stops this stack's own Goblin containers and leaves the Goblin
+# services out of the final up.
+goblin_hold() {
+  goblin_stop_own
+  ((${#GOBLIN_UP_SERVICES[@]} > 0)) || die "safe browsing is off ($1), and the compose model has no other service to start"
+  GOBLIN_UP_ARGS=("${GOBLIN_UP_SERVICES[@]}")
+  log "safe browsing (the remote browser) is off: $1. The rest of the appliance starts; this start does not start or update the Goblin services (never on a session bridge with ICC on), and the console shows the remote browser as unavailable."
+}
+
+# goblin_hold_unread: the compose model could not be read at the migration (a hold too). The
+# services but the Goblin ones come from `compose config --services` (plain names); when that cannot
+# be read either, goblin_hold fails the start (nothing can be started without Goblin then).
+goblin_hold_unread() {
+  local out s
+  local -a all=()
+  GOBLIN_PROJECT=$(goblin_compose_p)
+  GOBLIN_UP_SERVICES=()
+  if out=$("${COMPOSE[@]}" config --services 2>/dev/null); then
+    read -r -d '' -a all <<<"$out" || true
+    for s in "${all[@]}"; do
+      if [[ ! $s =~ ^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$ ]]; then
+        GOBLIN_UP_SERVICES=()
+        break
+      fi
+      [[ " ${GOBLIN_SERVICES[*]} " == *" $s "* ]] || GOBLIN_UP_SERVICES+=("$s")
+    done
+  fi
+  goblin_hold "the compose model could not be read, so the Goblin session bridge could not be checked"
+}
+
+# goblin_bridge_state <name> <project>: reads `network inspect` on stdin. Prints on|off, then one
+# "<container id> <container name>" line per attached container; exit 2 with the reason printed
+# when the output is not one readable bridge this project made.
+goblin_bridge_state() {
+  "$STACK_PYTHON" -I -c '
+import json, re, sys
+name, project = sys.argv[1], sys.argv[2]
+def no(why):
+    print(why)
+    raise SystemExit(2)
+try:
+    d = json.loads(sys.stdin.read())
+except ValueError:
+    no("its inspect output could not be read")
+if not isinstance(d, list) or len(d) != 1 or not isinstance(d[0], dict):
+    no("its inspect output is not one network")
+n = d[0]
+if n.get("Name") != name:
+    no("the inspect answered for another network")
+if n.get("Driver") != "bridge":
+    no("it is not a bridge network")
+labels, opts, cont = n.get("Labels") or {}, n.get("Options") or {}, n.get("Containers") or {}
+if not isinstance(labels, dict) or not isinstance(opts, dict) or not isinstance(cont, dict):
+    no("its inspect output could not be read")
+if labels.get("com.docker.compose.project") != project or labels.get("com.docker.compose.network") != "goblin-sessions":
+    no("it was not made by this stack (compose project " + project + ")")
+icc = str(opts.get("com.docker.network.bridge.enable_icc", "true")).lower()
+print("off" if icc in ("false", "0", "no") else "on")
+for cid in sorted(cont):
+    v = cont[cid] if isinstance(cont[cid], dict) else {}
+    nm = str(v.get("Name") or cid)
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", cid) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", nm):
+        no("an attached container has an unusable id or name")
+    print(cid, nm)' "$1" "$2"
+}
+
+# goblin_own_container <project> <labels-json>: exit 0 when the labels are this stack's own Goblin
+# service (both labels match); anything else (another project, another service, unreadable) 1.
+goblin_own_container() {
+  "$STACK_PYTHON" -I -c '
+import json, sys
+project, labels, own = sys.argv[1], sys.argv[2], sys.argv[3:]
+try:
+    d = json.loads(labels)
+except ValueError:
+    raise SystemExit(1)
+ok = isinstance(d, dict) and d.get("com.docker.compose.project") == project and d.get("com.docker.compose.service") in own
+raise SystemExit(0 if ok else 1)' "$1" "$2" "${GOBLIN_SERVICES[@]}" 2>/dev/null
+}
+
+migrate_goblin_session_bridge() {
+  local json model name project out state rc=0 cid cname labels what="the Goblin session bridge"
+  local -a services=() own_ids=() own_names=() others=()
+  json=$("${COMPOSE[@]}" config --format json 2>/dev/null) || {
+    log "$what: the compose model could not be read; any existing bridge is left as it is"
+    goblin_hold_unread
+    return 0
+  }
+  model=$("$STACK_PYTHON" -I -c '
+import json, sys
+goblin = set(sys.argv[1:])
+try:
+    d = json.loads(sys.stdin.read())
+except ValueError:
+    raise SystemExit(1)
+if not isinstance(d, dict):
+    raise SystemExit(1)
+nets, svcs = d.get("networks") or {}, d.get("services") or {}
+if not isinstance(nets, dict) or not isinstance(svcs, dict):
+    raise SystemExit(1)
+on = sorted(s for s, v in svcs.items() if isinstance(v, dict) and isinstance(v.get("networks"), dict) and "goblin-sessions" in v["networks"])
+n = nets.get("goblin-sessions")
+if not on or not isinstance(n, dict) or n.get("external"):
+    print("skip")
+    raise SystemExit(0)
+opts = n.get("driver_opts") or {}
+if not isinstance(opts, dict) or str(opts.get("com.docker.network.bridge.enable_icc", "true")).lower() not in ("false", "0", "no"):
+    print("skip")
+    raise SystemExit(0)
+project = d.get("name") or ""
+print("act")
+print(n.get("name") or project + "_goblin-sessions")
+print(project)
+print(" ".join(on))
+print(" ".join(sorted(s for s in svcs if s not in goblin)))' "${GOBLIN_SERVICES[@]}" <<<"$json" 2>/dev/null) || {
+    log "$what: the compose model could not be read; any existing bridge is left as it is"
+    goblin_hold_unread
+    return 0
+  }
+  [[ $(sed -n 1p <<<"$model") == act ]] || return 0
+  name=$(sed -n 2p <<<"$model")
+  project=$(sed -n 3p <<<"$model")
+  read -r -a services <<<"$(sed -n 4p <<<"$model")"
+  read -r -a GOBLIN_UP_SERVICES <<<"$(sed -n 5p <<<"$model")"
+  # The hold's stop (goblin_stop_own): the project the model names, else COMPOSE's -p.
+  if [[ $project =~ ^[a-z0-9][a-z0-9_-]*$ ]]; then
+    GOBLIN_PROJECT=$project
+  else
+    GOBLIN_PROJECT=$(goblin_compose_p)
+  fi
+  if [[ ! $name =~ ^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$ || ! $project =~ ^[a-z0-9][a-z0-9_-]*$ ]] || ((${#services[@]} == 0)); then
+    goblin_hold "the compose model gives an unusable session network or project name, so the session bridge could not be checked"
+    return 0
+  fi
+  out=$("$DOCKER" network ls --format '{{.Name}}' 2>/dev/null) || {
+    log "$what ($name): the Docker network list could not be read; it is left as it is"
+    goblin_hold "the session bridge $name could not be checked (the Docker network list could not be read)"
+    return 0
+  }
+  # Absent: compose makes it, from the model, with ICC off.
+  grep -Fxq -- "$name" <<<"$out" || return 0
+  out=$("$DOCKER" network inspect "$name" 2>/dev/null) || {
+    log "$what ($name) is left as it is: it could not be inspected (never removed on an unknown state)"
+    goblin_hold "the session bridge $name could not be inspected"
+    return 0
+  }
+  state=$(goblin_bridge_state "$name" "$project" <<<"$out" 2>/dev/null) || rc=$?
+  if ((rc != 0)); then
+    log "$what ($name) is left as it is: ${state:-its inspect output could not be read} (never removed on an unknown state)"
+    goblin_hold "the session bridge $name could not be checked (${state:-its inspect output could not be read})"
+    return 0
+  fi
+  [[ $(sed -n 1p <<<"$state") == on ]] || return 0
+  # Q-R2-RUNNING (A): this stack's own Goblin containers may be stopped; anything else refuses.
+  while read -r cid cname; do
+    [[ -n $cid ]] || continue
+    if labels=$("$DOCKER" inspect --format '{{json .Config.Labels}}' "$cid" 2>/dev/null) && goblin_own_container "$project" "$labels"; then
+      own_ids+=("$cid")
+      own_names+=("$cname")
+    else
+      others+=("$cname")
+    fi
+  done < <(sed -n '2,$p' <<<"$state")
+  if ((${#others[@]} > 0)); then
+    log "$what ($name) still lets the containers on it reach each other (ICC on, made by an older release). This release needs it made again with ICC off, but containers other than this stack's own Goblin services are using it now: ${others[*]}. It is left as it is, and this stack's own Goblin containers are stopped (safe browsing is off until then). To finish: stop those containers (docker stop ${others[*]}), then restart the stack (systemctl restart amastan-stack): the start then removes the bridge and makes it again."
+    goblin_hold "the session bridge $name still has ICC on and other containers use it (${others[*]})"
+    return 0
+  fi
+  if ((${#own_ids[@]} > 0)); then
+    log "$what ($name) has ICC on: stopping this stack's own Goblin containers on it (${own_names[*]}) to make it again"
+    if ! "$DOCKER" stop "${own_ids[@]}" >/dev/null 2>&1; then
+      log "$what ($name) is left as it is: the Goblin containers on it could not be stopped (docker stop ${own_names[*]})"
+      goblin_hold "the Goblin containers on the session bridge $name could not be stopped, so it still has ICC on"
+      return 0
+    fi
+    rc=0
+    state=""
+    if out=$("$DOCKER" network inspect "$name" 2>/dev/null); then
+      state=$(goblin_bridge_state "$name" "$project" <<<"$out" 2>/dev/null) || rc=$?
+    else
+      rc=1
+    fi
+    if ((rc != 0)) || [[ $(sed -n 1p <<<"$state") != on || -n $(sed -n '2,$p' <<<"$state") ]]; then
+      log "$what ($name) is left as it is: after the stop it could not be read, or a container is still on it"
+      goblin_hold "the session bridge $name could not be emptied, so it still has ICC on"
+      return 0
+    fi
+  fi
+  if ! "$DOCKER" network rm "$name" >/dev/null 2>&1; then
+    log "$what ($name) is left as it is: it has ICC on and nothing attached, but removing it failed (docker network rm $name)"
+    goblin_hold "the session bridge $name still has ICC on (removing it failed)"
+    return 0
+  fi
+  log "$what ($name) had ICC on and nothing attached: removed; compose makes it again from the shipped compose file"
+  if ! "${COMPOSE[@]}" up --no-start --no-deps --no-build --pull never "${services[@]}" >&2; then
+    log "$what ($name) was removed to turn ICC off, but compose could not make it again (see the compose error above); the next start tries again (systemctl restart amastan-stack)"
+    goblin_hold "the session bridge $name could not be made again with ICC off"
+    return 0
+  fi
+  rc=0
+  state=""
+  if out=$("$DOCKER" network inspect "$name" 2>/dev/null); then
+    state=$(goblin_bridge_state "$name" "$project" <<<"$out" 2>/dev/null) || rc=$?
+  else
+    rc=1
+  fi
+  if ((rc != 0)) || [[ $(sed -n 1p <<<"$state") != off ]]; then
+    log "$what ($name) was made again but ICC is not off on it (check com.docker.network.bridge.enable_icc in the Goblin compose files)"
+    goblin_hold "the session bridge $name compose made does not have ICC off"
+    return 0
+  fi
+  log "$what ($name) made again by compose with ICC off (${services[*]} created, started by the up below)"
+  return 0
+}
+
 # F-083: an Envoy that refuses to start is "web proxy down", not a failed start, while HAProxy
 # is verified up on :8443; HAProxy down fails the start (amastan_stack_up_result, lib-stack-prepare.sh).
 # W9-1e R4j: the rendered model must agree with the switch right before the up (no fallback:
 # a render that cannot be read fails the start).
 declare -F amastan_mgmt_egress_gate >/dev/null || die "mgmt_egress_render_failed:no_gate (missing $PREPARE_LIB)"
 amastan_mgmt_egress_gate "${COMPOSE[@]}"
+# W9 Goblin pins: before the up that starts Goblin (the prepare step starts only sidecar-a and its
+# dependencies), the session bridge gets ICC off.
+migrate_goblin_session_bridge
 up_rc=0
-"${COMPOSE[@]}" up -d --no-build --pull never || up_rc=$?
+# Q-R2-DIE (B): under a Goblin hold (goblin_hold said why) GOBLIN_UP_ARGS names every service but
+# the Goblin ones; otherwise it is empty and every service starts.
+"${COMPOSE[@]}" up -d --no-build --pull never "${GOBLIN_UP_ARGS[@]}" || up_rc=$?
 if declare -F amastan_stack_up_result >/dev/null; then
   amastan_stack_up_result "$up_rc"
 elif ((up_rc != 0)); then

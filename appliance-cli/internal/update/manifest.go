@@ -22,6 +22,10 @@ const ManifestFormat = 1
 // Manifest is the signed offline update identity (canonical JSON bytes are signed). It is parsed
 // strictly (LoadManifest): a field this updater does not know is refused, never ignored.
 type Manifest struct {
+	// goblinPins: the bundle's Goblin image pins (config/goblin/IMAGE, bundleGoblinPins), set by Apply
+	// from the re-verified staged copy and written into release.env by writeReleaseEnvAtomic (W9
+	// Goblin pins). Never part of the signed JSON (unexported).
+	goblinPins [][2]string
 	// Format is manifest_format, required (ManifestFormat). A pointer, so "absent" (or null) and
 	// "0" are told apart in the refusal.
 	Format         *int         `json:"manifest_format"`

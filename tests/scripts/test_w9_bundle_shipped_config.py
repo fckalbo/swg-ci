@@ -61,7 +61,7 @@ NOT_ON_BOX_WANT = {
     "scripts/runtime/install-amastan-selftest-systemd.sh",
     "scripts/runtime/reload-envoy-listeners.sh",
 }
-GOBLIN_IMAGE = "config/goblin/IMAGE"  # out of this round (the lead checks the Goblin pins)
+GOBLIN_IMAGE = "config/goblin/IMAGE"  # shipped since W9 Goblin pins (round 2)
 
 
 def _load(path: Path, name: str) -> ModuleType:
@@ -109,7 +109,8 @@ def own_base(ucp: ModuleType, tmp_path_factory: pytest.TempPathFactory) -> tuple
         "scripts/release/emit-release-sbom.py",
         "scripts/release/sign-release-blob.sh",
     )
-    for rel in sorted(ucp.shipped_files(ROOT) | set(extra)):
+    copied = sorted(ucp.shipped_files(ROOT) | set(extra))
+    for rel in copied:
         (repo / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / rel, repo / rel)
     (repo / "scripts/release/update-base-ref").unlink(missing_ok=True)
@@ -117,6 +118,10 @@ def own_base(ucp: ModuleType, tmp_path_factory: pytest.TempPathFactory) -> tuple
         (repo / t).write_text(_base_shaped((ROOT / t).read_text(encoding="utf-8")), encoding="utf-8")
     assert CONNECT_IP_MARKER in (ROOT / "config/envoy-standard.yaml.tmpl").read_text(encoding="utf-8"), "the marker moved: the base is not base-shaped"
     _git(repo, "init", "-q")
+    # Every copied file is tracked here, as in this repo (some by force: config/goblin/.gitignore
+    # ignores everything but itself, and this repo tracks config/goblin/IMAGE).
+    (repo.parent / "copied.lst").write_text("\0".join(copied) + "\0", encoding="utf-8")
+    _git(repo, "add", "-f", "--pathspec-from-file", str(repo.parent / "copied.lst"), "--pathspec-file-nul")
     _commit(repo, "base release")
     base = _git(repo, "rev-parse", "HEAD").strip()
     for t in TEMPLATES:
@@ -221,7 +226,8 @@ def test_not_on_box_names_each_file_once_with_its_reader_evidence(ucp: ModuleTyp
             n = len(target.read_text(encoding="utf-8", errors="replace").splitlines())
             assert int(last or first) <= n, f"{rel}: cites {path}:{last or first}, past its end ({n} lines)"
         assert rel not in listed, f"{rel} is on NOT_ON_BOX and in UPDATE_CONFIG_PATHS"
-    assert GOBLIN_IMAGE not in nob and GOBLIN_IMAGE not in listed, f"{GOBLIN_IMAGE} is out of this round: neither ship nor name it"
+    # W9 Goblin pins (round 2, RULING (CTO) Q-R2-ASSERT (b)): IMAGE ships now, and stays off NOT_ON_BOX.
+    assert GOBLIN_IMAGE not in nob and GOBLIN_IMAGE in listed, f"{GOBLIN_IMAGE}: listed {GOBLIN_IMAGE in listed}, on NOT_ON_BOX {GOBLIN_IMAGE in nob}"
     assert ucp.not_on_box_problems(ROOT, listed) == []
 
 

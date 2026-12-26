@@ -88,6 +88,9 @@ POLICY: tuple[tuple[str, str, str], ...] = (
     ("certs/**", "box-local", "the box CA, leaves and keys"),
     ("config/sku/active.env", "box-local", "the SKU Setup applied"),
     ("config/jwt/**", "box-local", "the box JWT key pair (the examples are not read)"),
+    # W9 Goblin pins (RULING (CTO) Q-GOBLIN-BRIDGE (B)): the image pins are the release's, not the
+    # box's; the updater reads them from the bundle into release.env. The rest of config/goblin/ stays.
+    ("config/goblin/IMAGE", "product", "the Goblin image pins: the update writes them into release.env"),
     ("config/goblin/**", "box-local", "Goblin's hop token, CA and appliance.env: Setup writes them"),
     ("config/mongo/keyfile", "box-local", "the box Mongo keyfile"),
     ("config/generated/**", "box-local", "rendered at every start"),

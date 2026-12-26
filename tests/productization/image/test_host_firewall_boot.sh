@@ -58,6 +58,8 @@ printf "SWG_MGMT_IP='10.0.2.15'\nSWG_DATA_IP='10.0.3.15'\nADMIN_UI_SCHEME='https
 : >"$work/setup.done"                               # post-Setup: the path that failed on every boot
 export AMASTAN_RUNTIME_ENV="$work/rt.env" AMASTAN_SETUP_DONE="$work/setup.done" AMASTAN_HOST_FIREWALL_STATE_DIR="$work/st"
 export AMASTAN_LAB_MARKER="$work/no-lab-marker"
+mkdir -p "$work/egress"
+export AMASTAN_MGMT_EGRESS_STATE="$work/egress/mgmt-egress.json"
 mkdir -p "$work/tmp"
 export TMPDIR="$work/tmp"                           # stands in for /tmp
 # systemd-tmpfiles-setup (D /tmp) emptying /tmp while the unit runs, as fast as it can.
@@ -237,6 +239,8 @@ ${line/\/usr\/sbin\/sysctl/sysctl} >/dev/null
 printf "SWG_MGMT_IP='10.0.2.15'\nSWG_DATA_IP='10.0.3.15'\nADMIN_UI_SCHEME='https'\n" >"$work/rt.env"; : >"$work/setup.done"
 export AMASTAN_RUNTIME_ENV="$work/rt.env" AMASTAN_SETUP_DONE="$work/setup.done" AMASTAN_HOST_FIREWALL_STATE_DIR="$work/st"
 export AMASTAN_LAB_MARKER="$work/no-lab-marker"
+mkdir -p "$work/egress"
+export AMASTAN_MGMT_EGRESS_STATE="$work/egress/mgmt-egress.json"
 # A stub systemctl records any restart the firewall would ask for.
 mkdir -p "$work/bin"; printf '#!/bin/sh\necho "$@" >>"%s"\n' "$work/systemctl.log" >"$work/bin/systemctl"; chmod +x "$work/bin/systemctl"
 export PATH="$work/bin:$PATH"
@@ -310,6 +314,8 @@ ${line/\/usr\/sbin\/sysctl/sysctl} >/dev/null
 printf "SWG_MGMT_IP='10.0.2.15'\nSWG_DATA_IP='10.0.3.15'\nADMIN_UI_SCHEME='https'\n" >"$work/rt.env"; : >"$work/setup.done"
 export AMASTAN_RUNTIME_ENV="$work/rt.env" AMASTAN_SETUP_DONE="$work/setup.done" AMASTAN_HOST_FIREWALL_STATE_DIR="$work/st"
 export AMASTAN_LAB_MARKER="$work/no-lab-marker"
+mkdir -p "$work/egress"
+export AMASTAN_MGMT_EGRESS_STATE="$work/egress/mgmt-egress.json"
 mkdir -p "$work/bin"; printf '#!/bin/sh\necho "$@" >>"%s"\n' "$work/systemctl.log" >"$work/bin/systemctl"; chmod +x "$work/bin/systemctl"
 export PATH="$work/bin:$PATH"
 code=0; bash "$FW" apply --boot >/dev/null 2>"$work/err" || code=$?
@@ -388,6 +394,8 @@ ip link add ens4 type dummy; ip link set ens4 up; ip addr add 10.0.3.15/24 dev e
 printf "SWG_MGMT_IP='10.0.2.15'\nSWG_DATA_IP='10.0.3.15'\nADMIN_UI_SCHEME='https'\n" >"$work/rt.env"; : >"$work/setup.done"
 export AMASTAN_RUNTIME_ENV="$work/rt.env" AMASTAN_SETUP_DONE="$work/setup.done" AMASTAN_HOST_FIREWALL_STATE_DIR="$work/st"
 export AMASTAN_LAB_MARKER="$work/lab-appliance"
+mkdir -p "$work/egress"
+export AMASTAN_MGMT_EGRESS_STATE="$work/egress/mgmt-egress.json"
 units="$work/units"; mkdir -p "$units"
 cat >"$work/fake-systemctl" <<FAKE
 #!/usr/bin/env bash
