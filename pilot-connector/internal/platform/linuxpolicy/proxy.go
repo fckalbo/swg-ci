@@ -536,14 +536,18 @@ func stripBlock(text, sep string) string {
 	return before + after
 }
 
-// envValues reads /etc/environment as pam_env does: KEY=VALUE lines, quotes removed, the last
-// assignment of a key wins.
+// envValues reads /etc/environment as pam_env does: KEY=VALUE lines, a leading "export " skipped
+// (pam_env takes it for bash compatibility, so `export https_proxy=…` is an assignment too: L2 N2),
+// quotes removed, the last assignment of a key wins.
 func envValues(text string) map[string]string {
 	out := map[string]string{}
 	for _, l := range strings.Split(text, "\n") {
 		l = strings.TrimSpace(l)
 		if l == "" || strings.HasPrefix(l, "#") {
 			continue
+		}
+		if rest, ok := strings.CutPrefix(l, "export "); ok {
+			l = strings.TrimSpace(rest)
 		}
 		k, v, ok := strings.Cut(l, "=")
 		if !ok {
@@ -586,6 +590,11 @@ func (h *Host) ProxyInPlace(ctx context.Context) (bool, []string) {
 	var why []string
 	if moved := h.gatewayMoved(s); moved != "" {
 		why = append(why, moved)
+	}
+	// L2 N1: a boot restore that loaded nothing left the PC without its anti-bypass table until
+	// the service loaded it again; the first report says so (proxy_ok=false, the code refused).
+	if st, failed := h.restoreFailure(); failed {
+		why = append(why, "the anti-bypass table was not restored at boot ("+st.Code+"): "+st.Reason)
 	}
 	if h.Run.Has("dconf") {
 		why = append(why, h.checkDconf(s)...)

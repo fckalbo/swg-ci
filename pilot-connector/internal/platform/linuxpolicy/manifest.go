@@ -82,26 +82,7 @@ func (h *Host) save(m *Manifest) error {
 	if err != nil {
 		return err
 	}
-	dir := h.stateDir()
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return fmt.Errorf("write the policy ledger: %w", err)
-	}
-	tmp, err := os.CreateTemp(dir, ".manifest-*")
-	if err != nil {
-		return fmt.Errorf("write the policy ledger: %w", err)
-	}
-	defer os.Remove(tmp.Name())
-	if _, err := tmp.Write(raw); err != nil {
-		tmp.Close()
-		return fmt.Errorf("write the policy ledger: %w", err)
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("write the policy ledger: %w", err)
-	}
-	if err := os.Chmod(tmp.Name(), 0o600); err != nil {
-		return fmt.Errorf("write the policy ledger: %w", err)
-	}
-	if err := os.Rename(tmp.Name(), h.manifestPath()); err != nil {
+	if err := h.writePrivate(ManifestFile, raw); err != nil {
 		return fmt.Errorf("write the policy ledger: %w", err)
 	}
 	return nil
@@ -294,6 +275,13 @@ func (h *Host) Uninstall(ctx context.Context) (Removal, error) {
 	}
 	if envTouched {
 		h.restartSnapd(ctx)
+	}
+	// The boot restore's kept script and reason (L2 N1) are the agent's own state: nothing to list.
+	if err := h.forgetRestoreScript(); err != nil {
+		errs = append(errs, err)
+	}
+	if err := os.Remove(filepath.Join(h.stateDir(), RestoreStatusFile)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		errs = append(errs, err)
 	}
 	rem.Removed, rem.Left = unique(rem.Removed), unique(rem.Left)
 	if len(errs) > 0 {

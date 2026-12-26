@@ -8,6 +8,7 @@
 set -e
 
 unit=amastan-agent.service
+fwunit=amastan-agent-firewall.service
 state="$DPKG_ROOT/var/lib/amastan-agent"
 etc="$DPKG_ROOT/etc/amastan-agent"
 
@@ -18,10 +19,13 @@ fi
 case "$1" in
 remove)
 	deb-systemd-helper mask "$unit" >/dev/null || true
+	deb-systemd-helper mask "$fwunit" >/dev/null || true
 	;;
 purge)
 	deb-systemd-helper purge "$unit" >/dev/null || true
 	deb-systemd-helper unmask "$unit" >/dev/null || true
+	deb-systemd-helper purge "$fwunit" >/dev/null || true
+	deb-systemd-helper unmask "$fwunit" >/dev/null || true
 	left=""
 	if [ ! -L "$state" ] && [ -d "$state/install-manifest" ]; then
 		left=$(cat "$state"/install-manifest/*.jsonl 2>/dev/null | sed -n 's/.*"path":"\([^"]*\)".*/\1/p' | sort -u)

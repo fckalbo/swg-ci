@@ -25,11 +25,13 @@ const TableName = "amastan_agent"
 
 const tableID = "inet " + TableName
 
-// firewallRecord is the ledger's "applied.firewall": the fingerprint the table carries and the
-// hash of the table as nft listed it right after loading.
+// firewallRecord is the ledger's "applied.firewall": the fingerprint the table carries, the hash
+// of the table as nft listed it right after loading, and the hash of the exact script loaded,
+// which is kept (RestoreScriptFile) so the boot unit can load it again (L2 N1).
 type firewallRecord struct {
-	Fingerprint string `json:"fingerprint"`
-	TableSHA256 string `json:"table_sha256"`
+	Fingerprint  string `json:"fingerprint"`
+	TableSHA256  string `json:"table_sha256"`
+	ScriptSHA256 string `json:"script_sha256,omitempty"`
 }
 
 // nftScript is the Windows Amastan-SWG-* rules (engine/firewall/platform_windows.go) as one nft
@@ -129,6 +131,9 @@ func (h *Host) ApplyFirewall(ctx context.Context, desired domain.DesiredState) e
 		}
 		m.drop("firewall", KindNftTable, tableID)
 		m.setApplied("firewall", nil)
+		if err := h.forgetRestoreScript(); err != nil {
+			return err
+		}
 		return h.save(m)
 	}
 	if err := h.needRoot(); err != nil {
@@ -156,7 +161,16 @@ func (h *Host) ApplyFirewall(ctx context.Context, desired domain.DesiredState) e
 		}
 		return fmt.Errorf("read back nftables table %s: %w", tableID, err)
 	}
-	m.setApplied("firewall", firewallRecord{Fingerprint: fp, TableSHA256: sum(listing)})
+	// Kept before the ledger names it: a ledger that names a script always has one on disk unless
+	// someone removed it (then the boot restore says so).
+	if err := h.writePrivate(RestoreScriptFile, []byte(script)); err != nil {
+		m.setApplied("firewall", nil)
+		if serr := h.save(m); serr != nil {
+			return serr
+		}
+		return fmt.Errorf("keep the nftables script for the boot restore: %w", err)
+	}
+	m.setApplied("firewall", firewallRecord{Fingerprint: fp, TableSHA256: sum(listing), ScriptSHA256: sum([]byte(script))})
 	return h.save(m)
 }
 
@@ -172,6 +186,11 @@ func (h *Host) FirewallFingerprint(ctx context.Context) string {
 	}
 	var rec firewallRecord
 	if !m.applied("firewall", &rec) || !h.Run.Has("nft") {
+		return ""
+	}
+	// A table loaded by an agent that kept no script for the boot restore (before L2 N1) is
+	// loaded once more, so the script is kept from now on.
+	if rec.ScriptSHA256 == "" {
 		return ""
 	}
 	listing, err := h.Run.Run(ctx, nil, "nft", "-s", "list", "table", "inet", TableName)

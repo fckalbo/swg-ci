@@ -122,6 +122,10 @@ func writeFileAtomic(path string, data []byte, mode os.FileMode) error {
 		_ = tmp.Close()
 		return err
 	}
+	if err := syncFile(tmp); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("sync %s: %w", path, err)
+	}
 	if err := tmp.Close(); err != nil {
 		return err
 	}
@@ -129,8 +133,25 @@ func writeFileAtomic(path string, data []byte, mode os.FileMode) error {
 		return err
 	}
 	done = true
+	if err := syncDir(dir); err != nil {
+		return fmt.Errorf("sync the folder of %s: %w", path, err)
+	}
 	return nil
 }
+
+// syncFile and syncDir make a trust write durable (L3 T1): the content reaches the disk before the
+// rename replaces the old file, and the rename after it. Tests replace them.
+var (
+	syncFile = func(f *os.File) error { return f.Sync() }
+	syncDir  = func(dir string) error {
+		d, err := os.Open(dir)
+		if err != nil {
+			return err
+		}
+		defer d.Close()
+		return d.Sync()
+	}
+)
 
 // writeCertIfDifferent writes the CA (PEM) to path unless path already holds exactly it. It
 // reports whether it wrote.

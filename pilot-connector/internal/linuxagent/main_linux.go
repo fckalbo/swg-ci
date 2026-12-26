@@ -32,6 +32,9 @@ Commands:
   support-bundle [--out DIR]
              As root: write a support zip (root 0600) with the service, proxy, CA, network
              and journal details, secrets removed, and list what it holds.
+  firewall-restore
+             As root, at boot (amastan-agent-firewall.service, before the network): load the
+             anti-bypass table the agent last loaded, after checking it was not changed.
 `
 
 // Main runs one command and returns the exit code (2: usage).
@@ -53,6 +56,8 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return session.Main(args[1:], stdout, stderr)
 	case "support-bundle":
 		return cmdSupportBundle(args[1:], stdout, stderr)
+	case "firewall-restore":
+		return cmdFirewallRestore(stdout, stderr)
 	case "help", "-h", "--help":
 		fmt.Fprint(stdout, usageText)
 		return 0

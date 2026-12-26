@@ -3,6 +3,9 @@
 set -e
 
 unit=amastan-agent.service
+# The boot restore of the anti-bypass table (L2 N1): enabled, never started here (the service's
+# first tick loads the table; the unit runs at the next boot, before the network).
+fwunit=amastan-agent-firewall.service
 helper=amastan-agent-session.service
 preseed="$DPKG_ROOT/etc/amastan-agent"
 
@@ -41,6 +44,8 @@ configure)
 	fi
 	deb-systemd-helper unmask "$unit" >/dev/null || true
 	deb-systemd-helper enable "$unit" >/dev/null || true
+	deb-systemd-helper unmask "$fwunit" >/dev/null || true
+	deb-systemd-helper enable "$fwunit" >/dev/null || true
 	if [ -d "$DPKG_ROOT/run/systemd/system" ]; then
 		systemctl --system daemon-reload >/dev/null || true
 		if [ -n "$2" ]; then

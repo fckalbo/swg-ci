@@ -1,0 +1,36 @@
+# amastan-agent-firewall.service (W7-LINUX L2 N1): puts the agent's anti-bypass nftables table
+# (inet amastan_agent) back at boot, before the network is up, as the Windows Amastan-SWG-* rules
+# persist across a reboot. It loads only the script the agent last loaded, after checking its
+# SHA-256 against the agent's ledger; a changed, missing or unreadable script is not loaded, the
+# unit fails, and the service reports it to the appliance. It changes no other table.
+[Unit]
+Description=Amastan agent: restore the anti-bypass firewall table at boot
+Documentation=https://amastansolution.com/features
+DefaultDependencies=no
+Before=network-pre.target
+Wants=network-pre.target
+After=local-fs.target
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/usr/bin/amastan-agent firewall-restore
+Environment=PILOT_STATE_DIR=/var/lib/amastan-agent
+StateDirectory=amastan-agent
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+CapabilityBoundingSet=CAP_NET_ADMIN
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=sysinit.target

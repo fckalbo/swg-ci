@@ -46,6 +46,8 @@ chmod 0755 "$stage"
 install -d -m 0755 "$stage/DEBIAN" "$stage/usr/bin" "$stage/usr/lib/systemd/system"
 install -m 0755 "$binary" "$stage/usr/bin/amastan-agent"
 install -m 0644 "$here/amastan-agent.service" "$stage/usr/lib/systemd/system/amastan-agent.service"
+# The boot restore of the anti-bypass table (L2 N1).
+install -m 0644 "$here/amastan-agent-firewall.service" "$stage/usr/lib/systemd/system/amastan-agent-firewall.service"
 # The session helper (L4): a systemd --user unit enabled for every user's graphical session (the
 # vendor wants link; dpkg removes it with the package), the XDG autostart fallback (hidden under
 # systemd sessions), and the menu entry (status window, enrolment window).
