@@ -45,6 +45,11 @@ services:
       # Activate the shipped, vendor-signed token (never self-mints; allowed in production).
       # SWG_LICENSE_AUTO_ACTIVATE is refused when ENVIRONMENT=production (rc15).
       - SWG_LICENSE_ACTIVATE_SHIPPED=true
+      # The founder's licence key (CTO ruling LICENCE KID): kid amastan-2026-2. The image stage keeps only
+      # that file in the keyring (scripts/productization/image/lib-licence-keyring.sh), and the unsealed
+      # fallback names it too (this path, and the mount over vendor_ed25519.pub below), so no other key
+      # can verify a licence. Lite keeps appliance-services.yml's amastan-2026-1 (FINDING LITE-OLD-KID).
+      - SWG_LICENSE_PUBLIC_KEY_PATH=/config/license/keyring/amastan-2026-2.pub
       # Download scanning (ClamAV) on, infected files blocked (B8). Admins can switch
       # to detect-only or off at runtime (Admin UI > File scanning).
       - FF_FILE_SCAN_ENABLED=1
@@ -77,6 +82,9 @@ services:
       # When Setup blocks AI (no AVX), runtime.env has SWG_ML_DISABLED=1 and the
       # sidecar takes the Lite no-AI path. With AVX the var is unset → empty here.
       - SWG_ML_DISABLED=${SWG_ML_DISABLED:-}
+    volumes:
+      # Same target as compose/community/appliance-services.yml's mount, so this one replaces it.
+      - ./config/license/keyring/amastan-2026-2.pub:/config/license/vendor_ed25519.pub:ro
     depends_on: !override
       keycloak:
         condition: service_started

@@ -47,6 +47,7 @@ if [[ $PRINT_ONLY -eq 1 ]]; then
 Checks (under ROOT):
   - 192.168.122.* anywhere under /opt/amastan (except this script under opt/amastan when shipped)
   - vendor / breakglass private keys; JWT private keys; .env (not .env.example)
+  - Community edition (/etc/amastan/edition): the licence keyring holds only amastan-2026-2.pub
   - any private key under /etc/amastan/release (signed-update key is public only)
   - ADMIN_DEV_PASSWORD=<non-empty> assignments (bare name in source is allowed)
   - user swg or build users
@@ -218,7 +219,22 @@ for rel in etc/amastan/image-build-in-progress etc/amastan/disposable-vm-test; d
 done
 
 [[ ! -e $(p opt/amastan/config/license/vendor_ed25519.pub) ]] || \
-  fail "vendor_ed25519.pub must not ship (use config/license/keyring/amastan-2026-1.pub only)"
+  fail "vendor_ed25519.pub must not ship (licences verify against config/license/keyring/: on Community only amastan-2026-2.pub; on Lite and editionless images the keyring as staged)"
+
+# W8 LICENCE KID (CTO ruling): a Community image's licence keyring is exactly the founder's key, kid
+# amastan-2026-2 (scripts/productization/image/lib-licence-keyring.sh stages it). Lite and editionless images keep
+# today's keyring (FINDING LITE-OLD-KID).
+image_edition=""
+if [[ -f $(p etc/amastan/edition) ]]; then
+  image_edition=$(tr -d '[:space:]' <"$(p etc/amastan/edition)")
+fi
+if [[ $image_edition == community ]]; then
+  licence_keyring=$(p opt/amastan/config/license/keyring)
+  keyring_entries=$({ find "$licence_keyring" -mindepth 1 -maxdepth 1 -printf '%f\n' 2>/dev/null || true; } | sort | tr '\n' ' ')
+  if [[ $keyring_entries != "amastan-2026-2.pub " || -L $licence_keyring/amastan-2026-2.pub || ! -f $licence_keyring/amastan-2026-2.pub ]]; then
+    fail "Community image licence keyring must hold only amastan-2026-2.pub (found: ${keyring_entries:-nothing})"
+  fi
+fi
 
 if [[ -f $(p etc/crypttab) ]]; then
   if ! grep -qE '^cryptroot[[:space:]]+UUID=' "$(p etc/crypttab)"; then

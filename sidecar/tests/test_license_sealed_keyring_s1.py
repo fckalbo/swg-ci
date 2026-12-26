@@ -18,8 +18,10 @@ from sidecar.app import config as config_mod
 from sidecar.app.licensing.schema import LicenseStatus
 from sidecar.app.licensing import verify
 
-ROOT = Path(__file__).resolve().parents[2]
-CUSTOMER_PUB = ROOT / "config" / "license" / "keyring" / "amastan-2026-1.pub"
+# The keyring holds a fixture key under the customer kid, never a committed config/license/keyring file: the
+# founder's licence key is kid amastan-2026-2 (CTO ruling LICENCE KID), and these tests must not depend on
+# which key the repo holds.
+CUSTOMER_KID = "amastan-2026-2"
 
 
 def _pem_pair() -> tuple[str, str]:
@@ -49,7 +51,8 @@ def _payload() -> dict:
 def sealed_keyring(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     keyring = tmp_path / "keyring"
     keyring.mkdir()
-    (keyring / "amastan-2026-1.pub").write_text(CUSTOMER_PUB.read_text(encoding="utf-8"), encoding="utf-8")
+    _, fixture_pub = _pem_pair()
+    (keyring / f"{CUSTOMER_KID}.pub").write_text(fixture_pub, encoding="utf-8")
     vendor_pub = tmp_path / "vendor_ed25519.pub"
     vendor_pub.write_text("-----BEGIN PUBLIC KEY-----\ninvalid\n-----END PUBLIC KEY-----\n", encoding="utf-8")
     monkeypatch.setattr(config_mod, "SWG_LICENSE_PUBLIC_KEY_PATH", str(vendor_pub))
@@ -62,7 +65,7 @@ def sealed_keyring(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
 def test_sealed_wrong_key_for_amastan_kid_invalid(sealed_keyring) -> None:
     wrong_priv, _ = _pem_pair()
-    token = verify.issue_license_token_for_tests(_payload(), private_key_pem=wrong_priv, kid="amastan-2026-1")
+    token = verify.issue_license_token_for_tests(_payload(), private_key_pem=wrong_priv, kid=CUSTOMER_KID)
     _, status, msg = verify.verify_license_token(token)
     assert status == LicenseStatus.INVALID
     assert "signature" in msg.lower() or "tampered" in msg.lower()
