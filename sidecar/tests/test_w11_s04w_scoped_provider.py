@@ -35,9 +35,11 @@ from pymongo.errors import PyMongoError
 
 from sidecar.app import config as config_mod
 from sidecar.app import database as database_mod
+from sidecar.app import jwt_tokens
 from sidecar.app import rule_expiry
 from sidecar.app.auth import get_tenant_key
 from sidecar.app.categories import service as category_service
+from sidecar.app.classify_service_token import peek_classify_token_claims
 from sidecar.app.classifier_utils import normalize_hostname_idna
 from sidecar.app.edge_policy import scoped_set as ss
 from sidecar.app.edge_policy import snapshot_builder as sb
@@ -575,11 +577,31 @@ def _published(policy_dir: Path) -> tuple[str, str]:
     return hashlib.sha256(outer["policy_bundle"].encode("utf-8")).hexdigest(), current["content_hash"]
 
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize("name", sorted(GOLDEN_INPUTS))
-@pytest.mark.parametrize("rules_state", ["no_row_no_counter", "every_rule_deleted", "drafts_and_inert_only"])
-async def test_no_rules_publish_the_unwired_bundle_byte_for_byte(env, store, monkeypatch, name, rules_state):
-    redis_double, root = env
+def _freeze_token_clock(monkeypatch: pytest.MonkeyPatch) -> list[datetime]:
+    """The one clock the classify service token reads, at ``T0`` for this test (FINDING W11-S04W-JWT-FLAKE).
+
+    Each build mints the token (``wasm_bundle.write_wasm_plugin_config`` -> ``resolve_classify_service_token`` ->
+    ``jwt_tokens.issue_access_token``, ``datetime.now`` for ``iat``/``exp`` in whole seconds), so two builds that
+    straddle a second boundary published two tokens. Only that clock is pinned; the build's own clocks are the
+    ``env`` fixture's. The token is signed with the committed RSA example key (``jwt_key_paths``, as CI copies it
+    in): RS256 signs one payload to one token, ES256 does not, and with no key the token is empty on both sides.
+    Returns the instant, so a test can move it.
+    """
+    instant = [T0]
+
+    class _TokenClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return instant[0] if tz is None else instant[0].astimezone(tz)
+
+    monkeypatch.setattr(jwt_tokens, "datetime", _TokenClock)
+    return instant
+
+
+async def _unwired_then_wired(monkeypatch, redis_double, root: Path, store: FakeMongo, name: str, rules_state: str,
+                              *, token_step: timedelta = timedelta(0)) -> tuple[Path, Path]:
+    """The unwired build, then the wired one with no rules in ``rules_state``, the token clock ``token_step`` later."""
+    clock = _freeze_token_clock(monkeypatch)
     bases, expiry = GOLDEN_INPUTS[name]
     redis_double.sets["wildcards"] = set(bases)
     with monkeypatch.context() as m:
@@ -589,16 +611,55 @@ async def test_no_rules_publish_the_unwired_bundle_byte_for_byte(env, store, mon
         store.revs.docs["global"] = {"_id": "global", "rev": 17}
     elif rules_state == "drafts_and_inert_only":
         seed(store, row("held.test", status="draft"), row("gambling", kind="category", status="inert"), rev=4)
+    clock[0] += token_step
     wired, d1 = await _build(monkeypatch, redis_double, root, f"{name}-wired", expiry=expiry)
     assert not unwired.get("skipped") and not wired.get("skipped"), (unwired, wired)
-    assert _published(d1) == _published(d0) == GOLDEN[name]
-    # The whole filter config too, but for the two per-folder values: the folder itself and ``path_hash_key``, a
-    # random key per policy folder (wasm_bundle.py F-159). The two builds use two folders.
+    return d0, d1
+
+
+def _filter_configs(d0: Path, d1: Path) -> list[dict]:
+    """The whole filter config of each build, but for the two per-folder values: the folder itself and
+    ``path_hash_key``, a random key per policy folder (wasm_bundle.py F-159). The two builds use two folders.
+    ``classify_jwt`` stays in."""
     outer = [json.loads((d / "wasm_plugin_config.json").read_text(encoding="utf-8")) for d in (d0, d1)]
     for cfg, folder in zip(outer, (d0, d1)):
         assert cfg.pop("path_hash_key")
         assert cfg.pop("policy_dir") == str(folder)
+    return outer
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name", sorted(GOLDEN_INPUTS))
+@pytest.mark.parametrize("rules_state", ["no_row_no_counter", "every_rule_deleted", "drafts_and_inert_only"])
+async def test_no_rules_publish_the_unwired_bundle_byte_for_byte(env, store, monkeypatch, jwt_key_paths, name,
+                                                                 rules_state):
+    redis_double, root = env
+    d0, d1 = await _unwired_then_wired(monkeypatch, redis_double, root, store, name, rules_state)
+    assert _published(d1) == _published(d0) == GOLDEN[name]
+    # The whole filter config too, the classify token with it (both builds mint it at one instant).
+    outer = _filter_configs(d0, d1)
+    assert outer[0]["classify_jwt"], "no classify token: the comparison would not check one"
     assert outer[0] == outer[1]
+
+
+@pytest.mark.asyncio
+async def test_the_byte_for_byte_comparison_still_sees_the_classify_token(env, store, monkeypatch, jwt_key_paths):
+    """Sensitivity guard for the test above: the same two builds with the token clock one second apart differ in
+    ``classify_jwt`` and in nothing else ``_filter_configs`` keeps. A comparison that drops the token, or a freeze
+    that no longer reaches the clock the token reads, fails here."""
+    redis_double, root = env
+    d0, d1 = await _unwired_then_wired(monkeypatch, redis_double, root, store, "no_bases", "no_row_no_counter",
+                                       token_step=timedelta(seconds=1))
+    assert _published(d1) == _published(d0) == GOLDEN["no_bases"]
+    outer = _filter_configs(d0, d1)
+    differ = {k for k in outer[0].keys() | outer[1].keys() if outer[0].get(k) != outer[1].get(k)}
+    assert differ == {"classify_jwt"}, sorted(differ)
+    claims = [peek_classify_token_claims(cfg["classify_jwt"]) for cfg in outer]
+    assert claims[0]["iat"] == int(T0.timestamp())
+    assert [claims[1][k] - claims[0][k] for k in ("iat", "exp")] == [1, 1]
+    assert {k: v for k, v in claims[0].items() if k not in ("iat", "exp")} == {
+        k: v for k, v in claims[1].items() if k not in ("iat", "exp")
+    }
 
 
 # ---------------------------------------------------------------------------------------------------------
