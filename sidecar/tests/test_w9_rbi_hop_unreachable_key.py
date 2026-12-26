@@ -62,7 +62,11 @@ async def test_an_alertmanager_rbi_hop_unreachable_gets_its_guidance_and_the_sys
         assert await inbox.sync_alertmanager(client, "http://am") == 1
     row = coll.docs["am:hop1"]
     assert row["title"] == "Remote browser unavailable"
-    assert row["what_to_do"] == "Sites set to 'open safely' cannot open. Check the Goblin hop container."
+    assert row["what_to_do"] == (
+        "Sites set to 'open safely' cannot open. If this does not clear, contact Amastan support (on Community, "
+        "the community portal). For Amastan support (support access, console menu 4): check the Goblin hop "
+        "containers (goblin-control, goblin-proxy, goblin-runner, goblin-turn) and GET /admin/rbi/status."
+    )
     assert row["category"] == "system"
     assert preferences.category_for("RbiHopUnreachable", "warning") == "system"
 

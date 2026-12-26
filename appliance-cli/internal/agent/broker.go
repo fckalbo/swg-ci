@@ -426,21 +426,31 @@ func (s *Server) mgmtEgress(w http.ResponseWriter, _ *http.Request) {
 }
 
 func readMgmtEgressState(path string) map[string]any {
-	unknown := func(reason string) map[string]any {
-		return map[string]any{"ready": nil, "state": "unknown", "reason": reason}
-	}
 	if path == "" {
-		return unknown("the management egress state is not written")
+		return MgmtEgressFromRead(nil, fs.ErrNotExist)
 	}
 	f, err := os.Open(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return unknown("the management egress state is not written")
-	}
 	if err != nil {
-		return unknown("the management egress state cannot be read")
+		return MgmtEgressFromRead(nil, err)
 	}
 	defer f.Close()
 	raw, err := io.ReadAll(io.LimitReader(f, egressMaxBytes))
+	return MgmtEgressFromRead(raw, err)
+}
+
+// MgmtEgressFromRead is the route's answer for one read of the state file (its bytes and the read's
+// error). `amastan status` judges the file with it (W9 rule 7 notices), so the CLI says what the sidecar
+// hears from GET /v1/net/mgmt-egress.
+func MgmtEgressFromRead(raw []byte, err error) map[string]any {
+	unknown := func(reason string) map[string]any {
+		return map[string]any{"ready": nil, "state": "unknown", "reason": reason}
+	}
+	if errors.Is(err, fs.ErrNotExist) {
+		return unknown("the management egress state is not written")
+	}
+	if len(raw) > egressMaxBytes {
+		raw = raw[:egressMaxBytes] // as the route's LimitReader
+	}
 	var doc map[string]any
 	if err != nil || json.Unmarshal(raw, &doc) != nil || doc == nil {
 		return unknown("the management egress state cannot be read")

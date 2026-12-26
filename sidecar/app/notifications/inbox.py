@@ -114,7 +114,7 @@ GUIDANCE: dict[str, tuple[str, str]] = {
         "The certificate manager cannot read the port 8443 certificate, so its expiry is not watched. Restart the appliance: its start re-issues the certificate from the same CA. A missing or damaged file is re-created and the file is given back to the certificate manager; contact Amastan support if this stays.",
     ),
     "InspectionCertificateUnreadable": ("TLS inspection certificate missing or unreadable", "HTTPS inspection cannot renew it. Open System › Certificates (issue a new gateway certificate) and check the cert-rotator logs."),
-    "RbiHopUnreachable": ("Remote browser unavailable", "Sites set to 'open safely' cannot open. Check the Goblin hop container."),
+    "RbiHopUnreachable": ("Remote browser unavailable", ""),  # what to do: _RBI_HOP_WHAT_TO_DO at the end of the file
     "BlockyDown": ("DNS blocking is down", "DNS blocking is on but Blocky is not answering. Check the blocky container."),
     "ClamAVDown": ("File scanning is down", "Downloads are not being scanned (fail-open). Check the clamav container."),
     "alert.delivery_failing": ("Notification emails are failing", "Check System › Settings › Email (server, password) and the Recent emails list. Alerts still show here."),
@@ -144,7 +144,7 @@ GUIDANCE: dict[str, tuple[str, str]] = {
     "identity.group_index_not_loaded": ("Directory group index not loaded", "The appliance could not build the group index from the saved directory import. Group rules use the last good index if there is one (its block rules apply, its allow rules stop after the stale limit); without one, no group rule matches anyone. Check the database on Service status, then run a sync (People & devices › Directory)."),
     "identity.directory_over_envelope": ("Directory too large for this appliance", "The directory is above what this appliance supports (10,000 people, 2,000 groups, 500,000 memberships). Group rules keep the last good copy: their block rules still apply, their allow rules stop after the stale limit. Import fewer OUs or groups, then run a sync (People & devices › Directory)."),
     "identity.sync_held": ("Directory sync held for review", "An automatic sync would remove many users at once (wrong OU or broken bind account?). Check, then press Sync now to apply."),
-    "rbi.unavailable": ("Remote browser unavailable", "Sites set to 'open safely' cannot open. Check the Goblin hop container."),
+    "rbi.unavailable": ("Remote browser unavailable", ""),  # what to do: _RBI_HOP_WHAT_TO_DO at the end of the file
     "endpoint.unreachable": ("Windows PCs not reporting", "Check those PCs are on and on the network (Endpoints)."),
     "system.selftest_failed": (
         "Appliance self-test failed",
@@ -660,6 +660,11 @@ async def sync_alertmanager(client: httpx.AsyncClient, am_url: str) -> int | Non
             # W6F-LABA-ALERTS (LABA-13): held by an inhibit rule (e.g. the clock was set back, the
             # comparison may be false): neither open a row for it nor clear the one already open.
             continue
+        if name == "RbiHopUnreachable":
+            from . import producers  # W9 rule 7 review P3: evt:rbi.unavailable may tell this outage already
+
+            if await producers.rbi_hop_alert_held(key):
+                continue  # listed as firing, so an open row is not cleared; none is opened
         await upsert_firing_if_module(
             key,
             source="alertmanager",
@@ -1346,6 +1351,9 @@ async def sync_producers() -> dict[str, bool]:
         ("dlp_flags", producers.sync_dlp_flags, lambda r: r is not None),
         ("agents", producers.sync_agents_not_checked_in, lambda r: r is not None),
         ("lookalike", producers.sync_lookalike_blocks, lambda r: r is not None),
+        ("rbi_unavailable", producers.sync_rbi_unavailable, None),  # W9 rule 7 notices part 1
+        ("siem_delivery", producers.sync_siem_delivery_failing, lambda r: r is not None),  # part 2
+        ("metrics_push", producers.sync_metrics_push_failing, lambda r: r is not None),  # part 3
         ("siem_export_path", sync_siem_export_path, None),
         ("edge_bundle_trim", sync_edge_bundle_trimmed, lambda r: r != "unknown"),
         ("edge_build_skipped", sync_edge_build_skipped, lambda r: r != "unknown"),
@@ -1551,6 +1559,44 @@ async def _sync_alerts_notify_path_step() -> None:
         await _record_checks({_ALERTS_NOTIFY_PATH_CHECK: ok}, full=False)
     except Exception:
         logger.warning("inbox: could not record the alert notices path check", exc_info=True)
+
+
+# W9 rule 7 notices (team/briefs/w9-rule7-notices.md): the producers.py syncs the leader checks run.
+# Kept below the cited sections so their line cites stay valid.
+CHECK_LABELS["rbi_unavailable"] = "Safe browsing (remote browser)"
+CHECK_LABELS["siem_delivery"] = "SIEM delivery"
+GUIDANCE["siem.delivery_failing"] = (
+    "The SIEM is not taking events",
+    "Events for your SIEM are held on the appliance and sent in order when it answers again; if the hold fills "
+    "up, the oldest are dropped and a gap event in the SIEM says how many. Open Send to SIEM under Reports: it "
+    "shows the last error. Check that the SIEM is up and can be reached from the management address, then use "
+    "Send test event. This clears by itself when delivery works again.",
+)
+CHECK_LABELS["metrics_push"] = "Metrics push"
+# The customer step rule (FINDING W9-HOLD-STEPS-NO-SHELL): there is no console page for the push, so the API
+# detail comes only after the hold-bell's support label.
+from .catalog import GOBLIN_HOLD_SUPPORT_LABEL as _SUPPORT_LABEL  # noqa: E402
+
+GUIDANCE["metrics.push_failing"] = (
+    "Metrics push is failing",
+    "The appliance's metrics are not reaching one of your remote_write endpoints, so your monitoring has a gap "
+    "until they do. Check that the endpoint is up, reachable from the appliance and still accepts its token and "
+    "CA. If it stays, contact Amastan support. This clears by itself when samples leave again. "
+    + _SUPPORT_LABEL
+    + "GET /admin/metrics-export/push (superadmin console session) gives each destination's last sample and "
+    "failed count; the metrics-push container log has the sending error.",
+)
+# Same rule for the remote browser (Alertmanager RbiHopUnreachable and the sidecar rbi.unavailable row): the hop
+# container names and the API path come only after the support label. Set here so the line cites above stay valid.
+_RBI_HOP_WHAT_TO_DO = (
+    "Sites set to 'open safely' cannot open. If this does not clear, contact Amastan support (on Community, the "
+    "community portal). "
+    + _SUPPORT_LABEL
+    + "check the Goblin hop containers (goblin-control, goblin-proxy, goblin-runner, goblin-turn) and "
+    "GET /admin/rbi/status."
+)
+GUIDANCE["RbiHopUnreachable"] = ("Remote browser unavailable", _RBI_HOP_WHAT_TO_DO)
+GUIDANCE["rbi.unavailable"] = ("Remote browser unavailable", _RBI_HOP_WHAT_TO_DO)
 
 
 # W11 s05b: allow entries left out of the proxy's policy bundle so it fits (edge_policy/bundle_trim.py).

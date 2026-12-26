@@ -73,6 +73,10 @@ _NAME_CATEGORY: dict[str, str] = {
             "alert.chat_failing", "alert.snmp_failing",
             # W11 s05b: allow entries left out of the proxy's policy bundle (availability, like EdgePolicyChangeLag).
             "edge.bundle_trimmed",
+            # W9 rule 7 notices: a delivery that stopped, as alert.chat_failing (immediate mail + chat).
+            "siem.delivery_failing", "metrics.push_failing",
+            # The management egress is closed: SIEM, PagerDuty / Slack / webhook, chat and relay mail are held.
+            "siem.export_path_not_ready", "alerts.notify_path_not_ready",
         ),
         "system",
     ),

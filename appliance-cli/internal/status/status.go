@@ -22,6 +22,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/agent"
 	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/buildinfo"
 	"github.com/Kabdi-Kalboddine/swg-project/appliance-cli/internal/selftest"
 )
@@ -87,6 +88,9 @@ type Report struct {
 	// SafeBrowsing is the Goblin hold amastan-stack-up recorded (W9 Goblin hold bell). Human output
 	// only: the --json schema (version 1) keeps its keys.
 	SafeBrowsing Field[string] `json:"-"`
+	// ManagementEgress is the host firewall's management egress state (W9 rule 7 notices), as the host
+	// agent judges it. Human output only, like SafeBrowsing.
+	ManagementEgress Field[string] `json:"-"`
 }
 
 // GoblinHoldMaxBytes bounds the hold file amastan-stack-up writes (config/goblin/session-bridge-hold.json).
@@ -199,7 +203,29 @@ func Collect(root, stateDir string, deps Dependencies) Report {
 	report.SelfTest, report.Licence = collectSelfTest(selftestPath(root, stateDir), now, deps.ReadFile)
 	report.Resources = collectResources(deps)
 	report.SafeBrowsing = safeBrowsingField(filepath.Join(root, "config", "goblin", "session-bridge-hold.json"), deps.ReadHold)
+	report.ManagementEgress = managementEgressField(deps.ReadFile)
 	return report
+}
+
+// managementEgressField reads the file the host firewall writes with the host agent's own judgement
+// (agent.MgmtEgressFromRead: the GET /v1/net/mgmt-egress answer the sidecar asks for, notify_path.py:176),
+// so it needs neither the agent's socket nor its token. Anything it cannot judge is unreadable, never ready.
+func managementEgressField(readFile func(string) ([]byte, error)) Field[string] {
+	raw, err := readFile(agent.DefaultMgmtEgressState)
+	answer := agent.MgmtEgressFromRead(raw, err)
+	reason, _ := answer["reason"].(string)
+	if hasControl(reason) {
+		reason = "reason not printable"
+	}
+	switch answer["state"] {
+	case "ready":
+		return available("ready")
+	case "degraded":
+		return available("degraded (failing; traffic still leaves, and stops if it does not recover)")
+	case "not_ready":
+		return available("not ready (" + reason + "): SIEM export, alert notices, chat, relay mail and the company sign-in cannot leave")
+	}
+	return unavailable[string](reason)
 }
 
 // safeBrowsingField reads the Goblin hold amastan-stack-up recorded. It is advice: it says a hold was
@@ -580,6 +606,7 @@ func Human(report Report) string {
 	writeField(&b, "Version", report.Version)
 	writeField(&b, "Services", report.Services)
 	writeSafeBrowsing(&b, report.SafeBrowsing)
+	writeManagementEgress(&b, report.ManagementEgress)
 	writeField(&b, "Last self-test", report.SelfTest)
 	writeField(&b, "Last licence observation", report.Licence)
 	writeField(&b, "CPU count", report.Resources.CPUCount)
@@ -613,6 +640,16 @@ func writeSafeBrowsing(b *strings.Builder, field Field[string]) {
 	case field.Reason != "":
 		fmt.Fprintf(b, "Safe browsing: %s\n", field.Reason)
 	}
+}
+
+// writeManagementEgress prints "unreadable (...)" for a state it could not judge, never "unavailable"
+// (which would read as the egress being down) and never "ready".
+func writeManagementEgress(b *strings.Builder, field Field[string]) {
+	if field.Value != nil {
+		fmt.Fprintf(b, "Management egress: %s\n", *field.Value)
+		return
+	}
+	fmt.Fprintf(b, "Management egress: unreadable (%s)\n", field.Reason)
 }
 
 func envOr(key, fallback string) string {
