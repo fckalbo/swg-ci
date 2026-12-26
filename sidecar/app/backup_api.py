@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile, status
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import ResponseError
@@ -68,6 +68,20 @@ BACKUP_UPLOAD_MAX_DECOMPRESSED_BYTES = int(
 BACKUP_AUDIT_EXPORT_LIMIT = 2000
 BACKUP_ENTRY_HEADROOM = 500_000
 BACKUP_ENTRY_DEFAULT = 2_000_000
+# Ops readiness r1.1.0 row 16: what a configuration backup never holds, named on every restore answer
+# (success and partial). Stable ids, in this order; the console builds on them. Not a bundle change.
+NOT_IN_BACKUP: tuple[str, ...] = (
+    "identity_rules",  # Mongo identity_rules + identity_rule_exceptions (database.py:484, 489)
+    "siem_destination",  # Redis swg:integrations:log_export, secrets sealed with this box's key (integrations/log_export.py:29)
+    "pagerduty_key",  # its own volume, /var/lib/swg/alertmanager-pagerduty (mail/pagerduty.py:33)
+    "metrics_push_destinations",  # Mongo metrics_push (metrics_push.py:63); token and CA in /var/lib/amastan/metrics-push
+    "chat_channels",  # Mongo mail_settings, _id chat_channels (mail_engine/chat.py:45, :112)
+)
+# Always the LAST warning: the console toast shows warnings[0], which stays a real restore problem.
+NOT_IN_BACKUP_WARNING = (
+    "Configuration backups do not hold person and group web rules, or the SIEM destination, PagerDuty key, "
+    "metrics push destinations and chat channels. This restore left them as they are on this appliance."
+)
 
 
 def backup_entries_needed() -> int:
@@ -437,6 +451,14 @@ class RestoreSwapIncomplete(Exception):
         super().__init__(message)
         self.changed_keys = list(changed_keys)
         self.errors = list(errors)
+
+
+class _PartialRestore(HTTPException):
+    """The lists were restored, the AI policy was not (500). Carries the restore's warnings to the answer."""
+
+    def __init__(self, *, detail: str, warnings: list[str]) -> None:
+        super().__init__(status_code=500, detail=detail)
+        self.warnings = list(warnings)
 
 
 def _policy_counts(values: dict[str, Any]) -> dict[str, int]:
@@ -1153,30 +1175,41 @@ async def restore_backup(
             await blocklist_local.refresh_tenant_from_redis(tid)
             await blocklist_local.publish_reload(tid)
         if ai_error is not None:
-            raise HTTPException(
-                status_code=500,
+            raise _PartialRestore(
                 detail=(
                     "The allow and block lists were restored, but the AI policy in the backup was not: "
                     f"{type(ai_error).__name__}. Restore again or set the AI policy by hand."
                 ),
+                warnings=warnings,
             ) from ai_error
         return details
 
-    out = await guarded_admin_change(
-        request,
-        user_id=principal.user_id,
-        tenant_id="global",
-        action="backup_restore",
-        started_details=started,
-        perform=perform,
-        completed_details=lambda r: {
-            "tenant_id": r["tenant_id"],
-            "counts": r["counts"],
-            "filename": name,
-            "manifest_check": r["manifest_check"],
-            "ai_guard_policy": r.get("ai_guard_policy"),
-        },
-    )
+    try:
+        out = await guarded_admin_change(
+            request,
+            user_id=principal.user_id,
+            tenant_id="global",
+            action="backup_restore",
+            started_details=started,
+            perform=perform,
+            completed_details=lambda r: {
+                "tenant_id": r["tenant_id"],
+                "counts": r["counts"],
+                "filename": name,
+                "manifest_check": r["manifest_check"],
+                "ai_guard_policy": r.get("ai_guard_policy"),
+            },
+        )
+    except _PartialRestore as exc:
+        # Same 500 and detail as before (trailed as failed); the answer also names what was never in it.
+        return JSONResponse(
+            status_code=exc.status_code,
+            content={
+                "detail": exc.detail,
+                "not_in_backup": list(NOT_IN_BACKUP),
+                "warnings": [exc.detail, *exc.warnings, NOT_IN_BACKUP_WARNING],
+            },
+        )
     try:
         from .tasks import publish as task_publish
 
@@ -1205,5 +1238,6 @@ async def restore_backup(
         "tenant_id": out["tenant_id"],
         "counts": out["counts"],
         "manifest_check": out["manifest_check"],
-        "warnings": list(out.get("warnings") or []),
+        "not_in_backup": list(NOT_IN_BACKUP),
+        "warnings": [*(out.get("warnings") or []), NOT_IN_BACKUP_WARNING],
     }
