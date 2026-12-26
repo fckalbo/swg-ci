@@ -53,6 +53,26 @@ function launchErrorMessage(err, t) {
   return formatApiError(err)
 }
 
+/**
+ * W9 Goblin hold bell: the Goblin hold the stack start recorded, when the status API names it
+ * (cause goblin_hold_recorded). Advice: a hold that was recorded, then its steps; never the cause now.
+ * RULING (CTO) W9 HOLD-BELL OWN_STOP: `stopFailed` only for the exact own_stop values that mean the old
+ * safe browser may still run; only those show while the remote browser answers.
+ * @param {Record<string, unknown> | null | undefined} raw
+ */
+const GOBLIN_OWN_STOP_FAILED = new Set(['stop_failed', 'list_failed', 'project_unknown'])
+function recordedGoblinHold(raw) {
+  if (!raw || raw.cause !== 'goblin_hold_recorded') return null
+  const hold = raw.hold
+  if (!hold || typeof hold !== 'object') return null
+  const since = typeof hold.since === 'string' ? hold.since.trim() : ''
+  const steps = typeof hold.admin_steps === 'string' ? hold.admin_steps.trim() : ''
+  const stopFailed = typeof hold.own_stop === 'string' && GOBLIN_OWN_STOP_FAILED.has(hold.own_stop)
+  // FINDING W9-HOLD-STEPS-NO-SHELL / RULING 1: the commands only under the support label.
+  const support = typeof hold.support_steps === 'string' ? hold.support_steps.trim() : ''
+  return since && steps ? { since, steps, stopFailed, support } : null
+}
+
 export default function SafeBrowserPage() {
   const { t } = useTranslation('reports')
   const { isAdmin } = useAuth()
@@ -86,6 +106,10 @@ export default function SafeBrowserPage() {
   const remainingKnown = remaining != null
   const allBusy = capacity.available && capacityKnown && remainingKnown && remaining <= 0
   const serviceDown = !capacity.available
+  const recordedHold = recordedGoblinHold(statusQ.data)
+  const goblinHold = serviceDown ? recordedHold : null
+  // The old safe browser may still run while it answers (the hold could not stop it).
+  const goblinStillRunning = !serviceDown && recordedHold?.stopFailed ? recordedHold : null
 
   const capacityLine =
     capacityKnown && maxSessions != null
@@ -141,6 +165,35 @@ export default function SafeBrowserPage() {
       {serviceDown ? (
         <Notice tone="warning" title={t('safeBrowser.downTitle')}>
           {t('safeBrowser.downBody')}
+          {goblinHold && !goblinHold.stopFailed ? (
+            <>
+              <span className="mt-1 block">{t('safeBrowser.downHoldRecorded', { since: goblinHold.since })}</span>
+              <span className="mt-1 block">{t('safeBrowser.downHoldSteps', { steps: goblinHold.steps })}</span>
+            </>
+          ) : null}
+          {goblinHold?.stopFailed ? (
+            <>
+              <span className="mt-1 block">{t('safeBrowser.holdStopFailed', { since: goblinHold.since })}</span>
+              <span className="mt-1 block">{t('safeBrowser.holdStopFailedSteps', { steps: goblinHold.steps })}</span>
+            </>
+          ) : null}
+          {goblinHold?.support ? (
+            <span className="mt-1 block text-xs text-ink-slate">
+              {t('safeBrowser.holdSupportSteps', { commands: goblinHold.support })}
+            </span>
+          ) : null}
+        </Notice>
+      ) : null}
+
+      {goblinStillRunning ? (
+        <Notice tone="warning" title={t('safeBrowser.holdStopFailedTitle')}>
+          <span className="block">{t('safeBrowser.holdStopFailed', { since: goblinStillRunning.since })}</span>
+          <span className="mt-1 block">{t('safeBrowser.holdStopFailedSteps', { steps: goblinStillRunning.steps })}</span>
+          {goblinStillRunning.support ? (
+            <span className="mt-1 block text-xs text-ink-slate">
+              {t('safeBrowser.holdSupportSteps', { commands: goblinStillRunning.support })}
+            </span>
+          ) : null}
         </Notice>
       ) : null}
 

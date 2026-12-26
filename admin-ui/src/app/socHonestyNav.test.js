@@ -148,7 +148,7 @@ const SOC_NAV_SERVER = [
     path: '/investigate/safe-browser',
     route: 'GET /admin/rbi/sessions',
     gate: 'admin_or_soc',
-    cite: 'sidecar/app/admin_rbi.py:198',
+    cite: 'sidecar/app/admin_rbi.py:223',
   },
   {
     // W8 §5.2: Settings (Appearance: theme, locale) reads GET /api/user/preferences, require_role("console").

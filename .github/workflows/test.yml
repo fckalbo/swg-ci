@@ -289,6 +289,26 @@ jobs:
           echo "== test_w5f_keycloak_pgdata_owner.py"
           python3 tests/scripts/test_w5f_keycloak_pgdata_owner.py -v
 
+      # RULING (CTO) Q-BRIDGE-CI-ROOT: the bridge test's Goblin hold cases need root of an unprivileged
+      # user namespace (with_disposable_marker.sh `unshare -rm`), as the W9-5b runner prep step does for
+      # its init test. Ubuntu 24.04 may restrict such namespaces through AppArmor; the sysctl runs only
+      # where that key exists. Without namespace root the bridge test still FAILS, never skips.
+      # Run 51910212209: the earlier image tests ran the wrapper's sudo branch (before this sysctl), and
+      # its `sudo install -D` leaves a root-owned /etc/amastan; the namespace cannot write the marker
+      # into a directory whose owner it does not map, so the default path fell back to sudo (uid 1001).
+      # The bridge test uses the wrapper's --ns mode; this step shows /etc/amastan and what the default
+      # path gives, then requires --ns to give uid 0, failing here by name otherwise.
+      - name: "Runner prep: user namespaces for the Goblin bridge hold cases"
+        run: |
+          key=/proc/sys/kernel/apparmor_restrict_unprivileged_userns
+          if [ -e "$key" ]; then sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0; fi
+          unshare -rm id
+          ls -la /etc/amastan/ 2>&1 || true
+          echo "default wrapper path: uid $(bash tests/productization/with_disposable_marker.sh id -u 2>&1 || true)"
+          got=$(bash tests/productization/with_disposable_marker.sh --ns id -u) || got=failed
+          [ "$got" = 0 ] || { echo "with_disposable_marker.sh --ns cannot give namespace root (got '$got')" >&2; exit 1; }
+          echo "with_disposable_marker.sh --ns: uid $got"
+
       # W9 Goblin pins (RULING (CTO) Q-GOBLIN-BRIDGE (B)): the stack start's Goblin session bridge
       # migration, against a fake docker on PATH (never a daemon).
       - name: Stack start migrates the Goblin session bridge (fake docker)

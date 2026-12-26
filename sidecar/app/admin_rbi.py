@@ -167,6 +167,31 @@ async def rbi_status(
         "inspect_duration_minutes": int(getattr(config, "RBI_INSPECT_MINUTES", 20)),
         "user_max_duration_minutes": int(getattr(config, "RBI_USER_MAX_MINUTES", 30)),
         "images": images,
+        **_goblin_hold_fields(available, error),
+    }
+
+
+def _goblin_hold_fields(available: bool, error: str | None) -> dict[str, Any]:
+    """W9 Goblin hold bell: while the remote browser does not answer (not a refusal), a Goblin hold that
+    amastan-stack-up recorded is named for the page (advice only: rbi/goblin_hold.py; same as the bell).
+    RULING (CTO) W9 HOLD-BELL OWN_STOP: a hold that could not stop this stack's own Goblin is named while it
+    answers too (the old one may still run)."""
+    if error == "rbi_forbidden":
+        return {}
+    from .rbi.goblin_hold import CAUSE, own_stop_failed, read_goblin_hold
+
+    hold = read_goblin_hold()
+    if hold is None or (available and not own_stop_failed(hold)):
+        return {}
+    return {
+        "cause": CAUSE,
+        "hold": {
+            "reason": hold["reason"],
+            "since": hold["since"],
+            "admin_steps": hold["admin_steps"],
+            "support_steps": hold["support_steps"],
+            "own_stop": hold["own_stop"],
+        },
     }
 
 

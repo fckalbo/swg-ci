@@ -114,7 +114,7 @@ GUIDANCE: dict[str, tuple[str, str]] = {
         "The certificate manager cannot read the port 8443 certificate, so its expiry is not watched. Restart the appliance: its start re-issues the certificate from the same CA. A missing or damaged file is re-created and the file is given back to the certificate manager; contact Amastan support if this stays.",
     ),
     "InspectionCertificateUnreadable": ("TLS inspection certificate missing or unreadable", "HTTPS inspection cannot renew it. Open System › Certificates (issue a new gateway certificate) and check the cert-rotator logs."),
-    "Goblin hopUnreachable": ("Remote browser unavailable", "Sites set to 'open safely' cannot open. Check the Goblin hop container."),
+    "RbiHopUnreachable": ("Remote browser unavailable", "Sites set to 'open safely' cannot open. Check the Goblin hop container."),
     "BlockyDown": ("DNS blocking is down", "DNS blocking is on but Blocky is not answering. Check the blocky container."),
     "ClamAVDown": ("File scanning is down", "Downloads are not being scanned (fail-open). Check the clamav container."),
     "alert.delivery_failing": ("Notification emails are failing", "Check System › Settings › Email (server, password) and the Recent emails list. Alerts still show here."),
@@ -314,6 +314,36 @@ def guidance(name: str, fallback_title: str = "") -> tuple[str, str]:
     return title or fallback_title or name, todo
 
 
+# W9 Goblin hold bell (RULINGS (CTO) W9 GOBLIN HOLD DESIGN NOTE): the rows that say the remote browser does
+# not answer (the hop alert, the catalog event) name a Goblin hold amastan-stack-up recorded, as a hold that
+# was recorded, then its steps; never as the cause now. Without a valid hold file, today's text.
+_GOBLIN_HOLD_ROWS = frozenset({"RbiHopUnreachable", "rbi.unavailable"})
+# FINDING W9-HOLD-STEPS-NO-SHELL / RULING 1: the customer steps first; the commands only after the support label.
+GOBLIN_HOLD_TODO = (
+    "Sites set to 'open safely' cannot open. A hold was recorded at {since} when the appliance started its "
+    "services. To fix: {admin_steps}. {support_label}{support_steps}"
+)
+
+
+def _goblin_hold_todo(name: str, todo: str) -> str:
+    if name not in _GOBLIN_HOLD_ROWS:
+        return todo
+    from ..rbi.goblin_hold import own_stop_failed, read_goblin_hold
+    from .catalog import GOBLIN_HOLD_SUPPORT_LABEL, RBI_UNAVAILABLE_HOLD_STOP_FAILED_SUMMARY
+
+    hold = read_goblin_hold()
+    if hold is None:
+        return todo
+    # RULING (CTO) W9 HOLD-BELL OWN_STOP: the old Goblin may still run.
+    template = RBI_UNAVAILABLE_HOLD_STOP_FAILED_SUMMARY if own_stop_failed(hold) else GOBLIN_HOLD_TODO
+    return template.format(
+        since=hold["since"],
+        admin_steps=hold["admin_steps"],
+        support_label=GOBLIN_HOLD_SUPPORT_LABEL,
+        support_steps=hold["support_steps"],
+    )
+
+
 def audit_trail_guidance(status: str) -> tuple[str, str]:
     """Plain title + what-to-do for a verify_chain_report status name."""
     key = _AUDIT_STATUS_GUIDANCE.get(status)
@@ -408,6 +438,7 @@ async def upsert_firing(
     if coll is None:
         return
     title, todo = guidance(name, summary)
+    todo = _goblin_hold_todo(name, todo)
     now = _now()
     seen = first_seen or now
     existing = await coll.find_one({"_id": key}, {"state": 1})
