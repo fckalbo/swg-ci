@@ -133,6 +133,13 @@ func (m *Manifest) ValidateShape() error {
 	if strings.TrimSpace(m.ReleaseVersion) == "" {
 		return fmt.Errorf("update: manifest.release_version is required")
 	}
+	// W9 min_from_version: absent or "" is no floor; anything else must be a release version
+	// (all-whitespace included: present, so refused). VerifyBundle refuses a box below it.
+	if m.MinFromVersion != "" {
+		if _, err := parseReleaseVersion(m.MinFromVersion); err != nil {
+			return fmt.Errorf("update: manifest.min_from_version %q is not a release version: %v", m.MinFromVersion, err)
+		}
+	}
 	if strings.TrimSpace(m.GitRef) == "" {
 		return fmt.Errorf("update: manifest.git_ref is required")
 	}

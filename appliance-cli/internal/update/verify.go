@@ -111,6 +111,16 @@ func VerifyBundle(bundleDir string, deps Deps, installedVersion string) (*Verify
 	if cmp <= 0 {
 		return nil, fmt.Errorf("update: refuse downgrade/replay: bundle %s is not newer than installed %s", m.ReleaseVersion, installedVersion)
 	}
+	// W9 min_from_version: the bundle's floor (shape checked in ValidateShape); installed == floor passes.
+	if floor := strings.TrimSpace(m.MinFromVersion); floor != "" {
+		cmp, err := CompareReleaseVersions(installedVersion, floor)
+		if err != nil {
+			return nil, err
+		}
+		if cmp < 0 {
+			return nil, fmt.Errorf("update: refuse: bundle %s needs at least %s installed (min_from_version), this appliance runs %s; apply the %s release (or newer) first, then this one", m.ReleaseVersion, floor, installedVersion, floor)
+		}
+	}
 
 	st, err := LoadState()
 	if err != nil {
