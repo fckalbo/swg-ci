@@ -459,7 +459,11 @@ def coll(monkeypatch: pytest.MonkeyPatch) -> FakeColl:
 async def test_the_inbox_row_names_a_recorded_hold(name: str, hold_file: Path, coll: FakeColl) -> None:
     await inbox.upsert_firing("am:hop", source="alertmanager", name=name, severity="warning")
     plain = coll.docs["am:hop"]["what_to_do"]
-    assert plain == "Sites set to 'open safely' cannot open. Check the Goblin hop container."
+    assert plain == (
+        "Sites set to 'open safely' cannot open. If this does not clear, contact Amastan support (on Community, "
+        "the community portal). For Amastan support (support access, console menu 4): check the Goblin hop "
+        "containers (goblin-control, goblin-proxy, goblin-runner, goblin-turn) and GET /admin/rbi/status."
+    )
     _write(hold_file, GOOD)
     await inbox.upsert_firing("am:hop", source="alertmanager", name=name, severity="warning")
     row = coll.docs["am:hop"]
