@@ -40,6 +40,16 @@ elif [[ -f "$REPO/config/license/vendor_ed25519.pub" ]]; then
   install -m 0644 "$REPO/config/license/vendor_ed25519.pub" "$KEYRING/amastan-2026-1.pub"
 fi
 rm -f "$REPO/config/license/vendor_ed25519.pub" "$REPO/config/license/vendor_ed25519.pem" 2>/dev/null || true
+# W8 LICENCE KID (CTO ruling): a Community image keeps only the founder's licence key (kid amastan-2026-2)
+# in its keyring; Lite and editionless images keep the keyring as staged (FINDING LITE-OLD-KID).
+IMAGE_EDITION=""
+if [[ -f /var/lib/amastan-build/amastan-payload/edition ]]; then
+  IMAGE_EDITION=$(tr -d '[:space:]' </var/lib/amastan-build/amastan-payload/edition)
+fi
+# shellcheck source=scripts/productization/image/lib-licence-keyring.sh
+source "$REPO/scripts/productization/image/lib-licence-keyring.sh"
+amastan_stage_licence_keyring "$KEYRING" "$IMAGE_EDITION" "${AMASTAN_IMAGE_DEV:-false}" ||
+  die "licence keyring refused (see above)"
 
 [[ ! -e $REPO/.git ]] || die ".git must not ship in /opt/amastan"
 [[ ! -f $REPO/.env ]] || die ".env must not ship — only .env.example"

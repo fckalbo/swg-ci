@@ -230,8 +230,11 @@ jobs:
             tests/productization/image/test_workflow_release_signing_forbid.sh \
             tests/productization/image/test_agent_source_paths_allowlist.sh \
             tests/productization/image/test_build_qcow2_release_pub.sh \
+            tests/productization/image/test_build_qcow2_support_pub.sh \
             tests/productization/image/test_build_qcow2_release_version.sh \
-            tests/productization/image/test_scan_image_secrets.sh
+            tests/productization/image/test_scan_image_secrets.sh \
+            tests/productization/image/test_scan_image_licence_keyring.sh \
+            tests/productization/image/test_stage_licence_keyring.sh
           bash tests/productization/image/test_sign_verify_release_blob.sh
           bash tests/productization/image/test_emit_release_sbom.sh
           bash tests/productization/image/test_verify_wasm_byte_match.sh
@@ -241,8 +244,12 @@ jobs:
           # W4-U: the image's cosign pin equals CI's; release key + installed version rules; private keys never ship.
           python3 tests/scripts/test_w4u_release_key_image.py
           bash tests/productization/image/test_build_qcow2_release_pub.sh
+          bash tests/productization/image/test_build_qcow2_support_pub.sh
           bash tests/productization/image/test_build_qcow2_release_version.sh
           bash tests/productization/image/test_scan_image_secrets.sh
+          # W8 LICENCE KID: a Community image's licence keyring holds only amastan-2026-2.pub; Lite unchanged.
+          bash tests/productization/image/test_scan_image_licence_keyring.sh
+          bash tests/productization/image/test_stage_licence_keyring.sh
 
       # Image tests that ran in no CI job. Each passes on a plain runner without root, KVM, packer or
       # Docker (the stack tests bring their own docker stub). Tests that need Docker, packer, Go, root

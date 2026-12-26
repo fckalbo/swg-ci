@@ -36,6 +36,10 @@ PROOF_BUILD=0
 # public key); the CI stub is never accepted.
 RELEASE_PUB_COMMITTED="$REPO_ROOT/config/release/cosign.pub"
 RELEASE_PUB_STUB="$REPO_ROOT/tests/fixtures/supply-chain/cosign-stub.pub"
+# Support access (breakglass, FINDING SUPPORT-KEY-NOT-REQUIRED): customer Community images trust only this
+# committed key (the founder's support-access public key, never a test key). Lite still takes
+# IMAGE_BREAKGLASS_PUBKEY_FILE (FINDING LITE-SUPPORT-KEY-ANY-FILE, open).
+SUPPORT_PUB_COMMITTED="$REPO_ROOT/config/release/support-access-ed25519.pub"
 
 die() { printf 'build-qcow2: %s\n' "$*" >&2; exit 1; }
 log() { printf 'build-qcow2: %s\n' "$*"; }
@@ -167,7 +171,12 @@ Options:
                        Setup skips its Pack screen (the image carries /etc/amastan/edition).
                        Output: amastan-<edition>-<version>.qcow2 + .sha256
   --licence-token PATH built-in Community licence token (also IMAGE_COMMUNITY_TOKEN_FILE)
-  --breakglass-pub PATH vendor breakglass verify key (also IMAGE_BREAKGLASS_PUBKEY_FILE)
+  --breakglass-pub PATH support-access (breakglass) verify key, an Ed25519 PEM public key (also
+                       IMAGE_BREAKGLASS_PUBKEY_FILE). Customer Community images always carry the
+                       committed config/release/support-access-ed25519.pub (the founder's
+                       support-access public key, never a test key) and the build fails without it;
+                       there this option is refused: proof builds need it (the QA test key), --dev
+                       may name one. Lite still takes it (required for Lite release builds).
   --release-version VER installed release version for signed updates (/etc/amastan/release.env
                        AMASTAN_RELEASE_VERSION; the updater refuses bundles that are not newer).
                        r<major>.<minor>.<patch>[+N]. Default: --version when it has that shape;
@@ -200,7 +209,8 @@ Options:
 
 Release build env:
   IMAGE_COMMUNITY_TOKEN_FILE
-  IMAGE_BREAKGLASS_PUBKEY_FILE
+  IMAGE_BREAKGLASS_PUBKEY_FILE  Lite, proof and --dev builds (see --breakglass-pub); Community customer
+                              images carry config/release/support-access-ed25519.pub
   IMAGE_GRUB_PBKDF2_FILE
   IMAGE_RELEASE_PUBKEY_FILE   proof builds only (see --release-pub)
   IMAGE_RELEASE_VERSION       see --release-version
@@ -295,6 +305,8 @@ stage_amastan_payload() {
     : >"$payload/community.token"
     chmod 0600 "$payload/community.token"
   fi
+  # BG_PUB_FILE: on Lite the file named by IMAGE_BREAKGLASS_PUBKEY_FILE; on other builds the key
+  # resolve_support_pub chose (customer Community images: the committed support-access key).
   if [[ -n $BG_PUB_FILE && -r $BG_PUB_FILE && $BG_PUB_FILE != /dev/null ]]; then
     install -m 0644 "$BG_PUB_FILE" "$payload/vendor_breakglass_ed25519.pub"
   else
@@ -385,6 +397,53 @@ stage_release_pub() {
   else
     log "staged release public key $(sha256sum <"$RELEASE_PUB_FILE" | cut -c1-16) from ${RELEASE_PUB_FILE#"$REPO_ROOT"/}"
   fi
+}
+
+# Support access (breakglass): the box verifies support bundles with
+# /etc/amastan/breakglass/vendor_breakglass_ed25519.pub (appliance-cli internal/breakglass, PEM SPKI Ed25519).
+# Customer Community images carry the founder's support-access public key committed at
+# config/release/support-access-ed25519.pub, with no override; proof builds carry the QA test key named by
+# --breakglass-pub. Not called for Lite (FINDING LITE-SUPPORT-KEY-ANY-FILE, open).
+resolve_support_pub() {
+  if [[ $PROOF_BUILD -eq 1 ]]; then
+    [[ -n $BG_PUB_FILE ]] || die "--proof-build needs --breakglass-pub PATH (the QA support-access test public key)"
+  elif [[ -n $BG_PUB_FILE && $DEV_BUILD -ne 1 ]]; then
+    die "--breakglass-pub / IMAGE_BREAKGLASS_PUBKEY_FILE is accepted only with --proof-build or --dev (customer Community images trust config/release/support-access-ed25519.pub)"
+  elif [[ -z $BG_PUB_FILE ]]; then
+    if [[ -f $SUPPORT_PUB_COMMITTED ]]; then
+      BG_PUB_FILE=$SUPPORT_PUB_COMMITTED
+      # The committed key, not a working-tree edit: the image must carry what review saw.
+      if [[ $DEV_BUILD -ne 1 && $PRINT_ONLY -ne 1 ]]; then
+        git -C "$REPO_ROOT" ls-files --error-unmatch -- config/release/support-access-ed25519.pub >/dev/null 2>&1 &&
+          git -C "$REPO_ROOT" diff --quiet HEAD -- config/release/support-access-ed25519.pub ||
+          die "config/release/support-access-ed25519.pub must be committed and unmodified (customer images carry the committed key)"
+      fi
+    elif [[ $DEV_BUILD -eq 1 || $PRINT_ONLY -eq 1 ]]; then
+      log "WARNING: no support-access public key: support access cannot verify on this image (development build)"
+      return 0
+    else
+      die "customer images need the support-access public key committed at config/release/support-access-ed25519.pub (the founder's key; never a test key)"
+    fi
+  fi
+  validate_support_pub "$BG_PUB_FILE"
+}
+
+# One PEM SPKI Ed25519 public key that parses, never a private key.
+validate_support_pub() {
+  local f=${1:?} txt
+  [[ -f $f && -r $f ]] || die "support-access public key not readable: $f"
+  [[ -s $f ]] || die "support-access public key is empty: $f"
+  (( $(stat -c %s "$f") <= 8192 )) || die "support-access public key file too large: $f"
+  if grep -q 'PRIVATE KEY' "$f"; then
+    die "support-access key file holds a PRIVATE key: $f (give the public key only)"
+  fi
+  [[ $(grep -c -- '-----BEGIN PUBLIC KEY-----' "$f") -eq 1 ]] || die "support-access key must hold exactly one PEM PUBLIC KEY block: $f"
+  command -v openssl >/dev/null 2>&1 || die "openssl required to check the support-access public key"
+  openssl pkey -pubin -in "$f" -noout 2>/dev/null || die "support-access public key does not parse: $f"
+  txt=$(openssl pkey -pubin -in "$f" -text -noout 2>/dev/null) || die "support-access public key does not parse: $f"
+  [[ $txt == "ED25519 Public-Key:"* ]] ||
+    die "support-access public key is not an Ed25519 key (the box reads PEM SPKI Ed25519): $f"
+  log "support-access public key $(openssl pkey -pubin -in "$f" -outform DER 2>/dev/null | sha256sum | cut -c1-16) from ${f#"$REPO_ROOT"/}"
 }
 
 # The installed release version (W4-U): the updater compares every bundle against it and refuses when it is
@@ -648,8 +707,15 @@ case "$SSH_POLICY" in
   none|breakglass) ;;
   *) die "unknown ssh-policy: $SSH_POLICY" ;;
 esac
-if [[ $DEV_BUILD -eq 0 ]]; then
-  [[ -n $BG_PUB_FILE && -r $BG_PUB_FILE ]] || die "set IMAGE_BREAKGLASS_PUBKEY_FILE for release builds (or use --dev)"
+if [[ $EDITION == lite ]]; then
+  # Lite unchanged (CTO ruling; FINDING LITE-SUPPORT-KEY-ANY-FILE stays open): any readable file.
+  if [[ $DEV_BUILD -eq 0 ]]; then
+    [[ -n $BG_PUB_FILE && -r $BG_PUB_FILE ]] || die "set IMAGE_BREAKGLASS_PUBKEY_FILE for release builds (or use --dev)"
+  fi
+else
+  # Community and editionless (dev/print) builds: the committed key, or the test key named for a proof or
+  # dev build; stage_amastan_payload stages the resolved BG_PUB_FILE.
+  resolve_support_pub
 fi
 GRUB_PBKDF2_FILE="${IMAGE_GRUB_PBKDF2_FILE:-${GRUB_PBKDF2_FILE:-}}"
 if [[ -n $GRUB_PBKDF2_FILE ]]; then

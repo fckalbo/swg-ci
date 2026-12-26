@@ -8,7 +8,7 @@ Usage:
   amastan_license.py mint --key /secure/vendor_ed25519.pem --ledger /secure/ledger.jsonl \\
       --customer "Societe Example SARL" --customer-id cus-0001 --pack business-100 \\
       [--months 12] [--dlp] [--outside] [--genai] [--seats N] [--deployment-id dep-...] \\
-      [--order-ref PO-123] [--renew-of lic-...] [--trial] [--kid amastan-2026-1]
+      [--order-ref PO-123] [--renew-of lic-...] [--trial] [--kid amastan-2026-2]
   amastan_license.py report --ledger /secure/ledger.jsonl --out licences.html
   amastan_license.py verify-usage --ledger /secure/ledger.jsonl --report usage-report.json
 
@@ -293,7 +293,7 @@ def main(argv: list[str] | None = None) -> int:
 
     m = sub.add_parser("mint", help="sign one licence and append it to the ledger")
     m.add_argument("--key", required=True, type=Path)
-    m.add_argument("--kid", default="amastan-2026-1")
+    m.add_argument("--kid", default="amastan-2026-2")
     m.add_argument("--ledger", required=True, type=Path)
     m.add_argument("--customer", required=True)
     m.add_argument("--customer-id", required=True)

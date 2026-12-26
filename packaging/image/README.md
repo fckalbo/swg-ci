@@ -40,9 +40,16 @@ Founder ceremony **F-b** must supply the production Community token file (not ge
 
 ```bash
 export IMAGE_COMMUNITY_TOKEN_FILE=/secure/path/community-standard.token
-export IMAGE_BREAKGLASS_PUBKEY_FILE=/secure/path/vendor_breakglass_ed25519.pub
-./scripts/productization/image/build-qcow2.sh --version 1.0.0
+./scripts/productization/image/build-qcow2.sh --edition community --version r1.0.0
 ```
+
+Support access (breakglass) verify key: customer Community images carry only the committed
+**`config/release/support-access-ed25519.pub`** (the founder's support-access public key, an Ed25519 PEM
+public key, never a test key), committed and unmodified; the build fails without it, and
+`--breakglass-pub` / `IMAGE_BREAKGLASS_PUBKEY_FILE` is refused there (proof builds need it for the QA
+test key, `--dev` may name one). Lite still takes `IMAGE_BREAKGLASS_PUBKEY_FILE` and needs it for a release
+build (`export IMAGE_BREAKGLASS_PUBKEY_FILE=/secure/path/vendor_breakglass_ed25519.pub`, then
+`--edition lite`); FINDING LITE-SUPPORT-KEY-ANY-FILE stays open.
 
 ## Development build
 
@@ -69,7 +76,7 @@ bootloader partition” — the ESP in `user-data` is UEFI-only.
 
 Console banner: `DEVELOPMENT IMAGE: not for customers` (`/etc/amastan/image-policy`).
 
-Packer uploads **`lib-provision.sh`** to `/var/lib/amastan-build/lib-provision.sh`, **`amastan-payload`** (host-built `amastan` / `amastan-priv`, licence token, breakglass pubkey), and **`amastan-images`** (docker saves), then sets **`AMASTAN_IMAGE_BUILD=1`** and writes **`/etc/amastan/image-build-in-progress`** so productization scripts accept the VM as an image build (not lab, not disposable-test). Shell scripts run as **`packer`** via `sudo`. Guest env paths are only under **`/var/lib/amastan-build/`** (never host `$HOME` or repo paths); the installed OS mounts `/tmp` small and `noexec` (W4-HW-d), so staging lives there, every shell step runs through `bash`, and `99-sanitize.sh` deletes the directory before the scan (a leftover fails the build). The factory LUKS key is read from **`/etc/cryptsetup-initramfs/cryptroot.key`** (never the process environment). Built-in licence token and breakglass pubkey come from **`/var/lib/amastan-build/amastan-payload/`** into `/etc/amastan/`; the signed-update public key (W4-U) goes to **`/etc/amastan/release/cosign.pub`**: customer images carry only **`config/release/cosign.pub`** (the founder's release public key; the build fails without it), proof builds the QA test key named by `--proof-build --release-pub` (never the CI stub, never a private key); **`00c-install-cosign.sh`** installs the SHA-256 pinned cosign (`cosign-versions.env`, same pin as CI) at **`/usr/local/bin/cosign`**, the fixed path the updater runs; keyring **`config/license/keyring/amastan-2026-1.pub`** only (no `vendor_ed25519.pub` in the image). Image bundles: **`scripts/release/export-images.sh`** → `artifacts/images/`, loaded by `03-preload-images.sh` from `/var/lib/amastan-build/amastan-images` (release builds fail if missing). Host **`build-qcow2.sh`** builds CLI with Go **≥ 1.23** (`IMAGE_GO`, else `go`, else `~/.local/go/bin/go`). **`99-sanitize.sh`** removes build markers, `packer`, and sudoers before `scan-image-secrets.sh`.
+Packer uploads **`lib-provision.sh`** to `/var/lib/amastan-build/lib-provision.sh`, **`amastan-payload`** (host-built `amastan` / `amastan-priv`, licence token, breakglass pubkey), and **`amastan-images`** (docker saves), then sets **`AMASTAN_IMAGE_BUILD=1`** and writes **`/etc/amastan/image-build-in-progress`** so productization scripts accept the VM as an image build (not lab, not disposable-test). Shell scripts run as **`packer`** via `sudo`. Guest env paths are only under **`/var/lib/amastan-build/`** (never host `$HOME` or repo paths); the installed OS mounts `/tmp` small and `noexec` (W4-HW-d), so staging lives there, every shell step runs through `bash`, and `99-sanitize.sh` deletes the directory before the scan (a leftover fails the build). The factory LUKS key is read from **`/etc/cryptsetup-initramfs/cryptroot.key`** (never the process environment). Built-in licence token and breakglass pubkey come from **`/var/lib/amastan-build/amastan-payload/`** into `/etc/amastan/`; the signed-update public key (W4-U) goes to **`/etc/amastan/release/cosign.pub`**: customer images carry only **`config/release/cosign.pub`** (the founder's release public key; the build fails without it), proof builds the QA test key named by `--proof-build --release-pub` (never the CI stub, never a private key); **`00c-install-cosign.sh`** installs the SHA-256 pinned cosign (`cosign-versions.env`, same pin as CI) at **`/usr/local/bin/cosign`**, the fixed path the updater runs; licence keyring: a Community image keeps only **`config/license/keyring/amastan-2026-2.pub`** (the founder's licence public key; a release build fails without it, `lib-licence-keyring.sh`), a Lite image keeps `amastan-2026-1.pub` (FINDING LITE-OLD-KID), and no image carries `vendor_ed25519.pub`. Image bundles: **`scripts/release/export-images.sh`** → `artifacts/images/`, loaded by `03-preload-images.sh` from `/var/lib/amastan-build/amastan-images` (release builds fail if missing). Host **`build-qcow2.sh`** builds CLI with Go **≥ 1.23** (`IMAGE_GO`, else `go`, else `~/.local/go/bin/go`). **`99-sanitize.sh`** removes build markers, `packer`, and sudoers before `scan-image-secrets.sh`.
 
 ## Container image bundle
 
