@@ -10,7 +10,10 @@ cd "${ROOT}"
 
 ADMIN_TOKEN="$(python3 scripts/identity/generate_jwt.py --sub cert-ops --tenant_id global --roles admin 2>/dev/null | tail -n1)"
 AUDITOR_TOKEN="$(python3 scripts/identity/generate_jwt.py --sub cert-ops-aud --tenant_id global --roles auditor 2>/dev/null | tail -n1)"
+# W10 A9 (B-124): CA rotation (start/confirm/abort) is superadmin only.
+SUPER_TOKEN="$(python3 scripts/identity/generate_jwt.py --sub cert-ops-super --tenant_id global --roles superadmin 2>/dev/null | tail -n1)"
 AUTH_HDR="$(amastan_bearer_hdr "${ADMIN_TOKEN}")"
+SUPER_HDR="$(amastan_bearer_hdr "${SUPER_TOKEN}")"
 BASE=http://127.0.0.1:8010
 
 echo "==> non-destructive smoke + unit tests (fail closed)"
@@ -24,16 +27,23 @@ code=$(curl -s -o /tmp/cert-deny.json -w '%{http_code}' -X POST "${BASE}/admin/c
 echo "auditor stage HTTP ${code}"
 [[ "${code}" == "403" ]] || { cat /tmp/cert-deny.json; exit 1; }
 
+echo "==> admin cannot stage CA (expect 403; invalid body, so a broken gate stages nothing)"
+code=$(curl -s -o /tmp/cert-deny-admin.json -w '%{http_code}' -X POST "${BASE}/admin/certificates/ca/rotate/start" \
+  -H @"$AUTH_HDR" -H 'Content-Type: application/json' \
+  -d '{"common_name":""}')
+echo "admin stage HTTP ${code}"
+[[ "${code}" == "403" ]] || { cat /tmp/cert-deny-admin.json; exit 1; }
+
 echo "==> empty CN rejected"
 code=$(curl -s -o /tmp/cert-bad.json -w '%{http_code}' -X POST "${BASE}/admin/certificates/ca/rotate/start" \
-  -H @"$AUTH_HDR" -H 'Content-Type: application/json' \
+  -H @"$SUPER_HDR" -H 'Content-Type: application/json' \
   -d '{"common_name":""}')
 echo "empty CN HTTP ${code} (expect 422)"
 [[ "${code}" == "422" || "${code}" == "400" ]] || { cat /tmp/cert-bad.json; exit 1; }
 
 echo "==> bad country rejected"
 code=$(curl -s -o /tmp/cert-bad2.json -w '%{http_code}' -X POST "${BASE}/admin/certificates/ca/rotate/start" \
-  -H @"$AUTH_HDR" -H 'Content-Type: application/json' \
+  -H @"$SUPER_HDR" -H 'Content-Type: application/json' \
   -d '{"common_name":"Lab CA","country":"USA"}')
 echo "bad country HTTP ${code} (expect 422)"
 [[ "${code}" == "422" || "${code}" == "400" ]] || { cat /tmp/cert-bad2.json; exit 1; }
@@ -41,7 +51,7 @@ echo "bad country HTTP ${code} (expect 422)"
 echo "==> stage CA with custom CN"
 STAGE_CN="Operator Field CA $(date +%H%M%S)"
 curl -sf -X POST "${BASE}/admin/certificates/ca/rotate/start" \
-  -H @"$AUTH_HDR" -H 'Content-Type: application/json' \
+  -H @"$SUPER_HDR" -H 'Content-Type: application/json' \
   -d "{\"common_name\":\"${STAGE_CN}\",\"organization\":\"Acme Lab\",\"country\":\"US\",\"validity_years\":5,\"key_size\":2048}" \
   | tee /tmp/cert-stage.json
 python3 - <<'PY'
@@ -70,7 +80,7 @@ ACTIVE_BEFORE=$(curl -sf "${BASE}/admin/certificates/status" -H @"$AUTH_HDR" | p
 
 echo "==> abort staged CA (never confirm on live; fingerprint must stay)"
 curl -sf -X POST "${BASE}/admin/certificates/ca/rotate/abort" \
-  -H @"$AUTH_HDR" -H 'Content-Type: application/json' \
+  -H @"$SUPER_HDR" -H 'Content-Type: application/json' \
   -d '{}' | tee /tmp/cert-abort.json
 python3 - <<'PY'
 import json

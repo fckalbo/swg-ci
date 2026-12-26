@@ -122,7 +122,7 @@ echo "==> leaf rotate via UI proxy"
 curl -sf --max-time 120 -b "${COOKIE_JAR}" -c "${COOKIE_JAR}" \
   -X POST 'http://127.0.0.1:8080/admin/certificates/leaf/rotate' \
   -H 'Content-Type: application/json' \
-  -d '{"common_name":"swg.local","dns_names":["swg.local","gui-test.lab","localhost"],"ip_addresses":["127.0.0.1"],"validity_days":30}' \
+  -d '{"common_name":"swg.local","dns_sans":["swg.local","gui-test.lab","localhost"],"ip_sans":["127.0.0.1"],"validity_days":30}' \
   | tee "${OUT_DIR}/leaf.json" \
   | python3 -c 'import sys,json; d=json.load(sys.stdin); print("leaf", {k:d.get(k) for k in ("leaf_rotated","rotated","ok","fingerprint","leaf_fingerprint","message") if k in d}); assert d.get("leaf_rotated") is not False'
 

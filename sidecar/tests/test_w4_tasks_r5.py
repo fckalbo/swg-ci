@@ -62,6 +62,7 @@ def tasks_env(monkeypatch: pytest.MonkeyPatch, tmp_path):
     users = FakeUsers(
         [
             account("sara.l", ["admin"], auth_changed_at=0),
+            account("karim", ["superadmin"], auth_changed_at=0),
         ]
     )
     monkeypatch.setattr(database_mod, "admin_users_collection", users)
@@ -76,6 +77,33 @@ def _admin_token(monkeypatch, tmp_path):
         sub="sara.l",
         tenant_id="t-acme",
     )
+
+
+def _superadmin_token(monkeypatch, tmp_path):
+    """W10 A9 (B-124, decision 8): CA rotation start/confirm/abort are superadmin only."""
+    return _mint_bearer(
+        monkeypatch,
+        tmp_path,
+        roles=["superadmin"],
+        sub="karim",
+        tenant_id="t-acme",
+    )
+
+
+_CA_ROUTE = {
+    "start": ("/admin/certificates/ca/rotate/start", {"common_name": "Lab CA"}),
+    "confirm": ("/admin/certificates/ca/rotate/confirm", {"confirm": True}),
+    "abort": ("/admin/certificates/ca/rotate/abort", None),
+}
+
+
+def _assert_admin_refused(client, monkeypatch, tmp_path, *routes):
+    """W10 A9: an admin gets 403 on each CA route, before any rotator call or task row."""
+    admin = _admin_token(monkeypatch, tmp_path)
+    for route in routes:
+        path, body = _CA_ROUTE[route]
+        r = client.post(path, json=body, headers={"Authorization": f"Bearer {admin}"})
+        assert r.status_code == 403, r.text
 
 
 def test_ca_start_minted_confirm_with_identity_both_done(
@@ -108,8 +136,9 @@ def test_ca_start_minted_confirm_with_identity_both_done(
 
     monkeypatch.setattr(certs_mod, "_rotator_post", fake_post)
 
-    tok = _admin_token(monkeypatch, tmp_path)
+    tok = _superadmin_token(monkeypatch, tmp_path)
     with TestClient(app_main.app) as client:
+        _assert_admin_refused(client, monkeypatch, tmp_path, "start", "confirm")
         start = client.post(
             "/admin/certificates/ca/rotate/start",
             json={"common_name": "Lab CA"},
@@ -170,8 +199,9 @@ def test_ca_start_minted_abort_with_identity_both_cancelled(
     monkeypatch.setattr(certs_mod, "_rotator_post", fake_post)
     monkeypatch.setattr(certs_mod, "_rotator_get", fake_get)
 
-    tok = _admin_token(monkeypatch, tmp_path)
+    tok = _superadmin_token(monkeypatch, tmp_path)
     with TestClient(app_main.app) as client:
+        _assert_admin_refused(client, monkeypatch, tmp_path, "start", "abort")
         start = client.post(
             "/admin/certificates/ca/rotate/start",
             json={"common_name": "Lab CA"},
@@ -227,8 +257,9 @@ def test_ca_second_start_supersedes_first_nonterminal(
 
     monkeypatch.setattr(certs_mod, "_rotator_post", fake_post)
 
-    tok = _admin_token(monkeypatch, tmp_path)
+    tok = _superadmin_token(monkeypatch, tmp_path)
     with TestClient(app_main.app) as client:
+        _assert_admin_refused(client, monkeypatch, tmp_path, "start")
         first = client.post(
             "/admin/certificates/ca/rotate/start",
             json={"common_name": "Lab CA"},
@@ -296,9 +327,10 @@ def test_ca_confirm_fails_other_stale_nonterminal(
 
     monkeypatch.setattr(certs_mod, "_rotator_post", fake_post)
 
-    tok = _admin_token(monkeypatch, tmp_path)
+    tok = _superadmin_token(monkeypatch, tmp_path)
     with caplog.at_level(logging.ERROR):
         with TestClient(app_main.app) as client:
+            _assert_admin_refused(client, monkeypatch, tmp_path, "start", "confirm")
             start = client.post(
                 "/admin/certificates/ca/rotate/start",
                 json={"common_name": "Lab CA"},

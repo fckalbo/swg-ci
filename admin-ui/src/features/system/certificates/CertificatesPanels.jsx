@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 import { DownloadIcon } from 'lucide-react'
+import { useAuth } from '@/app/AuthContext.jsx'
 import { Button } from '@/components/ksar/Button.jsx'
 import { Chip } from '@/components/ksar/Chip.jsx'
 import { Dialog } from '@/components/ksar/Dialog.jsx'
@@ -12,7 +13,7 @@ import { State } from '@/components/ksar/State.jsx'
 import { formatApiError } from '@/shared/lib/formatApiError.js'
 import { certExpiryChipTone, certExpiryTone } from '../lib/certExpiry.js'
 import { isCertSwitchBlocked } from '../lib/certTrust.js'
-import { downloadCaPem, splitList } from './useCertificatesApi.js'
+import { downloadCaPem, splitSans } from './useCertificatesApi.js'
 
 const STEPS = ['create', 'distribute', 'switch', 'retire']
 
@@ -29,6 +30,7 @@ const STEPS = ['create', 'distribute', 'switch', 'retire']
  */
 export default function CertificatesPanels({ statusQ, trustQ, rotateLeaf, startCa, confirmCa, abortCa, onToast }) {
   const { t } = useTranslation()
+  const { isSuperadmin } = useAuth()
   const s = statusQ.data || {}
   const leaf = s.leaf || {}
   const ca = s.ca || {}
@@ -141,9 +143,10 @@ export default function CertificatesPanels({ statusQ, trustQ, rotateLeaf, startC
 
   function onRotateLeaf(e) {
     e.preventDefault()
-    const sans = splitList(leafForm.sans)
+    // W10 A33 (B-123): the server knows dns_sans / ip_sans only and refuses any other field.
+    const { dns_sans, ip_sans } = splitSans(leafForm.sans)
     rotateLeaf.mutate(
-      { sans, validity_days: Number(leafForm.validity_days) || 90 },
+      { dns_sans, ip_sans, validity_days: Number(leafForm.validity_days) || 90 },
       {
         onSuccess: () => onToast(t('certificates.leafRotateStarted')),
         onError: (err) => onToast(t('certificates.saveFailed', { detail: formatApiError(err) })),
@@ -244,26 +247,37 @@ export default function CertificatesPanels({ statusQ, trustQ, rotateLeaf, startC
             onChange={(e) => setForm((f) => ({ ...f, validity_years: e.target.value }))}
           />
           <div className="flex flex-wrap gap-2 sm:col-span-2">
-            <Button type="submit" variant="secondary" disabled={startCa.isPending}>
-              {t('certificates.stageRoot')}
-            </Button>
+            {/* W10 A9 (B-124): stage, switch and discard are superadmin only (the server answers 403). */}
+            {isSuperadmin ? (
+              <Button type="submit" variant="secondary" disabled={startCa.isPending}>
+                {t('certificates.stageRoot')}
+              </Button>
+            ) : (
+              <span className="self-center text-xs font-medium text-ink-slate" data-testid="ca-superadmin-only">
+                {t('settingsHub.whoSuperadmin')}
+              </span>
+            )}
             {pendingCa ? (
               <Button type="button" variant="secondary" onClick={() => onDownload(true)}>
                 {t('certificates.downloadStaged')}
               </Button>
             ) : null}
-            <Button
-              type="button"
-              variant="primary"
-              disabled={!pendingCa || switchBlocked || confirmCa.isPending}
-              title={switchBlocked ? t('certificates.switchBlockedWhy', { stale, unknown }) : undefined}
-              onClick={() => setConfirmOpen(true)}
-            >
-              {t('certificates.confirmSwitch')}
-            </Button>
-            <Button type="button" variant="ghost" disabled={!pendingCa} onClick={() => abortCa.mutate()}>
-              {t('certificates.abortStage')}
-            </Button>
+            {isSuperadmin ? (
+              <>
+                <Button
+                  type="button"
+                  variant="primary"
+                  disabled={!pendingCa || switchBlocked || confirmCa.isPending}
+                  title={switchBlocked ? t('certificates.switchBlockedWhy', { stale, unknown }) : undefined}
+                  onClick={() => setConfirmOpen(true)}
+                >
+                  {t('certificates.confirmSwitch')}
+                </Button>
+                <Button type="button" variant="ghost" disabled={!pendingCa} onClick={() => abortCa.mutate()}>
+                  {t('certificates.abortStage')}
+                </Button>
+              </>
+            ) : null}
           </div>
         </form>
         {clientError || startCa.isError ? (

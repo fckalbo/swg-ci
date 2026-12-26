@@ -415,27 +415,27 @@
   },
   {
    "check": "dependency",
-   "gate": "admin",
+   "gate": "superadmin",
    "kind": "console",
    "method": "POST",
    "path": "/admin/certificates/ca/rotate/abort",
-   "tokens": "allowed"
+   "tokens": "refused"
   },
   {
    "check": "dependency",
-   "gate": "admin",
+   "gate": "superadmin",
    "kind": "console",
    "method": "POST",
    "path": "/admin/certificates/ca/rotate/confirm",
-   "tokens": "allowed"
+   "tokens": "refused"
   },
   {
    "check": "dependency",
-   "gate": "admin",
+   "gate": "superadmin",
    "kind": "console",
    "method": "POST",
    "path": "/admin/certificates/ca/rotate/start",
-   "tokens": "allowed"
+   "tokens": "refused"
   },
   {
    "check": "dependency",

@@ -79,3 +79,15 @@ export function splitList(raw) {
     .map((s) => s.trim())
     .filter(Boolean)
 }
+
+// W10 A33 (B-123): a dotted quad or anything with ':' (IPv6) is an address, the rest are DNS names.
+// Shape only, so a mistyped address still goes to ip_sans and the server refuses it.
+const IP_SHAPE = /^\d+(?:\.\d+){3}$|:/
+
+/** Split the typed names into `dns_sans` and `ip_sans` (the leaf rotate body has no `sans`). */
+export function splitSans(raw) {
+  const dns_sans = []
+  const ip_sans = []
+  for (const name of splitList(raw)) (IP_SHAPE.test(name) ? ip_sans : dns_sans).push(name)
+  return { dns_sans, ip_sans }
+}

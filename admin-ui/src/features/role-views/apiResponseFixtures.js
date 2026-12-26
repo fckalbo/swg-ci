@@ -274,7 +274,7 @@ export const API_RESPONSE_FIXTURES = {
     },
   },
   'noc.cert': {
-    responseCite: 'sidecar/app/certificates.py:583',
+    responseCite: 'sidecar/app/certificates.py:586',
     keys: ['source', 'ca', 'leaf', 'warnings', 'rotator_reachable', 'warn_days', 'leaf_valid_days', 'health'],
     sample: {
       source: 'cert_rotator',
@@ -480,7 +480,7 @@ export const API_RESPONSE_FIXTURES = {
     },
   },
   'systems.cert': {
-    responseCite: 'sidecar/app/certificates.py:583',
+    responseCite: 'sidecar/app/certificates.py:586',
     keys: ['source', 'ca', 'leaf', 'warnings', 'rotator_reachable', 'warn_days', 'leaf_valid_days', 'health'],
     sample: {
       source: 'cert_rotator',

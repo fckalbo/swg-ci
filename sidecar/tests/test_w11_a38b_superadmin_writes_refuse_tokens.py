@@ -137,7 +137,16 @@ IDENTITY_RULE_WRITES: frozenset[tuple[str, str]] = frozenset(
         ("POST", "/api/v1/identity/rules/{rule_id}/acknowledge"),
     }
 )
-EXACT_ENTRIES = SUPERADMIN_WRITES | IDENTITY_RULE_WRITES
+# W10 A9 (B-124), at the W10 merge turn: CA stage, confirm and abort became superadmin writes after A38b.
+# They are exact entries too (test_w10_ca_rotation_refuses_tokens.py), not among the 51.
+W10_CA_ROTATION_WRITES: frozenset[tuple[str, str]] = frozenset(
+    {
+        ("POST", "/admin/certificates/ca/rotate/start"),
+        ("POST", "/admin/certificates/ca/rotate/confirm"),
+        ("POST", "/admin/certificates/ca/rotate/abort"),
+    }
+)
+EXACT_ENTRIES = SUPERADMIN_WRITES | IDENTITY_RULE_WRITES | W10_CA_ROTATION_WRITES
 
 # The W4-U and earlier prefixes, as at the parent (ec557bace): A38b adds none.
 PARENT_PREFIXES = (

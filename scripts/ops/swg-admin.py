@@ -1810,29 +1810,32 @@ def cmd_configure_certs_ca_start(args: argparse.Namespace) -> int:
         body["validity_years"] = int(args.validity_years)
     if getattr(args, "key_size", None) is not None:
         body["key_size"] = int(args.key_size)
-    return _json_call_and_print(
+    return _json_call_with_roles(
         "POST",
         "/admin/certificates/ca/rotate/start",
         body=body,
+        roles="superadmin",
         timeout=120.0,
     )
 
 
 def cmd_configure_certs_ca_confirm(args: argparse.Namespace) -> int:
     _require_confirm(args.confirm, "CA rotate confirm")
-    return _json_call_and_print(
+    return _json_call_with_roles(
         "POST",
         "/admin/certificates/ca/rotate/confirm",
         body={"confirm": True},
+        roles="superadmin",
         timeout=120.0,
     )
 
 
 def cmd_configure_certs_ca_abort(_args: argparse.Namespace) -> int:
-    return _json_call_and_print(
+    return _json_call_with_roles(
         "POST",
         "/admin/certificates/ca/rotate/abort",
         body={},
+        roles="superadmin",
         timeout=60.0,
     )
 

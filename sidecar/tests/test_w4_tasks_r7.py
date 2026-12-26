@@ -19,7 +19,7 @@ from sidecar.app import main as app_main
 from sidecar.tests.fake_tasks_mongo import FakeTasksColl, install_tasks_mongo
 from sidecar.tests.test_admin_audit_rbac import _FakeAuditColl, _FakeMetaColl
 from sidecar.tests.test_logs_api import _FakeRedis, _mint_bearer, _patch_lifespan_deps
-from sidecar.tests.test_w4_tasks_r6 import _FakeCurrentCaColl
+from sidecar.tests.test_w4_tasks_r6 import _FakeCurrentCaColl, _assert_admin_refused, _superadmin_token
 
 
 def _iso_now() -> str:
@@ -70,7 +70,9 @@ def tasks_env(monkeypatch: pytest.MonkeyPatch, tmp_path):
     monkeypatch.setattr(database_mod, "admin_audit_collection", _FakeAuditColl())
     monkeypatch.setattr(database_mod, "admin_audit_meta_collection", _FakeMetaColl())
     monkeypatch.setattr(config_mod, "SWG_SIDECAR_ROLE", "all")
-    users = FakeUsers([account("sara.l", ["admin"], auth_changed_at=0)])
+    users = FakeUsers(
+        [account("sara.l", ["admin"], auth_changed_at=0), account("karim", ["superadmin"], auth_changed_at=0)]
+    )
     monkeypatch.setattr(database_mod, "admin_users_collection", users)
     return tmp_path, redis, mongo_ca, tasks_coll
 
@@ -219,11 +221,10 @@ def test_identity_missing_zero_leftovers_noop_info(
 
     monkeypatch.setattr(certs_mod, "_rotator_post", fake_post)
 
-    tok = _mint_bearer(
-        monkeypatch, tmp_path, roles=["admin"], sub="sara.l", tenant_id="t-acme"
-    )
+    tok = _superadmin_token(monkeypatch, tmp_path)
     with caplog.at_level(logging.INFO):
         with TestClient(app_main.app) as client:
+            _assert_admin_refused(client, monkeypatch, tmp_path, "confirm")
             confirm = client.post(
                 "/admin/certificates/ca/rotate/confirm",
                 json={"confirm": True},
