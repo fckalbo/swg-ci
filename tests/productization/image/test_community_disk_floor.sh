@@ -5,6 +5,10 @@
 # Community pack), packer's disk_size default and every disk figure in the Community install guide must be
 # at least that floor, or a user who follows the guide is refused at the last screen.
 # Lite is not checked here (it passes its own size; test_build_qcow2_edition.sh pins it).
+# The public twin keeps some of docs/ but never the private docs set docs/release-notes/ (RULING (CTO) #375 PUBLIC
+# TWIN): there the build values are still checked and the guide leg prints one named SKIP line. The skip keys on
+# docs/release-notes/, like tests/pilot/test_swg_agent_msi_rollback.sh:55-58, never on the guide file: with
+# docs/release-notes/ there and the guide gone, this fails. test_community_disk_floor_twin.sh pins all three cases.
 set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 SRC="$REPO_ROOT/scripts/productization/image/build-qcow2.sh"
@@ -12,7 +16,10 @@ PACK="$REPO_ROOT/appliance-cli/internal/setup/pack.go"
 PACKER="$REPO_ROOT/packaging/image/packer.pkr.hcl"
 GUIDE="$REPO_ROOT/docs/release/r1/INSTALL-COMMUNITY.md"
 die() { printf 'test_community_disk_floor: %s\n' "$*" >&2; exit 1; }
-for f in "$SRC" "$PACK" "$PACKER" "$GUIDE"; do [[ -f $f ]] || die "missing $f"; done
+for f in "$SRC" "$PACK" "$PACKER"; do [[ -f $f ]] || die "missing $f"; done
+have_docs=0
+[[ -d "$REPO_ROOT/docs/release-notes" ]] && have_docs=1
+[[ $have_docs -eq 0 || -f $GUIDE ]] || die "missing $GUIDE"
 
 floor=$(sed -n 's/^const GlobalMinDiskGiB = \([0-9][0-9]*\)$/\1/p' "$PACK")
 [[ $floor =~ ^[0-9]+$ ]] || die "GlobalMinDiskGiB not found in pack.go"
@@ -44,6 +51,12 @@ atleast "$(disk "" "" "" 1)" "the dev build (no --edition) DISK_SIZE"
 packer_default=$(sed -n '/^variable "disk_size" {$/,/^}$/s/^ *default *= *"\([^"]*\)".*/\1/p' "$PACKER")
 [[ -n $packer_default ]] || die "disk_size default not found in packer.pkr.hcl"
 atleast "$packer_default" "packer.pkr.hcl disk_size default"
+
+if [[ $have_docs -eq 0 ]]; then
+  echo 'SKIP guide figures: docs/release-notes/ is not in this tree (the public copy carries no private docs)'
+  echo "test_community_disk_floor: OK (floor ${floor} GB; guide figures skipped)"
+  exit 0
+fi
 
 # The guide: in every sentence about the disk (or a qemu-img command), each size figure that is not RAM.
 # Sentences end at '.' or ';' (bold markers allowed) before a space.

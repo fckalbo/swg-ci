@@ -30,7 +30,8 @@ appliance's own certificate authority. Full list: https://amastansolution.com/fe
 Each edition is a disk image for a KVM or libvirt host (Proxmox, virt-manager, QEMU). The VM needs UEFI firmware
 and a TPM 2.0 (emulated is fine).
 
-1. Check the image with its `.sha256` file, copy it to the VM storage, and grow it to the minimum disk size.
+1. Check the image with its `.sha256` file and copy it to the VM storage. The Community image is already 150 GB, so it
+   needs no resize; grow the Lite image to 150 GB before the first boot.
 2. Create the VM (UEFI, TPM 2.0, virtio disk and network) and start it. The first boot opens **Amastan Setup** on
    the console.
 3. In Setup, enter the network (a management address and a data address), the accounts and the certificates, and
