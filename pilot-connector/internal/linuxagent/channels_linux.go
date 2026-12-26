@@ -5,6 +5,7 @@ package linuxagent
 import (
 	"context"
 	"runtime"
+	"strings"
 
 	"github.com/Kabdi-Kalboddine/swg-project/pilot-connector/internal/controlplane"
 	"github.com/Kabdi-Kalboddine/swg-project/pilot-connector/internal/domain"
@@ -27,11 +28,14 @@ import (
 // channelExtraCodes adds codes that come from outside the reconciler (the self-update, L6).
 var channelExtraCodes func() []string
 
+// extraCodes also carries a refused boot restore of the anti-bypass table (L2 N1,
+// firewall_restore_linux.go) until a heartbeat carrying it is accepted.
 func extraCodes() []string {
-	if channelExtraCodes == nil {
-		return nil
+	var out []string
+	if channelExtraCodes != nil {
+		out = channelExtraCodes()
 	}
-	return channelExtraCodes()
+	return append(out, restoreCodes()...)
 }
 
 func unsupportedChannels(d domain.DesiredState) []string {
@@ -95,7 +99,10 @@ func (c *channelClient) AckDesiredState(ctx context.Context, tok string, s domai
 }
 
 func (c *channelClient) Heartbeat(ctx context.Context, tok string, s domain.TelemetrySummary) error {
-	return c.Client.Heartbeat(ctx, tok, withCodes(s, append(unsupportedChannels(c.desired()), extraCodes()...)))
+	codes := append(unsupportedChannels(c.desired()), extraCodes()...)
+	err := c.Client.Heartbeat(ctx, tok, withCodes(s, codes))
+	accepted(err, codes)
+	return err
 }
 
 type channelPolicy struct {
@@ -108,5 +115,21 @@ func (c *channelPolicy) AckDesiredState(ctx context.Context, tok string, s domai
 }
 
 func (c *channelPolicy) Heartbeat(ctx context.Context, tok string, s domain.TelemetrySummary) error {
-	return c.PolicyClient.Heartbeat(ctx, tok, withCodes(s, append(unsupportedChannels(c.desired()), extraCodes()...)))
+	codes := append(unsupportedChannels(c.desired()), extraCodes()...)
+	err := c.PolicyClient.Heartbeat(ctx, tok, withCodes(s, codes))
+	accepted(err, codes)
+	return err
+}
+
+// accepted clears a refused boot restore once the appliance accepted a heartbeat carrying it.
+func accepted(err error, codes []string) {
+	if err != nil {
+		return
+	}
+	for _, c := range codes {
+		if strings.HasPrefix(c, "firewall:restore_") {
+			restoreReported()
+			return
+		}
+	}
 }

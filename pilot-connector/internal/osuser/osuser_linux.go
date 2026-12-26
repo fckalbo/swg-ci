@@ -27,6 +27,10 @@ const loginctlTimeout = 5 * time.Second
 var (
 	runLoginctl   = defaultRunLoginctl
 	loginDefsPath = "/etc/login.defs"
+	// loginctlPath is run by its absolute path: exec.Command looks a bare name up in the service's
+	// own PATH (not cmd.Env), so a loginctl planted earlier there would name the signed-in user.
+	// Same rule as the trust area (ca/host_linux.go loginctlTool).
+	loginctlPath = "/usr/bin/loginctl"
 )
 
 // LocalSessionUIDs are the uids with a local session on seat0 that is active or online (a user
@@ -37,7 +41,7 @@ var LocalSessionUIDs = localSessionUIDs
 func defaultRunLoginctl(ctx context.Context, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, loginctlTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "loginctl", args...)
+	cmd := exec.CommandContext(ctx, loginctlPath, args...)
 	cmd.Env = []string{"PATH=/usr/bin:/bin", "LC_ALL=C", "SYSTEMD_PAGER=cat"}
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb

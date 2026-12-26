@@ -182,6 +182,10 @@ func (h *Host) writeFile(m *Manifest, area, path string, data []byte) (bool, err
 		tmp.Close()
 		return false, fmt.Errorf("write %s: %w", path, err)
 	}
+	if err := syncFile(tmp); err != nil {
+		tmp.Close()
+		return false, fmt.Errorf("write %s: sync: %w", path, err)
+	}
 	if err := tmp.Close(); err != nil {
 		return false, fmt.Errorf("write %s: %w", path, err)
 	}
@@ -196,7 +200,60 @@ func (h *Host) writeFile(m *Manifest, area, path string, data []byte) (bool, err
 	if err := os.Rename(tmp.Name(), full); err != nil {
 		return false, fmt.Errorf("write %s: %w", path, err)
 	}
+	if err := syncDir(filepath.Dir(full)); err != nil {
+		return true, fmt.Errorf("write %s: sync the folder: %w", path, err)
+	}
 	return true, nil
+}
+
+// syncFile and syncDir make a write durable (L2 N3): the new content reaches the disk before the
+// rename replaces the old file, and the rename itself after it, so a power cut leaves the old file
+// or the new one, never an empty one. Tests replace them (export_test.go).
+var (
+	syncFile = func(f *os.File) error { return f.Sync() }
+	syncDir  = func(dir string) error {
+		d, err := os.Open(dir)
+		if err != nil {
+			return err
+		}
+		defer d.Close()
+		return d.Sync()
+	}
+)
+
+// writePrivate replaces name in the agent's state folder (root 0600) atomically and durably: the
+// policy ledger and the kept firewall script.
+func (h *Host) writePrivate(name string, data []byte) error {
+	dir := h.stateDir()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dir, ".amastan-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := syncFile(tmp); err != nil {
+		tmp.Close()
+		return fmt.Errorf("sync: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Chmod(tmp.Name(), 0o600); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp.Name(), filepath.Join(dir, name)); err != nil {
+		return err
+	}
+	if err := syncDir(dir); err != nil {
+		return fmt.Errorf("sync the folder: %w", err)
+	}
+	return nil
 }
 
 // mkdirs creates dir and any missing parent, recording each one created.

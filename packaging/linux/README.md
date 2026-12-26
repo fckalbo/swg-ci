@@ -107,7 +107,7 @@ version running if the install fails. Operators publish a version by putting the
 ## Remove
 
 `sudo apt remove amastan-agent` undoes what the agent added (CA, proxy, browser policies, firewall
-table) and lists what was removed and what is left; the enrolment stays. `sudo apt purge
+table and its boot unit) and lists what was removed and what is left; the enrolment stays. `sudo apt purge
 amastan-agent` also removes `/var/lib/amastan-agent` and `/etc/amastan-agent`.
 
 ## Honest limits
@@ -115,3 +115,31 @@ amastan-agent` also removes `/var/lib/amastan-agent` and `/etc/amastan-agent`.
 - No tray icon yet: the agent has a status window (menu "Amastan Agent") and desktop notifications.
 - On Wayland the clipboard is not watched (`dlp_clipboard:unsupported_wayland` on the console).
 - A user with sudo can undo machine policy; the agent repairs it and reports `proxy_ok=false` until then.
+- The anti-bypass firewall filters what this PC sends itself. Virtual machines and containers that
+  reach the network through NAT on this PC (libvirt's default network, Docker or Podman run as root)
+  go through the kernel's forward path, which the agent's table does not filter: their web traffic
+  is not stopped. Guests on user-mode networking (rootless Podman, `qemu:///session`) are filtered.
+- After a reboot, `amastan-agent-firewall.service` loads the firewall table again before the
+  network is up. It loads only the exact table the agent last loaded: if that kept copy was
+  changed, removed or cannot be read, nothing is loaded, the unit shows failed, and the console
+  shows `firewall:restore_<reason>` with `proxy_ok=false` until the service has loaded the table
+  again (its first tick once the appliance answers).
+- Running `amastan-agent install-ca --system` by hand while the service runs can, rarely, undo the
+  other area's keys in Firefox's `policies.json` (proxy and DoH, or the CA); the next tick puts
+  them back.
+- Chrome, Chromium, Edge and Brave trust CAs from each user's own NSS database, set by the session
+  helper. A user who does not sign in again after a CA is retired, or after `apt purge`, keeps the
+  old CA there. Remove it as that user: `certutil -d sql:$HOME/.pki/nssdb -L` lists it,
+  `certutil -d sql:$HOME/.pki/nssdb -D -n "<nickname>"` removes it.
+
+## Troubleshooting
+
+- **KDE (or another desktop that is not GNOME), proxy not locked: Chrome shows a network error.**
+  Chrome takes the desktop's proxy setting, which the agent sets only for GNOME (and in
+  `/etc/environment`). On KDE, Chrome goes direct and the agent's firewall drops it: the browser
+  shows a network error and nothing gets through. Lock the proxy on the appliance (Chrome then gets
+  it by policy), or set the proxy in the desktop's own network settings.
+- **`systemctl status amastan-agent-firewall` shows failed after a boot.** The journal line names
+  the reason (`firewall:restore_hash_mismatch`, `_missing`, `_unreadable`, `_failed`). Nothing
+  was loaded from a copy the agent did not write; the service loads the table again on its first
+  tick once the appliance answers, and the console shows the reason until then.
