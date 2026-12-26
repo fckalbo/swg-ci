@@ -2393,3 +2393,80 @@ async def build_edge_policy_snapshot(tenant_id: str = "global") -> dict[str, Any
             with contextlib.suppress(asyncio.CancelledError):
                 await renew_task
             await _release_snapshot_build_lock(tid)
+
+
+# ---------------------------------------------------------------------------------------------------------
+# W11 (b) round 3 (FINDING W11-AGE-FREEZES-WHEN-UNREADABLE): the age the /metrics scrape sets (main.py).
+# Appended at the end of the file so the line cites above (snapshot_builder.py:1993 in applied.py) stay valid.
+#
+# U, the seconds since this sidecar process started: psutil's create time of the process that imports this
+# module, read once at import. main imports it at the top (through workers/edge_policy_snapshot.py), so under
+# gunicorn preload_app (gunicorn_conf.py) that is the master's start, which every worker it forks keeps (also
+# those --max-requests re-forks: a worker's own start would reset U and could keep it under the alert's 15
+# minutes for good). Without preload it is the worker's own start. Never the first scrape.
+
+
+def _process_start_time() -> float:
+    try:
+        import psutil
+
+        return float(psutil.Process().create_time())
+    except Exception as exc:  # noqa: BLE001 - the import time instead, the nearest later stamp
+        logger.warning(
+            "edge_policy_snapshot: process start time not readable (%s); counting from now", type(exc).__name__
+        )
+        return time.time()
+
+
+_PROCESS_STARTED_AT = _process_start_time()
+_age_unreadable_reason: str | None = None  # set while the age of current.json cannot be read (one warning)
+
+
+def process_uptime_seconds() -> float:
+    """Seconds since this sidecar process started (``_PROCESS_STARTED_AT``); never raises."""
+    return max(0.0, time.time() - _PROCESS_STARTED_AT)
+
+
+def _readable_snapshot_age() -> tuple[float | None, str]:
+    """``(now - built_at, "")`` of the global ``current.json``, or ``(None, why)`` when it cannot be read:
+    missing, not ready, no built_at, unparseable built_at, or the exception's type. Never the file's content."""
+    try:
+        status = read_snapshot_status()
+        if not status.get("ready"):
+            return None, "missing" if status.get("reason") == "current.json missing" else "not ready"
+        built_at = status.get("built_at")
+        if not built_at:
+            return None, "no built_at"
+        ts = parse_iso_utc(str(built_at))
+        if ts is None:
+            return None, "unparseable built_at"
+        return max(0.0, (utc_now() - ts).total_seconds()), ""
+    except Exception as exc:  # noqa: BLE001 - an age that cannot be read is not an age
+        return None, type(exc).__name__
+
+
+def refresh_snapshot_age_at_scrape() -> None:
+    """Set ``swg_edge_snapshot_age_seconds`` to min(A, U) for the /metrics scrape. Reading never raises.
+
+    A is the age of ``current.json`` when it reads ready with a parseable ``built_at``, else infinite; U is
+    ``process_uptime_seconds()``. So an age that cannot be read reads U: after a long uptime it is large and
+    EdgePolicySnapshotStale fires, never the last value kept; right after a start it counts from the start,
+    so a box whose leader builds within the alert's 15 minutes does not alert. One warning per unreadable
+    streak, naming the reason. The builder's own ``.set()`` calls are unchanged.
+    """
+    global _age_unreadable_reason
+    uptime = process_uptime_seconds()
+    age, why = _readable_snapshot_age()
+    if age is None:
+        if _age_unreadable_reason is None:
+            logger.warning(
+                "edge_policy_snapshot: swg_edge_snapshot_age_seconds: the age of current.json cannot be read (%s); "
+                "the gauge reads the process uptime (%.0f s) until it can (logged once until it reads)",
+                why,
+                uptime,
+            )
+        _age_unreadable_reason = why
+        swg_edge_snapshot_age_seconds.set(uptime)
+        return
+    _age_unreadable_reason = None
+    swg_edge_snapshot_age_seconds.set(min(age, uptime))

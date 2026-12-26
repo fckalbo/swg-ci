@@ -2604,7 +2604,7 @@ zabbix_export:
           return String(n);
       master_item:
         key: amastan.alerts.get
-      description: 'Active alerts through the appliance''s Alertmanager view (GET /admin/notifications, auditor token). Prometheus rule EdgePolicySnapshotStale in monitoring/prometheus/alert-rules.yml (severity warning, for 5m). Counted by state only: active or firing counts, suppressed (silenced or inhibited) does not. When Alertmanager cannot be read the item is not supported and this trigger keeps its last state (see ''Amastan: alert state not readable'').'
+      description: 'Active alerts through the appliance''s Alertmanager view (GET /admin/notifications, auditor token). Prometheus rule EdgePolicySnapshotStale in monitoring/prometheus/alert-rules.yml (severity warning, for 1m). Counted by state only: active or firing counts, suppressed (silenced or inhibited) does not. When Alertmanager cannot be read the item is not supported and this trigger keeps its last state (see ''Amastan: alert state not readable'').'
       value_type: UNSIGNED
       tags:
       - tag: amastan_rule
@@ -2614,9 +2614,9 @@ zabbix_export:
       triggers:
       - uuid: 6fb085cbc12a45e7b84f11571ef84eb4
         expression: last(/Amastan AI-SWG by HTTP/amastan.rule.firing[EdgePolicySnapshotStale])>0
-        name: 'Amastan: Edge policy snapshot is stale (EdgePolicySnapshotStale)'
+        name: 'Amastan: Gateway policy has not been checked for 15 minutes, or its age cannot be read (EdgePolicySnapshotStale)'
         priority: WARNING
-        description: 'Active alerts through the appliance''s Alertmanager view (GET /admin/notifications, auditor token). Prometheus rule EdgePolicySnapshotStale in monitoring/prometheus/alert-rules.yml (severity warning, for 5m). Counted by state only: active or firing counts, suppressed (silenced or inhibited) does not. When Alertmanager cannot be read the item is not supported and this trigger keeps its last state (see ''Amastan: alert state not readable'').'
+        description: 'Active alerts through the appliance''s Alertmanager view (GET /admin/notifications, auditor token). Prometheus rule EdgePolicySnapshotStale in monitoring/prometheus/alert-rules.yml (severity warning, for 1m). Counted by state only: active or firing counts, suppressed (silenced or inhibited) does not. When Alertmanager cannot be read the item is not supported and this trigger keeps its last state (see ''Amastan: alert state not readable'').'
         tags:
         - tag: amastan_rule
           value: EdgePolicySnapshotStale

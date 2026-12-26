@@ -1552,3 +1552,15 @@ GUIDANCE["rules.more_than_group.import"] = (
     "meant, and remove or narrow the rest, or move them to a group. This stays open until an admin acknowledges "
     "it.",
 )
+
+
+# W11 (b): EdgePolicySnapshotStale (alert-rules.yml), the gateways' policy not built or re-checked.
+# Kept at the end of the file so the line cites above stay valid.
+GUIDANCE["EdgePolicySnapshotStale"] = (
+    "The gateways' policy has not been checked for 15 minutes",
+    "The appliance rebuilds or re-checks the gateways' policy every 10 minutes, and that has stopped, or the "
+    "appliance cannot read when it last did. New allow and block changes may not reach the gateways, and once the "
+    "gateways' sign-in to the appliance runs out, sites they must check with the appliance are blocked. Open "
+    "System › Service status and check that the appliance's services and its database are running. If they are "
+    "and this stays open, ask Amastan support (on Community, the community portal).",
+)

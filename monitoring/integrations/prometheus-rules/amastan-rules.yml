@@ -446,13 +446,13 @@ groups:
       summary: 'Appliance disk will be full within 6 hours: {{ $labels.mountpoint }}'
       description: At the current write rate {{ $labels.mountpoint }} fills in under 6 hours.
   - alert: EdgePolicySnapshotStale
-    expr: max without (pid) (swg_edge_snapshot_age_seconds) > 300
-    for: 5m
+    expr: max without (pid) (swg_edge_snapshot_age_seconds) > 900
+    for: 1m
     labels:
       severity: warning
     annotations:
-      summary: Edge policy snapshot is stale
-      description: On-disk edge policy snapshot age exceeded 300s for 5m. Check leader edge_policy_snapshot worker and Redis list feeds.
+      summary: Gateway policy has not been checked for 15 minutes, or its age cannot be read
+      description: 'The appliance has not built or re-checked the gateways'' policy for more than 15 minutes (it does so every 10 minutes), or it cannot read when it last did. New allow and block changes may not reach the gateways, and the gateways'' sign-in to the appliance is no longer renewed: once it runs out, sites the gateways must check with the appliance are blocked. Check the sidecar log for edge_policy_snapshot and the Redis build lock (swg:edge_snapshot:build:*).'
   - alert: EdgePolicyChangeLag
     expr: max without (pid) (swg_edge_snapshot_change_lag_seconds) > 60
     for: 0s

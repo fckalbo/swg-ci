@@ -58,6 +58,8 @@ _NAME_CATEGORY: dict[str, str] = {
             "HostDiskSpaceCritical", "HostDiskSpaceLow", "HostDiskWillFillIn6h",
             "MongoReplicaSetNoPrimary", "MongoReplicaSetMemberDown",
             "NoHealthySidecar", "SidecarDown", "EnvoyDown", "EnvoyRestarted", "EdgePolicyChangeLag",
+            # W11 (b): the gateways' policy is not being checked (availability, like EdgePolicyChangeLag).
+            "EdgePolicySnapshotStale",
             "SyntheticGatewayDown", "HighTritonTimeoutRate", "AiChecksFailing", "AiPageModelBusy",
             "InternetUnreachable", "InternetDnsNotAnswering", "InternetCheckNotRunning",
 
